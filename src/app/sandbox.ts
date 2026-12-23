@@ -1,6 +1,7 @@
 // A rough page for feeling the physics: plain lines and circles, no art. Not part of the game.
 // Open sandbox.html. Keys: A / D drive, W or space hop, B brace, F fire, P pause, . one tick,
-// 1-8 choose the rig to steer. Drag to move the view, wheel or + / - to zoom, click to use the tool.
+// 1-8 choose the rig to steer. On a phone: left stick drives and points the hop, right stick aims and fires.
+// Drag to move the view, wheel or + / - to zoom, click to use the tool.
 //
 // For screenshots and checks the address can set things up:
 //   ?rig=tower&map=flat&run=600       preset, map, ticks to run before the first picture
@@ -10,7 +11,7 @@
 //   &zoom=2&loads=0&freeze=1          view, load colours off, stop after `run`
 //   ?selftest=1                       runs the fixed battle and leaves its result in window.__rrr
 
-import { DIRT, GIRDER, PARTS, ROCK, SHELLS, shellIndex } from '../sim/constants';
+import { DIRT, GIRDER, GRAVITY, PARTS, ROCK, SHELLS, shellIndex } from '../sim/constants';
 import { atan2Deg } from '../sim/fixed';
 import { MAPS, mapById } from '../sim/maps';
 import {
@@ -51,6 +52,7 @@ const mapSel = $<HTMLSelectElement>('map');
 const toolSel = $<HTMLSelectElement>('tool');
 const whoSel = $<HTMLSelectElement>('who');
 const powerIn = $<HTMLInputElement>('power');
+const gunSel = $<HTMLSelectElement>('guns');
 
 for (const [id, p] of Object.entries(PRESETS)) rigSel.add(new Option(p.name, id));
 mapSel.add(new Option('Flat floor', 'flat'));
@@ -75,6 +77,13 @@ let camY = 0;
 let ground: HTMLCanvasElement | null = null;
 let drive = 0;
 let brace = false;
+/** Where the left stick points, -1 to 1 each way (y down), and the aim being pulled on the right one. */
+const lean = { x: 0, y: 0 };
+let aim: { angle: number; power: number } | null = null;
+/** Jump fuel, as planned for the game: a full hop empties it. Here it fills again in 20 seconds. */
+const FUEL_FULL = 100;
+let fuel = FUEL_FULL;
+let hopWait = 0;
 let stepMs = 0;
 let worstMs = 0;
 const flashes: { x: number; y: number; r: number; age: number; kind: number }[] = [];
@@ -134,6 +143,9 @@ function reset(): void {
   whoSel.length = 0;
   for (let i = 0; i < rigs.length; i++) whoSel.add(new Option(`Rig ${i + 1}`, String(i)));
   who = 0;
+  listGuns();
+  fuel = FUEL_FULL;
+  hopWait = 0;
   flashes.length = 0;
   snaps = 0;
   worstMs = 0;
@@ -176,6 +188,8 @@ function script(): void {
 
 function tick(): void {
   script();
+  fuel = Math.min(FUEL_FULL, fuel + FUEL_FULL / (20 * TICK_RATE));
+  if (hopWait > 0) hopWait--;
   const t0 = performance.now();
   step(world);
   stepMs = stepMs * 0.95 + (performance.now() - t0) * 0.05;
@@ -300,6 +314,21 @@ function draw(alpha: number): void {
     ctx.stroke();
     ctx.fillRect(x - 1.5, y - 1.5, 3, 3);
   }
+  if (aim) {
+    // The path each chosen gun's shell would take, without the ground.
+    ctx.fillStyle = '#ffe0a0';
+    for (const part of chosenGuns()) {
+      const j = w.rigKeys[who]!.get(part.at);
+      const row = SHELLS[shellIndex(PARTS.find((r) => r.id === part.kind)!.shell!)]!;
+      if (j === undefined || (w.jFlags[j]! & (F_DEAD | F_DEBRIS)) !== 0) continue;
+      const v = (row.speed * aim.power) / 100;
+      const vx = Math.cos((aim.angle * Math.PI) / 180) * v;
+      const vy = -Math.sin((aim.angle * Math.PI) / 180) * v;
+      for (let t = 0.06; t < 2.5; t += 0.06) {
+        ctx.fillRect(px(j) + vx * t - 1.5, py(j) + vy * t + 0.5 * GRAVITY * row.drop * t * t - 1.5, 3, 3);
+      }
+    }
+  }
   for (let i = flashes.length - 1; i >= 0; i--) {
     const f = flashes[i]!;
     const life = f.kind === EV.SNAP ? 14 : 22;
@@ -314,11 +343,10 @@ function draw(alpha: number): void {
   ctx.globalAlpha = 1;
   let awake = 0;
   for (let i = 0; i < w.nroot; i++) if (w.bodyAwake[w.roots[i]!]) awake++;
-  const core = w.nr > 0 ? w.rigCore[who]! : 0;
   hud.textContent =
     `tick ${w.tick}   ${(w.tick / TICK_RATE).toFixed(1)} s   step ${stepMs.toFixed(2)} ms (worst ${worstMs.toFixed(1)})\n` +
     `pieces ${w.nroot} (${awake} awake)   beams ${w.nb}   snapped ${snaps}   shells ${w.ns}\n` +
-    (w.nr > 0 ? `rig ${who + 1}: Core ${(w.rigHp[who]! * 100).toFixed(0)}%${w.rigOut[who] ? ' OUT' : ''}  at ${w.jx[core]!.toFixed(0)}, ${w.jy[core]!.toFixed(0)}` : '');
+    (w.nr > 0 ? `rig ${who + 1}: Core ${(w.rigHp[who]! * 100).toFixed(0)}%${w.rigOut[who] ? ' OUT' : ''}  jump fuel ${fuel.toFixed(0)}${aim ? `   aim ${aim.angle}° ${aim.power}%` : ''}` : '');
 }
 
 function toWorld(e: { clientX: number; clientY: number }): [number, number] {
@@ -349,9 +377,29 @@ function useTool(x: number, y: number): void {
   }
 }
 
+type Gun = Rig['parts'][number];
+function gunsOf(rig: Rig | undefined): Gun[] {
+  return (rig?.parts ?? []).filter((p) => PARTS.find((r) => r.id === p.kind)?.shell !== undefined);
+}
+function listGuns(): void {
+  gunSel.length = 0;
+  gunSel.add(new Option('All', 'all'));
+  gunsOf(rigs[who]).forEach((g, i) => gunSel.add(new Option(`${i + 1}: ${g.kind}`, String(i))));
+}
+function chosenGuns(): Gun[] {
+  const all = gunsOf(rigs[who]);
+  return gunSel.value === 'all' ? all : all.slice(Number(gunSel.value), Number(gunSel.value) + 1);
+}
+/** Fires every chosen gun: where the stick points, or forward and up without one. */
 function fireOwn(): void {
-  const part = rigs[who]?.parts.find((p) => PARTS.find((r) => r.id === p.kind)?.shell !== undefined);
-  if (part) fire(world, who, part.at, part.facing === 180 ? 150 : 30, Number(powerIn.value), 45);
+  for (const g of chosenGuns()) fire(world, who, g.at, aim ? aim.angle : g.facing === 180 ? 150 : 30, aim ? aim.power : Number(powerIn.value), 45);
+}
+/** Hops where the left stick points (straight up in the middle), as far as the fuel goes. */
+function hopNow(): void {
+  const power = Math.min(Number(powerIn.value), Math.floor(fuel));
+  if (world.nr === 0 || hopWait > 0 || power < 20) return;
+  const angle = Math.round(90 - 60 * lean.x);
+  if (hop(world, who, angle, power)) { fuel -= power; hopWait = 2 * TICK_RATE; }
 }
 
 // --- controls ---------------------------------------------------------------------------------
@@ -362,39 +410,68 @@ function capture(el: HTMLElement, e: PointerEvent): void {
 const setOn = (id: string, on: boolean): void => { $(id).classList.toggle('on', on); };
 function applyControls(): void {
   if (world.nr > 0) setControls(world, who, drive, brace);
-  setOn('left', drive < 0);
-  setOn('right', drive > 0);
   setOn('brace', brace);
 }
 $('reset').onclick = reset;
 rigSel.onchange = reset;
 mapSel.onchange = reset;
-whoSel.onchange = (): void => { who = Number(whoSel.value); };
+whoSel.onchange = (): void => { who = Number(whoSel.value); listGuns(); };
 $('pause').onclick = (): void => { paused = !paused; setOn('pause', paused); };
 $('step').onclick = (): void => { paused = true; setOn('pause', true); tick(); };
 $('loads').onclick = (): void => { showLoads = !showLoads; setOn('loads', showLoads); };
 $('follow').onclick = (): void => { follow = !follow; setOn('follow', follow); };
-$('hop').onclick = (): void => { hop(world, who, drive > 0 ? 60 : drive < 0 ? 120 : 90, Number(powerIn.value)); };
-$('fire').onclick = fireOwn;
-$('eject').onclick = (): void => { eject(world, who, 90); };
-$('brace').onclick = (): void => { brace = !brace; applyControls(); };
+// On touch, not on click: a second finger's tap makes no click while the first one holds the stick.
+$('hop').onpointerdown = hopNow;
+$('fire').onpointerdown = fireOwn;
+$('eject').onpointerdown = (): void => { eject(world, who, 90); };
+function toggleBrace(): void { brace = !brace; applyControls(); }
+$('brace').onpointerdown = toggleBrace;
 $('zin').onclick = (): void => { zoom = Math.min(8, zoom * 1.25); };
 $('zout').onclick = (): void => { zoom = Math.max(0.1, zoom / 1.25); };
-for (const [id, dir] of [['left', -1], ['right', 1]] as const) {
-  const b = $(id);
-  b.onpointerdown = (e): void => { capture(b, e); drive = dir; applyControls(); };
-  b.onpointerup = b.onpointercancel = (): void => { drive = 0; applyControls(); };
+/** A stick: reports where it is pulled, -1 to 1 each way, and when it is let go. */
+function stick(id: string, move: (x: number, y: number) => void, end: (cancelled: boolean) => void): void {
+  const el = $(id);
+  const knob = el.querySelector('i')!;
+  let held = -1;
+  const at = (e: PointerEvent): void => {
+    const r = el.getBoundingClientRect();
+    let x = (e.clientX - r.left - r.width / 2) / (r.width / 2);
+    let y = (e.clientY - r.top - r.height / 2) / (r.height / 2);
+    const d = Math.hypot(x, y);
+    if (d > 1) { x /= d; y /= d; }
+    knob.style.transform = `translate(${x * 44}px, ${y * 44}px)`;
+    move(x, y);
+  };
+  el.onpointerdown = (e): void => { if (held >= 0) return; held = e.pointerId; capture(el, e); at(e); };
+  el.onpointermove = (e): void => { if (e.pointerId === held) at(e); };
+  el.onpointerup = el.onpointercancel = (e): void => {
+    if (e.pointerId !== held) return;
+    held = -1;
+    knob.style.transform = '';
+    end(e.type === 'pointercancel');
+  };
 }
+stick('move', (x, y) => {
+  lean.x = x;
+  lean.y = y;
+  drive = x > 0.3 ? 1 : x < -0.3 ? -1 : 0;
+  applyControls();
+}, () => { lean.x = 0; lean.y = 0; drive = 0; applyControls(); });
+stick('aim', (x, y) => {
+  const d = Math.min(1, Math.hypot(x, y));
+  // A short pull is no aim: letting go in the middle fires nothing.
+  aim = d < 0.25 ? null : { angle: (Math.round(atan2Deg(-y, x)) + 360) % 360, power: Math.round(100 * d) };
+}, (cancelled) => { if (aim && !cancelled) fireOwn(); aim = null; });
 window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
   const k = e.key.toLowerCase();
-  if (k === 'a' || k === 'arrowleft') { drive = -1; applyControls(); } else if (k === 'd' || k === 'arrowright') { drive = 1; applyControls(); } else if (k === 'w' || k === ' ' || k === 'arrowup') $('hop').click();
-  else if (k === 'b') $('brace').click();
+  if (k === 'a' || k === 'arrowleft') { drive = -1; applyControls(); } else if (k === 'd' || k === 'arrowright') { drive = 1; applyControls(); } else if (k === 'w' || k === ' ' || k === 'arrowup') hopNow();
+  else if (k === 'b') toggleBrace();
   else if (k === 'f') fireOwn();
   else if (k === 'p') $('pause').click();
   else if (k === '.') $('step').click();
   else if (k === 'h') hud.textContent += `\nhash ${hashWorld(world)}`;
-  else if (k >= '1' && k <= '8' && Number(k) <= world.nr) { who = Number(k) - 1; whoSel.value = String(who); }
+  else if (k >= '1' && k <= '8' && Number(k) <= world.nr) { who = Number(k) - 1; whoSel.value = String(who); listGuns(); }
 });
 window.addEventListener('keyup', (e) => {
   const k = e.key.toLowerCase();
@@ -440,7 +517,7 @@ canvas.addEventListener('wheel', (e) => {
   e.preventDefault();
   zoom = Math.max(0.1, Math.min(8, zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
 }, { passive: false });
-canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+document.addEventListener('contextmenu', (e) => e.preventDefault());
 
 // --- start ------------------------------------------------------------------------------------
 interface Probe { hash?: string; selftest?: unknown; rest?: unknown; snaps?: number; state?: () => unknown }
@@ -449,6 +526,7 @@ const probe: Probe = {};
 
 probe.state = (): unknown => ({
   tick: world.tick, holes: world.newCarves.length, shells: world.ns, rigs: world.nr, who, paused, zoom, follow, showLoads,
+  fuel, aim, guns: chosenGuns().length, selected: String(getSelection() ?? ''),
   drive: world.nr > 0 ? world.rigDrive[who] : 0, brace: world.nr > 0 ? world.rigBrace[who] : 0, out: world.nr > 0 ? world.rigOut[who] : 0,
   hopping: world.nr > 0 ? world.rigHop[who] : 0, map: mapSel.value, rig: rigSel.value, beams: world.nb,
 });

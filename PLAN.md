@@ -28,6 +28,7 @@ order. Read it first and update it first.
 | 2026-12-22 | **It gets darker each round,** from the last ember of sunset in round 1 to deep night, with moonlight so rigs stay visible. |
 | 2026-12-22 | The game's own words have a **dry, rusty humour**: short, deadpan, fine for any age ("Marrow's tower has reconsidered."). Buttons, prices and warnings stay plain and clear. |
 | 2026-12-22 | **Maps are much bigger** than in the first pictures, players move more, and there is a small amount of exploring before they find each other. |
+| 2026-12-22 | After trying the physics on a phone: it feels pretty good. **Hopping must be limited** (it was unlimited and far too strong); **rotation must be controllable** as well as direction; movement needs a stick; every weapon can be aimed. |
 | 2026-12-22 | First push as soon as there is something to see, so the owner can set up Pages. Later pushes wait for the owner. |
 
 ## 2. The game
@@ -72,6 +73,10 @@ Aim: 5 to 8 rounds, 10 to 20 minutes.
   and jump jets of its own, so a rig that lost everything can still move.
 - Every player starts with the same small working rig and the money to change it.
 
+**Moving.** Wheels drive. Hops cost **jump fuel**: a tank per combat that one full hop empties, more with
+thrusters, and at least 2 seconds between hops. A hop can be given spin, and a **tilt** order leans the
+rig over or stands it back on its wheels.
+
 ### 2.3 Weapons and what they do to the ground
 
 | Weapon | From round | In the air | To the ground |
@@ -104,7 +109,10 @@ Each map says how it shrinks:
 - **Storm:** a wall of rust closes in from both sides. Beams outside it corrode, then the Core does.
 - **Crumble:** the outer ground breaks off and falls, round after round.
 - **Flood:** the water rises and drives everyone to the upper levels in the middle.
-- **None:** a large open map; the storm comes only in sudden death (round 10).
+- **Late storm:** a large open map (Long Gorge) where the storm only starts in round 6.
+
+The four maps: Terraces (storm), The Shelf (crumble), Drowned Quarry (flood), Long Gorge (late storm).
+Everywhere, rounds 1 and 2 leave the whole map, and the edge never moves faster than a wheeled rig can drive.
 
 The next safe area is drawn during planning, so being caught is a mistake and not bad luck. A
 nice side effect: with 8 players the middle gets crossfire from both sides, while the edges get
@@ -162,7 +170,7 @@ Draw at the end: more Core left, then more rig left, then more damage dealt.
 |---|---|---|
 | 0 | Repository, licence, plan, build and publishing set-up | Checks pass. **Done 2026-12-22.** |
 | 1 | Look: mockups for the owner to choose from | **Done 2026-12-22.** |
-| 2 | Physics core: beams, breaking, ground, holes, contact, hashing | Tests; 8 large rigs in real time on a phone; same hash in different engines |
+| 2 | Physics core: beams, breaking, ground, holes, contact, hashing. **Done 2026-12-22.** On the owner's phone about 3 ms per tick, worst 13.9 ms in a pile of big rigs (16 ms available) | Tests; 8 large rigs in real time on a phone; same hash in different engines |
 | 3 | Sandbox: build, rehearse and shoot at a dummy, rough drawing | **The owner has built something and enjoyed breaking it.** First check of the idea |
 | 4 | Online: lobby, chat, dropped players, host hand-over | Tests over the in-memory link; two real devices play a round. **Built 2026-12-22 on stand-in rules; two real devices still to do** |
 | 5 | The rules: rounds, money, all weapons, first three maps, shrinking | A whole match runs without the page |

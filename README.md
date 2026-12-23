@@ -32,6 +32,7 @@ The design and the build order are in [PLAN.md](PLAN.md).
 
 ## Release history
 
+- **0.0.02** (22 December 2026): the test page has proper touch controls: a stick to drive, a stick to aim and fire.
 - **0.0.01** (22 December 2026): a first look: menu, lobby, chat, and a test page for the physics.
 
 ## Running it locally
