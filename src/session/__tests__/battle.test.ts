@@ -183,3 +183,22 @@ describe('joining and returning in the middle of a battle', () => {
     expect(zed.client.mayPlan).toBe(true);
   });
 });
+
+describe('watching faster', () => {
+  it('runs the battle at twice its speed, also from the middle of it, and comes to the same end', async () => {
+    const length = async (faster: boolean): Promise<{ ms: number; hash: string }> => {
+      const t = await table(2);
+      if (faster) for (const j of t.p) j.runner.setRate(2);
+      await allReady([t.me, t.p[0]!.client]);
+      const start = t.sched.now(), runner = t.p[0]!.runner;
+      expect(runner.rate).toBe(faster ? 2 : 1);
+      await until(t.host, t.sched, () => !runner.running && runner.id !== null);
+      const ms = t.sched.now() - start;
+      await until(t.host, t.sched, r => r.phase === 'planning');
+      return { ms, hash: JSON.stringify(t.host.room.match) };
+    };
+    const plain = await length(false), fast = await length(true);
+    expect(fast.ms).toBeLessThan(plain.ms * 0.7);
+    expect(fast.hash).toBe(plain.hash);
+  });
+});

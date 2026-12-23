@@ -21,7 +21,7 @@ import { inside, moveRuin } from './ruin';
 import { fuelCost } from './fuel';
 import { near, noteSightings, seesNow, sightRange } from './sight';
 import { TICK_RATE } from './types';
-import type { Crate, JointKey, Known, MatchState, Order, Plan, Rig, Ruin } from './types';
+import type { Crate, Heard, JointKey, Known, MatchState, Order, Plan, Rig, Ruin } from './types';
 
 /** A dome or flak gun during a battle. */
 export interface Guard {
@@ -87,6 +87,8 @@ export interface Combat {
   readonly glowUntil: number[];
   /** Where each viewer has last seen each rig, as in `MatchState.known`. */
   readonly known: (Known | null)[][];
+  /** The last noise each viewer heard of each rig without seeing it. For the player only without the seat: see `heardAfter`. */
+  readonly heard: (Heard | null)[][];
   /** Crates still on the ground, and by seat the worth of those picked up. */
   readonly crates: Crate[];
   readonly found: number[];
@@ -134,7 +136,7 @@ export function startCombat(state: MatchState, plans: readonly (Plan | null)[], 
   const world = createWorld({ terrain: copyGround(groundOf(before)), seed: hash3(before.seed, before.round, 5), wind: before.wind });
   const known = before.rigs.map((_, v) => before.rigs.map((_r, s) => before.known?.[v]?.[s] ?? null));
   const c: Combat = {
-    before, world, known,
+    before, world, known, heard: before.rigs.map(() => before.rigs.map(() => null)),
     range: before.rigs.map(() => 0), glowUntil: before.rigs.map(() => 0),
     crates: (before.crates ?? []).map((k) => ({ ...k })), found: before.rigs.map(() => 0),
     rigs: before.rigs.map(() => null), rigOf: before.rigs.map(() => -1), lostAt: before.rigs.map(() => -1),

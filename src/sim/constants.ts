@@ -296,10 +296,14 @@ export const WIND_MAX = 110;
 
 // --- sight and salvage ------------------------------------------------------------------------
 /** How far a rig sees others from its Core, and how much further per unit that its top stands above it. */
-export const SIGHT = 1500;
+export const SIGHT = 1000;
 export const SIGHT_HEIGHT = 2;
-/** For this many ticks everybody sees a rig that has fired, hopped or been hit. */
+/** For this many ticks a rig that has fired, hopped or been hit is seen from so many times as far. */
 export const GLOW_TICKS = 90;
+export const GLOW_SIGHT = 2.5;
+/** Whoever is farther away only hears it, and from which side: near up to the first distance, far up to the second, then very far. */
+export const HEARD_NEAR = 3600;
+export const HEARD_FAR = 6000;
 /** Crates on the map: this many, and one more per player. What one is worth, and how near a Core has to come. */
 export const CRATES = 2;
 export const CRATE_WORTH = 120;

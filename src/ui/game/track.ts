@@ -1,9 +1,11 @@
 // Where the guns will be at every moment of the coming battle: the player's own plan is run alone in the
 // background, a few milliseconds per frame, and the places are kept. The aim starts from there.
 
-import { grounded, rigTilt } from '../../sim/physics';
+import { LOST, grounded, rigTilt } from '../../sim/physics';
 import { COMBAT_TICKS, combatDone, startRehearsal, stepCombat } from '../../sim/index';
 import type { Combat, JointKey, MatchState, Plan, Rehearsal } from '../../sim/index';
+
+import { ShotLog } from './shotLog';
 
 /** Tipped this far, in degrees, a rig is lying down. */
 const OVER = 75;
@@ -19,7 +21,10 @@ export function landingOf(air: ArrayLike<number>, at: number): number | null {
   return null;
 }
 
-interface Growing { r: Rehearsal; air: number[]; spent: number[]; x: number[]; y: number[]; tilt: number[]; parts: { at: JointKey; joint: number; x: number[]; y: number[] }[]; done: boolean }
+/** How a run ended: where the Core was, how the rig lay, and whether it was lost on the way. */
+export interface End { x: number; y: number; tilt: number; ticks: number; lost: 'fell' | 'broken' | null }
+
+interface Growing { log: ShotLog; lost: End['lost']; r: Rehearsal; air: number[]; spent: number[]; x: number[]; y: number[]; tilt: number[]; parts: { at: JointKey; joint: number; x: number[]; y: number[] }[]; done: boolean }
 
 /** `why` there is no landing: the hop was too weak to lift the rig, or it does not come down again in this battle. */
 export interface Jump { happens: boolean; lands: number | null; why: 'weak' | 'gone' | null }
@@ -42,7 +47,7 @@ export class MotionTrack {
     const c = this.c = startRehearsal(state, seat, plan);
     const index = c.rigOf[seat]!;
     const rig = c.rigs[seat]!;
-    const g: Growing = { air: [], spent: [], x: [], y: [], tilt: [], parts: rig.parts.map(p => ({ at: p.at, joint: c.world.rigKeys[index]!.get(p.at)!, x: [], y: [] })), done: false, r: null as never };
+    const g: Growing = { log: new ShotLog(c, seat, () => ''), lost: null, air: [], spent: [], x: [], y: [], tilt: [], parts: rig.parts.map(p => ({ at: p.at, joint: c.world.rigKeys[index]!.get(p.at)!, x: [], y: [] })), done: false, r: null as never };
     // The rules take a finished rehearsal; its lists may as well still be growing.
     g.r = {
       rig, ticks: 0, x: g.x as unknown as Float32Array, y: g.y as unknown as Float32Array, tilt: g.tilt as unknown as Int16Array,
@@ -62,6 +67,7 @@ export class MotionTrack {
     const until = performance.now() + ms;
     while (!combatDone(c) && c.tick < this.most) {
       stepCombat(c);
+      this.now.log.take();
       this.note();
       if (performance.now() >= until) return false;
     }
@@ -78,13 +84,20 @@ export class MotionTrack {
     g.air.push(grounded(w, r) ? 0 : 1);
     g.spent.push(c.runs.find(q => q.seat === this.seat)?.spent ?? 0);
     for (const p of g.parts) { p.x.push(w.jx[p.joint]!); p.y.push(w.jy[p.joint]!); }
+    if (w.rigAlive[r] === 0) g.lost ??= w.rigLost[r] === LOST.FALL ? 'fell' : 'broken';
     g.r.ticks = g.x.length - 1;
   }
 
+  /**
+   * Where a shot of the plan flew in the run: through the ground that is left after the plan's own shots before it.
+   * (The others are not in the run, so it goes on where it would have struck one of them.) Null: not known yet.
+   */
+  flown(part: JointKey, at: number): readonly number[] | null { return this.now?.done ? this.now.log.flown(part, at) : null; }
+
   /** The last place of a finished run, or null. */
-  end(): { x: number; y: number; tilt: number; ticks: number } | null {
+  end(): End | null {
     const g = this.now;
-    return g?.done ? { x: g.x.at(-1)!, y: g.y.at(-1)!, tilt: g.tilt.at(-1)!, ticks: g.r.ticks } : null;
+    return g?.done ? { x: g.x.at(-1)!, y: g.y.at(-1)!, tilt: g.tilt.at(-1)!, ticks: g.r.ticks, lost: g.lost } : null;
   }
 
   /** The run to take the place at a tick from, or null while there is none. */

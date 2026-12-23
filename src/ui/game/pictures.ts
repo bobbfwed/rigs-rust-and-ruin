@@ -21,6 +21,7 @@ const ART = {
   copy: `${line('M8 8h11v11H8z', 1.8)}${line('M5 15V5h10', 1.8)}`, menu: line('M4 7h16M4 12h16M4 17h16'), help: `${line('M9 9a3 3 0 1 1 4.5 2.6c-1 .6-1.5 1.2-1.5 2.4', 2.2)}<circle cx="12" cy="18" r="1.4" fill="currentColor"/>`,
   people: `<circle cx="9" cy="8.5" r="3.4" fill="currentColor"/>${full('M2.5 19c.4-4 3-6 6.5-6s6.1 2 6.5 6z')}<circle cx="17" cy="9.5" r="2.5" fill="currentColor"/>${full('M16.5 13.5c2.9-.2 4.7 1.7 5 5h-4c-.1-2-.5-3.6-1.9-4.7z')}`,
   lock: `<rect x="6" y="11" width="12" height="9" rx="2" fill="currentColor"/>${line('M8.5 11V8a3.5 3.5 0 0 1 7 0v3')}`, cross: line('M6.5 6.5l11 11M17.5 6.5l-11 11', 2.6), check: line('M5 12.5l4.5 4.5L19 7.5', 3),
+  salvo: `<circle cx="6" cy="6" r="3" fill="currentColor"/><circle cx="6" cy="18" r="3" fill="currentColor"/>${line('M12 6l7 5M12 18l7-5')}<circle cx="20" cy="12" r="2.4" fill="currentColor"/>`, again: line('M19 12a7 7 0 1 1-2.2-5.1M19 3.5V8h-4.5', 2.2),
   wind: line('M3 9h11a2.5 2.5 0 1 0-2.5-2.5M3 13h15a2.5 2.5 0 1 1-2.5 2.5M3 17h7', 1.9), skip: '<path d="M5 6v12l7-6zM12.5 6v12l7-6z" fill="currentColor"/>',
 } as const;
 export type Art = keyof typeof ART;

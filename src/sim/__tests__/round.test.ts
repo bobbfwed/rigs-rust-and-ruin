@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CARRY_ROUNDS, GAME_MAPS, INCOME_START, INCOME_STEP, applyBuild, checkPlan, createMatch, finishCombat, groundOf, hashState, incomeForecast, jointKey as k,
+  CARRY_ROUNDS, GAME_MAPS, INCOME_START, INCOME_STEP, START_CREDITS, applyBuild, checkPlan, createMatch, finishCombat, groundOf, hashState, incomeForecast, jointKey as k,
   startCombat, stepCombat,
 } from '../index';
 import type { BuildOp, MatchState, Rig } from '../index';
@@ -149,5 +149,21 @@ describe('the state', () => {
     expect(after.carves.length).toBeGreaterThan(0);
     expect(Object.is(after.carves[0]!.x, 0)).toBe(true);
     expect(hashState(JSON.parse(JSON.stringify(after)) as MatchState)).toBe(hashState(after));
+  });
+});
+
+describe('poor starts', () => {
+  it('get extra money, which everybody can see, always the same start the same', () => {
+    for (const map of GAME_MAPS) for (const seats of [8]) {
+      const at = [1, 2, 3].map((seed) => new Map(createMatch({ map: map.id, seed, seats }).rigs.map((r) => [r.x, r.extra ?? 0])));
+      for (const m of at) expect([...m].sort()).toEqual([...at[0]!].sort());
+      const extra = [...at[0]!.values()];
+      expect(Math.min(...extra)).toBe(0);
+      expect(Math.max(...extra)).toBeGreaterThan(0);
+    }
+    const s = createMatch({ map: 'quarry', seed: 1, seats: 8 });
+    for (const r of s.rigs) expect(r.credits).toBe(START_CREDITS + (r.extra ?? 0));
+    // Whoever sets the money (tests, trials) gets just that.
+    expect(createMatch({ map: 'quarry', seed: 1, seats: 8, startCredits: 700 }).rigs.every((r) => r.credits === 700 && r.extra === undefined)).toBe(true);
   });
 });

@@ -359,3 +359,24 @@ body[data-screen="game"] .toast { bottom: auto; top: calc(58px + env(safe-area-i
   .shots ul { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
   .shots li { font-size: 13px; padding: 3px 7px; gap: 6px; }
 }
+/* --- the warning: what the plan makes of it, and what would help --- */
+.note-line.danger span { display: flex; flex-direction: column; gap: 2px; }
+.game-live .note-line.danger small { color: var(--text); font-size: 13px; line-height: 1.25; }
+.note-line.danger.fine { color: var(--ok); box-shadow: inset 0 0 0 1px var(--ok) !important; }
+.why.fell { margin: 0 0 8px; box-shadow: inset 3px 0 0 var(--bad); }
+.why.fell b { color: var(--bad); }
+@media (max-height: 519px) { .game-live .note-line.danger small { font-size: 12px; } }
+/* --- a large screen with little height: every part and what it does stays in view --- */
+@media (min-height: 520px) {
+  .side-left .tip { position: sticky; bottom: -8px; margin: 5px 0 -8px; padding: 4px 6px 8px; background: var(--panel-solid); }
+  .dense .side-left { width: 266px; }
+  .dense .side .tiles { grid-template-columns: 1fr 1fr 1fr; gap: 2px; }
+  .dense .side .tiles.parts { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--line); }
+  .dense .side .tile { min-height: 41px; padding: 2px 5px 1px; grid-template-rows: 1fr 15px; }
+  .dense .side .tile .nm, .dense .side .tile .pr { font-size: 12px; }
+  .dense .tip { min-height: 40px; }
+}
+/* On a phone a line of news stands beside the open overview, not over it. */
+@media (max-height: 519px) {
+  .planning.mapped .notes, .planning.mapped .say { left: calc(78px + var(--sl)); right: calc(362px + var(--sr)); width: auto; max-width: none; transform: none; }
+}

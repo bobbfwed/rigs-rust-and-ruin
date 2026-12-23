@@ -64,6 +64,8 @@ export interface Rig {
   /** Round in which the rig was knocked out; 0 while it is in play. */
   outRound: number;
   damageDealt: number;
+  /** Money it got on top at the start of the match, because it began in a poor place. */
+  extra?: number;
   /** What came in after the last battle, for the summary. */
   earned?: Earned;
   /**
@@ -89,6 +91,15 @@ export interface Known {
   x: number;
   y: number;
   round: number;
+}
+
+/** A noise from rigs too far away to be seen: from which side, how far (1 near, 2 far, 3 very far). Whose it was nobody can tell. */
+export interface Heard {
+  /** 1: from the right, the east. */
+  dir: -1 | 1;
+  /** 1: from much higher up, -1: from much further down. */
+  up: -1 | 0 | 1;
+  far: 1 | 2 | 3;
 }
 
 /** A crate of salvage on the ground: whoever drives up to it first has the money. */
@@ -145,6 +156,8 @@ export interface MatchState {
   ruin: Ruin;
   /** `known[viewer][seat]`: where that player last saw that rig. See sight.ts; missing: nobody has seen anybody. */
   known?: (Known | null)[][];
+  /** `heard[viewer]`: noises of the last battle whose maker that player did not see. Each only once. */
+  heard?: Heard[][];
   /** What still lies about. */
   crates?: Crate[];
 }

@@ -41,6 +41,9 @@ export class BattleRunner<B = unknown> {
   private timer: unknown = null;
   private lastStep = 0;
   private skipping = false;
+  /** Times the speed of the battle, and the moment (host's clock, ticks run by then) from which that counts. */
+  private pace = 1;
+  private from = { at: 0, ticks: 0 };
   private disposed = false;
   private readonly sched: Scheduler;
   private readonly frameMs: number;
@@ -71,10 +74,20 @@ export class BattleRunner<B = unknown> {
     this.plan(0);
   }
 
+  /** Watching faster than it happens (1: as it happens). It stays so for the battles that follow. */
+  get rate(): number { return this.pace; }
+  setRate(rate: number): void {
+    this.pace = rate;
+    if (this.battle) this.from = { at: this.client.hostNow(), ticks: this.ticks };
+  }
+
+  /** The tick at which the picture should be by now. */
+  private due(): number { return this.from.ticks + ((this.client.hostNow() - this.from.at) * TICK_RATE * this.pace) / 1000; }
+
   /** How many ticks the battle here is behind the host's clock (part of a tick included). */
   get behind(): number {
     const info = this.client.room?.battle;
-    return this.battle && info ? Math.max(0, ((this.client.hostNow() - info.at) * TICK_RATE) / 1000 - this.ticks) : 0;
+    return this.battle && info ? Math.max(0, this.due() - this.ticks) : 0;
   }
 
   /** The picture is about to be drawn: step now, instead of when the timer fires. */
@@ -104,6 +117,7 @@ export class BattleRunner<B = unknown> {
       this.battle = this.rules.startCombat(room.match!, this.plansOf(room, info));
     } catch (e) { this.fail(info.id, e); return; }
     this.ticks = 0;
+    this.from = { at: info.at, ticks: 0 };
     this.lastStep = this.sched.now();
     this.plan(0);
     this.emit();
@@ -132,7 +146,7 @@ export class BattleRunner<B = unknown> {
     const now = this.sched.now();
     const budget = now - this.lastStep > SLOW_GAP_MS ? SLOW_BUDGET_MS : BUDGET_MS;
     this.lastStep = now;
-    const target = this.skipping ? MAX_BATTLE_TICKS : Math.floor(((this.client.hostNow() - info.at) * TICK_RATE) / 1000);
+    const target = this.skipping ? MAX_BATTLE_TICKS : Math.floor(this.due());
     const until = this.work() + budget;
     try {
       while (this.ticks < target && this.ticks < MAX_BATTLE_TICKS && !this.rules.combatDone(battle)) {

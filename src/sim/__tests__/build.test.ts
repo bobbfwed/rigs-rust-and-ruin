@@ -131,9 +131,9 @@ describe('building', () => {
     }
   });
 
-  it('starts everybody with the same rig, worth the same', () => {
+  it('starts everybody with the same rig, worth the same, and the same money but for the extra of a poor start', () => {
     const s = createMatch({ map: 'terraces', seed: 3, seats: 8 });
     expect(new Set(s.rigs.map(rigWorth)).size).toBe(1);
-    for (const r of s.rigs) expect(r).toMatchObject({ alive: true, core: 1, sealed: true, credits: 600 });
+    for (const r of s.rigs) expect(r).toMatchObject({ alive: true, core: 1, sealed: true, credits: 600 + (r.extra ?? 0) });
   });
 });

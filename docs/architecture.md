@@ -40,12 +40,16 @@ middle of a battle gets the state before it and all plans, and steps through qui
 
 ### Sight
 Everybody sees the ground. A rig sees another within `SIGHT` of its Core, further the higher its top stands;
-ground does not block sight. Whoever fires, hops or is hit is seen by all for `GLOW_TICKS`. After a battle
+ground does not block sight. Whoever fires, hops or is hit is seen from `GLOW_SIGHT` times as far for `GLOW_TICKS`.
+From beyond that a player only learns the side and roughly how far: `state.heard[viewer]`, a list without seats, for
+the last battle only (`noise` and `heardAfter` in `sight.ts`). After a battle
 `state.known[viewer][seat]` holds the place and the round of the last sighting, or null. Players who are out
 see everybody, and from round 10 on everybody does. This is for the picture and for fair bots, not a secret:
 every browser holds the whole state. `state.crates` lie on the ground for whoever's Core comes near first
 (`EV.CRATE`). Pictures of a planning phase show only rigs for which `seesNow` holds, and a marker for the rest
-of `whereabouts`.
+of `whereabouts`. In a running battle `combat.heard[viewer][seat]` has the seat too: never show whose noise it was.
+
+Who begins in a poor place gets extra money (`MapDef.extra`, `Rig.extra`); the interface tells everybody.
 
 ### Moving
 - **Jump fuel** is a budget for one battle: a tank of 100 and 50 more per thruster. A hop costs its power (20 at

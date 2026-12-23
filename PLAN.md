@@ -102,18 +102,19 @@ falls. Falling off the bottom, or into deep water, destroys the Core.
 
 Maps are much larger than the screen (about 12000 x 2800 units for 8 players, 5000 wide for 2; a wheeled
 rig drives about 1800 units in one combat). It is dark: everyone sees the ground, but another rig only
-within sight range (about 1500 units) or when it gives itself away by firing, hopping or being hit.
-Otherwise a marker shows where it was last seen. In sudden death everyone sees everyone.
+within sight range (about 1000 units) or, up to two and a half times as far, when it gives itself away by
+firing, hopping or being hit. From farther away one only learns the direction and roughly how far ("shots
+from the east, far away"). A marker shows where a rig was last seen. In sudden death everyone sees everyone.
 
 Each map says how it shrinks:
 
 - **Storm:** a wall of rust closes in from both sides. Beams outside it corrode, then the Core does.
 - **Crumble:** the outer ground breaks off and falls, round after round.
 - **Flood:** the water rises and drives everyone to the upper levels in the middle.
-- **Late storm:** a large open map (Long Gorge) where the storm only starts in round 5.
+- **Slow storm:** a large open map (Long Gorge) where the storm closes slowly, from the ends of the gorge to the open canyon beside the pillar.
 
-The four maps: Terraces (storm), The Shelf (crumble), Drowned Quarry (flood), Long Gorge (late storm).
-Everywhere, rounds 1 and 2 leave the whole map, and the edge never moves faster than a wheeled rig can drive.
+The four maps: Terraces (storm), The Shelf (crumble), Drowned Quarry (flood), Long Gorge (slow storm).
+The edge never moves faster than a wheeled rig can drive.
 
 The next safe area is drawn during planning, so being caught is a mistake and not bad luck. A
 nice side effect: with 8 players the middle gets crossfire from both sides, while the edges get
@@ -186,13 +187,16 @@ Draw at the end: more Core left, then more rig left, then more damage dealt.
 2 and 4 do not depend on each other and run at the same time.
 
 ### Balance as measured on 2026-12-23 (144 matches of Medium bots; `tools/match.mjs`)
-- Knocked out in rounds 1 and 2: 0%. Median length: The Shelf 7, Quarry 8, Terraces 8, Long Gorge 9 rounds.
-- Knocked out by: shots 49%, ruin 33%, falls 18%. The cannon deals 31% of all damage.
-- A Core above 80% that is gone in the same round: 12% of knock-outs (49% before).
-- Hard beats Medium 80 to 40, Medium beats Easy 93 to 27.
-- Beams per rig in rounds 1 to 8: 26, 33, 41, 45, 55, 61, 70, 85.
-- Known weak points: with 8 players the middle starts win most; with 4 or more nearly everybody is seen in round 1,
-  so there is little to explore; some passages in Quarry and Shelf are too low for grown rigs.
+- Knocked out in rounds 1 and 2: in 0.7% of matches. Median length: The Shelf 7, Quarry 7, Terraces 8, Long Gorge 8 rounds
+  (9 on the last two with 8 players).
+- Knocked out by a shot: 59%, the rest by the ruin and falls. The cannon deals 33% of all damage.
+- A Core above 80% that is gone in the same round: 18% of knock-outs (49% at first).
+- Exploring: 2 players see each other first in round 2 or 3 in 87% of matches; with 4 players one knows 1, 2, 2 others
+  after rounds 1, 2, 4; with 8 players 2 after round 1.
+- Wins by start in 160 matches of 8: 19 19 25 16 26 14 26 15. Poorer starts get up to 550 extra money, shown to all.
+- Hard beats Medium 80 to 40, Medium beats Easy 93 to 27 (measured before the exploring).
+- Beams per rig in rounds 1 to 8: 26, 33, 41, 45, 55, 61, 70, 85 (the same).
+- Known weak points: on the Quarry alone three of the eight starts never won; its outer roads are 260 to 280 high.
 
 ## 5. Open questions
 1. **Where does the aiming path start when a rig drives first and fires later?** Recommendation, and

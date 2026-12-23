@@ -30,7 +30,7 @@ export function play(job) {
   let s = createMatch({ map: job.map, seed: job.seed, seats: job.seats });
   const byX = s.rigs.map((r) => r.seat).sort((a, b) => s.rigs[a].x - s.rigs[b].x);
   const levels = s.rigs.map((r) => job.level === 'mix' ? LEVELS[(r.seat + job.seed) % 3] : job.levels ? job.levels[r.seat % job.levels.length] : job.level);
-  const out = { rounds: 0, outs: [], winner: -1, winnerStart: -1, winnerLevel: '', dealt: {}, guns: {}, gunsOf: s.rigs.map(() => ({})), beams: [], worth: [], credits: [], idle: 0, plans: 0, noShot: 0, mute: 0, chances: 0, saw: s.rigs.map(() => 0), income: [], lost: [], characters: s.rigs.map((r) => characterOf(job.seed, r.seat)), botWorst: 0, ticks: 0, botMs: 0, stepMs: 0, met: 0, hurt: 0, crates: 0 };
+  const out = { rounds: 0, outs: [], winner: -1, winnerStart: -1, winnerLevel: '', dealt: {}, guns: {}, gunsOf: s.rigs.map(() => ({})), beams: [], worth: [], credits: [], idle: 0, plans: 0, noShot: 0, mute: 0, chances: 0, saw: s.rigs.map(() => 0), knows: [], income: [], lost: [], characters: s.rigs.map((r) => characterOf(job.seed, r.seat)), botWorst: 0, ticks: 0, botMs: 0, stepMs: 0, met: 0, hurt: 0, crates: 0 };
   while (!s.over) {
     const b0 = performance.now();
     const plans = s.rigs.map((r) => { if (!r.alive) return null; const t = performance.now(); const p = botPlan(s, r.seat, levels[r.seat]); out.botWorst = Math.max(out.botWorst, performance.now() - t); return p; });
@@ -68,6 +68,8 @@ export function play(job) {
     out.income.push({ n: paid.length, base: 0, balance: 0, damage: 0, scrap: 0, crates: 0 });
     for (const e of paid) for (const k of ['base', 'balance', 'damage', 'scrap', 'crates']) out.income.at(-1)[k] += e[k];
     c.known.forEach((row, v) => { if (c.rigs[v] && !out.saw[v] && row.some((k, o) => o !== v && k && k.round === s.round)) out.saw[v] = s.round; });
+    // How many of the others each player knows a place of, and how many there are.
+    out.knows.push(next.rigs.flatMap((r) => (r.alive ? [[next.known[r.seat].filter((k) => k).length, next.rigs.filter((o) => o.alive).length - 1]] : [])));
     // How much of a Core goes in one battle, for those who lose any.
     next.rigs.forEach((r, i) => { const d = s.rigs[i].core - r.core; if (s.rigs[i].alive && d > 0.02) out.lost.push(d); });
     out.rounds++;
@@ -200,6 +202,10 @@ function report(done, wall, cores, failed) {
     const by = (f, k) => pct(l.filter((d) => d.result[f] > 0 && d.result[f] <= k).length, l.length);
     const saw = (k) => pct(l.reduce((a, d) => a + d.result.saw.filter((v) => v > 0 && v <= k).length, 0), l.length * n);
     console.log(`First sight with ${n} players: a player has seen somebody by round 1 ${saw(1)}, 2 ${saw(2)}, 3 ${saw(3)} (by 3 on ${[...new Set(l.map((d) => d.job.map))].sort().map((m) => { const k = l.filter((d) => d.job.map === m); return `${m} ${pct(k.reduce((a, d) => a + d.result.saw.filter((v) => v > 0 && v <= 3).length, 0), k.length * n)}`; }).join(', ')})`);
+    const knows = (r) => l.flatMap((d) => d.result.knows[r - 1] ?? []);
+    const told = [1, 2, 3, 4].map((r) => { const k = knows(r).map((x) => x[0]).sort((a, b) => a - b); return `${r}: ${median(k)} (${k[Math.floor(k.length * 0.1)]} to ${k[Math.floor(k.length * 0.9)]}) of ${mean(knows(r).map((x) => x[1])).toFixed(1)}`; });
+    console.log(`  others known after round ${told.join(', ')}; never saw anybody by round 3: ${pct(l.reduce((a, d) => a + d.result.saw.filter((v, i) => (v === 0 || v > 3) && d.result.stood[i].rounds > 3).length, 0), l.length * n)}`);
+    console.log(`  first saw somebody in round 1 / 2 / 3 / later: ${[...new Set(l.map((d) => d.job.map))].sort().map((m) => { const v = l.filter((d) => d.job.map === m).flatMap((d) => d.result.saw); const at = (f) => pct(v.filter(f).length, v.length); return `${m} ${at((x) => x === 1)} ${at((x) => x === 2)} ${at((x) => x === 3)} ${at((x) => x === 0 || x > 3)}`; }).join(', ')}`);
     console.log(`  first meeting: somebody in sight by round 1 ${by("met", 1)}, 2 ${by("met", 2)}, 3 ${by("met", 3)}; first damage by round 2 ${by("hurt", 2)}, 3 ${by("hurt", 3)}, 4 ${by("hurt", 4)}; crates taken per match ${mean(l.map((d) => d.result.crates)).toFixed(1)}`);
   }
   const levels = [...new Set(done.map((d) => d.result.winnerLevel).filter(Boolean))];

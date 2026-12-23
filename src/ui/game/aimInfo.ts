@@ -1,8 +1,9 @@
 // What helps a player to aim, without aiming for them: how far others are, how far a gun can throw at all,
 // and by how much a path misses. Only from what the player knows; speeds and gravity are those of the rules.
 
-import { GRAVITY, SHELLS, TICK_RATE, partIndex, PARTS, shellIndex } from '../../sim/index';
-import type { PartId, Whereabouts } from '../../sim/index';
+import { DOME_HALF, DOME_R, FLAK_RANGE, GRAVITY, SHELLS, TICK_RATE, partIndex, PARTS, shellIndex, turnBetween } from '../../sim/index';
+import type { PartId, Rig, Whereabouts } from '../../sim/index';
+import { worldX, worldY } from './hit';
 
 export interface Target extends Pick<Whereabouts, 'seat' | 'x' | 'y' | 'now' | 'round'> { name: string }
 
@@ -73,6 +74,85 @@ function wouldPass(path: readonly number[], f: Flight, t: Target, dir: number): 
 /** What to do about it. */
 export const BLOCKED = { hill: 'the ground is in the way, aim higher', roof: 'the rock above is in the way, aim lower' } as const;
 
+/**
+ * What is said of a path that would strike: nobody knows where the other one will be by then. `at`: seconds from
+ * the start of the battle until it comes down; `spread`: how far off it may be because the own rig moves or the
+ * ground is shot away; `guards`: what could stop it on its way.
+ */
+export function aimWords(m: Miss, at: number, spread: number, guards: readonly Guard[] = []): string {
+  const loose = spread >= 40 ? `, give or take ${tens(spread)}` : '';
+  if (!m.hit) return m.text + loose;
+  if (!m.now) return `would hit ${m.text}`;
+  const stop = guardWords(m, guards), soon = at <= 3 && !loose;
+  return `${soon ? `hits ${m.name}` : `would hit where ${m.name} stands now${loose}`}${stop || (soon ? ', if it stays there' : '')}`;
+}
+
+/** The same for the small window, where the name stands above it: "would hit if it stays ±45, flak". */
+export function aimShort(m: Miss, at: number, spread: number, guards: readonly Guard[] = []): string {
+  const loose = spread >= 40 ? ` ±${tens(spread)}` : '';
+  if (!m.hit) return m.text + loose;
+  return `${at <= 3 && !loose ? 'hits' : 'would hit'} ${m.now ? 'if it stays' : 'where it was'}${loose}${[...new Set(guards.map(g => g.kind))].map(k => `, ${k}`).join('')}`;
+}
+
+/** A flak gun or a dome of a rig in sight that covers the way of a shot. */
+export interface Guard { kind: 'flak' | 'dome'; seat: number; name: string }
+
+/**
+ * What could stop a shell before it is at (`x`, `y`): flak it comes near to, and domes turned toward it. Whether
+ * they will be switched on then nobody knows. What passes them by is as in the rules.
+ */
+export function guardsOn(path: readonly number[], x: number, y: number, gun: PartId, foes: readonly { seat: number; name: string; rig: Rig }[]): Guard[] {
+  const s = SHELLS[shellIndex(PARTS[partIndex(gun)]!.shell ?? '')]!, out: Guard[] = [];
+  let end = 2, d = Infinity;
+  for (let i = 0; i < path.length; i += 2) { const q = Math.hypot(path[i]! - x, path[i + 1]! - y); if (q < d) { d = q; end = i; } }
+  for (const f of foes) for (const p of f.rig.parts) {
+    if (p.kind !== 'flak' && p.kind !== 'dome') continue;
+    if (p.kind === 'flak' ? s.id === 'rail' : s.emp) continue;
+    if (out.some(g => g.seat === f.seat && g.kind === p.kind)) continue;
+    const gx = worldX(f.rig, p.at), gy = worldY(f.rig, p.at), r = p.kind === 'flak' ? FLAK_RANGE : DOME_R;
+    for (let i = 2; i <= end; i += 2) {
+      const a = Math.hypot(path[i - 2]! - gx, path[i - 1]! - gy), b = Math.hypot(path[i]! - gx, path[i + 1]! - gy);
+      if (b >= a || b > r) continue;
+      if (p.kind === 'dome' && (a <= r || Math.abs(turnBetween(p.facing, (Math.atan2(gy - path[i + 1]!, path[i]! - gx) * 180) / Math.PI)) > DOME_HALF)) continue;
+      out.push({ kind: p.kind, seat: f.seat, name: f.name });
+      break;
+    }
+  }
+  return out;
+}
+
+/** ", if its flak misses it", ", unless Dent's dome is on" */
+function guardWords(m: Miss, guards: readonly Guard[]): string {
+  // (Of several the target's own come first: more than two would only be noise.)
+  const list = [...guards].sort((a, b) => Number(b.seat === m.seat) - Number(a.seat === m.seat)).slice(0, 2);
+  if (!list.length) return '';
+  const whose = (g: Guard): string => (g.seat === m.seat ? 'its' : `${g.name}'s`);
+  if (list.length === 1) return list[0]!.kind === 'flak' ? `, if ${whose(list[0]!)} flak misses it` : `, unless ${whose(list[0]!)} dome is on`;
+  return `, unless ${list.map(g => `${whose(g)} ${g.kind}`).join(' or ')} stops it`;
+}
+
+/**
+ * The power with which another gun brings its shell to the same spot, by a few tries: the player's own aim, for
+ * another place on the rig. `end`: x where a shot of this power comes down.
+ */
+export function sameSpot(end: (power: number) => number | null, power: number, x: number, gunX: number): number {
+  let best = power, d = Infinity, p = power, last: { p: number; off: number } | null = null;
+  for (let i = 0; i < 6; i++) {
+    const e = end(p);
+    if (e === null) break;
+    const off = e - x;
+    if (Math.abs(off) < d) { d = Math.abs(off); best = p; }
+    if (d < 6) break;
+    // The first step from the law of a throw (its distance goes with the square of the speed), then by what was seen.
+    const slope: number = last && last.p !== p && Math.abs(off - last.off) > 1 ? (off - last.off) / (p - last.p) : (2 * (e - gunX)) / Math.max(1, p);
+    last = { p, off };
+    const next = Math.max(1, Math.min(100, Math.round(p - off / (Math.abs(slope) < 0.5 ? 0.5 * Math.sign(slope || 1) : slope))));
+    if (next === p) break;
+    p = next;
+  }
+  return best;
+}
+
 export interface Throw { v: number; ax: number; ay: number; life: number }
 /** What a weapon does at full power, or null for parts that do not shoot. */
 export function throwOf(kind: PartId, wind: number): Throw | null {
@@ -90,6 +170,11 @@ export function inReach(t: Throw, dx: number, dy: number): boolean {
     if (s > 14) break;
   }
   return false;
+}
+
+/** Why a point cannot be reached: 'high' if it could be, were it no higher than the gun. Null: it can. */
+export function outOfReach(t: Throw, dx: number, dy: number): 'far' | 'high' | null {
+  return inReach(t, dx, dy) ? null : dy < 0 && inReach(t, dx, 0) ? 'high' : 'far';
 }
 
 /** The edge of everything a weapon can reach at full power, around the gun: x, y, x, y ... from left to right. */
@@ -122,8 +207,8 @@ export const distanceText = (d: number): string => String(tens(d));
 /** "Dent, 840 away, seen now" and whether this gun can throw that far. */
 export function targetText(t: Target, from: { x: number; y: number }, reach: Throw | null): string {
   const seen = t.now ? 'seen now' : `last seen, round ${t.round}`;
-  const far = reach && !inReach(reach, t.x - from.x, t.y - from.y);
-  return `${t.name}, ${distanceText(Math.hypot(t.x - from.x, t.y - from.y))} away, ${far ? 'too far: drive closer' : seen}`;
+  const why = reach && outOfReach(reach, t.x - from.x, t.y - from.y);
+  return `${t.name}, ${distanceText(Math.hypot(t.x - from.x, t.y - from.y))} away, ${why === 'far' ? 'too far: drive closer' : why ? 'too high up from here: climb first' : seen}`;
 }
 
 /** The ruin reaches the place of a rig in the coming battle: what to do, or null. */

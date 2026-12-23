@@ -146,11 +146,11 @@ export class ShotLog {
       if (a !== me && by === me) { const s = this.nearest(x, y); if (s) harm(s, a).beams++; }
       if (a === me) add(this.beams, cause === 4 ? 'ruin' : cause === 0 ? 'load' : cause === 3 ? 'crash' : by >= 0 && by !== me ? `s${w.rigSeat[by]!}` : by === me ? 'own' : 'shot', 1);
     } else if (kind === EV.PART_LOST && a !== me && doer() === me) { const s = this.nearest(x, y); if (s) harm(s, a).parts++; }
-    else if (kind === EV.SHIELD) { const s = this.nearest(x, y); if (s && s.harm.size === 0) s.stopped = w.dRig[a] === me ? 'stopped by your own dome' : 'stopped by a dome'; }
+    else if (kind === EV.SHIELD) { const s = this.nearest(x, y); if (s && s.harm.size === 0) s.stopped = w.dRig[a] === me ? 'stopped by your own dome' : `stopped by ${this.name(w.rigSeat[w.dRig[a]!]!)}'s dome`; }
     else if (kind === EV.EMP && b === me) {
       const s = this.nearest(x, y);
       for (let r = 0; s && r < w.nr; r++) if (r !== me && w.rigAlive[r] !== 0 && x > w.rigX0[r]! - a && x < w.rigX1[r]! + a && y > w.rigY0[r]! - a && y < w.rigY1[r]! + a) { s.stopped = `switched off ${this.name(w.rigSeat[r]!)}`; s.pulse = true; }
-    } else if (kind === EV.FLAK) { const s = this.nearest(x, y); if (s && a !== me) s.stopped = 'shot down in flight'; }
+    } else if (kind === EV.FLAK) { const s = this.nearest(x, y); if (s && a !== me) s.stopped = `shot down by ${this.name(w.rigSeat[a]!)}'s flak`; }
   }
 
   private causeOfCore(attacker: number, x: number, y: number): number | string {
@@ -199,6 +199,12 @@ export class ShotLog {
       text ||= `landed ${Math.round(Math.abs((s.path[n - 2] ?? 0) - x0) / 10) * 10} away, nobody in sight`;
     }
     s.report = { ...s.report, path: s.path, text, hit };
+  }
+
+  /** Where the shell of an order flew, once it has come down; null: not yet, or it was several at once. */
+  flown(part: JointKey, at: number): readonly number[] | null {
+    const s = this.shots.find(q => q.part === part && q.at === at);
+    return s && s.state === 'done' && s.path.length > 3 && (s.shells.length === 1 || SHELLS[s.kind]?.split) ? s.path : null;
   }
 
   /** One line for each own shot, by time. Shots still in the air at the end are ended where they are. */

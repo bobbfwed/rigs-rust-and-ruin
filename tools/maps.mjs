@@ -3,7 +3,8 @@
 //   --all      the test maps too
 //   --routes   also finds, with a real starter rig that drives and hops in the real physics, the way from
 //              every start to the middle, and lists places it can get into but not out of again;
-//              --routes=60 does it on ground with 60 random holes
+//              --routes=60 does it on ground with 60 random holes. A second check asks whether a grown rig,
+//              200 wide and 220 high, gets to the middle too, and how high a rig may be at most from each start
 // For each map, in explore/maps/:
 //   <id>.png          the ground as built: starts with a settled starter rig and the room of 300 x 300 it
 //                     may grow into, which starts 2, 4 and 8 players use, the safe area of every round
@@ -29,7 +30,9 @@ import { makeRng, rngFloat, rngRange } from './src/sim/fixed';
 import { GAME_MAPS, MAPS, mapById, startsFor } from './src/sim/maps';
 import { findPlace, shapeOf } from './src/sim/place';
 import { addRig, createWorld, hop, setControls, step } from './src/sim/physics';
-import { starterRig } from './src/sim/presets';
+import { RigDraft, starterRig } from './src/sim/presets';
+import { RUN_UP, hopTo } from './src/bots/pilot';
+import { PUSH, reachFrom } from './src/bots/ways';
 import { buildTerrain, rayGround, solidAt, surfaceBelow } from './src/sim/terrain';
 
 export const ids = (all) => (all ? MAPS : GAME_MAPS).map((m) => ({ id: m.id, w: m.w, h: m.h }));
@@ -67,14 +70,53 @@ export function middle(map) {
   return { x0: last.left, x1: last.right, floor: last.floor };
 }
 
+// A rig as they are from round 4 on: 200 wide, 220 high, on four wheels.
+export function grownRig(x, y) {
+  const d = new RigDraft(0, x, y);
+  for (const s of [1, -1]) {
+    for (const [ax, ay, bx, by] of [[2, 2, 5, 3], [2, 0, 5, 3], [2, 0, 5, -1], [2, -2, 5, -1], [5, -1, 5, 3], [5, 3, 9, 3], [5, -1, 9, 3], [5, -1, 6, -7], [2, -2, 6, -7], [2, -2, 2, -7], [2, -7, 6, -7], [6, -7, 6, -13], [2, -7, 6, -13], [2, -7, 2, -13], [2, -13, 6, -13], [2, -13, 3, -17], [6, -13, 3, -17]]) d.beam(ax * s, ay, bx * s, by, 'timber');
+    d.part(5 * s, 3, 'wheel');
+    d.part(9 * s, 3, 'wheel');
+  }
+  d.beam(-2, -7, 2, -7, 'timber');
+  d.beam(-2, -13, 2, -13, 'timber');
+  d.beam(-3, -17, 3, -17, 'timber');
+  return d.rig;
+}
+
+// The highest rig that gets from each start to the middle without help from the winch, by the bots' way-finding.
+export function headroom(id, seed) {
+  const map = mapById(id);
+  const t = buildTerrain(map, seed, []);
+  const goal = middle(map);
+  const out = [];
+  for (let i = 0; i < map.starts.length; i += 2) {
+    const y = surfaceBelow(t, map.starts[i], map.starts[i + 1]) - 20;
+    let best = 0;
+    for (let high = 100; high <= 400; high += 20) {
+      // (The way-finding adds a tenth for slopes; here the free height itself is asked for.)
+      const r = reachFrom(t, map.starts[i], y, { tall: high / 1.1, half: 100, drop: 260, hop: (dx, up) => hopTo(dx, -(Math.floor(up / 8) + 1) * 8, 1, RUN_UP, { mass: 600, facing: [] }, 100) !== null });
+      const f = r.floors;
+      let at = -1;
+      for (let n = 0; n < f.x.length; n++) if (f.x[n] > goal.x0 && f.x[n] < goal.x1 && f.y[n] < goal.floor && r.cost[n] < Infinity && (at < 0 || r.cost[n] < r.cost[at])) at = n;
+      for (let n = at; n >= 0; n = r.prev[n]) if (r.how[n] === PUSH) at = -1;
+      if (at < 0) break;
+      best = high;
+    }
+    out.push(best);
+  }
+  return out;
+}
+
 // Every place a starter rig can get to from the starts, by trying out moves from each place it reached:
 // a short drive to both sides and, where the way is blocked or broken off, hops with a run-up. After each
 // move it is stood upright, as after a round. Times are in ticks, 1200 to a round.
-export function routes(id, seed, holeCount) {
+export function routes(id, seed, holeCount, grown) {
+  const make = grown ? (seat, x, y) => grownRig(x, y) : starterRig;
   const map = mapById(id);
   const t = buildTerrain(map, seed, holeCount ? holes(map, seed, holeCount) : []);
   const goal = middle(map);
-  const size = shapeOf(starterRig(0, 0, 0));
+  const size = shapeOf(make(0, 0, 0));
   const place = (x, y) => findPlace(t, size, x, y, []);
   const nodes = new Map();
   const list = [];
@@ -99,7 +141,7 @@ export function routes(id, seed, holeCount) {
   };
   const move = (from, dir, run, angle, power) => {
     const w = createWorld({ terrain: t });
-    const r = addRig(w, starterRig(0, from.x, from.y));
+    const r = addRig(w, make(0, from.x, from.y));
     const c = w.rigCore[r];
     let ticks = 0;
     let since = 0;
@@ -289,7 +331,7 @@ try {
   await build({ stdin, bundle: true, format: 'esm', platform: 'node', outfile: join(dir, 'node.mjs'), logLevel: 'warning' });
   await build({ stdin, bundle: true, format: 'iife', globalName: 'rrrMaps', platform: 'browser', outfile: join(dir, 'page.js'), logLevel: 'warning' });
   const { ids, timings } = await import(pathToFileURL(join(dir, 'node.mjs')).href);
-  writeFileSync(join(dir, 'routes.mjs'), `import { routes } from './node.mjs';\nconst [id, seed, holes] = process.argv.slice(2);\nconsole.log(JSON.stringify(routes(id, Number(seed), Number(holes))));\n`);
+  writeFileSync(join(dir, 'routes.mjs'), `import { headroom, routes } from './node.mjs';\nconst [id, seed, holes, grown] = process.argv.slice(2);\nconsole.log(JSON.stringify({ ...routes(id, Number(seed), Number(holes), grown === '1'), high: grown === '1' ? headroom(id, Number(seed)) : [] }));\n`);
   const maps = ids(args.includes('--all') || wanted.length > 0).filter((m) => wanted.length === 0 || wanted.includes(m.id));
 
   console.log('Building the ground (limit 300 ms), and again with 200 holes (limit 500 ms). The limits count for the maps of the game.');
@@ -311,6 +353,19 @@ try {
       const v = JSON.parse(r.text);
       if (v.rounds.includes('Infinity')) failed = true;
       console.log(`  ${m.id.padEnd(10)} ${v.rounds.join('  ')}   (${v.places} places)\n    levels reached per 500 units: ${v.levels}\n    no way on from: ${v.traps.join('  ') || 'nowhere'}\n    starts in sight of each other: ${v.seen.join(', ') || 'none'}`);
+    }));
+  }
+
+  if (routeArg) {
+    console.log('A grown rig, 200 wide and 220 high: its ways in rounds, and the free height from each start to the middle (260 wanted, 320 from one of them):');
+    await Promise.all(maps.filter((m) => game.includes(m.id)).map(async (m) => {
+      const r = await run(join(dir, 'routes.mjs'), [m.id, String(seed), '0', '1']);
+      if (!r.ok) { failed = true; console.log(`  ${m.id} FAILED ${r.text}`); return; }
+      const v = JSON.parse(r.text);
+      // Quarry's fourth start is in its hall, a side passage: from there a grown rig has to shoot its way or wait for the winch.
+      const road = v.high.filter((_, i) => !(m.id === 'quarry' && i === 3));
+      if (v.rounds.includes('Infinity') || Math.min(...road) < 260 || Math.max(...v.high) < 320) failed = true;
+      console.log(`  ${m.id.padEnd(10)} ${v.rounds.map((x) => (x === 'Infinity' ? 'none' : x)).join('  ')}   (${v.places} places)\n    free height: ${v.high.join('  ')}`);
     }));
   }
 

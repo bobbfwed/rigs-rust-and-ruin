@@ -10,13 +10,13 @@ import {
 import { hash3, hashArray, hashHex, hashInt, makeHasher, makeRng, rngRange } from './fixed';
 import type { Hasher } from './fixed';
 import { groundOf, keepGround } from './ground';
-import { mapById, startsFor } from './maps';
+import { extraFor, mapById, startsFor } from './maps';
 import { LOST, rigOutcome } from './physics';
 import type { RigOutcome } from './physics';
 import { findPlace, shapeOf } from './place';
 import type { Placed, Shape } from './place';
 import { inside, ruinFor } from './ruin';
-import { knownAfter } from './sight';
+import { heardAfter, knownAfter } from './sight';
 import { solidAt, surfaceBelow } from './terrain';
 import type { Terrain } from './terrain';
 import { GRID, MAX_SEATS, jointX, jointY } from './types';
@@ -40,6 +40,7 @@ export function createMatch(setup: MatchSetup): MatchState {
     v: 1, map: map.id, seed, round: 1, over: false, winner: -1, wind: windFor(seed, 1), rigs: [], carves: [], ruin: ruinFor(map, 1),
   };
   const starts = startsFor(map, seats);
+  const extra = extraFor(map, seats);
   // Who starts where is drawn from the seed.
   const order = Array.from({ length: seats }, (_, i) => i);
   const rng = makeRng(hash3(seed, 3, 9));
@@ -54,7 +55,8 @@ export function createMatch(setup: MatchSetup): MatchState {
     const sy = starts[order[seat]! * 2 + 1]!;
     // The first gun looks up and toward the middle, from where it can turn to the level and to straight up.
     const rig = startingRig(seat, sx < map.w / 2 ? 40 : 140);
-    rig.credits = setup.startCredits === undefined ? START_CREDITS : Math.max(0, Math.round(setup.startCredits));
+    rig.credits = setup.startCredits === undefined ? START_CREDITS + extra[order[seat]!]! : Math.max(0, Math.round(setup.startCredits));
+    if (setup.startCredits === undefined && extra[order[seat]!]! > 0) rig.extra = extra[order[seat]!]!;
     const shape = shapeOf(rig);
     const floor = surfaceBelow(ground, sx, sy);
     const at = findPlace(ground, shape, sx, (floor < 0 ? sy : floor) - shape.bottom, placed);
@@ -217,6 +219,7 @@ export function finishCombat(c: Combat): MatchState {
   });
   next.crates = settleCrates(next, c.crates);
   next.known = knownAfter(next, c.known);
+  next.heard = heardAfter(next, c);
   decide(next, c);
   return next;
 }
@@ -344,7 +347,7 @@ export function hashState(s: MatchState): string {
   for (const x of [s.ruin.left, s.ruin.right, s.ruin.floor, s.ruin.next.left, s.ruin.next.right, s.ruin.next.floor]) num(h, x);
   num(h, s.rigs.length);
   for (const r of s.rigs) {
-    for (const x of [r.seat, r.alive ? 1 : 0, r.x, r.y, r.core, r.sealed ? 1 : 0, r.credits, r.outRound, r.damageDealt, r.winched ? 1 : 0, r.out ? r.out.by : -2]) num(h, x);
+    for (const x of [r.seat, r.alive ? 1 : 0, r.x, r.y, r.core, r.sealed ? 1 : 0, r.credits, r.outRound, r.damageDealt, r.winched ? 1 : 0, r.out ? r.out.by : -2, r.extra ?? 0]) num(h, x);
     if (r.out) text(h, r.out.how);
     for (const x of r.earned ? [r.earned.base, r.earned.balance, r.earned.damage, r.earned.scrap, r.earned.crates] : [-1]) num(h, x);
     num(h, r.beams.length);
@@ -353,6 +356,7 @@ export function hashState(s: MatchState): string {
     for (const p of r.parts) { num(h, p.at); text(h, p.kind); num(h, p.facing); num(h, p.wear); }
   }
   for (const row of s.known ?? []) for (const k of row) for (const x of k ? [k.x, k.y, k.round] : [-1]) num(h, x);
+  for (const row of s.heard ?? []) { num(h, row.length); for (const k of row) { num(h, k.dir); num(h, k.up); num(h, k.far); } }
   num(h, s.crates?.length ?? -1);
   for (const k of s.crates ?? []) { num(h, k.x); num(h, k.y); num(h, k.worth); }
   num(h, s.carves.length);

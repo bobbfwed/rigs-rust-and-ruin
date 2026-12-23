@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { AIR, ANCHOR, DIRT, GIRDER, ROCK, SHELLS } from '../constants';
+import { AIR, ANCHOR, DIRT, GIRDER, GLOW_SIGHT, ROCK, SHELLS, SIGHT } from '../constants';
 import { makeRng, rngFloat, rngRange } from '../fixed';
 import { GAME_MAPS, MAPS, mapById, startsFor } from '../maps';
 import { addRig, createWorld, hop, setControls, step } from '../physics';
+import { near } from '../sight';
 import { starterRig } from '../presets';
 import { buildTerrain, rayGround, solidAt, surfaceBelow } from '../terrain';
 import type { MapDef, MapPiece, Terrain } from '../terrain';
@@ -145,13 +146,15 @@ describe('the starts', () => {
     }
   });
 
-  it('are out of sight of each other', () => {
+  it('are hidden from each other by the ground wherever a shot could be seen', () => {
     for (const map of GAME_MAPS) {
       const t = ground(map, 7);
       for (const n of COUNTS) {
         const s = startsFor(map, n);
         const eye = (i: number): number => surfaceBelow(t, s[i * 2]!, s[i * 2 + 1]!) - 60;
-        for (let i = 0; i < n; i++) for (let j = 0; j < i; j++) expect(rayGround(t, s[i * 2]!, eye(i), s[j * 2]!, eye(j)), `${map.id} for ${n}: ${i} and ${j}`).toBeGreaterThan(0);
+        // (Farther apart than a flash is seen, open air between them gives nobody away.)
+        const far = (i: number, j: number): boolean => !near(s[i * 2]!, eye(i), s[j * 2]!, eye(j), SIGHT * GLOW_SIGHT);
+        for (let i = 0; i < n; i++) for (let j = 0; j < i; j++) if (!far(i, j)) expect(rayGround(t, s[i * 2]!, eye(i), s[j * 2]!, eye(j)), `${map.id} for ${n}: ${i} and ${j}`).toBeGreaterThan(0);
       }
     }
   });
@@ -235,11 +238,11 @@ describe('the safe areas', () => {
       expect(plan[1]).toEqual(plan[0]);
       const last = plan[plan.length - 1]!;
       if (map.ruin === 'storm' || map.ruin === 'crumble') {
-        // (Long Gorge stays open into round 5 and closes later.)
-        const half = map.id === 'longgorge' ? 6 : 4;
+        const half = 4;
         expect((plan[half]!.right - plan[half]!.left) / map.w).toBeGreaterThan(0.45);
         expect((plan[half]!.right - plan[half]!.left) / map.w).toBeLessThan(0.6);
-        expect(last.right - last.left).toBeGreaterThanOrEqual(900);
+        // (Long Gorge ends in a canyon that is no wider.)
+        expect(last.right - last.left).toBeGreaterThanOrEqual(map.id === 'longgorge' ? 600 : 900);
         expect(last.right - last.left).toBeLessThanOrEqual(1200);
       }
       if (map.ruin === 'flood') {

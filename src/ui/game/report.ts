@@ -1,7 +1,7 @@
 // What a battle did to each rig, for the summary after it: the state before and after, and the rigs as
 // they went in. Who knocked whom out is written down by the rules.
 
-import type { Earned, MatchState, Rig } from '../../sim/index';
+import type { Earned, Heard, MatchState, Rig } from '../../sim/index';
 
 export interface SeatReport {
   seat: number;
@@ -68,4 +68,15 @@ export function incomeText(e: Earned): string {
   const sign = (n: number): string => (n < 0 ? `−${-n}` : `+${n}`);
   const parts: [number, string][] = [[e.base, 'for the round'], [e.damage, 'for damage done'], [e.scrap, 'for scrap'], [e.crates, 'from crates'], [e.balance, e.balance < 0 ? 'upkeep for a heavy rig' : 'because your rig is small']];
   return `${parts.filter(([n]) => n !== 0).map(([n, why]) => `${sign(n)} ${why}`).join(', ')}.`;
+}
+
+/** What was heard of rigs nobody could see from here: "You heard shots from the west, far away; from the east, not far off and very far away." */
+export function heardText(list: readonly Heard[]): string {
+  const far = ['', 'not far off', 'far away', 'very far away'];
+  const sides = new Map<string, string[]>();
+  for (const k of list) {
+    const side = `from the ${k.dir > 0 ? 'east' : 'west'}${k.up > 0 ? ' and high up' : k.up < 0 ? ' and deep down' : ''}`;
+    sides.set(side, [...sides.get(side) ?? [], far[k.far]!]);
+  }
+  return sides.size === 0 ? '' : `You heard shots ${[...sides].map(([side, l]) => `${side}, ${listOf(l)}`).join('; ')}.`;
 }

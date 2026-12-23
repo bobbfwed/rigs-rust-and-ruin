@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { combatDone, finishCombat, startCombat, stepCombat } from '../../../sim/index';
-import { incomeText, listOf, outText, summarize } from '../report';
+import { heardText, incomeText, listOf, outText, summarize } from '../report';
 import { testMatch } from './helpers';
 
 describe('the summary of a battle', () => {
@@ -17,6 +17,12 @@ describe('the summary of a battle', () => {
     expect(outText(out, s => ['Ann', 'Bea', 'Cy'][s]!)).toBe('Knocked out by Ann');
     expect(outText({ how: 'fall', by: -1 }, () => '')).toBe('Fell off the map');
   });
+  it('says from where shots were heard', () => {
+    expect(heardText([])).toBe('');
+    expect(heardText([{ dir: 1, up: 0, far: 2 }])).toBe('You heard shots from the east, far away.');
+    expect(heardText([{ dir: 1, up: 0, far: 1 }, { dir: 1, up: 0, far: 3 }])).toBe('You heard shots from the east, not far off and very far away.');
+    expect(heardText([{ dir: -1, up: 1, far: 1 }, { dir: 1, up: 0, far: 3 }])).toBe('You heard shots from the west and high up, not far off; from the east, very far away.');
+  });
   it('lists names in a few words', () => {
     expect([['A'], ['A', 'B'], ['A', 'B', 'C'], ['A', 'B', 'C', 'D', 'E']].map(listOf)).toEqual(['A', 'A and B', 'A, B and C', 'A, B and 3 more']);
   });
@@ -31,6 +37,8 @@ describe('the summary of a battle', () => {
   });
   it('works on a real battle: money that came in is what the rules gave', () => {
     const before = testMatch(2);
+    // (What is above the savings limit is gone after the round.)
+    for (const r of before.rigs) r.credits = 100;
     const c = startCombat(before, [null, null]);
     while (!combatDone(c)) stepCombat(c);
     const after = finishCombat(c);

@@ -40,7 +40,7 @@ export function playerRow(ctrl: AppController, room: Room, s: Seat): HTMLElement
   if (canRemovePlayer(room, ctrl.mySeat, s.index)) tools.push(removePlayerButton(ctrl, s.index, 'btn btn-quiet'));
   return h('div', { class: `seatcard${rig?.alive ? '' : ' out'}${s.index === ctrl.mySeat ? ' mine' : ''}`, style: line(s), attrs: { 'data-seat': String(s.index) } },
     emblem(s.color),
-    h('div', { class: 'who' }, h('b', { class: 'nm', text: s.name }), h('span', { class: 'meta', text: seatLine(room, s, ctrl.mySeat) })),
+    h('div', { class: 'who' }, h('b', { class: 'nm', text: s.name }), h('span', { class: 'meta', text: `${seatLine(room, s, ctrl.mySeat)}${rig?.extra ? ` · ${rig.extra} extra for a poor start` : ''}` })),
     rig ? h('span', { class: 'core' }, h('b', { text: `${Math.round(rig.core * 100)}%` }), h('small', { text: 'Core' })) : null,
     tools.length ? h('div', { class: 'seat-controls' }, tools) : null);
 }

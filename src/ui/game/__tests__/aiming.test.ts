@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SHELLS, combatDone, jointKey, shellIndex, shellPath, groundOf, startCombat, stepCombat } from '../../../sim/index';
 import type { MatchState, Order } from '../../../sim/index';
-import { inReach, missOf, reachLine, targetText, threatOf, throwOf } from '../aimInfo';
+import { inReach, missOf, outOfReach, reachLine, targetText, threatOf, throwOf } from '../aimInfo';
 import type { Target } from '../aimInfo';
 import { placeLabel } from '../labels';
 import type { Box } from '../labels';
@@ -60,6 +60,9 @@ describe('how a shot misses', () => {
     expect(targetText({ ...dent, x: 100, y: 0 }, { x: 0, y: 0 }, t)).toBe('Dent, 100 away, seen now');
     expect(targetText({ ...dent, now: false, x: 100, y: 0 }, { x: 0, y: 0 }, t)).toBe('Dent, 100 away, last seen, round 2');
     expect(targetText({ ...dent, x: 9000, y: 0 }, { x: 0, y: 0 }, t)).toBe('Dent, 9000 away, too far: drive closer');
+    // Near by, but far above: driving closer would not help.
+    expect(outOfReach(t, 300, -5000)).toBe('high');
+    expect(targetText({ ...dent, x: 0, y: -5000 }, { x: 0, y: 0 }, t)).toBe('Dent, 5000 away, too high up from here: climb first');
   });
 
   it('warns of the ruin before it comes, and says which way', () => {

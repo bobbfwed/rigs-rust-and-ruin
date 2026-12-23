@@ -61,7 +61,7 @@ describe('a bot at work', () => {
     let near = 0;
     let shots = 0;
     for (const [map, seed] of [['terraces', 4]] as const) {
-      let s = createMatch({ map, seed, seats: 4 });
+      let s = createMatch({ map, seed, seats: 8 });
       const first = s.rigs[0]!.beams.length;
       for (let r = 1; r <= 4 && !s.over; r++) {
         for (const rig of s.rigs) {

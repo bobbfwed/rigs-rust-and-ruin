@@ -20,11 +20,12 @@ try {
   await startSolo(t, { planMs: 0, playerCount: Number(opt('seats', '4')), ...(opt('map', '') ? { map: opt('map', '') } : {}) });
   // Every task longer than 50 ms, with the round and phase it ended in.
   await t.ev(`window.__long=[];new PerformanceObserver(l=>{for(const e of l.getEntries())window.__long.push([Math.round(e.duration),__app.room?.match?.round??0,__app.room?.phase??''])}).observe({type:'longtask'})`);
-  let rounds = 0, bets = 0;
+  let rounds = 0, bets = 0, watched = 0, lastSeated = false;
   while (rounds < 30) {
     if (await t.ev('__app.room.phase') === 'finished') break;
     rounds++;
     const seated = await t.ev('!!__game.ed');
+    lastSeated = seated;
     if (seated) {
       if (await t.at('[data-do="copy"]')) await t.press('[data-do="copy"]');
       if (await t.at('[data-do="mend-all"]')) await t.press('[data-do="mend-all"]');
@@ -51,6 +52,9 @@ try {
     if (!seated) {
       // Out: watching, one battle after the other.
       const r = await t.ev('__app.room.match.round');
+      watched++;
+      if (watched === 1 && await t.at('[data-do="double"]')) { await t.press('[data-do="double"]'); if (await t.ev('__app.state.online.runner.rate') !== 2) throw new Error('watching twice as fast does not work'); }
+      if (watched === 3 && await t.at('[data-do="rush"]')) { await t.press('[data-do="rush"]'); if (!await t.until('__app.room.phase==="finished"', 120000)) throw new Error('running to the end did not reach it'); console.log('ran to the end'); break; }
       if (await t.at('[data-do="skip"]')) await t.press('[data-do="skip"]');
       if (!await t.until(`__app.room.phase==="finished" || __app.room.match.round>${r} || !!__game?.summary`, 60000)) throw new Error('the battle did not end for somebody watching');
       if (await t.at('[data-do="close-summary"]')) await t.press('[data-do="close-summary"]');
@@ -66,6 +70,9 @@ try {
     await t.press('[data-do="close-summary"]');
     await sleep(700);
   }
+  // The last battle is summed up like any other, then come the standings.
+  if (await t.until('!!document.querySelector("[data-do=close-summary]")', 3000)) { lastSeated = false; console.log(`last round: ${await t.ev('document.querySelector("[data-fell]")?.textContent ?? document.querySelector(".summary .words").textContent')}`); if (opt('picture', '')) await t.picture(opt('picture', '').replace(/\.png$/, '-last.png')); await t.press('[data-do="close-summary"]'); }
+  if (lastSeated) throw new Error('the last round had no summary');
   if (!await t.until('__app.room.phase==="finished" && !!document.querySelector(".over-title")', 10000)) throw new Error('the match did not end');
   console.log(`end: ${await t.ev('document.querySelector(".over-title").textContent')}`);
   console.log(`bets placed: ${bets}; ${await t.ev('document.querySelector(".bets")?.textContent ?? "no bets shown"')}`);

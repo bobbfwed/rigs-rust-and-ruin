@@ -3,7 +3,7 @@
 
 import type { Camera } from '../../render/index';
 import { drawEmblem } from '../../render/index';
-import type { Crate, Ruin } from '../../sim/index';
+import type { Crate, Heard, Ruin } from '../../sim/index';
 import { CELL } from '../../sim/index';
 import type { World } from '../../sim/physics';
 import { solidAt } from '../../sim/terrain';
@@ -11,7 +11,7 @@ import { h } from '../dom';
 import type { Pointers } from './pointer';
 
 export interface Spot { x: number; y: number; color: number; me: boolean; /** False: only a last known place. */ now: boolean }
-export interface MiniView { world: World; cam: Camera; ruin: Ruin; spots: readonly Spot[]; crates: readonly Crate[]; /** Nobody is known: the middle is marked as the way to go. */ middle?: boolean; pad: { l: number; t: number; r: number; b: number } }
+export interface MiniView { world: World; cam: Camera; ruin: Ruin; spots: readonly Spot[]; crates: readonly Crate[]; /** Nobody is known: the middle is marked as the way to go. */ middle?: boolean; /** Noises from beyond sight, for marks at the sides. */ heard?: readonly Heard[]; pad: { l: number; t: number; r: number; b: number } }
 
 /** Point of the map under a point of the strip, clamped to the map. */
 export function toMap(px: number, py: number, w: number, hh: number, W: number, H: number): { x: number; y: number } {
@@ -65,7 +65,7 @@ export class MiniMap {
     // The ground changes as holes are made: read it again twice a second at most.
     if (this.world !== v.world || this.groundAt < 0 || tick - this.groundAt >= 30) { this.world = v.world; this.groundAt = tick; this.readGround(v.world); this.drawn = ''; }
     const c = v.cam;
-    const key = `${Math.round(c.x)},${Math.round(c.y)},${c.k.toFixed(3)},${Math.round(v.ruin.left)},${Math.round(v.ruin.floor)},${v.crates.length},${v.middle ? 'm' : ''},${v.spots.map(s => `${Math.round(s.x / 20)}:${Math.round(s.y / 20)}:${s.now ? 1 : 0}`).join()}`;
+    const key = `${Math.round(c.x)},${Math.round(c.y)},${c.k.toFixed(3)},${Math.round(v.ruin.left)},${Math.round(v.ruin.floor)},${v.crates.length},${v.middle ? 'm' : ''},${(v.heard ?? []).map(k => `${k.dir}${k.up}${k.far}`).join('')},${v.spots.map(s => `${Math.round(s.x / 20)}:${Math.round(s.y / 20)}:${s.now ? 1 : 0}`).join()}`;
     if (key === this.drawn) return;
     this.drawn = key;
     const g = this.canvas.getContext('2d')!;
@@ -102,6 +102,28 @@ export class MiniMap {
       g.font = '600 12px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'top';
       g.fillText('middle', x, 2);
     }
+    // Shots from beyond sight: arrow heads at that side, three for near, one for very far.
+    const own = v.spots.find(p => p.me);
+    for (const k of v.heard ?? []) {
+      const side = k.dir > 0 ? w - 5 : 5;
+      const y = Math.max(9, Math.min(hh - 9, (own ? own.y * s : hh / 2) - k.up * hh * 0.3));
+      g.strokeStyle = '#ffd34d'; g.lineWidth = 2; g.lineCap = 'round'; g.lineJoin = 'round';
+      for (let i = 0; i < 4 - k.far; i++) {
+        const x = side - k.dir * i * 5;
+        g.beginPath(); g.moveTo(x - k.dir * 4, y - 6); g.lineTo(x, y); g.lineTo(x - k.dir * 4, y + 6); g.stroke();
+      }
+    }
+    // Once on each side a word for them, on a dark edge: the ground is bright in places.
+    g.font = '600 12px sans-serif'; g.textBaseline = 'middle';
+    for (const dir of [-1, 1] as const) {
+      const list = (v.heard ?? []).filter(k => k.dir === dir), k = list[0];
+      if (!k) continue;
+      const y = Math.max(9, Math.min(hh - 9, (own ? own.y * s : hh / 2) - k.up * hh * 0.3)), x = (dir > 0 ? w - 5 : 5) - dir * ((4 - Math.min(...list.map(q => q.far))) * 5 + 5);
+      g.textAlign = dir > 0 ? 'right' : 'left';
+      g.strokeStyle = 'rgba(9,12,26,.9)'; g.lineWidth = 3; g.strokeText('shots', x, y);
+      g.fillStyle = '#ffd34d'; g.fillText('shots', x, y);
+    }
+    g.lineCap = 'butt'; g.lineJoin = 'miter';
     // What the camera shows between the panels.
     g.strokeStyle = 'rgba(220,240,250,.9)';
     g.lineWidth = 1.2;

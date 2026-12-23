@@ -70,6 +70,8 @@ export interface MapDef {
   starts: number[];
   /** For fewer players: which of the eight starts are used, by number of players. See `startsFor` in maps.ts. */
   picks?: Readonly<Record<number, readonly number[]>>;
+  /** Extra money for those with the long way or the ruin close by, for each start used, by number of players (missing: none). Everybody is told. */
+  extra?: Readonly<Record<number, readonly number[]>>;
   /** The safe area at the start of round 1, 2, 3 ...; the last one stays. During a battle it moves on to the next. */
   ruinPlan?: readonly RuinStep[];
 }

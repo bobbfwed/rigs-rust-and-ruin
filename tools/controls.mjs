@@ -314,6 +314,57 @@ try {
     });
     await check('no text smaller than 12 px', async () => { const bad = await t.ev(`[...new Set([...document.querySelectorAll('.game-live *')].filter(e=>[...e.childNodes].some(n=>n.nodeType===3&&n.textContent.trim())&&e.getClientRects().length&&parseFloat(getComputedStyle(e).fontSize)<12).map(e=>e.className+' '+getComputedStyle(e).fontSize))]`); return bad.length === 0 || bad; });
   }
+
+  // --- what a plan promises: aiming together, repeating, the far window, the warnings, and the end of a match
+  if (await t.ev('__app.room.phase==="planning"') && await t.ev('!!__game.ed')) {
+    const both = (body) => t.ev(`(()=>{for(const r of new Set([__app.room,__app.state.online.hostSession.room])){const m=r.match,a=m.rigs[__app.mySeat];${body}}__game.planKey='';__game.update()})()`);
+    const free = 'e.model.items.slice().forEach(i=>e.removeOrder(i.id));e.clear();';
+    const ed = async (code) => { const r = await t.ev(`(()=>{const e=__game.ed;${code};__game.changed()})()`); await sleep(300); await settled(); return r; };
+    await both('a.credits=3000;const b=m.rigs.find(r=>r.seat!==a.seat&&r.alive);const s=Math.sign(6000-a.x);b.x=a.x+s*600;b.y=a.y;for(const q of Object.keys(m.known[a.seat]??[]))m.known[a.seat][q]=null;m.known[a.seat][b.seat]={x:b.x,y:b.y,round:m.round};m.ruin.next.left=0;m.ruin.next.right=12000;'); await sleep(500); await home();
+    await ed(`${free}e.model.build.length;const J=[...new Set(e.rig.beams.flatMap(b=>[b.a,b.b]))].filter(k=>!e.rig.parts.some(p=>p.at===k));let n=e.rig.parts.filter(p=>p.kind==='cannon').length;for(const k of J)if(n<3&&e.build({t:'part',at:k,kind:'cannon',facing:a0(e)}))n++;function a0(e){return e.targets()[0].x>e.rig.x?45:135}`);
+    await ed(`${free}const g=e.rig.parts.find(p=>p.kind==='cannon');const i=e.addOrder('fire','p'+g.at,60);e.selectOrder(i);e.refresh()`); await sleep(1500);
+    await check('one aim for all guns of a kind', async () => { await t.press('[data-do="together"]'); await sleep(300); const a = (await S()).orders.length; const h = await t.ev('[__game.ed.handle.x,__game.ed.handle.y]'); await t.drag(h, [h[0], h[1] + 14]); await settled(); const o = (await S()).orders; return (a === 3 && o.length === 3 && o.every(q => q.angle === o[0].angle && Math.abs(q.power - o[0].power) < 25) && o[0].angle % 90 !== 45) || { a, o }; });
+    await check('undo takes back the aim of all of them', async () => { const a = (await S()).orders; await t.press('[data-do="undo"]'); const b = (await S()).orders; return (b.length === a.length && b.every((q, i) => q.angle !== a[i].angle)) || { a, b }; });
+    await check('Repeat fills the time', async () => { await ed('const i=e.model.items[0];e.selectOrder(i.id)'); await t.press('[data-do="repeat"]'); const o = (await S()).orders; return (o.length >= 9 && Math.max(...o.map(q => q.at)) > 850) || o.map(q => q.at); });
+    await check('the handle lies on nobody and under no panel', async () => { await settled(); const r = await t.ev(`(()=>{const e=__game.ed,h=e.handle,c=__game.pic.r.camera;const w=[...document.querySelectorAll('.side,.dock,.card,.mini,.hud-top > .panel')].filter(q=>getComputedStyle(q).opacity!=='0').map(q=>q.getBoundingClientRect()).filter(q=>q.width).some(q=>h.x>q.left-8&&h.x<q.right+8&&h.y>q.top-8&&h.y<q.bottom+8);const i=e.insetAt;return {panel:w,near:Math.min(...e.targets().map(q=>Math.hypot(c.toScreenX(q.x)-h.x,c.toScreenY(q.y)-h.y))),inset:i&&h.x>i.left&&h.x<i.right&&h.y>i.top&&h.y<i.bottom,window:!!i}})()`); return (!r.panel && r.near > 30 && !r.inset && (!small || r.window)) || r; });
+    if (folder) await t.picture(`${folder}/aim-${touch ? 'touch' : 'mouse'}.png`);
+    await check('the aim says when flak in sight covers the shot', async () => {
+      await both('const b=m.rigs.find(r=>r.seat!==a.seat&&r.alive);if(!b.parts.some(p=>p.kind==="flak"))b.parts.push({at:b.beams[0].a,kind:"flak",facing:90,wear:0});'); await sleep(500);
+      await ed(`${free}const g=e.rig.parts.find(p=>p.kind==='cannon');const id=e.addOrder('fire','p'+g.at,60);e.selectOrder(id);e.refresh()`); await sleep(1200);
+      const aim = await t.ev(`(()=>{const e=__game.ed,i=e.item,o=i.o;let ok=null;for(let a=5;a<=175&&!ok;a+=5)for(let p=20;p<=100;p+=5){i.o={...o,angle:a,power:p};e.pathKey='';e.computePath(e.aimTarget());if(e.miss?.hit&&e.pathAngle===a){ok=[a,p];break}}i.o=o;e.pathKey='';if(ok)e.changeOrder({angle:ok[0],power:ok[1]});__game.changed();return ok})()`);
+      if (!aim) { console.log('      (no aim strikes from here: flak not tried)'); return true; }
+      await sleep(1500); const v = await t.ev('document.querySelector("[data-verdict]").textContent'); return /flak/.test(v) || { aim, v };
+    });
+    await check('a shot late in the battle promises less', async () => { const g = await t.ev('__game.ed.model.items[0].o.part'); await ed(`${free}const j=e.addOrder('right','move',60);e.model.replace(j,{t:'drive',at:60,len:900,dir:1});const i=e.addOrder('fire','p${g}',1080);e.selectOrder(i);e.refresh()`); await sleep(3500); const v = await t.ev('document.querySelector("[data-verdict]").textContent'); return (/would|give or take|too far|way/.test(v) && !/^Hits/.test(v)) || v; });
+    if (!small) await check('the bar of an order covers no button and no panel', async () => { for (const k of ['fire', 'hop', 'right']) { await ed(`${free}const g=e.rig.parts.find(p=>p.kind==='cannon');const i=e.addOrder('${k}','${k}'==='fire'?'p'+g.at:'move',60);e.selectOrder(i);e.refresh()`); await sleep(900); const r = await t.ev(`(()=>{const a=document.querySelector('.card').getBoundingClientRect();return [...document.querySelectorAll('.float-row > *,.side,.dock,.mini')].filter(q=>{const b=q.getBoundingClientRect();return b.width&&a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top}).map(q=>q.className+' '+(q.dataset.do??''))})()`); if (r.length) return { k, r }; } return true; });
+    if (!small) await check('all parts and the text about them stay in view beside many weapons', async () => { await ed(`${free}e.pickTool('repair')`); const r = await t.ev(`(()=>{const s=document.querySelector('.side-left'),b=s.getBoundingClientRect(),d=document.querySelector('.dock').getBoundingClientRect(),q=s.querySelector('.tip').getBoundingClientRect();return {hidden:s.scrollHeight-s.clientHeight,over:b.bottom>d.top,tip:q.bottom<=b.bottom+1}})()`); await t.press('[data-tool="timber"]'); return (r.hidden < 9 && !r.over && r.tip) || r; });
+    await check('a refused order leaves the selected one', async () => { await ed(`${free}const i=e.addOrder('eject','core',600);e.selectOrder(i)`); const r = await t.ev('(()=>{const e=__game.ed,o=e.order;return [o,e.addOrder("eject","core",900),e.order]})()'); return (r[0] !== null && r[1] === null && r[2] === r[0]) || r; });
+    // The storm comes.
+    await both('m.ruin.kind="storm";m.ruin.next.left=a.x+500;m.ruin.next.right=12000;'); await sleep(500); await ed(free);
+    await check('the warning says what would help', async () => (await t.until('!!document.querySelector("[data-ways]")', 30000)) || await t.ev('document.querySelector("[data-panel=danger]")?.innerText ?? "no warning"'));
+    await check('a movement into the storm says so, and so does the warning', async () => {
+      await ed(`const j=e.addOrder('left','move',60);e.model.replace(j,{t:'drive',at:60,len:90,dir:-1});e.selectOrder(j);e.refresh()`);
+      await t.until('/storm/.test(document.querySelector("[data-verdict]")?.textContent??"")', 15000);
+      const v = await t.ev('document.querySelector("[data-verdict]")?.textContent'), bad = await t.ev('document.querySelector("[data-verdict]").classList.contains("warn")');
+      await ed('e.clear();e.showRig()'); await t.until('/This plan/.test(document.querySelector("[data-panel=danger]")?.innerText??"")', 8000);
+      const w = await t.ev('document.querySelector("[data-panel=danger]")?.innerText ?? ""');
+      return (/ends in the storm/.test(v) && bad && /This plan leaves you in the storm/.test(w)) || { v, bad, w };
+    });
+    if (folder) await t.picture(`${folder}/storm-${touch ? 'touch' : 'mouse'}.png`);
+    // It takes the rig, and the rest of the match is watched.
+    await both('a.core=0.001;a.beams=a.beams.slice(0,1);a.parts=[];m.ruin.left=a.x+400;m.ruin.next.left=a.x+500;'); await sleep(500);
+    await t.press('[data-do="ready"]'); await t.until('__app.room.phase==="battle"&&!!__game.battle', 25000); if (await t.at('[data-do="skip"]')) await t.press('[data-do="skip"]');
+    await t.until('!!document.querySelector(".summary")', 25000);
+    if (await t.ev('!!document.querySelector("[data-fell]")')) {
+      await check('knocked out: the summary says first what did it', async () => t.ev('document.querySelector(".summary .sheet-body").firstElementChild.dataset.fell.length>0'));
+      if (folder) await t.picture(`${folder}/out-${touch ? 'touch' : 'mouse'}.png`);
+      await t.press('[data-do="close-summary"]');
+      if (await t.until('!!document.querySelector("[data-do=rush]")', 8000)) {
+        await check('out: watching twice as fast', async () => { await t.press('[data-do="double"]'); const a = await t.ev('__app.state.online.runner.rate'); await t.press('[data-do="double"]'); return a === 2 && await t.ev('__app.state.online.runner.rate') === 1; });
+        await check('out: to the result', async () => { await t.press('[data-do="rush"]'); return t.until('__app.room.phase==="finished"&&!!document.querySelector(".over-title")', 180000); });
+      } else console.log('      (the match was over with it)');
+    } else console.log('      (being knocked out: the rig lived)');
+  }
   await check('the page itself never scrolled or zoomed', async () => t.ev('scrollX===0&&scrollY===0&&(visualViewport?.scale??1)===1'));
 } catch (e) { failed++; console.log(`FAIL  the script stopped: ${e.stack}`); if (folder) await t.picture(`${folder}/fail-${touch ? 'touch' : 'mouse'}-stop.png`); }
 await check('no page errors', async () => t.errors.length === 0 || t.errors.slice(0, 3));

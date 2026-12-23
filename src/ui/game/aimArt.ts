@@ -40,6 +40,8 @@ export interface AimDraw extends AimShape {
   sx(x: number): number; sy(y: number): number;
   /** Where the gun will be when it fires, if that is somewhere else. */
   from: { x: number; y: number; text: string } | null;
+  /** 1: as good as certain; towards 0 the path fades. */
+  sure?: number;
   label: string;
   /** While the finger holds the handle, the label keeps clear of the hand. */
   held: boolean;
@@ -88,7 +90,7 @@ export function drawAim(g: CanvasRenderingContext2D, a: AimDraw): void {
   if (p && p.length > 3) {
     let run = 0, next = 5, dot = 0;
     let px = a.sx(p[0]!), py = a.sy(p[1]!);
-    g.fillStyle = 'rgba(255,226,180,.95)';
+    g.fillStyle = `rgba(255,226,180,${(0.4 + 0.55 * (a.sure ?? 1)).toFixed(2)})`;
     g.beginPath();
     for (let i = 1; i < p.length >> 1; i++) {
       const qx = a.sx(p[i * 2]!), qy = a.sy(p[i * 2 + 1]!);

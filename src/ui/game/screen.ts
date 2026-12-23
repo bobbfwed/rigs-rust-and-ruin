@@ -7,7 +7,7 @@ import { clockText, listNames } from '../../app/lobby';
 import { planningWaitsFor, stillIn } from '../../session/room';
 import type { Room } from '../../session/room';
 import type { BattleRunner } from '../../session/battleRun';
-import { CORE_MEND_MAX, MATERIALS, PARTS, combatDone, coreMendCost, incomeForecast, materialIndex, partIndex, seesNow, startRehearsal, stepCombat, whereabouts } from '../../sim/index';
+import { CORE_MEND_MAX, FLAK_SHOTS, MATERIALS, PARTS, combatDone, coreMendCost, incomeForecast, materialIndex, partIndex, seesNow, startRehearsal, stepCombat, whereabouts } from '../../sim/index';
 import type { BuildOp, Combat, MatchState, MaterialId, Order, PartId, Rig, Ruin } from '../../sim/index';
 import { chatSlot } from '../chat/chatDock';
 import { connectionBanner, messageStrip } from '../common';
@@ -40,7 +40,7 @@ import type { Drag, Press } from './pointer';
 import type { Box } from './labels';
 import { ShotLog, shotTitle } from './shotLog';
 import type { ShotReport } from './shotLog';
-import { incomeText, listOf, outText, summarize } from './report';
+import { heardText, incomeText, listOf, outText, summarize } from './report';
 import type { SeatReport } from './report';
 import { sound } from './sound';
 import { soundRow } from '../soundRow';
@@ -52,8 +52,8 @@ const TIP: Record<MaterialId | PartId, string> = {
   timber: 'Light and cheap, but weak.', steel: 'Long and strong both ways. Heavy.', stone: 'Very strong when squeezed, weak when pulled.',
   cable: 'Very long. Only holds when pulled.', plate: 'Armour: soaks up hits, poor as a frame.', reactive: 'Swallows one explosion.',
   wheel: 'Rolls. More wheels pull harder.', thruster: 'Makes hops higher.', cannon: 'A good arc and a round crater.', scatter: 'Short range, seven pellets.',
-  mortar: 'High over walls, wide crater.', flak: 'Shoots down shells while it is on.', repair: 'Mends what is near it after each battle.',
-  drill: 'Bores in and goes off deep down.', cluster: 'Splits above the target.', emp: 'Switches off guns and shields.', dome: 'A shield toward one side while it is on.',
+  mortar: 'High over walls, wide crater.', flak: 'Shoots down shells while it is on, but never a railgun\'s.', repair: 'Mends what is near it after each battle.',
+  drill: 'Bores in and goes off deep down.', cluster: 'Splits above the target.', emp: 'Switches off guns and shields.', dome: 'A shield toward one side while it is on. EMP goes through.',
   railgun: 'Straight through a ridge. Kicks hard.', howitzer: 'Very far, a huge crater.',
 };
 /** Names that fit under a small picture. */
@@ -63,7 +63,7 @@ const NEXT: Record<Ruin['kind'], string> = { storm: 'STORM NEXT ROUND', crumble:
 const nextText = (r: Ruin): string | null => (r.next.left === r.left && r.next.right === r.right && r.next.floor === r.floor ? null : NEXT[r.kind]);
 
 type PanelId = 'none' | 'people' | 'help';
-interface Summary { before: MatchState; after: MatchState; rows: SeatReport[]; words: string; saw: string; shots: readonly ShotReport[]; losses: readonly string[] }
+interface Summary { before: MatchState; after: MatchState; rows: SeatReport[]; words: string; saw: string; heard: string; shots: readonly ShotReport[]; losses: readonly string[] }
 interface Rehearsal { c: Combat; time: number; cam: { x: number; y: number; k: number }; beams: number }
 
 export class GameScreen {
@@ -117,6 +117,14 @@ export class GameScreen {
   private W = 0;
   private H = 0;
   private shift = false;
+  /** The match is over and its last battle is being summed up; called when that has been read. */
+  private onOver: (() => void) | null = null;
+  /** Out, and nobody left to wait for: every battle runs to its end at once. */
+  private rush = false;
+  /** Seed of the match in which the extra money for a poor start has been mentioned. */
+  private extraTold = -1;
+  private dockTop = 0;
+  private dense = false;
   /** The material stays chosen from round to round. */
   private lastTool: MaterialId | null = null;
   private stripFor: Combat | null = null;
@@ -208,6 +216,30 @@ export class GameScreen {
     this.refusedText = bad;
   }
 
+  /**
+   * The match is over. Somebody who saw its last battle reads the summary first, as after any round.
+   * True as long as that is shown; `done` is called when it is closed.
+   */
+  finish(done: () => void): boolean {
+    const room = this.ctrl.room;
+    if (!room?.match) return false;
+    if (!this.onOver) {
+      this.stopRehearsal(false);
+      this.ptr.cancel();
+      this.ed = null;
+      this.panel = 'none';
+      // (The news of having been knocked out, if it is still being read, stays.)
+      if (!this.summary?.rows.some(r => r.seat === this.ctrl.mySeat && r.out)) { this.summary = null; if (!this.rush) this.sumUp(room, room.match); }
+      this.cam.follow = 'free';
+      const me = this.summary && this.ctrl.mySeat !== null ? room.match.rigs[this.ctrl.mySeat] : undefined;
+      if (me?.alive) this.pic.r.camera.lookAt(me.x + (this.small() ? 0 : 310), me.y, this.small() ? 0.7 : 1.1);
+      this.sizeDirty = true;
+    }
+    this.onOver = done;
+    this.dirty = true;
+    return this.summary !== null;
+  }
+
   private followPlanning(room: Room, state: MatchState): void {
     const seat = this.ctrl.mySeat;
     const key = `${state.seed}:${state.round}:${seat}:${seat !== null && stillIn(room, seat)}`;
@@ -219,6 +251,8 @@ export class GameScreen {
       return;
     }
     this.planKey = key;
+    this.onOver = null;
+    if (state.round === 1) { this.rush = false; this.runner?.setRate(1); if (this.summary?.after.seed !== state.seed) this.summary = null; }
     this.stopRehearsal(false);
     this.ptr.cancel();
     const b = this.battle;
@@ -242,14 +276,14 @@ export class GameScreen {
    */
   private sumUp(room: Room, state: MatchState): boolean {
     const b = this.battle, before = this.battleBefore, seat = this.ctrl.mySeat;
-    if (!b || !before || before.seed !== state.seed || before.round !== state.round - 1) return false;
+    if (!b || !before || before.seed !== state.seed || (before.round !== state.round - 1 && !(state.over && before.round === state.round))) return false;
     if (this.summary?.after.round === state.round) return true;
     const rows = summarize(before, b.rigs, state);
     this.had = seat === null ? null : b.rigs[seat] ?? null;
     this.shots = this.logOf === b ? this.log!.reports() : [];
     const own = rows.find(r => r.seat === seat);
     // Somebody who was out before only gets it if the others still have to plan.
-    if (own || (room.phase === 'planning' && (seat === null || planningWaitsFor(room).length))) this.summary = { before, after: state, rows, words: this.words(rows, own ?? null, state), saw: own && seat !== null ? this.saw(b, seat, state) : '', shots: own ? this.shots : [], losses: own && this.logOf === b ? this.log!.losses() : [] };
+    if (own || room.phase === 'finished' || (room.phase === 'planning' && (seat === null || planningWaitsFor(room).length))) this.summary = { before, after: state, rows, words: this.words(rows, own ?? null, state), saw: own && seat !== null ? this.saw(b, seat, state) : '', heard: own && seat !== null ? heardText(state.heard?.[seat] ?? []) : '', shots: own ? this.shots : [], losses: own && this.logOf === b ? this.log!.losses() : [] };
     return true;
   }
 
@@ -266,7 +300,7 @@ export class GameScreen {
     this.ed = new Editor(model, this.pic.r, this.ptr, {
       touch: this.touch, small: (): boolean => this.small(), view: (): { b: number; l: number; t: number; r: number; } => ({ ...this.pads, b: this.pads.b + this.cardPad }), size: (): { w: number; h: number; } => ({ w: this.W, h: this.H }),
       say: (t): void => this.say(t), sound: (n): void => sound.ui(n), changed: (): void => this.changed(), mayEdit: (): boolean => this.mayEdit(),
-      walls: (): readonly Box[] => { const r = this.cardHost.firstElementChild?.getBoundingClientRect(); return r?.width ? [...this.walls(), { left: r.left, top: r.top, right: r.right, bottom: r.bottom }] : this.walls(); }, nameOf: (s): string => this.room.seats[s]?.name ?? '', had: (): Rig | null => (this.hadFor(state) ? this.had : null), shots: (): readonly ShotReport[] => (this.hadFor(state) ? this.shots : []),
+      walls: (lasting): readonly Box[] => { const r = this.cardHost.firstElementChild?.getBoundingClientRect(), w = this.walls(lasting); return r?.width ? [...w, { left: r.left, top: r.top, right: r.right, bottom: r.bottom }] : w; }, nameOf: (s): string => this.room.seats[s]?.name ?? '', colorOf: (s): number => this.colorOf(s), had: (): Rig | null => (this.hadFor(state) ? this.had : null), shots: (): readonly ShotReport[] => (this.hadFor(state) ? this.shots : []),
     });
     if (old) { this.ed.tool = old; this.ed.mat = old; }
     this.sceneKey = '';
@@ -275,19 +309,20 @@ export class GameScreen {
   /** Whether what is kept is of the battle just before this state. */
   private hadFor(state: MatchState): boolean { return this.battleBefore?.seed === state.seed && this.battleBefore.round === state.round - 1; }
 
-  /** Where the panels are, without the bar of what is selected (it finds its place among them): read a few times a second. */
-  private walls(): readonly Box[] {
+  /** Where the panels are, without the bar of what is selected (it finds its place among them): read a few times a second.
+   *  `lasting`: without the messages that are gone in a moment. */
+  private walls(lasting = false): readonly Box[] {
     const now = performance.now();
-    if (now - this.wallsAt < 150) return this.wallList;
+    if (now - this.wallsAt < 150) return lasting ? this.wallList.filter(b => !b.passing) : this.wallList;
     this.wallsAt = now;
     this.wallList = [...this.el.querySelectorAll('.side, .dock, .hud-top > *:not(.gap), .float-row > *, .mini, .note-line, .say, .hint-box, .feed')].flatMap((el) => {
       const r = el.getBoundingClientRect();
-      return r.width > 0 && r.height > 0 ? [{ left: r.left, top: r.top, right: r.right, bottom: r.bottom }] : [];
+      return r.width > 0 && r.height > 0 ? [{ left: r.left, top: r.top, right: r.right, bottom: r.bottom, passing: el.matches('.say, .feed') }] : [];
     });
-    return this.wallList;
+    return lasting ? this.wallList.filter(b => !b.passing) : this.wallList;
   }
   private wallsAt = 0;
-  private wallList: Box[] = [];
+  private wallList: (Box & { passing: boolean })[] = [];
 
   private followBattle(room: Room): void {
     const c = this.runner!.battle as Combat | null;
@@ -313,6 +348,7 @@ export class GameScreen {
     this.hints.el.replaceChildren();
     this.sizeDirty = true;
     this.pic.r.camera.speed = 2.2;
+    if (this.rush) this.ctrl.skipBattle();
   }
 
   // --- last round's orders, for "copy" ------------------------------------------------------------------
@@ -496,12 +532,18 @@ export class GameScreen {
       this.found = whereabouts(state, viewer);
       this.pic.r.camera.speed = 7;
       this.measure();
+      const extra = ed && state.round === 1 ? state.rigs[ed.seat]!.extra : undefined;
+      // (After the page's own word that the match begins, and not over something the player is busy with: the money field says it too.)
+      if (extra && this.extraTold !== state.seed) {
+        this.extraTold = state.seed;
+        setTimeout(() => { if (this.el.isConnected && this.ed && this.room.match?.round === 1 && this.panel === 'none' && !this.ed.card && !this.ptr.drag && !this.rehearsal) this.say(`A poor start: ${extra} extra to spend`); }, 5000);
+      }
       if (!back) { if (ed) ed.showRig(); else this.overview(state); this.pic.r.camera.snap(); }
     }
     const c = this.pic.r.camera;
     const moving = Math.abs(c.tk / c.k - 1) > 0.001 || Math.hypot(c.tx - c.x, c.ty - c.y) * c.k > 0.3;
     const news = ed?.think(now) ?? false;
-    if (news && ed?.card) this.dirty = true; // what the rehearsal says stands in the order's bar too
+    if (news) this.dirty = true; // what the rehearsal says stands in the order's bar and in the warning too
     // Nothing moves: ten pictures a second are enough for the lamps, and spare the battery.
     if (!moving && !news && !this.ptr.drag && now - this.lastTouch > 500 && now - this.lastDraw < 98) return;
     const step = Math.min(0.1, (now - this.lastDraw) / 1000);
@@ -556,7 +598,7 @@ export class GameScreen {
       if (this.ed) spots.push({ x: this.ed.rig.x, y: this.ed.rig.y, color: this.colorOf(me), me: true, now: true });
     }
     const state = this.room.match!;
-    this.mini.draw({ world: this.pic.world, cam: this.pic.r.camera, ruin: c?.ruin ?? state.ruin, spots, crates: c?.crates ?? state.crates ?? [], pad: this.pads, middle: !c && this.ed !== null && spots.length < 2 }, this.small() ? 230 : 340, this.small() ? 74 : 120, c?.tick ?? 0);
+    this.mini.draw({ world: this.pic.world, cam: this.pic.r.camera, ruin: c?.ruin ?? state.ruin, spots, crates: c?.crates ?? state.crates ?? [], pad: this.pads, middle: !c && this.ed !== null && spots.length < 2 && !state.heard?.[me]?.length, heard: c ? (c.heard[me] ?? []).filter(k => k !== null) : state.heard?.[me] ?? [] }, this.small() ? 230 : 340, this.small() ? 74 : 120, c?.tick ?? 0);
   }
 
   // --- the game's own remarks -----------------------------------------------------------------------------
@@ -713,6 +755,7 @@ export class GameScreen {
       text = this.ctrl.paused ? 'Paused' : left === null ? 'No limit' : clockText(left);
       low = left !== null && left <= 10_000 && !this.ctrl.paused && !!this.ed && !room.seats[this.ed.seat]?.ready;
     }
+    else text = 'Over';
     this.shade.classList.toggle('on', low);
     this.el.classList.toggle('is-low', low);
     if (low && text !== this.clockShown) sound.ui('tick');
@@ -726,6 +769,11 @@ export class GameScreen {
     this.W = w;
     this.H = hh;
     this.pic.resize(w, hh, window.devicePixelRatio || 1);
+    // With little height beside the timeline the parts stand closer together, so that all of them stay in view.
+    this.dockTop = this.dock.el.hidden ? hh : this.dock.el.getBoundingClientRect().top;
+    this.dense = !this.small() && this.dockTop - 96 < 610;
+    this.el.classList.toggle('dense', this.dense);
+    const wasB = this.pads.b, wasL = this.pads.l;
     this.hud();
     const box = (el: HTMLElement): DOMRect | null => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 ? r : null; };
     const small = this.small();
@@ -739,7 +787,7 @@ export class GameScreen {
     const c = this.pic.r.camera;
     this.el.style.setProperty('--dockh', `${hh - (d ?? s ?? { top: hh }).top + 20}px`);
     c.padL = this.pads.l; c.padR = this.pads.r; c.padT = small ? 50 : this.pads.t; c.padB = this.pads.b + this.cardPad;
-    if (changed && this.ed && !this.battleShown() && !this.rehearsal) { if (this.ed.view === 'aim') this.ed.showAim(); else if (this.ed.view === 'rig') this.ed.showRig(); }
+    if ((changed || (!small && !this.ptr.drag && Math.abs(this.pads.b - wasB) + Math.abs(this.pads.l - wasL) > 2)) && this.ed && !this.battleShown() && !this.rehearsal) { if (this.ed.view === 'aim') this.ed.showAim(); else if (this.ed.view === 'rig') this.ed.showRig(); }
   }
 
   private hud(): void {
@@ -768,11 +816,14 @@ export class GameScreen {
     this.strip.hidden = !(room.phase === 'battle' && this.battle && this.battle.runs.some(r => r.seat === this.ctrl.mySeat && r.orders.length > 0));
     if (!this.strip.hidden) this.renderStrip();
     if (wasDock !== this.dock.el.hidden || wasStrip !== this.strip.hidden) this.sizeDirty = true;
+    // (Another weapon is another line: the timeline has grown.)
+    else if (ed && Math.abs(this.dock.el.getBoundingClientRect().top - this.dockTop) > 1 && !this.el.classList.contains('aiming') && !this.small()) this.sizeDirty = true;
 
     this.renderRow(room, ed, editing, put);
     this.renderCard(ed, editing, put);
-    // On a small screen the bar of an order stands over the timeline: the rig moves up a little.
-    const pad = this.small() && ed?.item && ed.card ? ((this.cardHost.firstElementChild as HTMLElement | null)?.offsetHeight ?? 52) + 4 : 0;
+    // The bar of an order stands over the timeline: the rig moves up a little.
+    const bar = ed?.item && ed.card ? this.cardHost.firstElementChild as HTMLElement | null : null;
+    const pad = bar ? Math.round(this.small() ? bar.offsetHeight + 4 : Math.max(0, this.dock.el.getBoundingClientRect().top - bar.getBoundingClientRect().top)) : 0;
     if (ed && !this.ptr.drag && pad !== this.cardPad) {
       this.cardPad = pad;
       this.pic.r.camera.padB = this.pads.b + pad;
@@ -796,15 +847,16 @@ export class GameScreen {
     const wind = h('span', { class: 'pill panel wind', attrs: { 'data-panel': 'wind', 'aria-label': m.wind === 0 ? 'No wind' : `Wind ${Math.abs(m.wind)} to the ${m.wind > 0 ? 'right' : 'left'}` } },
       h('small', { text: 'Wind' }), h('b', null, m.wind === 0 ? '0' : [art(m.wind > 0 ? 'right' : 'left'), String(Math.abs(m.wind))]));
     const clock = h('span', { class: 'pill panel clock-pill', attrs: { 'data-panel': 'clock', role: 'timer' } },
-      h('small', { text: planning ? `Round ${m.round}` : `Battle ${m.round}` }), h('b', { attrs: { 'data-clock': '' }, text: this.clockShown }));
+      h('small', { text: planning ? `Round ${m.round}` : `Battle ${room.phase === 'finished' ? this.battleBefore?.round ?? m.round : m.round}` }), h('b', { attrs: { 'data-clock': '' }, text: this.clockShown }));
     const chat = this.ctrl.chatAvailable ? chatSlot('game') : null;
     const menu = this.button('menu', 'Menu', () => { this.panel = this.panel === 'none' ? 'people' : 'none'; this.changed(); }, { text: null, id: 'menu' });
     if (ed) {
       const f = incomeForecast(ed.state, ed.seat);
       const over = ed.model.rig.credits > f.carry; // what is above that is lost after the round
       const waits = planningWaitsFor(room).filter(s => s !== ed.seat);
+      const extra = m.round === 1 ? m.rigs[ed.seat]!.extra ?? 0 : 0;
       put(this.top,
-        h('button', { class: 'pill panel money', attrs: { 'data-panel': 'money', 'data-do': 'money', 'aria-label': `Money: ${ed.model.rig.credits}` }, onclick: () => this.say(`At most two rounds' pay can be saved: ${f.carry} now. Whatever is above that is gone after the round.`) }, over ? h('small', { class: 'over-carry', text: small ? `Saves ${f.carry}` : `Savings limit ${f.carry}: spend the rest` }) : h('small', { text: small ? 'Money' : `Money, +${f.base + f.balance} after this round` }), h('b', { attrs: { 'data-money': '' }, text: String(ed.model.rig.credits) })),
+        h('button', { class: 'pill panel money', attrs: { 'data-panel': 'money', 'data-do': 'money', 'aria-label': `Money: ${ed.model.rig.credits}` }, onclick: () => this.say(extra ? `${extra} of this is extra for a poor start. The players' list shows who else got some. At most ${f.carry} can be saved.` : `At most two rounds' pay can be saved: ${f.carry} now. Whatever is above that is gone after the round.`) }, extra ? h('small', { text: small ? `${extra} extra` : `Money, ${extra} extra for a poor start` }) : over ? h('small', { class: 'over-carry', text: small ? `Saves ${f.carry}` : `Savings limit ${f.carry}: spend the rest` }) : h('small', { text: small ? 'Money' : `Money, +${f.base + f.balance} after this round` }), h('b', { attrs: { 'data-money': '' }, text: String(ed.model.rig.credits) })),
         clock, wind,
         small ? null : h('span', { class: 'pill panel legend', attrs: { 'data-panel': 'legend' } }, h('small', { text: ed.stable ? 'Load on the beams' : 'This rig does not stand still' }), h('i', { class: 'scale' }), h('span', { class: 'ends' }, h('small', { text: 'calm' }), h('small', { text: 'snaps' }))),
         h('span', { class: 'gap' }),
@@ -826,20 +878,32 @@ export class GameScreen {
     put(this.top, clock, wind, h('span', { class: 'gap' }),
       this.summary ? null : playerStrip(room, this.ctrl.mySeat, core, bare, typeof this.cam.follow === 'number' ? this.cam.follow : null, small ? 9999 : this.W - 430, s => this.look(s)),
       h('span', { class: 'gap' }),
-      room.phase === 'battle' && this.runner?.running ? this.button('skip', 'Skip to the end', () => this.ctrl.skipBattle(), { text: small ? null : 'Skip', id: 'skip' }) : null,
+      this.outTools(room),
+      room.phase === 'battle' && this.runner?.running && !this.rush ? this.button('skip', 'Skip to the end', () => this.ctrl.skipBattle(), { text: small ? null : 'Skip', id: 'skip' }) : null,
       chat, menu);
     if (fight) this.coreShown = core.map(x => Math.ceil(x * 100)).join() + bare.join();
   }
   private coreShown = '';
 
+  /** For somebody who is out: twice as fast, and to the end of the match if only bots still play. */
+  private outTools(room: Room): Child {
+    const seat = this.ctrl.mySeat, run = this.runner;
+    if (!run || room.phase === 'finished' || (seat !== null && stillIn(room, seat)) || this.ctrl.paused) return null;
+    const alone = !room.seats.some(s => s.kind === 'human' && stillIn(room, s.index)), fast = run.rate > 1;
+    return [
+      this.rush ? null : this.button('play', fast ? 'Watch at normal speed' : 'Watch at double speed', () => { run.setRate(fast ? 1 : 2); this.changed(); }, { id: 'double', text: '2x', pressed: fast, cls: fast ? 'btn-on' : 'btn-quiet' }),
+      alone ? this.button('skip', this.rush ? 'Stop running to the end' : 'Run the rest of the match to its end', () => { this.rush = !this.rush; if (this.rush) this.ctrl.skipBattle(); this.changed(); }, { id: 'rush', text: this.small() ? 'End' : 'To the result', pressed: this.rush, cls: this.rush ? 'btn-on' : 'btn-quiet' }) : null,
+    ];
+  }
+
   private renderShop(ed: Editor, editing: boolean): void {
-    const small = this.small();
+    const small = this.small(), tight = small || this.dense;
     const round = ed.state.round;
     const money = ed.model.rig.credits;
     const tile = (kind: Tool, price: string, dear: boolean, from: number): HTMLElement => {
       const name = kind === 'cut' ? 'Remove' : isMaterial(kind) ? MAT_NAME[kind] : PART_NAME[kind];
       const locked = from > round;
-      const w = small ? 42 : 76, hh = small ? 24 : isMaterial(kind) ? 20 : 27;
+      const w = small ? 42 : this.dense ? 56 : 76, hh = small ? 24 : this.dense ? 20 : isMaterial(kind) ? 20 : 27;
       const b = h('button', {
         class: `tile${ed.tool === kind ? ' on' : ''}${dear ? ' dear' : ''}${locked ? ' locked' : ''}`, disabled: !editing,
         attrs: { 'data-tool': kind, 'aria-label': `${name}, ${locked ? `from round ${from}` : price}`, 'aria-pressed': String(ed.tool === kind) },
@@ -851,14 +915,14 @@ export class GameScreen {
           if (isMaterial(kind)) this.lastTool = kind;
         },
       }, kind === 'cut' ? art('bin', 'ic binic') : h('i', { class: 'pic', style: `width:${w}px;height:${hh}px;background-image:url(${tilePicture(kind, w, hh)})` }),
-      h('span', { class: 'nm', text: small ? SHORT[kind] ?? name : name }), h('span', { class: 'pr' }, locked ? [art('lock'), `R${from}`] : price));
+      h('span', { class: 'nm', text: tight ? SHORT[kind] ?? name : name }), h('span', { class: 'pr' }, locked ? [art('lock'), `R${from}`] : price));
       if (kind !== 'cut' && !isMaterial(kind) && !locked) on(b, 'pointerdown', e => this.tileDown(e as PointerEvent, kind));
       return b;
     };
     const mats = this.left.cloneNode(false) as HTMLElement;
-    append(mats, [small ? null : h('h2', null, 'Beams', h('small', { text: 'per metre' })),
+    append(mats, [tight ? null : h('h2', null, 'Beams', h('small', { text: 'per metre' })),
       h('div', { class: 'tiles' }, MATS.map(k => { const row = MATERIALS[materialIndex(k)]!; return tile(k, String(Math.round(row.price * 100) / 10), false, 1); })),
-      small ? null : [h('h2', null, 'Parts'), h('div', { class: 'tiles parts' }, this.partTiles(tile, money)), h('p', { class: 'tip' }, ed.tool === 'cut' ? [h('b', { text: 'Remove' }), 'Tap a beam or a part. What is new gives all its money back, the rest half.'] : [h('b', { text: isMaterial(ed.tool) ? MAT_NAME[ed.tool] : PART_NAME[ed.tool] }), TIP[ed.tool]])]]);
+      small ? null : [this.dense ? null : h('h2', null, 'Parts'), h('div', { class: 'tiles parts' }, this.partTiles(tile, money)), h('p', { class: 'tip' }, ed.tool === 'cut' ? [h('b', { text: 'Remove' }), 'Tap a beam or a part. What is new gives all its money back, the rest half.'] : [h('b', { text: isMaterial(ed.tool) ? MAT_NAME[ed.tool] : PART_NAME[ed.tool] }), TIP[ed.tool]])]]);
     morph(this.left, mats);
     const parts = this.right.cloneNode(false) as HTMLElement;
     if (small) append(parts, [h('div', { class: 'tiles parts' }, this.partTiles(tile, money))]);
@@ -930,7 +994,10 @@ export class GameScreen {
       if (last.length) items.push(this.button('copy', 'Copy last round\'s orders', () => { const n = ed.model.takeOrders(last); this.say(n === last.length ? 'Last round\'s orders are back' : n ? `${n} of ${last.length} orders still fit` : 'None of them fits any more'); ed.refresh(); this.changed(); }, { id: 'copy', text: small ? 'Last orders' : 'Copy last round\'s orders' }));
     }
     if (!this.summary) items.unshift(this.button('map', this.mini.open ? 'Hide the overview' : 'Show the overview', () => { this.mini.toggle(); this.changed(); }, { id: 'mini', text: null, pressed: this.mini.open, cls: this.mini.open ? 'btn-on' : 'btn-quiet' }));
-    this.mini.el.hidden = !this.mini.open || this.summary !== null;
+    // (On a phone the window with the far end of a shot takes its place while that is being aimed.)
+    const gun = small && ed !== null && (ed.item ? ed.item.o.t === 'fire' : ed.sel?.t === 'part' && isWeapon(ed.part(ed.sel.at)?.kind ?? 'wheel'));
+    this.mini.el.hidden = !this.mini.open || this.summary !== null || gun;
+    this.el.classList.toggle('mapped', !this.mini.el.hidden);
     put(this.row, ...items);
     this.row.style.bottom = `${this.dock.el.hidden ? (this.strip.hidden ? 10 : this.strip.offsetHeight + 12) : this.dock.el.offsetHeight + (small ? 5 : 20)}px`;
     this.row.style.left = `${this.left.hidden ? 10 : this.left.getBoundingClientRect().right + 8}px`;
@@ -956,13 +1023,16 @@ export class GameScreen {
     const o = ed.item?.o;
     if (ed.allAt !== null) {
       el.style.left = `${Math.round(Math.max(v.l, Math.min(this.W - v.r - w, this.dock.secondAt(ed.allAt) - w / 2)))}px`;
-      el.style.top = `${Math.round(dock.top - hh - 6)}px`;
+      el.style.top = `${Math.round((this.small() ? dock.top : Math.min(dock.top, this.row.childElementCount ? this.row.getBoundingClientRect().top : dock.top)) - hh - 6)}px`;
       return;
     }
     if (o || ed.coreAsk !== null) {
       const x = this.dock.placeOf(o ? o.at + ('len' in o ? o.len / 2 : 0) : ed.coreAsk!, ed.lane);
-      el.style.left = `${Math.round(Math.max(v.l, Math.min(this.W - v.r - w, x - w / 2)))}px`;
-      el.style.top = `${Math.round(dock.top - hh - 6)}px`;
+      // The row of buttons stays free (on a phone it goes away meanwhile): beside it if there is room, else over it.
+      const row = this.small() || !this.row.childElementCount ? null : this.row.getBoundingClientRect();
+      const beside = !!row && row.right + 8 + w <= this.W - v.r;
+      el.style.left = `${Math.round(Math.max(beside ? row.right + 8 : v.l, Math.min(this.W - v.r - w, x - w / 2)))}px`;
+      el.style.top = `${Math.round((row && !beside ? row.top : dock.top) - hh - 6)}px`;
       return;
     }
     const at = this.besideThing(ed, w, hh, dock.top);
@@ -1013,7 +1083,16 @@ export class GameScreen {
       'power' in o && !(o.t === 'hop' && this.small()) ? this.stepper('Power', `${o.power}%`, n => change({ power: Math.max(1, Math.min(100, o.power + n)) }), 'power') : null,
       o.t === 'hop' ? this.stepper('Spin', o.spin ? `${Math.abs(o.spin)} ${o.spin > 0 ? 'right' : 'left'}` : 'none', n => change({ spin: Math.max(-100, Math.min(100, (o.spin ?? 0) + n)) }), 'spin', 5) : null,
       o.t === 'fire' && ed.splits(o.part) ? this.stepper('Splits after', o.fuse ? `${seconds(o.fuse)} s` : 'never', n => change({ fuse: Math.max(6, (o.fuse ?? 60) + n) }), 'fuse', 6) : null,
+      o.t === 'fire' ? this.shotTools(ed, o.part) : null,
       this.button('bin', 'Remove this order', () => ed.removeOrder(it.id), { text: null, id: 'remove', cls: 'btn-bad' }));
+  }
+
+  /** One aim for all guns of a kind, and the same shot again as often as there is time. */
+  private shotTools(ed: Editor, gun: number): HTMLElement {
+    const all = ed.kin(gun).length, on = ed.together && ed.aimedTogether() > 1, name = PART_NAME[ed.part(gun)!.kind].toLowerCase();
+    return h('span', { class: 'kinds' },
+      all > 1 ? this.button('salvo', `Aim all ${all} at once (${name})`, () => { ed.setTogether(!on); this.changed(); }, { id: 'together', text: `All ${all}`, pressed: on, cls: on ? 'btn-on' : 'btn-quiet' }) : null,
+      this.button('again', 'Repeat this shot until the battle ends', () => { ed.repeatShot(); this.changed(); }, { id: 'repeat', text: 'Repeat' }));
   }
 
   /** The second chosen on the ruler, and how many weapons are loaded then. */
@@ -1086,16 +1165,19 @@ export class GameScreen {
     const waits = planningWaitsFor(room).filter(s => s !== seat);
     let line: string | null = null;
     if (room.phase === 'battle') {
-      if (this.late) line = 'Catching up with the battle…';
+      if (this.rush) line = 'Running to the end of the match…';
+      else if (this.late) line = 'Catching up with the battle…';
       else if (!this.runner?.running) line = 'The battle is over here. Waiting for the other players.';
     } else if (!this.summary && (out || seat === null)) line = `${out ? 'You are out, and can watch and chat.' : 'You are watching.'}${waits.length ? ` Waiting for ${listNames(waits.map(name))}.` : ''}`;
     else if (!this.summary && seat !== null && room.seats[seat]?.ready && !bot) line = waits.length ? `Ready. Waiting for ${listNames(waits.map(name))}.` : 'Everyone is ready.';
     if (this.rehearsal) line = 'Rehearsal: only your rig, on the real ground';
-    const danger = this.ed && !this.summary && !this.rehearsal && !this.ed.aiming && room.phase === 'planning' ? this.ed.threat() : null;
+    // (Not while something with a handle is being set: it would lie on it, and the bar of the order says it too.)
+    const held = this.ed?.item?.o.t;
+    const danger = this.ed && !this.summary && !this.rehearsal && !this.ed.aiming && held !== 'hop' && held !== 'tilt' && held !== 'fire' && room.phase === 'planning' ? this.ed.warning() : null;
     put(this.notes,
       connectionBanner(this.ctrl), messageStrip(this.ctrl),
       bot && !this.summary ? h('div', { class: 'note-line panel', attrs: { 'data-panel': 'bot' } }, h('span', { text: 'A bot plays your seat for now.' }), actionButton('Take my seat back', 'btn btn-warm', () => this.ctrl.takeSeatBack())) : null,
-      danger && !line ? h('div', { class: 'note-line panel danger', attrs: { 'data-panel': 'danger', role: 'status' } }, art(danger.dir > 0 ? 'right' : danger.dir < 0 ? 'left' : 'upright'), danger.text) : null,
+      danger && !line ? h('div', { class: `note-line panel danger${danger.bad ? '' : ' fine'}`, attrs: { 'data-panel': 'danger', role: 'status' } }, art(!danger.bad ? 'check' : danger.dir > 0 ? 'right' : danger.dir < 0 ? 'left' : 'upright'), h('span', null, h('b', { text: danger.text }), danger.detail ? h('small', { attrs: { 'data-ways': '' }, text: danger.detail }) : null)) : null,
       line ? h('div', { class: 'note-line panel', attrs: { 'data-panel': 'line', 'aria-live': 'polite' }, text: line }) : null);
   }
 
@@ -1116,6 +1198,7 @@ export class GameScreen {
   private closeSummary(): void {
     this.summary = null;
     this.sizeDirty = true;
+    if (this.room.phase === 'finished') { this.onOver?.(); return; }
     if (this.room.phase === 'battle') { this.changed(); return; }
     this.battle = null;
     this.sceneKey = '';
@@ -1162,11 +1245,14 @@ export class GameScreen {
       ['Tap a beam or part', 'Another material, mend it, or take it off.'],
       ['Pull a part from the side', 'Bolts it onto a joint. Or choose it, then tap the joint.'],
       ['Tap a gun, pull its handle', 'Aims it. The dots are its flight; at their end stands by how much it misses whoever is known there. The broken line is as far as the gun throws at all.'],
+      ['"If its flak misses it"', `A flak gun in sight covers that place. Fire several guns at once: it stops one or two of them, and after ${FLAK_SHOTS} shots it is empty. A railgun it cannot stop. An EMP shell that gets through switches it off, and no dome holds EMP.`],
       ['Look at the last shots', 'After a battle the summary says where each one went, and their paths can be shown. Correct, and fire again.'],
       ['Tap a line of the timeline', 'A shot at that second. Pull on the Move line to drive.'],
-      ['Tap the seconds, or Fire all', 'A shot for every loaded weapon at once, each with its own aim.'],
+      ['Tap the seconds, or Fire all', 'A shot for every loaded weapon at once. Guns of one kind are then aimed together; "All" in the bar of a shot switches that on and off.'],
+      ['Repeat, in the bar of a shot', 'The same shot again and again until the battle ends, as fast as the gun loads.'],
       ['Tap a hop, pull its handle', 'Where it jumps, and how far. The green slider turns it in the air; the pale rig is how it lands.'],
       ['Pull on the Balance line', 'Keeps the rig from falling over on hills, when it brakes or lands, and stands it up if it fell. On a slope it leans along a little. Pull its handle to lean it over instead. Uses jump fuel, like hops; driving needs none.'],
+      ['Arrows on the overview', 'Shots were heard from that side, by somebody you cannot see. Three arrows are near, one is very far.'],
       ['Drag beside the rig, two fingers', 'Move and zoom the view.'],
     ];
     const keys: [string, string][] = [
@@ -1181,28 +1267,30 @@ export class GameScreen {
 
   private summarySheet(room: Room, s: Summary): HTMLElement {
     const name = (i: number): string => (i === this.ctrl.mySeat ? 'you' : room.seats[i]?.name ?? '');
-    const mine = s.rows.find(r => r.seat === this.ctrl.mySeat);
+    const mine = s.rows.find(r => r.seat === this.ctrl.mySeat), last = room.phase === 'finished'; // (then money is of no more use)
     const sign = (n: number): string => (n < 0 ? `−${-n}` : `+${n}`);
     const lost = (r: SeatReport): string => [r.beamsLost ? `${r.beamsLost} ${r.beamsLost === 1 ? 'beam' : 'beams'}` : '', r.partsLost ? `${r.partsLost} ${r.partsLost === 1 ? 'part' : 'parts'}` : ''].filter(Boolean).join(', ') || 'nothing';
     return h('div', { class: 'sheet panel summary', attrs: { role: 'dialog', 'aria-label': `After round ${s.before.round}`, 'data-panel': 'sheet', 'data-sheet': 'summary' } },
       h('div', { class: 'sheet-head' }, h('h2', { text: `After round ${s.before.round}` }),
         room.deadline !== null ? h('span', { class: 'sheet-clock' }, h('small', { text: 'Planning runs' }), h('b', { attrs: { 'data-clock': '' }, text: this.clockShown })) : null,
-        h('button', { class: 'btn btn-warm', attrs: { 'data-do': 'close-summary' }, onclick: () => this.closeSummary() }, this.ed ? `Plan round ${s.after.round}` : 'Watch on')),
+        h('button', { class: 'btn btn-warm', attrs: { 'data-do': 'close-summary' }, onclick: () => this.closeSummary() }, room.phase === 'finished' ? 'To the result' : this.ed ? `Plan round ${s.after.round}` : 'Watch on')),
       h('div', { class: 'scrolls sheet-body' },
+        mine?.out ? h('p', { class: 'why fell', attrs: { 'data-fell': mine.out.how } }, h('b', { text: `${outText(mine.out, name)}. ` }), s.losses.join(' ')) : null,
         h('p', { class: 'words', text: s.words }),
         s.saw ? h('p', { class: 'saw', text: s.saw }) : null,
+        s.heard ? h('p', { class: 'saw', attrs: { 'data-heard': '' }, text: s.heard }) : null,
         s.shots.length ? h('div', { class: 'shots', attrs: { 'data-shots': String(s.shots.length) } }, h('h3', { text: 'Your shots' }), h('ul', null, s.shots.map(q => h('li', { class: q.hit ? 'hit' : '' }, h('b', { text: shotTitle(q) }), h('span', { text: q.text }))))) : null,
-        s.losses.length ? h('p', { class: 'why', attrs: { 'data-losses': '' } }, s.losses.join(' ')) : null,
-        h('table', { class: 'sum' }, h('thead', null, h('tr', null, ['Player', 'Core', 'Damage done', 'Lost', 'Money'].map(t => h('th', { text: t })))),
+        s.losses.length && !mine?.out ? h('p', { class: 'why', attrs: { 'data-losses': '' } }, s.losses.join(' ')) : null,
+        h('table', { class: 'sum' }, h('thead', null, h('tr', null, ['Player', 'Core', 'Damage done', 'Lost', ...(last ? [] : ['Money'])].map(t => h('th', { text: t })))),
           h('tbody', null, s.rows.map((r) => {
             const seat = room.seats[r.seat]!;
             return h('tr', { class: `${r.seat === this.ctrl.mySeat ? 'mine' : ''}${r.out ? ' out' : ''}`, style: `--seat:${COLORS[seat.color]}` },
               h('td', null, h('span', { class: 'cell' }, emblem(seat.color), h('b', { text: seat.name }))),
               r.out ? h('td', { class: 'fate', attrs: { colspan: '1' }, text: outText(r.out, name) }) : h('td', null, h('span', { class: 'corebar', style: `--core:${Math.round(r.coreAfter * 100)};--was:${Math.round(r.coreBefore * 100)}` }), `${Math.round(r.coreAfter * 100)}%`, r.coreAfter < r.coreBefore - 0.004 ? h('small', { text: ` was ${Math.round(r.coreBefore * 100)}%` }) : null),
-              h('td', { text: String(r.dealt) }), h('td', { text: r.out ? 'everything' : lost(r) }), h('td', { text: r.out ? '' : sign(r.income) }));
+              h('td', { text: String(r.dealt) }), h('td', { text: r.out ? 'everything' : lost(r) }), last ? null : h('td', { text: r.out ? '' : sign(r.income) }));
           }))),
         mine?.winched ? h('p', { class: 'why', attrs: { 'data-winched': mine.winched } }, mine.winched === 'fell' ? 'You fell off the map. This early, the winch still hauls you back up, for a piece of your Core.' : 'Your rig drove and got nowhere, so the winch has pulled it a little way on.') : null,
-        mine?.earned ? h('p', { class: 'why' }, h('b', { text: `Your money ${sign(mine.income)}: ` }), incomeText(mine.earned)) : null));
+        mine?.earned && !last ? h('p', { class: 'why' }, h('b', { text: `Your money ${sign(mine.income)}: ` }), incomeText(mine.earned)) : null));
   }
 
   // --- the own orders passing by during the battle ---

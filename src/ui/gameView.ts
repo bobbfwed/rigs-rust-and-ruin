@@ -20,19 +20,21 @@ export function gameView(ctrl: AppController): View {
   const over = h('div', { class: 'over-host' });
   const el = h('main', { class: 'game-root' }, over);
   let live: GameScreen | null = null;
-  return {
+  const view: View = {
     el,
     update(): void {
       const room = ctrl.room;
       const running = !!room?.match && room.phase !== 'finished';
       if (running && !live) { live = openGameScreen(ctrl); el.append(live.el); }
-      if (!running && live && room) { live.dispose(); live.el.remove(); live = null; if (room.match && room.match.winner >= 0 && room.match.winner === ctrl.mySeat) sound.ui('win'); }
+      // The last battle is summed up like any other before the standings come.
+      if (!running && live && !(room?.match && room.phase === 'finished' && live.finish(() => view.update())) && room) { live.dispose(); live.el.remove(); live = null; if (room.match && room.match.winner >= 0 && room.match.winner === ctrl.mySeat) sound.ui('win'); }
       live?.update();
       const fresh = h('div', { class: 'over-host' });
-      if (room && !running) append(fresh, finished(ctrl, room));
+      if (room && !running && !live) append(fresh, finished(ctrl, room));
       morph(over, fresh);
     },
   };
+  return view;
 }
 
 function finished(ctrl: AppController, room: Room): Child[] {

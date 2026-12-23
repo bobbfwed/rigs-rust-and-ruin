@@ -2,6 +2,17 @@
 
 What changed in each release, for players. Newest first.
 
+## 0.1.03 - 23 December 2026
+
+**You have to look for the others, and the game tells you more plainly what your plan will do.**
+
+- Exploring: you see less far, and a shot far away only tells you the direction it came from. Bots have to look for you, too.
+- Aiming on a phone: a small window shows the target and where the shot lands, while your rig stays in view.
+- A shot late in the battle says how sure it is. "Fire all" can aim guns of a kind together, and "Repeat" fills the line.
+- Moves say when they end in the storm, in the water or over the edge, and the warning tells what gets you out.
+- The last round gets its summary, too, with what knocked you out. After that you can watch at double speed or skip to the result.
+- Maps: big rigs fit through the main tunnels, and starts far from the middle get something extra.
+
 ## 0.1.02 - 23 December 2026
 
 **Three ways to get back on your feet, to try on the test page.**

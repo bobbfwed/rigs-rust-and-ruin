@@ -4,10 +4,10 @@
 
 import {
   COMBAT_TICKS, DOME_TICKS, FLAK_TICKS, GRID, HOP_FULL_MASS, MATERIALS, PARTS, checkPlan, cradleKeys, fuelLeft, groundOf, jointX, jointY, mapById, materialIndex, partIndex,
-  safeArea, standing, whereabouts,
+  safeArea, shellIndex, shellPath, standing, whereabouts,
 } from '../sim/index';
 import type { BuildOp, MatchState, Order, Plan, Rig } from '../sim/index';
-import { hash3, makeRng, rngFloat, rngRange } from '../sim/fixed';
+import { cosDeg, hash3, makeRng, rngFloat, rngRange, sinDeg } from '../sim/fixed';
 import type { Rng } from '../sim/fixed';
 import { shapeOf } from '../sim/place';
 import type { Shape } from '../sim/place';
@@ -126,12 +126,17 @@ function foesOf(state: MatchState, seat: number): Foe[] {
 
 interface Spot { node: number; score: number }
 
-/** Where to look for others while it knows of nobody: the middle first, then up and down the map. */
+/** How far away it takes a noise to be: near, far, very far. */
+const NOISE = [0, 2900, 4600, 7000];
+
+/** Where to look for others while it knows of nobody: where shots were heard, else the middle first, then up and down the map. */
 function searchX(state: MatchState, seat: number): number {
   const n = state.ruin.next;
   const area = safeArea(mapById(state.map), state.round + 2);
   const middle = (Math.max(n.left, area.left) + Math.min(n.right, area.right)) / 2;
   const me = state.rigs[seat]!;
+  const shots = state.heard?.[seat]?.[0];
+  if (shots) return Math.max(n.left + 200, Math.min(n.right - 200, me.x + shots.dir * NOISE[shots.far]!));
   if (state.round <= 4 || Math.abs(me.x - middle) > (n.right - n.left) * 0.16) return middle;
   const side = hash3(state.seed, seat, 300 + (state.round >> 1)) % 2 === 0 ? 0.22 : 0.78;
   return n.left + (n.right - n.left) * side;
@@ -188,7 +193,7 @@ function spots(state: MatchState, seat: number, rig: Rig, reach: Reach, legs: Le
         const o = foes[k]!;
         if ((o.x - x) * (o.x - x) + (o.y - y) * (o.y - y) < 700 * 700) score -= 45;
       }
-    } else score -= Math.abs(goal - x) * 0.45;
+    } else score -= Math.abs(goal - x) * (state.round > 1 ? 0.9 : 0.45);
     for (const k of crates) if (Math.abs(k.x - x) < 40 && Math.abs(k.y - y) < 110 && cost < 1700) score += 330 * plan.crates;
     // Not on a thin slab, not beside an abyss, and not where it does not fit when it is set upright again.
     if (f.thick[n]! < 50) score -= 60;
@@ -257,6 +262,22 @@ function needsHops(state: MatchState, me: Rig, skill: Skill): boolean {
   }
   const way = wayTo(reach, best);
   return way !== null && way.how.includes(HOP);
+}
+
+/** A shot into the dark, when it knows of nobody: whoever is not too far away sees the flash, and so they find each other. */
+function calling(state: MatchState, rig: Rig, at: Pose, still: number): Order[] {
+  for (const p of rig.parts) {
+    const row = PARTS[partIndex(p.kind)]!;
+    if (row.shell === undefined || p.kind === 'emp') continue;
+    const x = at.x + jointX(p.at) * GRID;
+    const y = at.y + jointY(p.at) * GRID;
+    const { points } = shellPath(groundOf(state), state.wind, shellIndex(row.shell), x + cosDeg(p.facing) * (row.r + 3), y - sinDeg(p.facing) * (row.r + 3), p.facing, 90);
+    const dx = points.at(-2)! - at.x;
+    const dy = points.at(-1)! - at.y;
+    // Not into the roof over its own head.
+    if (dx * dx + dy * dy > 350 * 350) return [{ t: 'fire', at: Math.min(COMBAT_TICKS - 90, still + 60), part: p.at, angle: p.facing, power: 90 }];
+  }
+  return [];
 }
 
 const EMPTY: Plan = { build: [], orders: [] };
@@ -375,6 +396,7 @@ export function* planSteps(state: MatchState, seat: number, level: BotLevel): Ge
     orders.splice(k, 1);
   }
   braced = Math.max(braced, still);
+  if (foes.length === 0 && state.round > 1) orders.push(...calling(state, draft.rig, end, still));
   orders.push(...fire, { t: 'brace', at: braced, len: COMBAT_TICKS - braced });
   // Defences: while the shells are most likely to come.
   if (foes.length > 0) for (const p of rig.parts) {
