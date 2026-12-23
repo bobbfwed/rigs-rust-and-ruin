@@ -20,6 +20,10 @@ order. Read it first and update it first.
 | 2026-12-22 | Nobody can win in the first couple of rounds without a massive mistake by the others. |
 | 2026-12-22 | On some maps the playable area shrinks from round to round and forces the players together in the middle. |
 | 2026-12-22 | Maps have several levels, and the ground can be destroyed, in different ways by different weapons. |
+| 2026-12-22 | The look is **"Blue hour"** (mockup C, `explore/looks/c-blue-hour/`): the sun has just set, a cold dark world lit by the rigs' lamps, their weapons and the fires. |
+| 2026-12-22 | The planning screen is **"One screen"** (mockup 1, `explore/planning/1-one-screen.html`): parts at the side, rig in the middle, timeline always at the bottom. On a phone the timeline slides away while aiming; tapping a beam offers the materials to swap to. |
+| 2026-12-22 | Planning takes 90 seconds, 3 minutes in round 1. The host can choose 45 seconds to 5 minutes or no limit. "Ready" ends it early. |
+| 2026-12-22 | Aiming shows the whole path of the shot, wind included. |
 
 ## 2. The game
 
@@ -96,8 +100,9 @@ The next safe area is drawn during planning, so being caught is a mistake and no
 nice side effect: with 8 players the middle gets crossfire from both sides, while the edges get
 the ruin first.
 
-The sun sinks as the match goes on: round 1 is golden, the last rounds are fought by the light of
-muzzle flashes and fires.
+The light is the blue hour just after sunset. Explosions, muzzle flashes and fresh craters light up the
+ground around them. The mockup's weak point has to be solved in the game: rigs must stay easy to see
+and tell apart in the wide view (thicker beams when zoomed out, stronger rims, team lamps).
 
 ### 2.5 Money: more every round
 - Income **rises every round** (start 600, then 300, 380, 460 ... in round 2, 3, 4 ...), so rigs
@@ -146,10 +151,10 @@ Draw at the end: more Core left, then more rig left, then more damage dealt.
 | # | Milestone | Done when |
 |---|---|---|
 | 0 | Repository, licence, plan, build and publishing set-up | Checks pass. **Done 2026-12-22.** |
-| 1 | Look: mockups for the owner to choose from | The owner has chosen |
+| 1 | Look: mockups for the owner to choose from | **Done 2026-12-22.** |
 | 2 | Physics core: beams, breaking, ground, holes, contact, hashing | Tests; 8 large rigs in real time on a phone; same hash in different engines |
 | 3 | Sandbox: build, rehearse and shoot at a dummy, rough drawing | **The owner has built something and enjoyed breaking it.** First check of the idea |
-| 4 | Online: lobby, chat, dropped players, host hand-over | Tests over the in-memory link; two real devices play a round |
+| 4 | Online: lobby, chat, dropped players, host hand-over | Tests over the in-memory link; two real devices play a round. **Built 2026-12-22 on stand-in rules; two real devices still to do** |
 | 5 | The rules: rounds, money, all weapons, first three maps, shrinking | A whole match runs without the page |
 | 6 | Bots and bulk matches | Targets of 2.6 measured and met |
 | 7 | The chosen look, planning screen, timeline, on desktop and phone | Every control checked with mouse and touch |
@@ -159,11 +164,9 @@ Draw at the end: more Core left, then more rig left, then more damage dealt.
 2 and 4 do not depend on each other and run at the same time.
 
 ## 5. Open questions
-1. **Look and planning screen:** choose from the mockups in `explore/gallery.html`.
-2. **Planning time.** The specification says 30 to 60 seconds. With free building that grows every
-   round this looks short. Recommendation: 90 seconds, 3 minutes in round 1, the host can choose
-   45 seconds to 5 minutes or no limit, and "Ready" always ends it early.
-3. **How much of a shot's path does aiming show?** Recommendation: the whole path in the current
-   wind and ground. The targets move, so that is not a sure hit.
-4. **After being knocked out:** watch only, or something small to do? Recommendation: watch and
+1. **Where does the aiming path start when a rig drives first and fires later?** Recommendation, and
+   what is being built: from where the rig will be at that second, found by rehearsing its own plan.
+2. **After being knocked out:** watch only, or something small to do? Recommendation: watch and
    chat in 0.1, think again after playing.
+3. **Should the light change during a match,** from the last ember of sunset in round 1 to deep night in
+   the last rounds? Recommendation: decide after seeing the real game; it is only a change of colours.
