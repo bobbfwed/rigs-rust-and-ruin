@@ -172,11 +172,11 @@ Draw at the end: more Core left, then more rig left, then more damage dealt.
 | 0 | Repository, licence, plan, build and publishing set-up | Checks pass. **Done 2026-12-22.** |
 | 1 | Look: mockups for the owner to choose from | **Done 2026-12-22.** |
 | 2 | Physics core: beams, breaking, ground, holes, contact, hashing. **Done 2026-12-22.** On the owner's phone about 3 ms per tick, worst 13.9 ms in a pile of big rigs (16 ms available) | Tests; 8 large rigs in real time on a phone; same hash in different engines |
-| 3 | Sandbox: build, rehearse and shoot at a dummy, rough drawing | **The owner has built something and enjoyed breaking it.** First check of the idea |
+| 3 | Sandbox: build, rehearse and shoot at a dummy, rough drawing | **The owner has built something and enjoyed breaking it.** First check of the idea. The physics test page was tried on 2026-12-22: "feels pretty good" |
 | 4 | Online: lobby, chat, dropped players, host hand-over | Tests over the in-memory link; two real devices play a round. **Built 2026-12-22 on stand-in rules; two real devices still to do** |
-| 5 | The rules: rounds, money, all weapons, first three maps, shrinking | A whole match runs without the page |
+| 5 | The rules: rounds, money, all weapons, first three maps, shrinking | A whole match runs without the page  **Done 2026-12-22** |
 | 6 | Bots and bulk matches | Targets of 2.6 measured and met |
-| 7 | The chosen look, planning screen, timeline, on desktop and phone | Every control checked with mouse and touch |
+| 7 | The chosen look, planning screen, timeline, on desktop and phone | Every control checked with mouse and touch  **Done 2026-12-22** |
 | 8 | **0.1.0, first playable:** solo against bots and online | The owner plays it with friends |
 | 9 | Sound, more maps, balance, install and offline play | |
 

@@ -75,6 +75,8 @@ export interface Combat {
   readonly offUntil: Int32Array;
   /** Tick since which at most one Core is left, or -1. */
   wonAt: number;
+  /** For how many ticks in a row nothing has moved. */
+  still: number;
   brokenLeft: number;
   brokenRight: number;
   /** By seat: how far it sees, and until which tick everybody sees it because it gave itself away. */
@@ -92,6 +94,8 @@ const RAIL = shellIndex('rail');
 const HOWITZER = shellIndex('howitzer');
 /** The ruin works in steps of this many ticks. */
 const WEAR_EVERY = 6;
+/** Nothing may have moved for this long before a battle ends: a rig at the top of its jump stands still for one tick, too. */
+const STILL_TICKS = 12;
 
 /** The other rigs that a player sees while planning: for finding a free place. */
 function othersOf(state: MatchState, seat: number): Placed[] {
@@ -124,7 +128,7 @@ export function startCombat(state: MatchState, plans: readonly (Plan | null)[], 
     guards: [], runs: [],
     ruin: { ...before.ruin, next: { ...before.ruin.next } },
     tick: 0, done: false, solo: options.only !== undefined,
-    offUntil: new Int32Array(0), wonAt: -1, brokenLeft: before.ruin.left, brokenRight: before.ruin.right,
+    offUntil: new Int32Array(0), wonAt: -1, still: 0, brokenLeft: before.ruin.left, brokenRight: before.ruin.right,
   };
   const orders: Order[][] = before.rigs.map(() => []);
   // Who stands first keeps their place if two rigs have grown into each other; that goes round.
@@ -384,9 +388,11 @@ function isOver(c: Combat): boolean {
     if (c.tick >= c.wonAt + VICTORY_TICKS) return true;
   }
   if (c.tick >= COMBAT_TICKS + CALM_TICKS) return true;
-  if (c.tick >= COMBAT_TICKS) return quiet(w, 12);
+  c.still = quiet(w, c.tick >= COMBAT_TICKS ? 12 : 2) ? c.still + 1 : 0;
+  if (c.still < STILL_TICKS) return false;
+  if (c.tick >= COMBAT_TICKS) return true;
   // Early, when nothing is left to happen: no order, no movement, and nobody whom the ruin will reach.
-  return c.tick >= 60 && c.tick > lastOrder && !caught && quiet(w, 2);
+  return c.tick >= 60 && c.tick > lastOrder && !caught;
 }
 
 /** One tick. What happened is in `combat.world.events` afterwards. */

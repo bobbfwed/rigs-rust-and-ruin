@@ -2,9 +2,9 @@
 // port, with real mouse or touch input. Used by tools/controls.mjs and tools/playmatch.mjs.
 //   const t = await openPage({ url, touch, width, height, dpr });  ...  await t.close();
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const EDGE = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
@@ -108,7 +108,7 @@ async function attach(address, { url, touch, width, height, dpr }) {
     },
     /** Tap an element; throws if it is not there or covered. */
     async press(selector, button) { const q = await t.at(selector); if (!q) throw new Error(`cannot reach ${selector}`); await t.tap(q[0], q[1], button); return q; },
-    async picture(file) { const r = await send('Page.captureScreenshot', { format: 'png' }); writeFileSync(file, Buffer.from(r.result.data, 'base64')); },
+    async picture(file) { const r = await send('Page.captureScreenshot', { format: 'png' }); mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, Buffer.from(r.result.data, 'base64')); },
   };
   return t;
 }

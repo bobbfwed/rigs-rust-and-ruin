@@ -130,6 +130,20 @@ describe('the length of a battle', () => {
     expect(long.tick).toBeLessThanOrEqual(COMBAT_TICKS + CALM_TICKS);
   });
 
+  it('does not end while a rig hangs at the top of a jump', () => {
+    for (const power of [40, 70, 100]) {
+      let lift = 0;
+      let last = 0;
+      const start = fight(flatMatch(), [null, null]).after.rigs[0]!.y;
+      fight(flatMatch(), [orders({ t: 'hop', at: 60, angle: 90, power }), null], (c) => {
+        last = start - coreY(c, 0);
+        lift = Math.max(lift, last);
+      });
+      expect(lift).toBeGreaterThan(5);
+      expect(last).toBeLessThan(3);
+    }
+  });
+
   it('ends soon after only one Core is left', () => {
     const s = flatMatch([150, 550], 4);
     s.rigs[1]!.core = 0.01;

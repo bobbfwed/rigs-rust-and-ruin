@@ -127,8 +127,14 @@ export class AudioEngine implements GameAudio {
       // Mixes with the player's own music instead of stopping it, where the browser knows how.
       const session = (navigator as { audioSession?: { type: string } }).audioSession;
       if (session) session.type = 'ambient';
-      this.live = new AudioContext({ latencyHint: 'interactive' });
-      this.build(this.live);
+      try {
+        this.live = new AudioContext({ latencyHint: 'interactive' });
+        this.build(this.live);
+      } catch {
+        // No sound device, or the browser refuses: the game goes on silently, and does not ask at every touch.
+        this.dispose();
+        return;
+      }
       this.bank.start();
     }
     this.wake();

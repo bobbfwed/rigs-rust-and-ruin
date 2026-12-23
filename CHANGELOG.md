@@ -2,6 +2,18 @@
 
 What changed in each release, for players. Newest first.
 
+## 0.1.00 - 22 December 2026
+
+**The first real matches: build, plan, and watch it all happen at once, alone against bots or online.**
+
+- Build freely from six materials, with colours that show what each beam carries, and money that grows every round.
+- Eight weapons, a dome, a flak gun and a repair bay; the heavier ones arrive in later rounds.
+- Lay out driving, jumps, leaning and every shot on a 20-second timeline, and rehearse it before you commit.
+- Four large maps with caves, islands and tunnels: Terraces, The Shelf, Drowned Quarry and Long Gorge. They shrink in different ways.
+- It is dark: you see other rigs only when they are near or give themselves away.
+- Knocked-out players watch, chat and bet on the winner. The evening gets darker every round.
+- First sound effects.
+
 ## 0.0.02 - 22 December 2026
 
 **The physics test page has proper touch controls.**

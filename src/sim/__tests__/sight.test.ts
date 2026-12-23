@@ -35,7 +35,9 @@ describe('sight', () => {
     expect(seen.at(-1)).toBeGreaterThanOrEqual(120 + GLOW_TICKS - 1);
     expect(seen.length).toBeLessThan(200);
     const { after } = fight(s, [orders({ t: 'fire', at: 120, part: k(0, -5), angle: 100, power: 10 }), null]);
-    expect(after.known![1]![0]).toMatchObject({ x: s.rigs[0]!.x, round: 1 });
+    expect(after.known![1]![0]!.round).toBe(1);
+    // The recoil has moved it a little.
+    expect(Math.abs(after.known![1]![0]!.x - s.rigs[0]!.x)).toBeLessThan(5);
     expect(after.known![0]![1]).toBeNull();
     expect(whereabouts(after, 1)).toMatchObject([{ seat: 0, now: false, round: 1 }]);
   });

@@ -3,12 +3,13 @@
 A game for 2 to 8 players in the browser: build a rig out of beams, plan the round in secret, and
 watch every plan play out at the same moment.
 
-**Status: in development, not playable yet.** What there is so far:
+**Play it now: https://bobbfwed.github.io/rigs-rust-and-ruin/**
 
-- **https://bobbfwed.github.io/rigs-rust-and-ruin/**: the menu, the lobby and the chat. Battles are only a
-  stand-in for now.
-- **https://bobbfwed.github.io/rigs-rust-and-ruin/sandbox.html**: a rough test page for the physics. Pick a
-  rig and a map, drive, hop, shoot, and blow holes in the ground.
+![Planning a round: the cannon's path drawn over the hill, parts on the left, the timeline below](docs/screens/planning.png)
+
+**Status: first playable version, in development.** Whole matches can be played alone against bots or
+online with a room code. Balance, bots and sound are rough, and it has hardly been tried on real phones
+yet. There is also a [test page for the physics](https://bobbfwed.github.io/rigs-rust-and-ruin/sandbox.html).
 
 ## The idea
 
@@ -24,6 +25,10 @@ watch every plan play out at the same moment.
 
 The last Core standing wins.
 
+![A battle: eight rigs on several levels, with the storm closing in](docs/screens/battle.png)
+
+![Planning a jump on a phone: the outline shows that the rig would land on its side](docs/screens/phone-jump.png)
+
 There is no account and no server: one player hosts from the browser, and friends join with a room
 code. Empty seats can be filled with bots. It is being made for desktop and for phones held
 sideways.
@@ -32,6 +37,7 @@ The design and the build order are in [PLAN.md](PLAN.md).
 
 ## Release history
 
+- **0.1.00** (22 December 2026): the first real matches, alone against bots or online, on four large maps.
 - **0.0.02** (22 December 2026): the test page has proper touch controls: a stick to drive, a stick to aim and fire.
 - **0.0.01** (22 December 2026): a first look: menu, lobby, chat, and a test page for the physics.
 
