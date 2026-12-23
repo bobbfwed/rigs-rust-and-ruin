@@ -24,6 +24,10 @@ order. Read it first and update it first.
 | 2026-12-22 | The planning screen is **"One screen"** (mockup 1, `explore/planning/1-one-screen.html`): parts at the side, rig in the middle, timeline always at the bottom. On a phone the timeline slides away while aiming; tapping a beam offers the materials to swap to. |
 | 2026-12-22 | Planning takes 90 seconds, 3 minutes in round 1. The host can choose 45 seconds to 5 minutes or no limit. "Ready" ends it early. |
 | 2026-12-22 | Aiming shows the whole path of the shot, wind included. |
+| 2026-12-22 | A knocked-out player watches, chats, and **bets on the winner** each round for bragging points. Bets have no effect on the match. |
+| 2026-12-22 | **It gets darker each round,** from the last ember of sunset in round 1 to deep night, with moonlight so rigs stay visible. |
+| 2026-12-22 | The game's own words have a **dry, rusty humour**: short, deadpan, fine for any age ("Marrow's tower has reconsidered."). Buttons, prices and warnings stay plain and clear. |
+| 2026-12-22 | First push as soon as there is something to see, so the owner can set up Pages. Later pushes wait for the owner. |
 
 ## 2. The game
 
@@ -166,7 +170,3 @@ Draw at the end: more Core left, then more rig left, then more damage dealt.
 ## 5. Open questions
 1. **Where does the aiming path start when a rig drives first and fires later?** Recommendation, and
    what is being built: from where the rig will be at that second, found by rehearsing its own plan.
-2. **After being knocked out:** watch only, or something small to do? Recommendation: watch and
-   chat in 0.1, think again after playing.
-3. **Should the light change during a match,** from the last ember of sunset in round 1 to deep night in
-   the last rounds? Recommendation: decide after seeing the real game; it is only a change of colours.

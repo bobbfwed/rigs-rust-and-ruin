@@ -3,8 +3,12 @@
 A game for 2 to 8 players in the browser: build a rig out of beams, plan the round in secret, and
 watch every plan play out at the same moment.
 
-**Status: in development, not playable yet.** It will be published at
-https://bobbfwed.github.io/rigs-rust-and-ruin/.
+**Status: in development, not playable yet.** What there is so far:
+
+- **https://bobbfwed.github.io/rigs-rust-and-ruin/**: the menu, the lobby and the chat. Battles are only a
+  stand-in for now.
+- **https://bobbfwed.github.io/rigs-rust-and-ruin/sandbox.html**: a rough test page for the physics. Pick a
+  rig and a map, drive, hop, shoot, and blow holes in the ground.
 
 ## The idea
 
@@ -28,7 +32,7 @@ The design and the build order are in [PLAN.md](PLAN.md).
 
 ## Release history
 
-No release yet.
+- **0.0.01** (22 December 2026): a first look: menu, lobby, chat, and a test page for the physics.
 
 ## Running it locally
 
