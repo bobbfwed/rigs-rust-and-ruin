@@ -23,7 +23,9 @@ async function page(settings) {
   t.lane = (id, s) => t.ev(`(()=>{const e=document.querySelector('[data-lane="${id}"]');e.scrollIntoView({block:'nearest'});const r=e.getBoundingClientRect();return [r.x+12+(r.width-24)*${s}/20,r.y+r.height/2]})()`);
   t.cam = () => t.ev('(()=>{const c=__game.pic.r.camera;return [c.tx,c.ty,c.tk].map(v=>+v.toFixed(2)).join()})()');
   t.orders = () => t.ev('__game.ed.model.items.map(i=>i.o)');
-  t.idle = () => t.until('!__game.ed.thinking&&[...__game.ed.wishes.values()].every(w=>w.tries<=0)', 20000);
+  // (The picture glides to where it wants to be, slowly without a graphics card: a place on the screen counts only once it rests.)
+  t.rest = () => t.until('(()=>{const c=__game.pic.r.camera;return Math.abs(c.x-c.tx)*c.k<1&&Math.abs(c.y-c.ty)*c.k<1&&Math.abs(c.k/c.tk-1)<0.002})()', 10000);
+  t.idle = async () => await t.until('!__game.ed.thinking&&[...__game.ed.wishes.values()].every(w=>w.tries<=0)', 20000) && t.rest();
   t.down1 = (key, code, vk) => t.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key, code, windowsVirtualKeyCode: vk });
   t.up1 = (key, code, vk) => t.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: vk });
   return t;
@@ -76,10 +78,10 @@ async function plan() {
   await t.down(...at(2)); for (let i = 0; i < 6; i++) await t.move(...at(i % 2 ? 2 : 17), 14); await t.up();
   const f = await t.ev('__f.sort((a,b)=>a-b)');
   console.log(`      (dragging the playhead: a picture every ${f[f.length >> 1].toFixed(0)} ms, 95% within ${f[Math.floor(f.length * 0.95)].toFixed(0)}, worst ${f.at(-1).toFixed(0)}; the film takes ${await t.ev('Math.round(__game.ed.film.film.size/1024)')} kB)`);
-  await t.check('a tap on the rig later in the plan goes back to the start, to build', async () => { await t.ev('__game.ed.clear();__game.ed.head.put(300);__game.ed.owned=false;__game.ed.showRig();__game.changed()'); await sleep(900); const p = await t.ev('(()=>{const e=__game.ed,c=__game.pic.r.camera,q=e.placeOf(null);return [c.toScreenX(q.x),c.toScreenY(q.y)]})()'); await t.tap(...p); return await t.ev('__game.ed.head.at') === 0; });
+  await t.check('a tap on the rig later in the plan goes back to the start, to build', async () => { await t.ev('__game.ed.clear();__game.ed.head.put(300);__game.ed.owned=false;__game.ed.showRig();__game.changed()'); await sleep(300); await t.rest(); const p = await t.ev('(()=>{const e=__game.ed,c=__game.pic.r.camera,q=e.placeOf(null);return [c.toScreenX(q.x),c.toScreenY(q.y)]})()'); await t.tap(...p); return await t.ev('__game.ed.head.at') === 0; });
 
   // The camera belongs to the player.
-  await t.ev('__game.ed.clear();__game.changed()'); await sleep(300);
+  await t.ev('__game.ed.clear();__game.changed()'); await sleep(300); await t.rest();
   const sky = await t.ev('(()=>{const e=__game.ed,c=__game.pic.r.camera;return [c.toScreenX(e.rig.x+85),c.toScreenY(e.rig.y-62)]})()');
   const unset = await t.cam(); await t.drag(sky, [sky[0] - 50, sky[1] + 14]);
   // (A busy PC answers late: only once the picture has moved and come to rest is it the one the player has set.)
