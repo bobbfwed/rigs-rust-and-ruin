@@ -5,6 +5,8 @@ export interface Drag {
   move(x: number, y: number): void;
   up(x: number, y: number): void;
   cancel(): void;
+  /** It moves the picture: the camera must not. */
+  pans?: boolean;
 }
 export interface Press { id: number; touch: boolean; x0: number; y0: number }
 
@@ -44,7 +46,7 @@ export class Pointers {
     on<WheelEvent>(canvas, 'wheel', e => { e.preventDefault(); host.wheel(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
     on(root, 'contextmenu', e => e.preventDefault());
     // A phone's browser must neither scroll nor zoom the page away under the game.
-    on<TouchEvent>(root, 'touchmove', e => { if (e.cancelable && !(e.target as Element).closest?.('.scrolls, input, textarea')) e.preventDefault(); }, { passive: false });
+    on<TouchEvent>(root, 'touchmove', e => { if (e.cancelable && !(e.target as Element).closest?.('.scrolls, .scrolls-x, input, textarea')) e.preventDefault(); }, { passive: false });
     on(root, 'gesturestart', e => e.preventDefault());
     // The browser sends a click after a touch ends. What the touch opened may by then be under the
     // finger, so a click only counts where the press began (detail 0: keyboard).

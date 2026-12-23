@@ -1,7 +1,7 @@
 // Plays a whole solo match against bots through the page, by its own controls: aims, copies its orders,
 // mends, presses Ready, skips the rest of each battle after a moment, reads the summary.
 //   node tools/playmatch.mjs [mouse|touch] [http://localhost:5173/] [--size=...] [--watch=<ms of each battle>] [--picture=<file>]
-//     [--map=shelf] [--seats=8]
+//     [--map=shelf] [--seats=8] [--teams] [--live] (live rounds: drives, aims, hops and fires by hand for a while, then skips)
 // At the end: the longest time the page did not answer (one task on its main thread), by phase of the match.
 import { openPage, sleep, startSolo } from './page.mjs';
 
@@ -15,9 +15,12 @@ const t = await openPage({ url: `${base}?t=local&debug`, touch, width, height })
 const small = height < 520;
 let code = 0;
 const lane = (id, s) => t.ev(`(()=>{const e=document.querySelector('[data-lane="${id}"]');if(!e)return null;e.scrollIntoView({block:'nearest'});const r=e.getBoundingClientRect();return [r.x+12+(r.width-24)*${s}/20,r.y+r.height/2]})()`);
+/** Skip, and yes to giving up the wheel in a live round. */
+const skip = async () => { if (await t.at('[data-do="skip"]')) await t.press('[data-do="skip"]'); if (await t.at('[data-confirm-ok]')) await t.press('[data-confirm-ok]'); };
 const open = async (id) => { await t.press(small ? `[data-lane-tab="${id}"]` : `[data-lane-label="${id}"]`); await sleep(500); };
 try {
-  await startSolo(t, { planMs: 0, playerCount: Number(opt('seats', '4')), ...(opt('map', '') ? { map: opt('map', '') } : {}) });
+  const live = args.includes('--live');
+  await startSolo(t, { planMs: 0, playerCount: Number(opt('seats', '4')), ...(live ? { live } : {}), ...(args.includes('--teams') ? { teams: true } : {}), ...(opt('map', '') ? { map: opt('map', '') } : {}) });
   // Every task longer than 50 ms, with the round and phase it ended in.
   await t.ev(`window.__long=[];new PerformanceObserver(l=>{for(const e of l.getEntries())window.__long.push([Math.round(e.duration),__app.room?.match?.round??0,__app.room?.phase??''])}).observe({type:'longtask'})`);
   let rounds = 0, bets = 0, watched = 0, lastSeated = false;
@@ -29,7 +32,7 @@ try {
     if (seated) {
       if (await t.at('[data-do="copy"]')) await t.press('[data-do="copy"]');
       if (await t.at('[data-do="mend-all"]')) await t.press('[data-do="mend-all"]');
-      if (rounds === 1) {
+      if (rounds === 1 && !live) {
         const guns = await t.ev(`[...document.querySelectorAll('${small ? '[data-lane-tab^=p]' : '[data-lane-label^=p]'}')].map(e=>e.dataset.laneTab||e.dataset.laneLabel)`);
         for (const g of guns) {
           await open(g); await t.tap(...await lane(g, 2)); await sleep(500);
@@ -48,20 +51,37 @@ try {
       if (bets++ === 0 && opt('picture', '')) await t.picture(opt('picture', '').replace(/\.png$/, '-bet.png'));
     }
     if (!await t.until('__app.room.phase!=="planning"', 30000)) throw new Error('no battle came');
-    await sleep(watch);
+    if (live && seated) {
+      // By hand: toward whoever is known, or the middle; the guns at the angle that carries.
+      if (await t.until('__game.pilot.mode==="rig"', 5000)) for (let i = 0; i < 5 && await t.ev('__game.pilot.mode==="rig"'); i++) {
+        const s = await t.ev('(()=>{const c=__game.battle,w=c.world,me=__app.mySeat,j=w.rigCore[c.rigOf[me]],k=c.known[me].filter((q,s)=>q&&s!==me)[0];const to=k?k.x:(c.ruin.next.left+c.ruin.next.right)/2,cam=__game.pic.r.camera;return {dx:to-w.jx[j],sx:cam.toScreenX(w.jx[j]),sy:cam.toScreenY(w.jy[j])}})()'), way = s.dx > 0 ? 1 : -1;
+        const drives = Math.abs(s.dx) > 700;
+        if (small) {
+          const T = (type, pts) => t.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+          const pad = await t.ev('(()=>{const r=document.querySelector(".pilot-pad")?.getBoundingClientRect();return r?[r.x+r.width/2,r.y+r.height/2]:null})()'), f = await t.at('[data-hold="fire"]'), b = await t.at(`[data-hold="${way > 0 ? 'right' : 'left'}"]`);
+          if (!pad || !f || !b) break;
+          const aim = [pad[0] + way * 38, pad[1] - 34], on = drives ? [b] : [];
+          if (drives) await T('touchStart', on); await T('touchStart', [...on, pad]); await T('touchMove', [...on, aim]); await T('touchStart', [...on, aim, f]); await sleep(1500); await T('touchEnd', []);
+        } else {
+          const k = way > 0 ? ['d', 'KeyD', 68] : ['a', 'KeyA', 65], key = (type) => t.send('Input.dispatchKeyEvent', { type, key: k[0], code: k[1], windowsVirtualKeyCode: k[2] });
+          if (drives) await key('rawKeyDown'); await t.down(Math.max(20, Math.min(width - 20, s.sx + way * 260)), Math.max(90, s.sy - 190)); await sleep(1500); await t.up(); if (drives) await key('keyUp');
+        }
+        if (i === 2 && await t.ev('__game.pilot.mode==="rig"')) { if (small) { const j = await t.at('[data-hold="jump"]'); if (j) { await t.down(...j); await sleep(700); await t.up(); } } else { const sp = (type) => t.send('Input.dispatchKeyEvent', { type, key: ' ', code: 'Space', windowsVirtualKeyCode: 32 }); await sp('rawKeyDown'); await sleep(700); await sp('keyUp'); } }
+      }
+    } else await sleep(watch);
     if (!seated) {
       // Out: watching, one battle after the other.
       const r = await t.ev('__app.room.match.round');
       watched++;
       if (watched === 1 && await t.at('[data-do="double"]')) { await t.press('[data-do="double"]'); if (await t.ev('__app.state.online.runner.rate') !== 2) throw new Error('watching twice as fast does not work'); }
       if (watched === 3 && await t.at('[data-do="rush"]')) { await t.press('[data-do="rush"]'); if (!await t.until('__app.room.phase==="finished"', 120000)) throw new Error('running to the end did not reach it'); console.log('ran to the end'); break; }
-      if (await t.at('[data-do="skip"]')) await t.press('[data-do="skip"]');
+      await skip();
       if (!await t.until(`__app.room.phase==="finished" || __app.room.match.round>${r} || !!__game?.summary`, 60000)) throw new Error('the battle did not end for somebody watching');
       if (await t.at('[data-do="close-summary"]')) await t.press('[data-do="close-summary"]');
       console.log(`round ${rounds}: watched`);
       continue;
     }
-    if (await t.at('[data-do="skip"]')) await t.press('[data-do="skip"]');
+    await skip();
     if (!await t.until('!!__game?.summary || __app.room.phase==="finished"', 40000)) throw new Error('the battle did not end');
     console.log(`round ${rounds}: ${await t.ev('(()=>{const g=__game.summary;const m=__app.room.match;return `core ${m.rigs.map(r=>r.alive?Math.round(r.core*100):"out").join(" ")}`+(g?"   dealt "+g.rows.map(r=>r.dealt).join(" "):"")})()')}`);
     if (await t.ev('__app.room.phase==="finished"')) break;

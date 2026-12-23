@@ -2,7 +2,7 @@
 // defences and the ruin, and knows when it is over. What comes after is in match.ts.
 
 import {
-  CALM_TICKS, COMBAT_TICKS, CORE_TOUGH, CRATE_REACH, CRUMBLE_TICKS, EMP_TICKS, FLAK_RANGE, FLAK_RELOAD, FLAK_SHOTS, FUEL_TANK, FUEL_THRUSTER, GLOW_TICKS, PARTS, RUIN_BEAM, RUIN_BEAM_STEP,
+  CALM_TICKS, COMBAT_TICKS, CORE_JUMP_RELOAD, CORE_TOUGH, CRATE_REACH, CRUMBLE_TICKS, DOME_TICKS, EMP_TICKS, FLAK_RANGE, FLAK_RELOAD, FLAK_SHOTS, FLAK_TICKS, FUEL_TANK, FUEL_THRUSTER, GLOW_TICKS, HOP_RELOAD, LIVE_HARM, LIVE_TICKS, PARTS, RUIN_BEAM, RUIN_BEAM_STEP,
   RUIN_CORE, RUIN_CORE_STEP, SEALED_ROUNDS, SHELLS, SHUTTER_EARLY, SHUTTER_LOSS, SURGE_COST, VICTORY_TICKS, shellIndex,
 } from './constants';
 import { applyBuild, copyRig } from './build';
@@ -11,17 +11,20 @@ import { copyGround, groundOf } from './ground';
 import { mapById } from './maps';
 import {
   EV, EV_STRIDE, F_DEAD, F_DEBRIS, F_RUBBLE, addDome, addRig, breakAway, createWorld, eject, fire, grounded, hop, jointOf, launch,
-  noteCrate, noteSurge, rigTilt, setControls, shootDown, spendCore, step, leanTo, wearOutside,
+  noteCrate, noteSurge, rigTilt, setControls, rollCore, shootDown, spendCore, step, leanTo, wearOutside,
 } from './physics';
 import type { World } from './physics';
 import { findPlace, shapeOf } from './place';
 import type { Placed } from './place';
 import { checkPlan, inArc, wholeAngle } from './plan';
 import { inside, moveRuin } from './ruin';
-import { fuelCost } from './fuel';
+import { FUEL_HOLD_TICKS, FUEL_LEAN_DEGREES, fuelCost } from './fuel';
+import { autopilot, newPilot, readLive } from './live';
+import type { Pilot } from './live';
 import { near, noteSightings, seesNow, sightRange } from './sight';
+import { teamOf } from './teams';
 import { TICK_RATE } from './types';
-import type { Crate, Heard, JointKey, Known, MatchState, Order, Plan, Rig, Ruin } from './types';
+import type { Crate, Heard, JointKey, Known, LiveAct, LiveInput, MatchState, Order, Plan, Rig, Ruin } from './types';
 
 /** A dome or flak gun during a battle. */
 export interface Guard {
@@ -29,15 +32,18 @@ export interface Guard {
   seat: number;
   key: JointKey;
   joint: number;
-  /** On until this tick. */
+  /** On until this tick (planned), or as long as it is switched on (live), and for how many ticks it has been on. */
   until: number;
+  held: boolean;
+  used: number;
   /** Flak: shots left, and the tick from which it can shoot again. Dome: its number in the physics. */
   shots: number;
   ready: number;
   dome: number;
 }
 
-interface SeatRun {
+/** What a seat does in a battle. */
+export interface SeatRun {
   seat: number;
   orders: Order[];
   next: number;
@@ -54,6 +60,23 @@ interface SeatRun {
   furthest: number;
   /** Tick at which the last order is over. */
   lastEnd: number;
+  /** By weapon: the tick from which it is loaded again. */
+  readyAt: Map<JointKey, number>;
+  surged: boolean;
+  /** What is held by hand in a live match. `leanWork`: ticks of turning that are not paid for yet. */
+  dir: number;
+  brace: boolean;
+  lean: number | null;
+  leanWork: number;
+  hopAt: number;
+  /** Ticks driven, and the same with their direction (for the winch). */
+  drove: number;
+  droveTo: number;
+  /** The Core out of its cradle: its player has taken it over, how it is steered, and when it last jumped. */
+  taken: boolean;
+  steer: number;
+  jumpAt: number;
+  pilot: Pilot;
 }
 
 /** A running battle. For drawing: `world` (with its events), `ruin`, `guards`. Not JSON, never sent. */
@@ -92,6 +115,9 @@ export interface Combat {
   /** Crates still on the ground, and by seat the worth of those picked up. */
   readonly crates: Crate[];
   readonly found: number[];
+  /** Live acts in the order in which they count, and how many of them have been carried out. */
+  readonly live: LiveInput[];
+  acted: number;
 }
 
 const SURGE = shellIndex('surge');
@@ -103,6 +129,13 @@ const WEAR_EVERY = 6;
 const FOOTING_TICKS = 10;
 /** Nothing may have moved for this long before a battle ends: a rig at the top of its jump stands still for one tick, too. */
 const STILL_TICKS = 12;
+/** ... or for this long while somebody steers a Core: they may just be thinking. */
+const STEERED_TICKS = 180;
+
+/** How long the battle of a round lasts. */
+export function combatTicks(state: MatchState): number {
+  return state.live ? LIVE_TICKS : COMBAT_TICKS;
+}
 
 /** The other rigs that a player sees while planning: for finding a free place. */
 function othersOf(state: MatchState, seat: number): Placed[] {
@@ -134,11 +167,12 @@ export function startCombat(state: MatchState, plans: readonly (Plan | null)[], 
   const before = JSON.parse(JSON.stringify(state)) as MatchState;
   const n = before.rigs.length;
   const world = createWorld({ terrain: copyGround(groundOf(before)), seed: hash3(before.seed, before.round, 5), wind: before.wind });
+  if (before.live) world.harm = LIVE_HARM;
   const known = before.rigs.map((_, v) => before.rigs.map((_r, s) => before.known?.[v]?.[s] ?? null));
   const c: Combat = {
     before, world, known, heard: before.rigs.map(() => before.rigs.map(() => null)),
     range: before.rigs.map(() => 0), glowUntil: before.rigs.map(() => 0),
-    crates: (before.crates ?? []).map((k) => ({ ...k })), found: before.rigs.map(() => 0),
+    crates: (before.crates ?? []).map((k) => ({ ...k })), found: before.rigs.map(() => 0), live: [], acted: 0,
     rigs: before.rigs.map(() => null), rigOf: before.rigs.map(() => -1), lostAt: before.rigs.map(() => -1),
     guards: [], runs: [],
     ruin: { ...before.ruin, next: { ...before.ruin.next } },
@@ -185,13 +219,17 @@ export function startCombat(state: MatchState, plans: readonly (Plan | null)[], 
     if (!rig) continue;
     const r = addRig(world, rig);
     c.rigOf[seat] = r;
+    if (before.teams) world.rigTeam[r] = teamOf(before, seat);
     let lastEnd = 0;
     for (const o of orders[seat]!) lastEnd = Math.max(lastEnd, o.at + ('len' in o ? o.len : 0) + (o.t === 'hop' ? 30 : 0));
-    c.runs.push({ seat, orders: orders[seat]!, next: 0, driveUntil: 0, driveDir: 0, braceUntil: 0, tiltUntil: 0, tiltTo: 0, spent: 0, airPush: false, footing: 0, furthest: 0, lastEnd });
+    c.runs.push({
+      seat, orders: orders[seat]!, next: 0, driveUntil: 0, driveDir: 0, braceUntil: 0, tiltUntil: 0, tiltTo: 0, spent: 0, airPush: false, footing: 0, furthest: 0, lastEnd,
+      readyAt: new Map(), surged: false, dir: 0, brace: false, lean: null, leanWork: 0, hopAt: -HOP_RELOAD, drove: 0, droveTo: 0, taken: false, steer: 0, jumpAt: -CORE_JUMP_RELOAD, pilot: newPilot(),
+    });
     for (const p of rig.parts) {
       if (p.kind !== 'dome' && p.kind !== 'flak') continue;
       const joint = jointOf(world, r, p.at);
-      c.guards.push({ kind: p.kind, seat, key: p.at, joint, until: 0, shots: FLAK_SHOTS, ready: 0, dome: p.kind === 'dome' ? addDome(world, r, joint) : -1 });
+      c.guards.push({ kind: p.kind, seat, key: p.at, joint, until: 0, held: false, used: 0, shots: FLAK_SHOTS, ready: 0, dome: p.kind === 'dome' ? addDome(world, r, joint) : -1 });
     }
   }
   return { ...c, offUntil: new Int32Array(world.nj) };
@@ -204,12 +242,14 @@ function works(c: Combat, joint: number): boolean {
 }
 
 /** Fires a weapon as an order says, its muzzle no further round than the rig's lie allows. */
-function shoot(c: Combat, r: number, o: Extract<Order, { t: 'fire' }>): void {
+function shoot(c: Combat, run: SeatRun, r: number, o: { part: JointKey; angle: number; power: number; fuse?: number }): void {
   const w = c.world;
   const joint = jointOf(w, r, o.part);
   if (!works(c, joint) || w.rigOut[r] !== 0) return;
   const angle = inArc(o.angle, w.jPartFacing[joint]! + rigTilt(w, r), PARTS[w.jPart[joint]!]!.arc);
-  if (fire(w, r, o.part, angle, o.power, o.fuse ?? 0) >= 0) glow(c, w.rigSeat[r]!);
+  if (fire(w, r, o.part, angle, o.power, o.fuse ?? 0) < 0) return;
+  run.readyAt.set(o.part, c.tick + PARTS[w.jPart[joint]!]!.reload);
+  glow(c, run.seat);
 }
 
 /** A rig gives itself away. */
@@ -218,12 +258,13 @@ function glow(c: Combat, seat: number): void {
 }
 
 /** The Core's own beam: strong, and it costs a part of the Core that no seal softens. */
-function surge(c: Combat, r: number, angle: number): void {
+function surge(c: Combat, run: SeatRun, r: number, angle: number): void {
   const w = c.world;
-  if (w.rigHp[r]! * CORE_TOUGH <= SURGE_COST + 1) return;
+  if (run.surged || w.rigHp[r]! * CORE_TOUGH <= SURGE_COST + 1) return;
+  run.surged = true;
   spendCore(w, r, SURGE_COST);
   noteSurge(w, r, angle);
-  glow(c, w.rigSeat[r]!);
+  glow(c, run.seat);
   const core = w.rigCore[r]!;
   const speed = SHELLS[SURGE]!.speed;
   launch(w, SURGE, w.jx[core]!, w.jy[core]!, cosDeg(angle) * speed, -sinDeg(angle) * speed, r, 0);
@@ -243,20 +284,30 @@ export function fuelNow(c: Combat, seat: number): number {
 }
 
 /** A hop needs fuel and firm ground; with a thruster there is one push in the air. Otherwise nothing happens. */
-function jump(c: Combat, run: SeatRun, r: number, o: Extract<Order, { t: 'hop' }>): void {
+function jump(c: Combat, run: SeatRun, r: number, o: { angle: number; power: number; spin?: number }): boolean {
   const w = c.world;
-  const loose = w.rigOut[r] !== 0;
-  if (!loose) {
-    if (fuelNow(c, run.seat) < fuelCost(o)) return;
-    // (Driving over rough ground a rig is in the air every now and then: that is not flying yet.)
-    if (c.tick - run.footing > FOOTING_TICKS) {
-      if (run.airPush || thrusters(c, run.seat) === 0) return;
-      run.airPush = true;
-    }
-  }
-  if (!hop(w, r, o.angle, o.power, o.spin ?? 0)) return;
-  run.spent += fuelCost(o);
+  const cost = fuelCost({ t: 'hop', at: 0, angle: o.angle, power: o.power });
+  if (w.rigOut[r] !== 0 || fuelNow(c, run.seat) < cost) return false;
+  // (Driving over rough ground a rig is in the air every now and then: that is not flying yet.)
+  const flies = c.tick - run.footing > FOOTING_TICKS;
+  if (flies && (run.airPush || thrusters(c, run.seat) === 0)) return false;
+  if (!hop(w, r, o.angle, o.power, o.spin ?? 0)) return false;
+  if (flies) run.airPush = true;
+  run.spent += cost;
   glow(c, run.seat);
+  return true;
+}
+
+/** A jump of a Core that is out: from the ground, and only every so often. */
+function coreJump(c: Combat, run: SeatRun, r: number, angle: number, power: number): boolean {
+  const w = c.world;
+  if (w.rigOut[r] === 0 || c.tick < run.jumpAt + CORE_JUMP_RELOAD || c.tick - run.footing > FOOTING_TICKS) return false;
+  if (!hop(w, r, angle, power)) return false;
+  run.jumpAt = c.tick;
+  // It has left the ground by itself: that is no footing for anything else.
+  run.footing = c.tick - FOOTING_TICKS - 1;
+  glow(c, run.seat);
+  return true;
 }
 
 function giveOrders(c: Combat): void {
@@ -276,24 +327,150 @@ function giveOrders(c: Combat): void {
           run.tiltUntil = o.at + o.len;
           run.tiltTo = o.to;
           break;
-        case 'fire': shoot(c, r, o); break;
+        case 'fire': shoot(c, run, r, o); break;
         case 'guard':
           for (const g of c.guards) if (g.seat === run.seat && g.key === o.part) g.until = o.at + o.len;
           break;
-        case 'overcharge': surge(c, r, o.angle); break;
-        case 'eject': if (eject(w, r, o.angle)) glow(c, run.seat); break;
+        case 'overcharge': surge(c, run, r, o.angle); break;
       }
     }
-    setControls(w, r, c.tick < run.driveUntil ? run.driveDir : 0, c.tick < run.braceUntil);
-    leanTo(w, r, c.tick < run.tiltUntil ? run.tiltTo : null);
+    if (w.rigOut[r] !== 0) steerCore(c, run, r);
+    else if (c.before.live) holdControls(c, run, r);
+    else {
+      setControls(w, r, c.tick < run.driveUntil ? run.driveDir : 0, c.tick < run.braceUntil);
+      leanTo(w, r, c.tick < run.tiltUntil ? run.tiltTo : null);
+    }
   }
 }
+
+/** A Core out of its cradle: by the hand of its player, or by itself as long as that has not touched it. */
+function steerCore(c: Combat, run: SeatRun, r: number): void {
+  const w = c.world;
+  // (Whoever holds a direction already when it comes loose has it in hand.)
+  if (run.steer !== 0) run.taken = true;
+  setControls(w, r, 0, false);
+  if (run.taken) rollCore(w, r, run.steer / 100);
+  else autopilot(c, run, r, (angle) => coreJump(c, run, r, angle, 100));
+}
+
+/** What is held by hand in a live match, for this tick. */
+function holdControls(c: Combat, run: SeatRun, r: number): void {
+  const w = c.world;
+  // When the time is up everything is let go.
+  const on = c.tick < combatTicks(c.before);
+  setControls(w, r, on ? run.dir : 0, on && run.brace);
+  if (on && run.dir !== 0 && !run.brace) { run.drove++; run.droveTo += run.dir; }
+  if (run.lean !== null && w.rigTilting[r] !== 0 && ++run.leanWork >= FUEL_HOLD_TICKS) {
+    // Staying where it is costs nothing, being turned there does.
+    run.leanWork = 0;
+    run.spent++;
+  }
+  if (run.lean !== null && fuelNow(c, run.seat) <= 0) run.lean = null;
+  leanTo(w, r, on ? run.lean : null);
+}
+
+/** Carries out the live acts that are due. */
+function liveActs(c: Combat): void {
+  while (c.acted < c.live.length && c.live[c.acted]!.tick <= c.tick) {
+    const { seat, act } = c.live[c.acted++]!;
+    const run = c.runs.find((q) => q.seat === seat);
+    if (!run) continue;
+    const r = c.rigOf[seat]!;
+    if (c.world.rigAlive[r] !== 0) carryOut(c, run, r, act);
+  }
+}
+
+function carryOut(c: Combat, run: SeatRun, r: number, act: LiveAct): void {
+  const w = c.world;
+  switch (act.t) {
+    case 'eject':
+      if (!eject(w, r, act.angle)) return;
+      run.taken = true;
+      glow(c, run.seat);
+      return;
+    case 'steer':
+      run.steer = act.x;
+      if (w.rigOut[r] !== 0) run.taken = true;
+      return;
+    case 'jump':
+      if (w.rigOut[r] === 0) return;
+      run.taken = true;
+      coreJump(c, run, r, act.angle, act.power);
+      return;
+    default:
+  }
+  // The rest is for live rounds, for a rig that still holds its Core, and for as long as the round lasts.
+  if (!c.before.live || w.rigOut[r] !== 0 || c.tick >= combatTicks(c.before)) return;
+  switch (act.t) {
+    case 'drive': run.dir = act.dir; break;
+    case 'brace': run.brace = act.on; break;
+    case 'lean': {
+      if (act.to === null) { run.lean = null; break; }
+      // Leaning further over is paid for as in a plan; back toward upright is free.
+      const was = run.lean !== null && run.lean * act.to > 0 ? Math.abs(run.lean) : 0;
+      const cost = Math.ceil(Math.max(0, Math.abs(act.to) - was) / FUEL_LEAN_DEGREES);
+      if (fuelNow(c, run.seat) < Math.max(1, cost)) break;
+      run.spent += cost;
+      run.lean = act.to;
+      break;
+    }
+    case 'hop':
+      if (c.tick >= run.hopAt + HOP_RELOAD && jump(c, run, r, act)) run.hopAt = c.tick;
+      break;
+    case 'fire': if (c.tick >= (run.readyAt.get(act.part) ?? 0)) shoot(c, run, r, act); break;
+    case 'guard': for (const g of c.guards) if (g.seat === run.seat && g.key === act.part) g.held = act.on; break;
+    case 'surge': surge(c, run, r, act.angle); break;
+    default:
+  }
+}
+
+/** Hands a live act to the battle: it counts from the start of its tick, or of the next one if that has passed. */
+export function giveLive(c: Combat, input: LiveInput): void {
+  const act = readLive(input.act);
+  if (!act || !Number.isInteger(input.tick) || !Number.isInteger(input.seat) || input.seat < 0 || input.seat >= c.before.rigs.length) return;
+  const tick = Math.max(input.tick, c.tick);
+  let at = c.live.length;
+  while (at > c.acted && c.live[at - 1]!.tick > tick) at--;
+  c.live.splice(at, 0, { tick, seat: input.seat, act });
+}
+
+/** Whether the Core of a seat sits in its cradle, is out of it, or is lost. */
+export function coreState(c: Combat, seat: number): 'seated' | 'loose' | 'gone' {
+  const r = c.rigOf[seat] ?? -1;
+  if (r < 0 || c.world.rigAlive[r] === 0) return 'gone';
+  return c.world.rigOut[r] !== 0 ? 'loose' : 'seated';
+}
+
+/** How far a Core that is out has recharged for its next jump: 0 to 1. */
+export function jumpReady(c: Combat, seat: number): number {
+  const run = c.runs.find((q) => q.seat === seat);
+  return run && coreState(c, seat) === 'loose' ? Math.max(0, Math.min(1, (c.tick - run.jumpAt) / CORE_JUMP_RELOAD)) : 0;
+}
+
+/** How far a weapon has loaded: 0 just fired, 1 ready. 0 as well if it is gone or switched off. */
+export function loaded(c: Combat, seat: number, part: JointKey): number {
+  const run = c.runs.find((q) => q.seat === seat);
+  if (!run || coreState(c, seat) !== 'seated') return 0;
+  const joint = jointOf(c.world, c.rigOf[seat]!, part);
+  if (!works(c, joint)) return 0;
+  const { reload } = PARTS[c.world.jPart[joint]!]!;
+  const left = (run.readyAt.get(part) ?? 0) - c.tick;
+  return left <= 0 || reload <= 0 ? 1 : Math.max(0, 1 - left / reload);
+}
+
+/** For how many ticks a dome or a flak gun can still be on in this battle. */
+export function guardLeft(c: Combat, seat: number, part: JointKey): number {
+  const g = c.guards.find((q) => q.seat === seat && q.key === part);
+  return g && coreState(c, seat) === 'seated' && works(c, g.joint) ? Math.max(0, mostOn(g) - g.used) : 0;
+}
+const mostOn = (g: Guard): number => (g.kind === 'dome' ? DOME_TICKS : FLAK_TICKS);
 
 /** Switches domes and lets flak guns shoot. */
 function guard(c: Combat): void {
   const w = c.world;
   for (const g of c.guards) {
-    const on = c.tick < g.until && works(c, g.joint) && w.rigAlive[c.rigOf[g.seat]!] !== 0;
+    const on = (c.tick < g.until || (g.held && g.used < mostOn(g) && c.tick < combatTicks(c.before))) && works(c, g.joint) && w.rigAlive[c.rigOf[g.seat]!] !== 0;
+    if (on) g.used++;
     if (g.kind === 'dome') {
       w.dOn[g.dome] = on && w.dLeft[g.dome]! > 0 ? 1 : 0;
       if (on) w.dFace[g.dome] = wholeAngle(w.jPartFacing[g.joint]! + rigTilt(w, c.rigOf[g.seat]!));
@@ -324,7 +501,7 @@ function guard(c: Combat): void {
 /** The edges close in: ground breaks off, and whatever is outside wears away. */
 function ruin(c: Combat): void {
   const { before, world: w } = c;
-  moveRuin(before.ruin, c.tick, c.ruin);
+  moveRuin(before.ruin, c.tick, c.ruin, combatTicks(before));
   // The two sides take turns, so no tick has to break both.
   if (c.ruin.kind === 'crumble') {
     if (c.tick % CRUMBLE_TICKS === 0) crumbleTo(c, c.ruin.left, c.brokenRight);
@@ -403,14 +580,15 @@ function pickUp(c: Combat): void {
 
 /**
  * A Core that has lost a good part of itself in one battle closes its shutters: for the rest of it the damage is that of a
- * sealed Core. So it takes more than one battle to finish somebody who came into it whole.
+ * sealed Core. So it takes more than one battle to finish somebody who came into it whole. In a live match, which goes
+ * on for longer, shells do nothing to it any more; the ruin and a fall still do.
  */
 function shutters(c: Combat): void {
   const w = c.world;
   const most = c.before.round <= SEALED_ROUNDS + 1 ? SHUTTER_EARLY : SHUTTER_LOSS;
   for (const run of c.runs) {
     const r = c.rigOf[run.seat]!;
-    if (w.rigAlive[r] !== 0 && w.rigOut[r] === 0 && w.rigSealed[r] === 0 && c.rigs[run.seat]!.core - w.rigHp[r]! >= most) w.rigSealed[r] = 1;
+    if (w.rigAlive[r] !== 0 && (w.rigOut[r] === 0 || c.before.live) && c.rigs[run.seat]!.core - w.rigHp[r]! >= most) w.rigSealed[r] = c.before.live ? 2 : 1;
   }
 }
 
@@ -426,7 +604,9 @@ function quiet(w: World, speed: number): boolean {
 
 function isOver(c: Combat): boolean {
   const w = c.world;
-  let up = 0;
+  const time = combatTicks(c.before);
+  const sides = new Set<number>();
+  let steered = false;
   let lastOrder = 0;
   let caught = false;
   const next = c.ruin.next;
@@ -436,18 +616,21 @@ function isOver(c: Combat): boolean {
       if (c.lostAt[run.seat]! < 0) c.lostAt[run.seat] = c.tick;
       continue;
     }
-    up++;
+    sides.add(teamOf(c.before, run.seat));
+    if (run.taken && w.rigOut[r] !== 0) steered = true;
     lastOrder = Math.max(lastOrder, run.lastEnd);
     if (w.rigX0[r]! < next.left || w.rigX1[r]! > next.right || w.rigY1[r]! > next.floor) caught = true;
   }
-  if (up <= (c.solo ? 0 : 1)) {
+  if (sides.size <= (c.solo ? 0 : 1)) {
     if (c.wonAt < 0) c.wonAt = c.tick;
     if (c.tick >= c.wonAt + VICTORY_TICKS) return true;
   }
-  if (c.tick >= COMBAT_TICKS + CALM_TICKS) return true;
-  c.still = quiet(w, c.tick >= COMBAT_TICKS ? 12 : 2) ? c.still + 1 : 0;
-  if (c.still < STILL_TICKS) return false;
-  if (c.tick >= COMBAT_TICKS) return true;
+  if (c.tick >= time + CALM_TICKS) return true;
+  c.still = quiet(w, c.tick >= time ? 12 : 2) ? c.still + 1 : 0;
+  if (c.still < (steered ? STEERED_TICKS : STILL_TICKS)) return false;
+  if (c.tick >= time) return true;
+  // In a live round somebody may do something at any moment.
+  if (c.before.live) return false;
   // Early, when nothing is left to happen: no order, no movement, and nobody whom the ruin will reach.
   return c.tick >= 60 && c.tick > lastOrder && !caught;
 }
@@ -455,6 +638,7 @@ function isOver(c: Combat): boolean {
 /** One tick. What happened is in `combat.world.events` afterwards. */
 export function stepCombat(c: Combat): void {
   if (c.done) return;
+  liveActs(c);
   giveOrders(c);
   guard(c);
   ruin(c);

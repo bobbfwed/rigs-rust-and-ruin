@@ -4,12 +4,12 @@
 import type { AppController } from '../app/controller';
 import type { LobbyInfo } from '../app/lobby';
 import {
-  AWAY_POLICY_LABEL, GRACE_STEPS, colorChoices, durationWords, graceWords, lobbyInfo, lobbySettingLines, planTimeWords, stepValue,
+  AWAY_POLICY_LABEL, GRACE_STEPS, ROUNDS_LABEL, ROUNDS_NOTE, SIDES_LABEL, colorChoices, durationWords, graceWords, lobbyInfo, lobbySettingLines, planTimeWords, stepValue,
 } from '../app/lobby';
 import { botLabel } from '../session/botLevels';
 import { MAPS } from '../session/maps';
 import type { Room, Seat } from '../session/room';
-import { MAX_PLAYERS, MIN_PLAYERS, PLAN_TIMES, planTimeOf, seatBotLevel } from '../session/room';
+import { MAX_PLAYERS, MIN_PLAYERS, PLAN_TIMES, TEAM_NAMES, planTimeOf, seatBotLevel } from '../session/room';
 import { chatHome } from './chat/chatDock';
 import { connectionBanner, messageStrip, topBar } from './common';
 import { askConfirm } from './confirmDialog';
@@ -18,7 +18,7 @@ import { actionButton, append, h, morph } from './dom';
 import { COLORS, COLOR_NAME, emblem, icon } from './icons';
 import { mapSketch } from './mapSketch';
 import type { View } from './menuView';
-import { choices, levelPicker } from './seatParts';
+import { choices, levelPicker, teamBadge, teamSwitch } from './seatParts';
 
 export function lobbyView(ctrl: AppController): View {
   const el = h('main', { class: 'screen lobby' });
@@ -69,7 +69,7 @@ function seatCard(ctrl: AppController, room: Room, s: Seat, isHost: boolean): HT
   if (s.kind === 'open') {
     if (isHost) controls.push(actionButton([icon('bot'), 'Add bot'], 'btn btn-quiet', () => ctrl.seatToBot(s.index)));
   } else if (s.kind === 'bot') {
-    notes.push(botLabel(seatBotLevel(s)));
+    notes.push(isHost ? 'Bot' : botLabel(seatBotLevel(s))); // (the host sees the level on the buttons)
     if (isHost) controls.push(levelPicker(ctrl, s));
     if (isHost && !ctrl.state.solo) controls.push(h('button', { class: 'x', attrs: { 'aria-label': `Open the seat of ${s.name}` }, onclick: () => { void ctrl.openSeat(s.index); } }, icon('cross')));
   } else {
@@ -79,8 +79,10 @@ function seatCard(ctrl: AppController, room: Room, s: Seat, isHost: boolean): HT
     if (!ctrl.state.solo) state = s.ready ? h('span', { class: 'state ready' }, icon('check'), 'Ready') : h('span', { class: 'state', text: 'Not ready' });
     if (isHost && !mine) controls.push(removeButton(ctrl, s));
   }
+  if (ctrl.teams) notes.push(TEAM_NAMES[s.team]);
   return h('div', { class: `seatcard${s.kind === 'open' ? ' open' : ''}${mine ? ' mine' : ''}`, style: `--seat:${COLORS[s.color]}`, attrs: { 'data-seat': String(s.index) } },
     emblem(s.color),
+    !ctrl.teams ? null : isHost || mine ? teamSwitch(ctrl, s, s.kind === 'open' ? `Seat ${s.index + 1}` : s.name) : teamBadge(s.team),
     h('div', { class: 'who' },
       h('b', { class: 'nm', text: s.kind === 'open' ? 'Open seat' : s.name }),
       h('span', { class: 'meta', text: [COLOR_NAME[s.color], ...notes].join(' · ') })),
@@ -126,6 +128,10 @@ function settings(ctrl: AppController, room: Room, isHost: boolean): HTMLElement
   };
   return h('div', { class: 'settings' },
     set('Players', 'People and bots', choices('Players', counts, st.playerCount, v => ctrl.configure({ playerCount: v }))),
+    h('div', { class: 'set-pair' }, set('Rounds', st.live ? ROUNDS_NOTE.live : ROUNDS_NOTE.planned,
+      choices('Rounds', (['planned', 'live'] as const).map(v => ({ v, label: ROUNDS_LABEL[v] })), st.live ? 'live' : 'planned', v => ctrl.configure({ live: v === 'live' }))),
+    set('Sides', st.teams ? 'The button beside a name changes sides' : 'The last one standing wins',
+      choices('Sides', (['alone', 'teams'] as const).map(v => ({ v, label: SIDES_LABEL[v] })), st.teams ? 'teams' : 'alone', v => ctrl.configure({ teams: v === 'teams' })))),
     set('Map', 'Where it happens, and how the place shrinks', choices('Map', MAPS.map(m => ({ v: m.id, label: m.name, note: m.note, picture: mapSketch(m.id) })), st.map, v => ctrl.configure({ map: v }))),
     set('Planning time', st.planMs > 0 ? `Round 1: ${durationWords(planTimeOf(st, 1))}` : 'Each round waits until everyone is ready',
       choices('Planning time', PLAN_TIMES.map(v => ({ v, label: planTimeWords(v) })), st.planMs, v => ctrl.configure({ planMs: v }))),

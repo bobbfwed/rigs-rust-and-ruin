@@ -6,7 +6,7 @@
 //   step(world); r.tick(world);                            after EVERY tick: takes in its events
 //   if (r.due(now)) r.drawBattle({ alpha, dt, ruin });     once per screen frame
 //   r.drawBuild({ dt, build });                            instead, in the planning screen
-//   r.catchUp(world);                                      after many ticks nobody saw: ground only
+//   r.unseen(world);  r.catchUp(world);                    each tick that is not shown; and once after them
 //
 // The renderer only ever reads the world. `alpha` is how far the picture is between the last tick and
 // this one, 0 to 1. `dt` is real seconds since the last picture.
@@ -41,7 +41,7 @@ import type { Ctx } from './util';
 
 export { Camera } from './camera';
 export { Eyes } from './eyes';
-export { drawEmblem } from './markers';
+export { drawChevrons, drawEmblem } from './markers';
 import { setSeatColors } from './palette';
 
 export { LOAD_STOPS, loadColor } from './palette';
@@ -67,6 +67,8 @@ export interface LoadOptions {
   /** Names by seat, for the signs above the rigs, and the seat at this screen (-1: none). */
   names?: readonly string[];
   you?: number;
+  /** By seat: plays in the same team as the player at this screen (not that player). */
+  mates?: readonly boolean[];
   /** By seat: which of the player colours it has. Left out: the colour with the seat's own number. */
   colors?: readonly number[];
   /** How far the night is: 0 the last ember of sunset, 1 deep night with only the moon. */
@@ -202,7 +204,7 @@ export class Renderer {
     this.rigs.attach(world);
     this.rigs.warmUp();
     this.effects.attach(world, this.ground);
-    this.markers.setPlayers(o.names ?? [], o.you ?? -1);
+    this.markers.setPlayers(o.names ?? [], o.you ?? -1, o.mates ?? []);
     this.placeMist();
     this.quality.rest();
   }
@@ -240,12 +242,24 @@ export class Renderer {
     }
   }
 
-  /** After ticks that were run without `tick` (catching up): the ground is read afresh, nothing glows. */
-  catchUp(world: World): void {
-    const ground = this.ground;
-    if (ground && world.terrain) ground.reread(world.newCarves);
+  /** The world has been set to another moment, with other ground: takes that in, and lets nothing of before go on burning. */
+  jump(world: World, dug: boolean, o: LoadOptions): void {
+    if (dug && world.terrain) {
+      const map = typeof o.map === 'string' ? mapById(o.map) : (o.map ?? null), holes = [...(o.carves ?? []), ...world.newCarves];
+      if (!this.ground?.renew(world.terrain, map, o.seed ?? 1, holes)) { this.ground?.destroy(); this.ground = new Ground(world.terrain, map, o.seed ?? 1, holes); this.ground.keep = this.options.touch ? 26 : 44; this.ground.makeCoarse(); }
+    }
     this.rigs.tick(world, 0);
-    this.effects.attach(world, ground);
+    this.effects.attach(world, this.ground);
+    this.embers.clear();
+  }
+
+  /** A tick that is not shown (catching up): only the ground takes in its holes. */
+  unseen(world: World): void { this.digest(world, false); }
+
+  /** After ticks that were not shown: nothing of before goes on burning. */
+  catchUp(world: World): void {
+    this.rigs.tick(world, 0);
+    this.effects.attach(world, this.ground);
     this.embers.clear();
   }
 

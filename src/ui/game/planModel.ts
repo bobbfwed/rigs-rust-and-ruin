@@ -159,6 +159,15 @@ export class PlanModel {
     return items.length;
   }
 
+  /** A small correction of the last step (a hop brought back to where it was meant to land): no step of its own for undo. */
+  amend(id: number, o: Order): boolean {
+    const items = this.now.items.map(i => (i.id === id ? { id, o } : i));
+    if (!checkPlan(this.state, this.seat, { build: this.now.build, orders: items.map(i => i.o) }).ok) return false;
+    this.now = { build: this.now.build, items };
+    this.version++;
+    return true;
+  }
+
   seal(): void { this.tag = null; }
 
   undo(): boolean { return this.travel(this.past, this.future); }
@@ -180,7 +189,11 @@ export class PlanModel {
     return true;
   }
 
+  /** Counts the changes that undo would take back (not the small corrections). */
+  steps = 0;
+
   private push(next: Snap, tag: string | null): void {
+    this.steps++;
     if (tag === null || tag !== this.tag) {
       this.past.push(this.now);
       if (this.past.length > HISTORY) this.past.shift();

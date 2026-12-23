@@ -55,6 +55,13 @@ async function pageTarget() {
   throw new Error('Edge did not start');
 }
 
+// A page that never answers (its server is gone, for example) must not leave this script and its browser running.
+setTimeout(() => {
+  console.error('FAILED: the page did not answer in time');
+  browser.kill();
+  setTimeout(() => process.exit(1), 300);
+}, waitMs + 90_000).unref();
+
 let code = 0;
 try {
   const ws = new WebSocket(await pageTarget());

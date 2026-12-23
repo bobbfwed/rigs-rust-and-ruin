@@ -15,7 +15,7 @@ import type { BotLevel } from '../session/botLevels';
 import { DEFAULT_BOT_LEVEL } from '../session/botLevels';
 import type { ActResult, ChatRefusal, ChatSend } from '../session/clientSession';
 import { LOBBY_HOLD_MS } from '../session/hostSession';
-import type { ChatEntry, Room, RoomSettings, SeatColor } from '../session/room';
+import type { ChatEntry, Room, RoomSettings, SeatColor, Team } from '../session/room';
 import { NAME_MAX, botRoleOf, cleanName, inMatch, sameName, seatBotLevel } from '../session/room';
 import type { GameRules } from '../session/rules';
 import type { Scheduler } from '../session/scheduler';
@@ -23,7 +23,7 @@ import { realScheduler } from '../session/scheduler';
 import { chooseSuccessor } from '../session/seating';
 import type { KeyStore } from '../session/store';
 import { sameRelease, versionDisplay, versionMismatchText } from '../session/versionText';
-import type { Plan } from '../sim/types';
+import type { LiveAct, Plan } from '../sim/types';
 
 export type Screen = 'menu' | 'lobby' | 'game';
 export type TransportKind = 'internet' | 'local' | 'solo';
@@ -516,9 +516,12 @@ export class AppController {
     return !!o && o.status === 'online' && o.client.status === 'joined';
   }
 
-  sendChat(text: string): ChatSend {
-    return this.chatAvailable ? this.client?.sendChat(text) ?? 'offline' : 'offline';
+  /** `toTeam`: only this player's own team gets it. */
+  sendChat(text: string, toTeam = false): ChatSend {
+    return this.chatAvailable ? this.client?.sendChat(text, toTeam && this.teamChat) ?? 'offline' : 'offline';
   }
+  /** Whether there is a team to write to. */
+  get teamChat(): boolean { return this.teams && this.chatAvailable && this.mySeat !== null; }
 
   /** Chat messages of ours the host refused. Follows whichever room is open. */
   onChatRefused(fn: (r: ChatRefusal) => void): () => void {
@@ -555,6 +558,12 @@ export class AppController {
   /** The plan as the player has it now (the client session sends it at most once per second). */
   setDraft(plan: Plan): void { this.client?.setDraft(plan); }
   setColor(color: SeatColor): Promise<boolean> { return this.command(this.client?.setColor(color)); }
+  /** The room plays in teams. */
+  get teams(): boolean { return this.room?.settings.teams === true; }
+  /** Lobby, with teams: the host moves any seat, a player their own. */
+  setTeam(seat: number, team: Team): Promise<boolean> { return this.command(this.client?.setTeam(seat, team)); }
+  /** Do something in the running battle (eject and steer the Core; in live rounds everything). What cannot be does nothing. */
+  live(act: LiveAct): void { this.client?.act(act); }
   kick(seat: number): Promise<boolean> { return this.command(this.client?.kick(seat)); }
   start(): Promise<boolean> { return this.command(this.client?.start()); }
   assign(waitingId: string, seat: number): Promise<boolean> { return this.command(this.client?.assign(waitingId, seat)); }

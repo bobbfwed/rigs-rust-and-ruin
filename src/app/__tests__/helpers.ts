@@ -50,7 +50,7 @@ export function device(w: AppWorld, o: {
     scheduler: w.clock,
     isOffline: () => o.offline === true,
     download: (name, text) => { d.saved.push({ name, text }); },
-    online: { randomSeed: (): number => seed++, retries: 4, retryMs: 500, rejoinDelayMs: 200, welcomeTimeoutMs: 5000 },
+    online: { randomSeed: (): number => seed++, workClock: (): number => 0, retries: 4, retryMs: 500, rejoinDelayMs: 200, welcomeTimeoutMs: 5000 },
     ...(o.clipboard === false ? {} : { clipboard: async (text: string): Promise<void> => { d.copied.push(text); } }),
   };
   const ctrl = new AppController(deps);

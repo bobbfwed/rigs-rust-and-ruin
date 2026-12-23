@@ -2,14 +2,14 @@
 // state on the way is checked. Not part of the game.
 
 import { applyBuild, connectedJoints } from './build';
-import { combatDone, startCombat, stepCombat } from './combat';
+import { combatDone, combatTicks, giveLive, startCombat, stepCombat } from './combat';
 import { BEAMS_MAX, MATERIALS, PARTS, PARTS_MAX } from './constants';
 import { hash3, makeRng, rngFloat, rngRange } from './fixed';
 import type { Rng } from './fixed';
 import { createMatch, finishCombat, hashState } from './match';
 import { checkPlan } from './plan';
 import { jointKey, jointX, jointY } from './types';
-import type { BuildOp, MatchState, MaterialId, Order, PartId, Plan, Rig } from './types';
+import type { BuildOp, LiveAct, LiveInput, MatchState, MaterialId, Order, PartId, Plan, Rig } from './types';
 
 const pick = <T>(rng: Rng, l: readonly T[]): T => l[rngRange(rng, 0, l.length - 1)]!;
 
@@ -41,8 +41,26 @@ function randomOrder(rng: Rng, rig: Rig): Order {
     case 3: return { t: 'brace', at, len };
     case 4: case 5: return { t: 'guard', at, len, part };
     case 6: return { t: 'overcharge', at, angle };
-    case 7: return rngFloat(rng) < 0.2 ? { t: 'eject', at, angle } : { t: 'tilt', at, len, to: rngRange(rng, -100, 100) };
+    case 7: return { t: 'tilt', at, len, to: rngRange(rng, -100, 100) };
     default: return { t: 'fire', at, part, angle, power, ...(rngFloat(rng) < 0.4 ? { fuse: rngRange(rng, 1, 200) } : {}) };
+  }
+}
+
+/** One random live act for a rig: the Core and, for live matches, everything else. */
+export function randomAct(rng: Rng, rig: Rig): LiveAct {
+  const angle = rngRange(rng, 0, 359);
+  const power = rngRange(rng, 1, 100);
+  const part = rig.parts.length > 0 ? pick(rng, rig.parts).at : jointKey(0, -5);
+  switch (rngRange(rng, 0, 13)) {
+    case 0: return { t: 'steer', x: rngRange(rng, -100, 100) };
+    case 1: return { t: 'jump', angle, power };
+    case 2: case 3: return { t: 'drive', dir: pick(rng, [-1, 0, 1] as const) };
+    case 4: return { t: 'brace', on: rngFloat(rng) < 0.4 };
+    case 5: return { t: 'lean', to: rngFloat(rng) < 0.3 ? null : rngRange(rng, -90, 90) };
+    case 6: return { t: 'hop', angle, power, ...(rngFloat(rng) < 0.5 ? { spin: rngRange(rng, -100, 100) } : {}) };
+    case 7: case 8: return { t: 'guard', part, on: rngFloat(rng) < 0.7 };
+    case 9: return rngFloat(rng) < 0.15 ? { t: 'eject', angle } : rngFloat(rng) < 0.3 ? { t: 'surge', angle } : { t: 'steer', x: 0 };
+    default: return { t: 'fire', part, angle, power, ...(rngFloat(rng) < 0.4 ? { fuse: rngRange(rng, 1, 200) } : {}) };
   }
 }
 
@@ -117,7 +135,11 @@ export function checkState(s: MatchState): void {
 /** Plays a match of random plans for up to `rounds` rounds. Every battle is run twice and must end the same. */
 export function fuzzMatch(seed: number, map: string, seats: number, rounds: number, ticks = Infinity): { battles: number; refused: number; hash: string } {
   const rng = makeRng(hash3(seed, 17, 3));
-  let s = createMatch({ map, seed, seats, startCredits: 600 + rngRange(rng, 0, 3) * 1500 });
+  const startCredits = 600 + rngRange(rng, 0, 3) * 1500;
+  // Some matches are live, some are played in teams.
+  const kind = hash3(seed, 17, 4) % 6;
+  const teams = kind % 3 === 1 ? Array.from({ length: seats }, (_, i) => (i === 0 ? 0 : i === 1 ? 1 : hash3(seed, i, 5) % 2)) : undefined;
+  let s = createMatch({ map, seed, seats, startCredits, ...(teams ? { teams } : {}), ...(kind < 2 ? { live: true } : {}) });
   // Start later now and then, so that every weapon turns up.
   if (rngFloat(rng) < 0.6) s = { ...s, round: rngRange(rng, 2, 7) };
   let battles = 0;
@@ -133,14 +155,22 @@ export function fuzzMatch(seed: number, map: string, seats: number, rounds: numb
       if (!again.ok || JSON.stringify(again.value) !== JSON.stringify(checked.value)) fail('a checked plan is not accepted again');
       return checked.value;
     });
-    const run = (state: MatchState): MatchState => {
+    const acts: LiveInput[] = [];
+    for (let t = rngRange(rng, 0, 40); t < combatTicks(s) + 200; t += rngRange(rng, 1, s.live ? 9 : 60)) { const seat = rngRange(rng, 0, seats - 1); acts.push({ tick: t, seat, act: randomAct(rng, s.rigs[seat]!) }); }
+    /** The second time all acts are there from the start. */
+    const run = (state: MatchState, early: boolean): MatchState => {
       const c = startCombat(state, plans);
-      while (!combatDone(c) && c.tick < ticks) stepCombat(c);
+      let n = 0;
+      if (early) for (const a of acts) giveLive(c, a);
+      while (!combatDone(c) && c.tick < ticks) {
+        while (!early && n < acts.length && acts[n]!.tick <= c.tick) giveLive(c, acts[n++]!);
+        stepCombat(c);
+      }
       return finishCombat(c);
     };
-    const next = run(s);
+    const next = run(s, false);
     if (JSON.stringify(s) !== before) fail('a battle changed the state it started from');
-    if (hashState(run(JSON.parse(before) as MatchState)) !== hashState(next)) fail('the same battle ended differently');
+    if (hashState(run(JSON.parse(before) as MatchState, true)) !== hashState(next)) fail('the same battle ended differently');
     battles++;
     s = next;
   }

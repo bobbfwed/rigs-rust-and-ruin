@@ -4,7 +4,15 @@
 // A match.
 export { createMatch, finishCombat, hashState, incomeForecast } from './match';
 export type { Income } from './match';
-export { fuelNow, startCombat, stepCombat, combatDone, standing } from './combat';
+export { fuelNow, startCombat, stepCombat, combatDone, combatTicks, standing } from './combat';
+
+// What players do while a battle runs.
+export { coreState, giveLive, guardLeft, jumpReady, loaded } from './combat';
+export { readLive } from './live';
+
+// Teams.
+export { allied, teamOf, wonBy } from './teams';
+
 export type { Combat, CombatOptions, Guard } from './combat';
 
 // Jump fuel.

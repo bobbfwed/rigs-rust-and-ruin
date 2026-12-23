@@ -14,6 +14,8 @@ const ART = {
   eject: `${full('M12 4 5 13h14z')}${line('M5 18h14')}`,
   down: line('M6 9.5l6 6 6-6', 2.6),
   bin: line('M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5'), undo: line('M8 5 4 9l4 4M4 9h9a6 6 0 0 1 0 12h-3'), redo: line('m16 5 4 4-4 4M20 9h-9a6 6 0 0 0 0 12h3'),
+  mate: line('M5 12l7-6 7 6M5 19l7-6 7 6', 2.6),
+  first: full('M6 5h2.6v14H6zM19 5.5v13L9.5 12z'), pause: full('M7 5.5h3.6v13H7zM13.4 5.5H17v13h-3.6z'),
   minus: line('M5 12h14', 2.6), plus: line('M5 12h14M12 5v14', 2.6), play: full('M8 5.5v13l10-6.5z'), stop: '<rect x="6.5" y="6.5" width="11" height="11" rx="1.5" fill="currentColor"/>',
   core: `<circle cx="12" cy="12" r="4.5" fill="currentColor"/>${line('M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4')}`,
   map: line('M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20zM9 4v13.5M15 6.5V20', 1.8), rig: line('M4 18 12 5l8 13zM8 11.5h8M12 5v13', 1.8),

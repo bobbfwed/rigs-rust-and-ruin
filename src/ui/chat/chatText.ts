@@ -59,7 +59,7 @@ export const MUTE_TITLE = 'No recent messages on the screen and no unread count 
 
 /** Whether `e` shares the name line of the message before it: the same sender, within a minute. */
 export function sharesNameLine(prev: ChatEntry | undefined, e: ChatEntry): boolean {
-  return !!prev && prev.seat === e.seat && prev.name === e.name && e.at - prev.at >= 0 && e.at - prev.at < 60_000;
+  return !!prev && prev.team === e.team && prev.seat === e.seat && prev.name === e.name && e.at - prev.at >= 0 && e.at - prev.at < 60_000;
 }
 
 /**
@@ -71,6 +71,14 @@ export function senderColor(room: Room | null, e: ChatEntry): string | null {
   const seat = room?.seats[e.seat];
   return seat ? mixHex(COLORS[seat.color], '#ffffff', 0.3) : null;
 }
+
+/** Whom the next message goes to: the button beside the field, its explanation, and the empty field. */
+export const CHAT_TO = {
+  all: { label: 'All', title: 'Messages go to everyone. Press to write to your team only.', field: 'Message everyone' },
+  team: { label: 'Team', title: 'Messages go to your team only. Press to write to everyone.', field: 'Message your team' },
+} as const;
+/** Beside the sender's name on a message only the team got. */
+export const TEAM_ONLY = 'team only';
 
 /** Said in the chat when a message was refused by the local rate limit. */
 export const TOO_FAST_TEXT = 'You are sending messages too quickly.';

@@ -211,20 +211,6 @@ export class Ground {
     return true;
   }
 
-  /** After many holes that nobody watched: takes in the whole grid, and makes everything again. */
-  reread(holes: readonly Carve[]): void {
-    for (const c of holes) {
-      if (this.holes.includes(c)) continue;
-      this.holes.push(c);
-      if (c.shape === 'fall') this.shelter.fell(c);
-    }
-    this.shelter.update(0, 0, this.t.w, this.t.h);
-    for (const t of [...this.tiles.values()]) this.retire(t);
-    this.walls.clear();
-    this.staleWalls.clear();
-    this.makeCoarse();
-  }
-
   // --- making tiles -----------------------------------------------------------------------------
 
   private key(level: number, tx: number, ty: number): number {

@@ -323,9 +323,10 @@ const terraces: MapDef = {
     slab(ANCHOR, 0, 12000, 2580, 20),
   ],
   starts: [2250, 2300, 2650, 1150, 4010, 1470, 5200, 1090, 6760, 2270, 7950, 1130, 9300, 2280, 9960, 1100],
-  extra: { 2: [200, 0], 8: [0, 350, 400, 250, 200, 200, 100, 450] },
+  extra: { 2: [450, 0], 8: [0, 350, 400, 250, 200, 200, 100, 450] },
   picks: { 2: [2, 6], 3: [2, 4, 6], 4: [1, 3, 4, 7], 5: [1, 2, 4, 5, 7], 6: [0, 1, 3, 4, 5, 7], 7: [0, 1, 2, 3, 4, 5, 7] },
-  ruinPlan: plan([0, 0, 600, 1400, 2750, 4100, 5300, 5460], [12000, 12000, 11400, 10600, 9250, 7900, 6600, 6440], [2600]),
+  teams: { extra: { few: [200, 0], many: [0, 0] }, live: { few: [150, 0], many: [0, 100] } },
+  ruinPlan: plan([0, 0, 500, 1200, 2050, 2950, 3850, 4650, 5200, 5460], [12000, 12000, 11500, 10800, 9950, 9050, 8150, 7350, 6750, 6440], [2600]),
 };
 
 /** The Shelf: two broken countries and a tower of shelves between them, over nothing at all. The sides go first. */
@@ -404,9 +405,10 @@ const shelf: MapDef = {
     slab(ANCHOR, 3200, 3280, 1010, 16),
   ],
   starts: [1155, 860, 1800, 2040, 2450, 985, 4230, 850, 6730, 1130, 7950, 1130, 8890, 1950, 9780, 1130],
-  extra: { 2: [100, 0], 8: [550, 500, 450, 200, 100, 600, 0, 700] },
+  extra: { 2: [450, 0], 8: [550, 500, 450, 200, 100, 600, 0, 700] },
   picks: { 2: [1, 4], 3: [3, 4, 6], 4: [2, 3, 5, 6], 5: [2, 3, 4, 6, 7], 6: [1, 2, 3, 4, 6, 7], 7: [0, 1, 2, 3, 4, 6, 7] },
-  ruinPlan: plan([0, 0, 0, 900, 2300, 3400, 4200, 4850, 5250], [11600, 11600, 11600, 10550, 9250, 8150, 7350, 6700, 6300], [2600]),
+  teams: { extra: { few: [100, 0], many: [300, 0] }, live: { few: [0, 200], many: [150, 0] } },
+  ruinPlan: plan([0, 0, 0, 600, 1450, 2350, 3150, 3850, 4500, 4950, 5250], [11600, 11600, 11600, 11000, 10150, 9250, 8450, 7700, 7050, 6600, 6300], [2600]),
 };
 
 /** Drowned Quarry: one mountain of rock, hollow and mined out below. The water leaves only its top. */
@@ -474,9 +476,10 @@ const quarry: MapDef = {
     slab(ANCHOR, 0, 9600, 3380, 20),
   ],
   starts: [430, 1780, 1620, 1950, 2660, 1310, 4800, 2190, 5890, 1140, 7100, 1330, 8300, 1750, 9395, 2245],
-  extra: { 2: [0, 200], 8: [450, 550, 100, 550, 0, 300, 400, 450] },
+  extra: { 8: [450, 550, 100, 550, 0, 300, 400, 450] },
   picks: { 2: [2, 5], 3: [2, 3, 5], 4: [1, 2, 4, 6], 5: [1, 2, 4, 5, 7], 6: [0, 1, 2, 4, 5, 6], 7: [0, 1, 2, 4, 5, 6, 7] },
-  ruinPlan: plan([0, 0, 0, 0, 0, 0, 0, 0, 0, 0], [9600, 9600, 9600, 9600, 9600, 9600, 9600, 9600, 9600, 9600], [3400, 3400, 3400, 2900, 2300, 1780, 1590, 1430, 1310, 1196]),
+  teams: { extra: { few: [50, 0], many: [0, 50] }, live: { few: [0, 150], many: [50, 0] } },
+  ruinPlan: plan([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], [9600, 9600, 9600, 9600, 9600, 9600, 9600, 9600, 9600, 9600, 9600, 9600], [3400, 3400, 3400, 3050, 2700, 2340, 2020, 1780, 1600, 1440, 1310, 1196]),
 };
 
 /** Long Gorge: two countries full of tunnels, a canyon between them, and a pillar in it that both can reach. */
@@ -570,10 +573,12 @@ const longgorge: MapDef = {
     slab(ANCHOR, 0, 12000, 2480, 20),
   ],
   starts: [1480, 830, 1750, 2110, 3300, 800, 4660, 1660, 7100, 2110, 8880, 1210, 9700, 2110, 10590, 1195],
-  extra: { 2: [200, 0], 8: [450, 0, 400, 250, 450, 350, 550, 350] },
-  picks: { 2: [2, 5], 3: [3, 4, 6], 4: [2, 3, 4, 5], 5: [2, 3, 4, 5, 6], 6: [1, 2, 3, 4, 5, 7], 7: [1, 2, 3, 4, 5, 6, 7] },
+  extra: { 8: [450, 0, 400, 250, 450, 350, 550, 350] },
+  picks: { 2: [3, 5], 3: [3, 4, 6], 4: [2, 3, 4, 5], 5: [2, 3, 4, 5, 6], 6: [1, 2, 3, 4, 5, 7], 7: [1, 2, 3, 4, 5, 6, 7] },
+  // The third start from the left comes to the canyon last and the fifth begins in it: a team is not to have either to itself.
+  teams: { picks: { 4: [1, 3, 5, 6], 5: [1, 2, 3, 5, 6], 6: [0, 1, 3, 5, 6, 7], 7: [0, 1, 2, 3, 5, 6, 7] }, extra: { few: [0, 100], many: [300, 0] }, live: { few: [300, 0], many: [300, 0] } },
   // Open through round 2; then a storm closes in on the canyon to the right of the pillar, where nothing hides anybody.
-  ruinPlan: plan([0, 0, 600, 1250, 2650, 4050, 5450, 6150], [12000, 12000, 11600, 10800, 9400, 8050, 6950, 6800], [2500]),
+  ruinPlan: plan([0, 0, 500, 1200, 2050, 3000, 3950, 4850, 5600, 6150], [12000, 12000, 11500, 10850, 10050, 9250, 8450, 7700, 7150, 6800], [2500]),
 };
 
 /** The maps players can choose. */
@@ -588,8 +593,8 @@ export function mapById(id: string): MapDef {
 }
 
 /** The starts for a number of players as x, y pairs, one per rig, from left to right. */
-export function startsFor(map: MapDef, players: number): number[] {
-  const pick = map.picks?.[players];
+export function startsFor(map: MapDef, players: number, teams = false): number[] {
+  const pick = (teams ? map.teams?.picks?.[players] : undefined) ?? map.picks?.[players];
   const out: number[] = [];
   const n = pick ? pick.length : Math.min(players, map.starts.length / 2);
   for (let i = 0; i < n; i++) {
@@ -599,7 +604,12 @@ export function startsFor(map: MapDef, players: number): number[] {
   return out;
 }
 
-/** The extra money that goes with the starts for a number of players, in the same order. */
-export function extraFor(map: MapDef, players: number): number[] {
+/** The extra money that goes with the starts for a number of players, in the same order; in a match of teams the first `west` of them belong to the western one. */
+export function extraFor(map: MapDef, players: number, west = 0, live = false): number[] {
+  if (west > 0 && players > 2 && map.teams) {
+    const money = live ? map.teams.live : map.teams.extra;
+    const [w, e] = players > 6 ? money.many : money.few;
+    return Array.from({ length: players }, (_, i) => (i < west ? w : e));
+  }
   return Array.from({ length: players }, (_, i) => map.extra?.[players]?.[i] ?? 0);
 }

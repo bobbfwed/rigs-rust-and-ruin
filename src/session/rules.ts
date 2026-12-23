@@ -2,7 +2,7 @@
 // the bots' plans. Generic over the battle object, which only the rules look into. Everything the
 // session knows about the game goes through this interface.
 
-import type { BuildOp, MatchSetup, MatchState, Plan, Result, Rig } from '../sim/types';
+import type { BuildOp, LiveAct, LiveInput, MatchSetup, MatchState, Plan, Result, Rig } from '../sim/types';
 import { TICK_RATE } from '../sim/types';
 import type { BotLevel } from './botLevels';
 
@@ -15,24 +15,54 @@ export interface GameRules<B = unknown> {
   startCombat(state: MatchState, plans: readonly (Plan | null)[]): B;
   stepCombat(battle: B): void;
   combatDone(battle: B): boolean;
+  /** The full length of the battle that follows `state`; it may end sooner, or a moment later. */
+  combatTicks(state: MatchState): number;
+  /** A live act from outside: rebuilt from known fields, or null when it is none. */
+  readLive(raw: unknown): LiveAct | null;
+  /** The act counts from the start of its tick (or of the next one, if that has passed). In the order given. */
+  giveLive(battle: B, input: LiveInput): void;
   /** The state after the battle: the planning phase of the next round, or a match that is over. */
   finishCombat(battle: B): MatchState;
   hashState(state: MatchState): string;
   botPlan(state: MatchState, seat: number, level: BotLevel): Plan;
   /** The same plan, worked out in short steps: for rules whose bots think for long. */
   planSteps?(state: MatchState, seat: number, level: BotLevel): Generator<void, Plan>;
+  /** A bot that drives and fires by hand in a live battle. */
+  liveBot?(seat: number, level: BotLevel): LivePilot<B>;
 }
+
+/** Asked once per tick of the battle on the host's page. */
+export interface LivePilot<B = unknown> { think(battle: B): LiveAct[] }
 
 /** A battle that is not over after this many ticks is stopped where it is (a safety net: 2 minutes). */
 export const MAX_BATTLE_TICKS = 120 * TICK_RATE;
 
 export interface BattleResult { state: MatchState; hash: string; ticks: number }
 
+/**
+ * Hands over the live acts due before the step that follows `ticks` finished ones, from place `next` of the
+ * list on. Returns the next place. Every browser does it here and only then, never earlier: whatever the
+ * rules make of an act, they learn of it at the same moment everywhere.
+ */
+export function giveDue<B>(rules: GameRules<B>, battle: B, live: readonly LiveInput[], next: number, ticks: number): number {
+  let i = next;
+  for (; i < live.length && live[i]!.tick <= ticks; i++) {
+    const { tick, seat, act: raw } = live[i]!;
+    const act = rules.readLive(raw);
+    if (act) rules.giveLive(battle, { tick, seat, act });
+  }
+  return i;
+}
+
 /** Run a whole battle at once, without showing it. */
-export function runBattle<B>(rules: GameRules<B>, before: MatchState, plans: readonly (Plan | null)[]): BattleResult {
+export function runBattle<B>(rules: GameRules<B>, before: MatchState, plans: readonly (Plan | null)[], live: readonly LiveInput[] = []): BattleResult {
   const battle = rules.startCombat(before, plans);
-  let ticks = 0;
-  while (!rules.combatDone(battle) && ticks < MAX_BATTLE_TICKS) { rules.stepCombat(battle); ticks++; }
+  let ticks = 0, next = 0;
+  while (!rules.combatDone(battle) && ticks < MAX_BATTLE_TICKS) {
+    next = giveDue(rules, battle, live, next, ticks);
+    rules.stepCombat(battle);
+    ticks++;
+  }
   const state = rules.finishCombat(battle);
   return { state, hash: rules.hashState(state), ticks };
 }

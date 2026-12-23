@@ -3,15 +3,16 @@
 // change, reports the results of battles, and notices when the host stops answering.
 
 import type { Conn } from '../net/conn';
-import type { MatchState, Plan } from '../sim/types';
+import type { LiveAct, MatchState, Plan } from '../sim/types';
 import { acceptRoom, isMatchState, isPlanShape } from './acceptRoom';
 import type { BotLevel } from './botLevels';
 import { CHAT_CLIENT_WINDOW_MS, ChatRateLimit, cleanChatText } from './chat';
 import type { HostOptions } from './hostSession';
 import { HostSession } from './hostSession';
+import { holdKey } from './liveHost';
 import type { ClientMsg, ClosedWhy, HostMsg, OwnDraft, WireError } from './protocol';
-import { PROTOCOL, parseHostMsg } from './protocol';
-import type { Room, RoomSettings, SeatColor } from './room';
+import { LIVE_BATCH_MAX, PROTOCOL, parseHostMsg } from './protocol';
+import type { Room, RoomSettings, SeatColor, Team } from './room';
 import { inMatch, stillIn } from './room';
 import type { GameRules } from './rules';
 import type { Scheduler } from './scheduler';
@@ -32,6 +33,11 @@ export type ChatSend = 'sent' | 'empty' | 'too-fast' | 'offline';
 
 /** A chat message the host refused (it was not kept): the refusal's code and the text that was sent. */
 export interface ChatRefusal { code: string; text: string }
+
+/** Live acts go to the host at most this often, in planned and in live rounds; several may go together. */
+export const LIVE_SEND_MS = { planned: 80, live: 40 } as const;
+/** More waiting acts than this are not kept (a stuck key, a broken page). */
+const LIVE_WAITING_MAX = 64;
 
 export interface ClientOptions {
   name: string;
@@ -67,9 +73,9 @@ const ANSWER_TICK_MS = 500;
 /** A gap this long between two counts means this page slept: only one tick of it counts (see heartbeat.ts). */
 const ANSWER_SLEPT_MS = 5000;
 /** Requests that set a value, sent again by themselves after a quiet rejoin when they never got an answer. */
-const RESENDABLE: ReadonlySet<string> = new Set(['ready', 'color', 'autopilot', 'cfg', 'botLevel']);
+const RESENDABLE: ReadonlySet<string> = new Set(['ready', 'color', 'team', 'autopilot', 'cfg', 'botLevel']);
 
-type CommandMsg = Exclude<ClientMsg, { t: 'hello' | 'bye' | 'chat' }>;
+type CommandMsg = Exclude<ClientMsg, { t: 'hello' | 'bye' | 'chat' | 'live' | 'quiet' }>;
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
 const closedError = (message: string): ActResult => ({ ok: false, error: { code: 'CLOSED', message } });
@@ -109,6 +115,18 @@ export class ClientSession {
 
   /** The player's own plan of the running round (or of the one before, until the next is begun). */
   private mine: OwnPlan | null = null;
+  /** How often a host has let this page in: a new number after every reconnect. */
+  joins = 0;
+  /** How many messages about live acts have come in the running battle, and up to which tick all acts are known (-1: nothing yet). */
+  readonly liveHeard = { count: 0, upTo: -1 };
+  /** Acts of this player not sent yet; what they hold now (to say again to a host that lost it); the battle both are for. */
+  private acts: LiveAct[] = [];
+  private readonly holds = new Map<string, LiveAct>();
+  private actsFor: string | null = null;
+  private actTimer: unknown = null;
+  private lastActAt = -Infinity;
+  /** The battle in which this player gave up acting (they skipped it). */
+  private gaveUp: string | null = null;
   private draftTimer: unknown = null;
   private lastDraftAt = -Infinity;
   private draftId = 0;
@@ -153,7 +171,8 @@ export class ClientSession {
   private readonly chatRefusedListeners = new Set<(r: ChatRefusal) => void>();
   /**
    * Ids of the room's chat entries this device sent, learnt from the host's reply (the room that
-   * answers a chat message ends with it). A visitor without a seat is known by nothing else.
+   * answers a chat message ends with it). A visitor without a seat is known by nothing else. Another host
+   * may give out the same ids again, so they count for one host only (Room.gen).
    */
   readonly ownChat = new Set<number>();
 
@@ -309,6 +328,7 @@ export class ClientSession {
   /** Leave for good: close the connection; waiting commands settle as CLOSED. */
   dispose(): void {
     if (this.status === 'closed' && this.closedWhy === null) return;
+    this.sched.clearTimeout(this.actTimer);
     this.bye();
     this.stopAnswerClock();
     this.stopDraftTimer();
@@ -437,7 +457,50 @@ export class ClientSession {
       this.lastDraftAt = this.sched.now();
       this.track(this.command(m.ready ? { t: 'ready', ready: true, round: m.round, plan: m.plan } : { t: 'draft', round: m.round, plan: m.plan }));
     }
-    if (r.battle && this.lastResult?.battle === r.battle.id) this.sayResult();
+    if (!r.battle) return;
+    if (this.lastResult?.battle === r.battle.id) this.sayResult();
+    if (this.gaveUp === r.battle.id) this.conn.send({ t: 'quiet', battle: r.battle.id } satisfies ClientMsg);
+    // The host let go of our controls when the link was lost.
+    else if (this.actsFor === r.battle.id) for (const act of [...this.holds.values()]) this.act(act);
+  }
+
+  // --- Acting live -------------------------------------------------------------------------
+
+  /**
+   * Do something in the running battle. It counts when the host has put it in order and it comes back; whatever
+   * is not possible now does nothing.
+   */
+  act(act: LiveAct): void {
+    const r = this.room, b = r?.battle;
+    if (!b || this.seat === null || !stillIn(r, this.seat) || this.gaveUp === b.id || this.lastResult?.battle === b.id) return;
+    if (this.actsFor !== b.id) { this.actsFor = b.id; this.acts = []; this.holds.clear(); }
+    const key = holdKey(act);
+    if (key !== null) {
+      this.holds.set(key, act);
+      this.acts = this.acts.filter(a => holdKey(a) !== key); // only the newest counts
+    }
+    if (this.acts.length < LIVE_WAITING_MAX) this.acts.push(act);
+    this.sendActs();
+  }
+
+  /** The player does nothing more in this battle, so nobody has to wait for them. */
+  giveUpActing(battle: string): void {
+    if (this.gaveUp === battle || this.seat === null) return;
+    this.gaveUp = battle;
+    if (this.status === 'joined' && this.conn.open) this.conn.send({ t: 'quiet', battle } satisfies ClientMsg);
+  }
+
+  private sendActs(): void {
+    const r = this.room;
+    if (this.actTimer !== null || this.acts.length === 0 || !r?.match) return;
+    const wait = this.lastActAt + LIVE_SEND_MS[r.match.live ? 'live' : 'planned'] - this.sched.now();
+    if (wait > 0) { this.actTimer = this.sched.setTimeout(() => { this.actTimer = null; this.sendActs(); }, wait); return; }
+    const acts = this.acts.splice(0, LIVE_BATCH_MAX);
+    // Not connected: what happens once is lost, what is held is said again after the welcome.
+    if (this.status !== 'joined' || !this.conn.open || r.battle?.id !== this.actsFor) { this.acts = []; return; }
+    this.lastActAt = this.sched.now();
+    this.conn.send({ t: 'live', battle: r.battle!.id, acts } satisfies ClientMsg);
+    this.sendActs();
   }
 
   // --- Battles --------------------------------------------------------------------------
@@ -472,16 +535,16 @@ export class ClientSession {
 
   /**
    * Send a chat message to everyone in the room. Cleaned as the host cleans it; nothing is shown
-   * until the room comes back from the host (no echo of our own). See ChatSend.
+   * until the room comes back from the host (no echo of our own). `toTeam`: only to our own team. See ChatSend.
    */
-  sendChat(raw: string): ChatSend {
+  sendChat(raw: string, toTeam = false): ChatSend {
     const text = cleanChatText(raw);
     if (!text) return 'empty';
     if (this.status !== 'joined' || !this.conn.open) return 'offline';
     if (!this.chatLimit.take(this.clock())) return 'too-fast';
     const id = randomId();
     this.chatSent.set(id, text);
-    this.conn.send({ t: 'chat', text, id } satisfies ClientMsg);
+    this.conn.send({ t: 'chat', text, ...(toTeam ? { team: true as const } : {}), id } satisfies ClientMsg);
     this.awaitAnswer(id);
     return 'sent';
   }
@@ -495,6 +558,8 @@ export class ClientSession {
   // --- Commands --------------------------------------------------------------------
 
   setColor(color: SeatColor): Promise<ActResult> { return this.command({ t: 'color', color }); }
+  /** Lobby, with teams: the host moves any seat, a player their own. */
+  setTeam(seat: number, team: Team): Promise<ActResult> { return this.command({ t: 'team', seat, team }); }
   sync(): Promise<ActResult> { return this.command({ t: 'sync' }); }
   configure(settings: Partial<RoomSettings>): Promise<ActResult> { return this.command({ t: 'cfg', settings }); }
   setSeat(index: number, kind: 'bot' | 'open', botId?: BotLevel): Promise<ActResult> {
@@ -537,6 +602,8 @@ export class ClientSession {
         this.answered(msg.re ?? null);
         const room = acceptRoom(msg.room);
         if (!room) return;
+        // (The acts of the battle come by themselves; the room is sent without them.)
+        if (room.battle && room.battle.id === this.room?.battle?.id) room.battle.live = this.room.battle.live;
         this.clockStopped = msg.clockStopped === true;
         const before = this.seat === null ? undefined : this.room?.seats[this.seat];
         this.setRoom(room, msg.now, msg.re ?? null);
@@ -568,6 +635,16 @@ export class ClientSession {
         this.hostHidden = msg.hidden;
         this.hostLeavingAt = msg.leaving ? this.hostLeavingAt ?? this.sched.now() : null;
         break;
+      case 'live': {
+        // Not worth a redraw: the runner of the battle looks for itself.
+        const b = this.room?.battle;
+        if (!b || b.id !== msg.battle) return;
+        const seats = this.room!.seats.length;
+        for (const i of msg.inputs) if (i.seat >= 0 && i.seat < seats && i.tick >= (b.live.at(-1)?.tick ?? 0)) b.live.push(i);
+        this.liveHeard.count++;
+        this.liveHeard.upTo = Math.max(this.liveHeard.upTo, msg.upTo);
+        return;
+      }
       case 'fix':
         if (!this.room || !isMatchState(msg.state, this.room.seats.length)) return;
         this.fixed = { battle: msg.battle, state: msg.state };
@@ -590,6 +667,7 @@ export class ClientSession {
     if (msg.newSeat === true && this.seat !== null && room.phase === 'lobby') this.rejoinedFresh = true;
     this.seat = msg.seat;
     this.status = 'joined';
+    this.joins++;
     this.welcomed = true;
     this.hostHidden = msg.hostHidden === true;
     this.hostLeavingAt = null;
@@ -617,6 +695,8 @@ export class ClientSession {
   }
 
   private setRoom(room: Room, hostNow: number, re: string | null): void {
+    if (this.room && room.gen !== this.room.gen) this.ownChat.clear();
+    if (room.battle?.id !== this.room?.battle?.id) { this.liveHeard.count = 0; this.liveHeard.upTo = -1; }
     this.room = room;
     this.offset = hostNow - this.clock();
     this.frozenNow = hostNow;

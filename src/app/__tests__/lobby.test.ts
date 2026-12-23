@@ -27,18 +27,27 @@ describe('what the lobby still needs', () => {
     expect(lobbyInfo(all, 1)).toMatchObject({ canStart: false, needs: 'Everyone is ready. Waiting for the host to start.' });
     expect(lobbyInfo(room({ 1: { kind: 'bot' }, 3: { kind: 'bot' } }), 0).canStart).toBe(true);
   });
+  it('with teams, both need somebody', () => {
+    const ready = { ready: true, team: 0 as const };
+    const r = room({ 0: ready, 1: ready, 2: { team: 0 }, 3: ready });
+    expect(lobbyInfo(r, 0).canStart).toBe(true);
+    const teams = { ...r, settings: { ...r.settings, teams: true } };
+    expect(lobbyInfo(teams, 0)).toMatchObject({ canStart: false, needs: 'Team B is empty: somebody has to change sides.' });
+  });
 });
 
 describe('settings in words', () => {
   it('lists every setting once with the host\'s own words', () => {
     const st = newLobbyRoom('ABCDE', 'Ann').settings;
-    expect(lobbySettingLines(st).map(l => l.name)).toEqual(['Players', 'Map', 'Planning time', 'If a player drops']);
+    expect(lobbySettingLines(st).map(l => l.name)).toEqual(['Players', 'Rounds', 'Sides', 'Map', 'Planning time', 'If a player drops']);
     const val = (p: Partial<typeof st>, i: number): string => lobbySettingLines({ ...st, ...p })[i]!.value;
-    expect(val({ planMs: 90_000 }, 2)).toBe('90 s (round 1 longer)');
-    expect(val({ planMs: 0 }, 2)).toBe('No limit');
-    expect(val({ awayPolicy: 'bot', awayGraceMs: 0 }, 3)).toBe('A bot takes over at once');
-    expect(val({ awayPolicy: 'bot', awayGraceMs: 60_000 }, 3)).toBe('A bot takes over after 1 min');
-    expect(val({ awayPolicy: 'wait' }, 3)).toBe('Wait for the player');
+    expect([val({}, 1), val({ live: true }, 1)]).toEqual(['Planned', 'Live: driven by hand']);
+    expect([val({}, 2), val({ teams: true }, 2)]).toEqual(['Everyone for themselves', 'Two teams']);
+    expect(val({ planMs: 90_000 }, 4)).toBe('90 s (round 1 longer)');
+    expect(val({ planMs: 0 }, 4)).toBe('No limit');
+    expect(val({ awayPolicy: 'bot', awayGraceMs: 0 }, 5)).toBe('A bot takes over at once');
+    expect(val({ awayPolicy: 'bot', awayGraceMs: 60_000 }, 5)).toBe('A bot takes over after 1 min');
+    expect(val({ awayPolicy: 'wait' }, 5)).toBe('Wait for the player');
   });
   it('durations, steps, clocks and lists', () => {
     expect([45_000, 90_000, 180_000, 0].map(planTimeWords)).toEqual(['45 s', '90 s', '3 min', 'No limit']);

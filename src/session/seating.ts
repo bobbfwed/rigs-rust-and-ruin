@@ -1,7 +1,7 @@
 // Pure seating helpers: who gets which seat, name de-duplication, seat-count changes,
 // and the host-succession rule every client applies identically.
 
-import type { Room, Seat, SeatColor } from './room';
+import type { Room, Seat, SeatColor, Team } from './room';
 import { NAME_MAX, SEAT_COLORS, openSeat, sameName } from './room';
 
 /** `name`, or `name 2`, `name 3`, ... so it differs from every name in `taken`. */
@@ -45,11 +45,16 @@ export function unusedColor(seats: readonly Seat[]): SeatColor {
   return SEAT_COLORS.find(c => !seats.some(s => s.color === c)) ?? SEAT_COLORS[0]!;
 }
 
+/** The team with fewer seats (the first one when they are equal). */
+export function smallerTeam(seats: readonly Seat[]): Team {
+  return seats.filter(s => s.team === 1).length < seats.filter(s => s.team === 0).length ? 1 : 0;
+}
+
 /** Seats for a new player count, or null if a human would lose their seat. */
 export function resizeSeats(seats: readonly Seat[], count: number): Seat[] | null {
   if (seats.slice(count).some(s => s.kind === 'human')) return null;
   const next = seats.slice(0, count).map(s => ({ ...s }));
-  while (next.length < count) next.push(openSeat(next.length, unusedColor(next)));
+  while (next.length < count) next.push(openSeat(next.length, unusedColor(next), smallerTeam(next)));
   return next;
 }
 

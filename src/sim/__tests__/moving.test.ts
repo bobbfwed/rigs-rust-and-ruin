@@ -83,27 +83,29 @@ describe('jump fuel', () => {
     const s = flatMatch();
     expect(fuelTank(s.rigs[0]!)).toBe(FUEL_TANK);
     expect(code(s, up(0, 100))).toBe('ok');
-    expect(code(s, up(0, 60), up(300, 60))).toBe('FUEL');
-    expect(code(s, up(0, 60), up(300, 40))).toBe('ok');
-    expect(code(s, ...[0, 1, 2, 3, 4].map((i) => up(i * HOP_RELOAD, 5)))).toBe('ok');
-    expect(code(s, ...[0, 1, 2, 3, 4, 5].map((i) => up(i * HOP_RELOAD, 5)))).toBe('FUEL');
+    // Two good hops, but not two full ones and not three.
+    expect(code(s, up(0, 80), up(300, 80))).toBe('ok');
+    expect(code(s, up(0, 80), up(300, 81))).toBe('FUEL');
+    expect(code(s, up(0, 60), up(300, 60), up(600, 60))).toBe('FUEL');
+    expect(code(s, ...[0, 1, 2, 3, 4, 5, 6, 7].map((i) => up(i * HOP_RELOAD, 5)))).toBe('ok');
+    expect(code(s, ...[0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => up(i * HOP_RELOAD, 5)))).toBe('FUEL');
     s.rigs[0]!.parts.push({ at: k(2, -4), kind: 'thruster', facing: 90, wear: 0 });
     expect(fuelTank(s.rigs[0]!)).toBe(FUEL_TANK + FUEL_THRUSTER);
-    expect(code(s, up(0, 100), up(300, 50))).toBe('ok');
+    expect(code(s, up(0, 100), up(300, 100))).toBe('ok');
   });
 
   it('can be read at any moment of a plan', () => {
     const rig = flatMatch().rigs[0]!;
     const list: Order[] = [up(100, 60), { t: 'tilt', at: 300, len: 60, to: 21 }, up(600, 5)];
-    expect([0, 100, 101, 300, 301, 700].map((t) => fuelLeft(rig, list, t))).toEqual([100, 100, 40, 40, 30, 10]);
-    expect(fuelLeft(rig, list)).toBe(10);
+    expect([0, 100, 101, 300, 301, 700].map((t) => fuelLeft(rig, list, t))).toEqual([160, 160, 100, 100, 90, 70]);
+    expect(fuelLeft(rig, list)).toBe(70);
   });
 
-  it('keeping upright for a whole battle leaves enough for a small hop; leaning over costs more than holding', () => {
+  it('keeping upright for a whole battle leaves enough for one good hop; leaning over costs more than holding', () => {
     const s = flatMatch();
     const hold: Order = { t: 'tilt', at: 0, len: 1200, to: 0 };
-    expect(code(s, hold, up(300, 40))).toBe('ok');
-    expect(code(s, hold, up(300, 50))).toBe('FUEL');
+    expect(code(s, hold, up(300, 100))).toBe('ok');
+    expect(code(s, hold, up(300, 80), up(600, 40))).toBe('FUEL');
     expect(fuelCost({ t: 'tilt', at: 0, len: 60, to: -80 })).toBeGreaterThan(3 * fuelCost({ t: 'tilt', at: 0, len: 60, to: 0 }));
     expect(fuelCost({ t: 'tilt', at: 0, len: 60, to: -80 })).toBe(fuelCost({ t: 'tilt', at: 0, len: 60, to: 80 }));
   });
@@ -111,10 +113,10 @@ describe('jump fuel', () => {
   it('is used up in the battle too, and fresh in the next', () => {
     const s = flatMatch();
     const c = startCombat(s, [orders(up(30, 70)), null]);
-    expect(fuelNow(c, 0)).toBe(100);
+    expect(fuelNow(c, 0)).toBe(FUEL_TANK);
     while (c.tick < 40) stepCombat(c);
-    expect(fuelNow(c, 0)).toBe(30);
-    expect(fuelTank(fight(s, [orders(up(30, 70)), null]).after.rigs[0]!)).toBe(100);
+    expect(fuelNow(c, 0)).toBe(FUEL_TANK - 70);
+    expect(fuelTank(fight(s, [orders(up(30, 70)), null]).after.rigs[0]!)).toBe(FUEL_TANK);
   });
 
   it('is not spent on a hop in mid-air, unless a thruster pushes, once', () => {

@@ -1,14 +1,18 @@
 // Runs the room's battle in this browser: follows the client session, steps the rules in time with the
 // host's clock, and reports the result. A browser that joined late, or was in the background, is behind
 // that clock and catches up as fast as it can without freezing the page.
+//
+// Players also act live (liveHost.ts). The picture runs `BattleInfo.lag` ticks behind the host's clock, and
+// never beyond the tick up to which the host has promised that every act is known here; if the host falls silent
+// for SILENCE_MS (a locked phone, or gone), the battle goes on by the clock with the acts there are.
 
-import type { Plan } from '../sim/types';
+import type { LiveInput, Plan } from '../sim/types';
 import { TICK_RATE } from '../sim/types';
 import type { ClientSession } from './clientSession';
 import { stillIn } from './room';
 import type { BattleInfo, Room } from './room';
 import type { GameRules } from './rules';
-import { MAX_BATTLE_TICKS } from './rules';
+import { MAX_BATTLE_TICKS, giveDue } from './rules';
 import type { Scheduler } from './scheduler';
 import { realScheduler } from './scheduler';
 
@@ -19,11 +23,29 @@ const BUDGET_MS = 12;
 /** A page in the background gets few steps (browsers slow its timers down), so each may take longer. */
 const SLOW_GAP_MS = 250;
 const SLOW_BUDGET_MS = 250;
+/** Without a word from the host for this long (while this page itself was running), the battle goes on without it. */
+export const SILENCE_MS = 2000;
+/** A battle that another host carries on may seem this many ticks behind the old one before it counts as starting anew. */
+const SAME_CLOCK = 30;
+
+/** The host session, when it is on this page: it has the acts first, and the bots look at this page's battle. */
+export interface LiveDesk {
+  /** The acts of the battle so far; null when it is not the one the session runs. */
+  liveOf(battle: string): readonly LiveInput[] | null;
+  /** Nobody steers: this page may run ahead of the clock. */
+  readonly liveFree: boolean;
+  /** After each tick. */
+  ranTo(battle: unknown, ticks: number): void;
+  /** After each step of several ticks. */
+  flushLive(): void;
+}
 
 export interface RunnerOptions {
   scheduler?: Scheduler;
   /** Time between two steps (default FRAME_MS). */
   frameMs?: number;
+  /** The host session while this page hosts, else null. */
+  desk?: () => LiveDesk | null;
   /** Measures the working time of a step; injectable for tests. */
   workClock?: () => number;
 }
@@ -49,9 +71,18 @@ export class BattleRunner<B = unknown> {
   private at = 0;
   private wanted = 0;
   private disposed = false;
+  /** Place in the list of live acts of the next one to hand over. */
+  private next = 0;
+  /** The list these places are in, and the join (ClientSession.joins) after which the battle was last begun again. */
+  private acts: readonly LiveInput[] = [];
+  private againAfter: number | null = null;
+  /** The host's messages heard so far, and this page's running time since the last. */
+  private heard = 0;
+  private silence = 0;
   private readonly sched: Scheduler;
   private readonly frameMs: number;
   private readonly work: () => number;
+  private readonly desk: () => LiveDesk | null;
   private readonly listeners = new Set<() => void>();
   private readonly unsubscribe: () => void;
 
@@ -59,6 +90,7 @@ export class BattleRunner<B = unknown> {
     this.sched = opts.scheduler ?? realScheduler;
     this.frameMs = opts.frameMs ?? FRAME_MS;
     this.work = opts.workClock ?? ((): number => performance.now());
+    this.desk = opts.desk ?? ((): null => null);
     this.unsubscribe = client.subscribe(() => this.follow());
     this.follow();
   }
@@ -70,11 +102,14 @@ export class BattleRunner<B = unknown> {
   }
 
   get running(): boolean { return this.battle !== null; }
+  /** The player pressed Skip; while others still act, the end comes only when they are done. */
+  get hurrying(): boolean { return this.battle !== null && this.skipping; }
 
-  /** The player does not want to watch: run to the end as fast as this browser can. */
+  /** The player does not want to watch: run to the end as fast as this browser can, or as far as the others have come. */
   skip(): void {
-    if (!this.battle || this.skipping) return;
+    if (!this.battle || this.id === null || this.skipping) return;
     this.skipping = true;
+    this.client.giveUpActing(this.id);
     this.plan(0);
   }
 
@@ -82,7 +117,10 @@ export class BattleRunner<B = unknown> {
   get rate(): number { return this.pace; }
   setRate(rate: number): void {
     this.pace = this.playing() ? 1 : rate;
-    this.goOn(this.ticks);
+    const info = this.client.room?.battle;
+    // Back at normal speed near the live moment: the usual distance to it again, which swallows an uneven link.
+    if (this.pace === 1 && this.battle && info && Math.abs(this.clock(info) - info.lag - this.ticks) < SAME_CLOCK) this.from = { at: info.at, ticks: -info.lag };
+    else this.goOn(this.ticks);
   }
   private playing(): boolean {
     const { room, seat } = this.client;
@@ -94,10 +132,35 @@ export class BattleRunner<B = unknown> {
   /** The tick at which the picture should be by now. */
   private due(): number { return this.from.ticks + ((this.client.hostNow() - this.from.at) * TICK_RATE * this.pace) / 1000; }
 
-  /** How many ticks the battle here is behind the host's clock (part of a tick included). */
+  /** Whether the battle can be watched faster now: nobody steers any more. */
+  get mayHurry(): boolean {
+    return this.ownDesk()?.liveFree ?? this.client.liveHeard.upTo >= MAX_BATTLE_TICKS;
+  }
+
+  /** The tick of the host's clock, whatever the speed of the picture. */
+  private clock(info: BattleInfo): number { return Math.floor(((this.client.hostNow() - info.at) * TICK_RATE) / 1000); }
+
+  /** The host session, if it runs this battle on this page. */
+  private ownDesk(): LiveDesk | null {
+    const own = this.desk();
+    return this.id !== null && own?.liveOf(this.id) ? own : null;
+  }
+
+  /** The number of ticks that may have run by now: beyond it, acts could still be missing. */
+  private known(info: BattleInfo): number {
+    const desk = this.ownDesk();
+    if (desk) return desk.liveFree ? MAX_BATTLE_TICKS : this.clock(info);
+    const promised = this.client.liveHeard.upTo + 1;
+    return this.silence < SILENCE_MS ? promised : Math.max(promised, this.clock(info) - info.lag);
+  }
+
+  /**
+   * How many ticks the battle here is behind where it should be (part of a tick included). Ticks that may not
+   * run yet do not count: waiting for a promise is not being behind, and the last tick then stands complete.
+   */
   get behind(): number {
     const info = this.client.room?.battle;
-    return this.battle && info ? Math.max(0, this.due() - this.ticks) : 0;
+    return this.battle && info ? Math.max(0, Math.min(this.due(), this.known(info) + 1) - this.ticks) : 0;
   }
 
   /** The picture is about to be drawn: step now, instead of when the timer fires. */
@@ -123,22 +186,58 @@ export class BattleRunner<B = unknown> {
     if (info.id === this.id) {
       // Another player has taken over as host in the middle of the battle: it goes on where it is, by the new clock.
       // (Whoever was behind the old one still catches up.)
-      if (info.at !== this.at) { this.at = info.at; this.goOn(Math.max(this.ticks, Math.min(MAX_BATTLE_TICKS, this.wanted))); }
+      if (info.at !== this.at) {
+        this.at = info.at;
+        if (this.pace === 1 && this.clock(info) - info.lag >= this.wanted - SAME_CLOCK) this.from = { at: info.at, ticks: -info.lag };
+        else this.goOn(Math.max(this.ticks, Math.min(MAX_BATTLE_TICKS, this.wanted)));
+      }
       return;
     }
     this.stop();
     this.id = info.id;
     if (this.client.lastResult?.battle === info.id) return; // already run (this runner is new)
-    try {
-      this.battle = this.rules.startCombat(room.match!, this.plansOf(room, info));
-    } catch (e) { this.fail(info.id, e); return; }
-    this.ticks = 0;
+    if (!this.begin(room, info)) return;
+    this.acts = info.live;
+    this.againAfter = null;
     this.at = info.at;
     this.wanted = 0;
-    this.from = { at: info.at, ticks: 0 };
+    this.heard = this.client.liveHeard.count;
+    this.silence = 0;
+    this.from = { at: info.at, ticks: -info.lag };
     this.lastStep = this.sched.now();
     this.plan(0);
     this.emit();
+  }
+
+  /** The battle from its first tick. False when this browser cannot run it. */
+  private begin(room: Room, info: BattleInfo): boolean {
+    try {
+      const battle = this.rules.startCombat(room.match!, this.plansOf(room, info));
+      if (this.battle) this.last = this.battle;
+      this.battle = battle;
+    } catch (e) { this.fail(info.id, e); return false; }
+    this.ticks = 0;
+    this.next = 0;
+    return true;
+  }
+
+  /**
+   * Whether this page has run the battle with other acts than the host's list has: some came for ticks that
+   * have passed (the link was gone for longer than this page waits), or a new host knows others. Asked for
+   * once after every join: on a link that is always late, the comparison at the end has to do.
+   */
+  private wentWrong(acts: readonly LiveInput[]): boolean {
+    // Between two hosts the list on hand may be an old one; the next welcome brings the right one.
+    if (this.client.status !== 'joined' && !this.ownDesk()) return false;
+    const old = this.acts;
+    this.acts = acts;
+    const late = this.next < acts.length && acts[this.next]!.tick < this.ticks;
+    const other = old !== acts && (acts.length < this.next || old.slice(0, this.next).some((a, i) => JSON.stringify(a) !== JSON.stringify(acts[i])));
+    if (!late && !other) return false;
+    this.next = Math.min(this.next, acts.length);
+    if (this.againAfter === this.client.joins) return false;
+    this.againAfter = this.client.joins;
+    return true;
   }
 
   /** The plans came from another browser: each is checked again, and one the rules refuse counts as none. */
@@ -157,23 +256,38 @@ export class BattleRunner<B = unknown> {
 
   private step(): void {
     this.timer = null;
-    const battle = this.battle;
     const id = this.id;
-    const info = this.client.room?.battle;
-    if (this.disposed || !battle || id === null || !info) return;
+    const room = this.client.room, info = room?.battle;
+    if (this.disposed || !this.battle || id === null || !info) return;
     const now = this.sched.now();
     const budget = now - this.lastStep > SLOW_GAP_MS ? SLOW_BUDGET_MS : BUDGET_MS;
+    this.silence += Math.min(SLOW_GAP_MS, Math.max(0, now - this.lastStep));
     this.lastStep = now;
+    if (this.client.liveHeard.count !== this.heard) { this.heard = this.client.liveHeard.count; this.silence = 0; }
+    const known = this.known(info);
     this.wanted = Math.max(0, Math.floor(this.due()));
-    const target = this.skipping ? MAX_BATTLE_TICKS : this.wanted;
+    // Faster than it happens, up to the live moment: from there on as it happens.
+    if (this.pace !== 1 && this.wanted > known) { this.wanted = Math.max(known, this.ticks); this.goOn(this.wanted); }
+    const desk = this.ownDesk();
+    const acts = desk?.liveOf(id) ?? info.live;
+    if (this.wentWrong(acts)) {
+      // From the start again, and quickly to where the others are, like somebody who joins late.
+      if (!this.begin(room, info)) return;
+      this.emit();
+    }
+    const battle = this.battle;
+    const target = Math.min(this.skipping ? MAX_BATTLE_TICKS : this.wanted, known);
     const until = this.work() + budget;
     try {
       while (this.ticks < target && this.ticks < MAX_BATTLE_TICKS && !this.rules.combatDone(battle)) {
+        this.next = giveDue(this.rules, battle, acts, this.next, this.ticks);
         this.rules.stepCombat(battle);
         this.ticks++;
+        desk?.ranTo(battle, this.ticks);
         this.onTick?.();
         if (this.work() >= until) break;
       }
+      desk?.flushLive();
       if (!this.rules.combatDone(battle) && this.ticks < MAX_BATTLE_TICKS) { this.plan(this.frameMs); return; }
       const after = this.rules.finishCombat(battle);
       this.stop();

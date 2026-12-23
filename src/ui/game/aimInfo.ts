@@ -71,6 +71,14 @@ function wouldPass(path: readonly number[], f: Flight, t: Target, dir: number): 
   return false;
 }
 
+/** The team-mate whom a path goes through, or whom its blast (`reach` around its end) meets. */
+export function strikesMate(path: readonly number[], mates: readonly Target[], reach: number): string | null {
+  const n = path.length, m = mates.length ? missOf(path, mates) : null;
+  if (!m) return null;
+  if (m.hit) return m.name;
+  return mates.find(t => Math.hypot(path[n - 2]! - t.x, path[n - 1]! - t.y) < reach + STRIKE)?.name ?? null;
+}
+
 /** What to do about it. */
 export const BLOCKED = { hill: 'the ground is in the way, aim higher', roof: 'the rock above is in the way, aim lower' } as const;
 

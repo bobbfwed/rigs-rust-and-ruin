@@ -30,6 +30,14 @@ order. Read it first and update it first.
 | 2026-12-22 | **Maps are much bigger** than in the first pictures, players move more, and there is a small amount of exploring before they find each other. |
 | 2026-12-22 | After trying the physics on a phone: it feels pretty good. **Hopping must be limited** (it was unlimited and far too strong); **rotation must be controllable** as well as direction; movement needs a stick; every weapon can be aimed. |
 | 2026-12-22 | **Tilt must be strong:** enough to lean one of the big rigs nearly all the way over. Its main use is against rolling down hills and stopping too quickly, and to get up after a fall. |
+| 2026-12-23 | After playing 0.1.4: the edges close in more slowly, **one or two more rounds** until the last area. |
+| 2026-12-23 | **Hop and Brace have rows of their own** on the timeline, apart from Move. |
+| 2026-12-23 | **Rehearsing happens on the timeline:** a play button there, fast forward, and a playhead to drag, so one sees where the rig will be at any second. |
+| 2026-12-23 | **Eject is a button during the battle,** not part of the plan, and an ejected Core is **steered live** by its player. |
+| 2026-12-23 | Working on the timeline never moves or zooms the picture the player has set. |
+| 2026-12-23 | **Teams:** several people can play together against another team. |
+| 2026-12-23 | Hopping needs another way of being set than angle, power and spin. |
+| 2026-12-23 | **Live rounds** as a choice in the lobby beside planned rounds: the player moves and fires by button presses, and the planning phase is only for building. |
 | 2026-12-22 | First push as soon as there is something to see, so the owner can set up Pages. Later pushes wait for the owner. |
 
 ## 2. The game
@@ -39,8 +47,16 @@ order. Read it first and update it first.
 
 1. **Planning.** Everyone builds and plans in secret at the same time. "Ready" ends it early.
    Wind and the next safe area are shown to all.
-2. **Combat, 20 seconds.** All plans run at once. Nobody steers. It ends early when nothing is
+2. **Combat, 20 seconds.** All plans run at once. Nobody steers a rig. Only the Core is live: its player can
+   eject it at any moment, and steers it by hand once it is out of its cradle. It ends early when nothing is
    moving and no order is left.
+
+**Live rounds.** A match can be set to live instead of planned: the first part is then only for building, and in the
+battle, which lasts longer, everybody drives, hops, aims and fires by hand. The same rules hold in both (reload, jump
+fuel, arcs). Bots fight live too; the host's browser thinks for them.
+
+**Teams.** Everyone for themselves, or two teams of any size. A team starts on the same side of the map, sees what
+any of its members sees, and wins when the other team has no Core left. Shots hurt team-mates too, but earn nothing.
 
 Then the crews clean up. What is no longer connected to a Core is lost (its owner gets a little
 salvage money). Each rig is **jacked upright** where its Core came to rest, in the shape it was
@@ -74,8 +90,8 @@ Aim: 5 to 8 rounds, 10 to 20 minutes.
   and jump jets of its own, so a rig that lost everything can still move.
 - Every player starts with the same small working rig and the money to change it.
 
-**Moving.** Wheels drive. Hops cost **jump fuel**: a tank per combat that one full hop empties, more with
-thrusters, and at least 2 seconds between hops. A hop can be given spin, and a **tilt** order leans the
+**Moving.** Wheels drive. Hops cost **jump fuel**: a tank per combat, enough for two useful hops (160, a full
+hop costs 100), more with thrusters, and at least 2 seconds between hops. A hop can be given spin, and a **tilt** order leans the
 rig over or stands it back on its wheels.
 
 ### 2.3 Weapons and what they do to the ground
@@ -149,8 +165,8 @@ front of three cannons.
 or 2, and the median match lasts 5 to 8 rounds.
 
 ### 2.7 The Core
-When its cradle breaks it rolls free, tough no longer, with a little jump fuel. It can be ejected
-on purpose. A bare Core that survives the round gets the full rubber-band money and a new cradle.
+When its cradle breaks it rolls free, tough no longer. From then on its player steers it live: it rolls and
+makes small jumps. Until the player takes over (and for bots) it rolls to safety by itself. A button ejects it on purpose. A bare Core that survives the round gets the full rubber-band money and a new cradle.
 Overcharge (a one-off beam from the Core itself) is powerful and damages the Core.
 
 Draw at the end: more Core left, then more rig left, then more damage dealt.
@@ -158,7 +174,9 @@ Draw at the end: more Core left, then more rig left, then more damage dealt.
 ## 3. How it is built
 `docs/architecture.md` has the contract; `src/sim/types.ts` the data.
 
-- **Only plans travel.** Clients send a plan to the host. When all are in, the host sends all of
+- **Only plans and live acts of a Core travel.** An act (eject, steer, jump) gets a tick from the host, and every
+  browser applies it at that tick; the pictures run a moment behind the host's clock so that it arrives in time.
+- **Plans.** Clients send a plan to the host. When all are in, the host sends all of
   them to everyone, and each browser runs the same simulation. Afterwards the results are compared
   by a hash; a browser that differs takes the host's state.
 - **Physics of our own:** joints are point masses, beams are stiff links solved in many small steps
@@ -183,6 +201,7 @@ Draw at the end: more Core left, then more rig left, then more damage dealt.
 | 7 | The chosen look, planning screen, timeline, on desktop and phone | Every control checked with mouse and touch  **Done 2026-12-22** |
 | 8 | **0.1.0, first playable:** solo against bots and online. **Published 2026-12-23** | The owner plays it with friends |
 | 9 | Sound, more maps, balance, install and offline play | |
+| 10 | **0.1.5:** live rounds, teams, rehearsal on the timeline, hops by dragging, a Core steered by hand | The owner has played both kinds of rounds and says which one leads |
 
 2 and 4 do not depend on each other and run at the same time.
 
@@ -201,6 +220,28 @@ Draw at the end: more Core left, then more rig left, then more damage dealt.
 - Known weak points: some starts still win two to three times their share (The Shelf 7, Long Gorge 2, Quarry 3 and 5);
   the Quarry's hall start has no clear road out.
 
+### Balance as measured for 0.1.5 (Medium bots; the numbers above are from 0.1.3)
+| | Matches | Median rounds (10% to 90%) | Knocked out in rounds 1 and 2 |
+|---|---|---|---|
+| Planned, 0.1.4 | 360 | 8 (6 to 10) | 0% |
+| Planned, slower edges | 360 | 9 (5 to 10) | 0% |
+| Planned, slower edges and the larger tank | 360 | 8 (5 to 10) | 0% |
+| Teams 2 v 2 and 4 v 4, planned (before the larger tank) | 60 each | 8 and 9 | 0% |
+| Live | 132 | 8 (4 to 13) | 0% |
+| Live teams (before the larger tank) | 48 | 7 (4 to 12) | 0% |
+
+- A live battle lasts 40 seconds and shells do 0.6 of their damage; a Core that has lost 65% in one battle (35% up to round 3)
+  takes no more shell damage until the next. Without that, 45% of live matches had a knock-out in the first two rounds.
+- Larger tank (100 to 160): 8.4% of bot plans have two hops (1.8% before), 0.6% three. Knocked out by shots 74%, ruin 15%, falls 11%.
+- Team sides: on a mirrored flat map west and east win equally often (planned 464 to 436 in 900, live 519 to 481 in 1000); on the
+  real maps the halves are uneven. Every player of the weaker half gets extra money (`MapDef.teams`). Afterwards west to east 111 to 129
+  planned and 111 to 129 live (240 each).
+- Known weak points: live 4 v 4 on Long Gorge with bots, west to east 4 to 26: bots from the westernmost starts get stuck at a shaft and a
+  steep step. More money did not cure it; the driving of the live bots has to get better. Two players on Terraces and The
+  Shelf, planned: the eastern start still wins about 60%.
+- Everybody sees everybody from round 10; sudden death begins in round 12; round 17 is the last.
+- A loose Core rolls 130 units a second on the flat (wheels 140), climbs up to about 50 degrees and jumps 73 high, every 1.5 s.
+
 ## 5. Open questions
 1. **Where does the aiming path start when a rig drives first and fires later?** Recommendation, and
    what is being built: from where the rig will be at that second, found by rehearsing its own plan.
@@ -217,3 +258,6 @@ Draw at the end: more Core left, then more rig left, then more damage dealt.
 
    Recommendation: legs add the most to play (stand up, prop against a slope, small jump, topple a neighbour);
    jets are second. The owner chooses after feeling them.
+3. **Team-mates and own shots.** Shots hurt team-mates (it is physics) but earn nothing. Recommendation: keep it; it
+   makes standing behind each other a mistake. A lobby switch would be cheap.
+4. **Live rounds:** 40 seconds and weaker shells were set by bot matches. The owner judges after playing.

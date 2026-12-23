@@ -1,10 +1,12 @@
 // Who sees whom. It is dark: everybody sees the ground, but another rig only within the sight range of
 // the own Core (further from a tall rig), or from GLOW_SIGHT times as far for a moment when it gives itself
-// away by firing, hopping or being hit. From farther away one only hears that, and from which side. For the
-// picture and for fair bots; the state itself holds every rig.
+// away by firing, hopping or being hit. From farther away one only hears that, and from which side. A team shares
+// its eyes: what one of them sees all of them see, also who is out as long as the team is not. For the picture and
+// for fair bots; the state itself holds every rig.
 
-import { GLOW_SIGHT, HEARD_FAR, HEARD_NEAR, SIGHT, SIGHT_HEIGHT, SUDDEN_ROUND } from './constants';
+import { GLOW_SIGHT, HEARD_FAR, HEARD_NEAR, SEE_ALL_ROUND, SIGHT, SIGHT_HEIGHT } from './constants';
 import type { Combat } from './combat';
+import { allied } from './teams';
 import { GRID, jointY } from './types';
 import type { Heard, Known, MatchState, Rig } from './types';
 
@@ -19,32 +21,46 @@ export function near(ax: number, ay: number, bx: number, by: number, range: numb
   return (ax - bx) * (ax - bx) + (ay - by) * (ay - by) <= range * range;
 }
 
-/** Whether a seat sees every rig: it is no player's, it is out, or sudden death has begun. */
-function seesAll(state: MatchState, viewer: number): boolean {
-  return state.over || state.round >= SUDDEN_ROUND || !state.rigs[viewer]?.alive;
+/** Whether everybody sees everybody. */
+function seesAll(state: MatchState): boolean {
+  return state.over || state.round >= SEE_ALL_ROUND;
 }
 
 /**
  * Whether a seat sees the rig of another seat at this moment: while planning (a state) or in a battle.
- * -1 as viewer is somebody without a rig, who sees everything, as do players who are out.
+ * -1 as viewer is somebody without a rig, who sees everything, as do players who are out (with their whole team).
  */
 export function seesNow(at: MatchState | Combat, viewer: number, seat: number): boolean {
   if (viewer === seat) return true;
   if ('world' in at) {
-    const me = at.rigOf[viewer] ?? -1;
     const other = at.rigOf[seat] ?? -1;
     if (other < 0) return false;
+    if (seesAll(at.before)) return true;
     const w = at.world;
-    if (me < 0 || w.rigAlive[me] === 0 || seesAll(at.before, viewer)) return true;
-    const a = w.rigCore[me]!;
     const b = w.rigCore[other]!;
-    return near(w.jx[a]!, w.jy[a]!, w.jx[b]!, w.jy[b]!, at.range[viewer]! * (at.glowUntil[seat]! > at.tick ? GLOW_SIGHT : 1));
+    const far = at.glowUntil[seat]! > at.tick ? GLOW_SIGHT : 1;
+    let eyes = false;
+    for (let v = 0; v < at.rigOf.length; v++) {
+      if (!allied(at.before, viewer, v)) continue;
+      const r = at.rigOf[v]!;
+      if (r < 0 || w.rigAlive[r] === 0) continue;
+      if (v === seat) return true;
+      eyes = true;
+      const a = w.rigCore[r]!;
+      if (near(w.jx[a]!, w.jy[a]!, w.jx[b]!, w.jy[b]!, at.range[v]! * far)) return true;
+    }
+    return !eyes;
   }
   const other = at.rigs[seat];
   if (!other) return false;
-  if (seesAll(at, viewer)) return true;
-  const me = at.rigs[viewer]!;
-  return near(me.x, me.y, other.x, other.y, sightRange(me));
+  if (seesAll(at)) return true;
+  let eyes = false;
+  for (const me of at.rigs) {
+    if (!me.alive || !allied(at, viewer, me.seat)) continue;
+    if (me.seat === seat || near(me.x, me.y, other.x, other.y, sightRange(me))) return true;
+    eyes = true;
+  }
+  return !eyes;
 }
 
 export interface Whereabouts {
@@ -104,17 +120,18 @@ export function noteSightings(c: Combat): void {
 
 /** What everybody knows after a battle: the last place each rig was seen, unless one can see that it has left. */
 export function knownAfter(next: MatchState, known: readonly (readonly (Known | null)[])[]): (Known | null)[][] {
-  return next.rigs.map((me, viewer) => next.rigs.map((other, seat) => {
+  return next.rigs.map((_, viewer) => next.rigs.map((other, seat) => {
     if (viewer === seat || !other.alive) return null;
     if (seesNow(next, viewer, seat)) return { x: other.x, y: other.y, round: next.round - 1 };
     const k = known[viewer]?.[seat];
-    return !k || near(me.x, me.y, k.x, k.y, sightRange(me)) ? null : { x: k.x, y: k.y, round: k.round };
+    const empty = k && next.rigs.some((e) => e.alive && allied(next, viewer, e.seat) && near(e.x, e.y, k.x, k.y, sightRange(e)));
+    return !k || empty ? null : { x: k.x, y: k.y, round: k.round };
   }));
 }
 
 /** What everybody has heard in a battle of rigs they did not see in it, the nearest first and nothing twice. */
 export function heardAfter(next: MatchState, c: Combat): Heard[][] {
-  return next.rigs.map((me, viewer) => {
+  const all = next.rigs.map((me, viewer) => {
     const out: Heard[] = [];
     if (!me.alive) return out;
     c.heard[viewer]!.forEach((k, seat) => {
@@ -122,5 +139,10 @@ export function heardAfter(next: MatchState, c: Combat): Heard[][] {
       if (!out.some((o) => o.dir === k.dir && o.up === k.up && o.far === k.far)) out.push(k);
     });
     return out.sort((a, b) => a.far - b.far || a.dir - b.dir || a.up - b.up);
+  });
+  // Who is out hears what the first of the team that is not hears.
+  return all.map((l, viewer) => {
+    const mate = next.teams && !next.rigs[viewer]!.alive ? next.rigs.find((r) => r.alive && allied(next, viewer, r.seat)) : undefined;
+    return mate ? all[mate.seat]!.map((k) => ({ ...k })) : l;
   });
 }

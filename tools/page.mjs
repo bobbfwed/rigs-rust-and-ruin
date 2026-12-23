@@ -161,6 +161,7 @@ export async function startSolo(t, settings = {}, { hints = false } = {}) {
   if (!await t.until('__app.screen==="lobby" && __app.room.seats.some(s=>s.kind==="bot")', 15000)) throw new Error('no lobby');
   if (Object.keys(settings).length) await t.ev(`__app.configure(${JSON.stringify(settings)})`);
   await sleep(300);
+  if (!await t.until('[...document.querySelectorAll("button")].some(b=>b.textContent.trim()==="Start")', 15000)) throw new Error('no Start button');
   await t.ev('[...document.querySelectorAll("button")].find(b=>b.textContent.trim()==="Start").scrollIntoView()');
   const q = await t.ev('(()=>{const r=[...document.querySelectorAll("button")].find(b=>b.textContent.trim()==="Start").getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()');
   await t.tap(q[0], q[1]);

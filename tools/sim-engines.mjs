@@ -1,4 +1,5 @@
-// Runs the fixed battle of src/sim/scenarios.ts in Node and in every browser found on this PC
+// Runs the fixed battle of src/sim/scenarios.ts, two rounds of a live match between bots in two teams, and a planned
+// battle with Cores steered by hand, in Node and in every browser found on this PC
 // (headless), twice each, and compares the hashes. Every engine must compute the same battle.
 // Usage: node tools/sim-engines.mjs
 // The browsers get the bundled code from a tiny local server and report back to it; nothing leaves
@@ -14,12 +15,38 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const entry = `
 import { runBattle } from './src/sim/scenarios';
+import { createMatch, finishCombat, giveLive, hashState, startCombat, stepCombat } from './src/sim/index';
+import { botPlan } from './src/bots/plan';
+import { LiveBot } from './src/bots/live';
+import { hashWorld } from './src/sim/physics';
+function rounds(live) {
+  let s = createMatch({ map: live ? 'terraces' : 'shelf', seed: 77, seats: 4, teams: [0, 1, 0, 1], ...(live ? { live: true } : {}) });
+  let out = '';
+  for (let r = 0; r < 2 && !s.over; r++) {
+    const c = startCombat(s, s.rigs.map((x) => (x.alive ? botPlan(s, x.seat, 'medium') : null)));
+    const bots = live ? s.rigs.map((x) => new LiveBot(x.seat, 'hard')) : [];
+    // Two of the Cores leave their rigs: one is steered to and fro, the other looks after itself.
+    if (!live) { giveLive(c, { tick: 200, seat: 0, act: { t: 'eject', angle: 70 } }); for (let t = 230; t < 1100; t += 70) giveLive(c, { tick: t, seat: 0, act: t % 140 === 90 ? { t: 'jump', angle: 60, power: 90 } : { t: 'steer', x: t % 280 < 140 ? 80 : -100 } }); }
+    while (!c.done) {
+      if (!live && c.tick === 150) { const r1 = c.rigOf[1]; if (r1 >= 0) { for (let b = c.world.rigB0[r1] + 8; b < c.world.rigB0[r1] + 16; b++) c.world.bBroken[b] = 1; c.world.topoDirty = true; } }
+      for (const b of bots) for (const act of b.think(c)) giveLive(c, { tick: c.tick, seat: b.seat, act });
+      stepCombat(c);
+    }
+    out += hashWorld(c.world);
+    s = finishCombat(c);
+    out += hashState(s);
+  }
+  return out;
+}
+/** One short text for many hashes. */
+const short = (t) => { let h = 7; for (let i = 0; i < t.length; i++) h = (Math.imul(h, 31) + t.charCodeAt(i)) >>> 0; return h.toString(16); };
 export function twice() {
   const t0 = performance.now();
   const a = runBattle();
   const ms = performance.now() - t0;
   const b = runBattle();
-  return { first: a.hash, second: b.hash, ticks: a.ticks, beams: a.beams, broken: a.broken, carves: a.carves, finite: a.finite && b.finite, msPerTick: ms / a.ticks };
+  const more = short(rounds(true) + rounds(false));
+  return { first: a.hash + more, second: b.hash + more, ticks: a.ticks, beams: a.beams, broken: a.broken, carves: a.carves, finite: a.finite && b.finite, msPerTick: ms / a.ticks };
 }
 `;
 const BROWSERS = [

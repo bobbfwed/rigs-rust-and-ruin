@@ -13,7 +13,7 @@
 //   &zoom=2&loads=0&freeze=1          view, load colours off, stop after `run`
 //   ?selftest=1                       runs the fixed battle and leaves its result in window.__rrr
 
-import { DIRT, FUEL_THRUSTER, GIRDER, GRAVITY, JET_FUEL, PARTS, PART_THRUSTER, ROCK, SHELLS, TRACK_R, shellIndex } from '../sim/constants';
+import { DIRT, FUEL_TANK, FUEL_THRUSTER, GIRDER, GRAVITY, JET_FUEL, PARTS, PART_THRUSTER, ROCK, SHELLS, TRACK_R, shellIndex } from '../sim/constants';
 import { atan2Deg } from '../sim/fixed';
 import { MAPS, mapById } from '../sim/maps';
 import {
@@ -87,8 +87,8 @@ let brace = false;
 /** Where the left stick points, -1 to 1 each way (y down), and the aim being pulled on the right one. */
 const lean = { x: 0, y: 0 };
 let aim: { angle: number; power: number } | null = null;
-/** Jump fuel, as planned for the game: a full hop empties it. Here it fills again in 20 seconds. */
-const FUEL_FULL = 100;
+/** Jump fuel, as planned for the game: two good hops empty it. Here it fills again in 20 seconds. */
+const FUEL_FULL = FUEL_TANK;
 let fuel = FUEL_FULL;
 let hopWait = 0;
 let fuelFull = FUEL_FULL;

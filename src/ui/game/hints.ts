@@ -12,6 +12,9 @@ export class Hints {
   private at: number;
   readonly el = h('div', { class: 'hint-host' });
 
+  /** What there is nothing of in live rounds. */
+  skip: readonly HintId[] = [];
+
   constructor(private readonly target: (id: HintId) => { x: number; y: number } | null) {
     let seen = true;
     try { seen = localStorage.getItem(KEY) !== null; } catch { /* no storage: do not show them every time */ }
@@ -29,6 +32,7 @@ export class Hints {
   again(): void { this.at = 0; try { localStorage.removeItem(KEY); } catch { /* fine */ } }
 
   render(shown: boolean): void {
+    while (this.current && this.skip.includes(this.current)) this.at++;
     const id = shown ? this.current : null;
     const old = this.el.firstElementChild as HTMLElement | null;
     if (!id) { if (old) this.el.replaceChildren(); return; }

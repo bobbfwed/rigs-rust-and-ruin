@@ -33,9 +33,19 @@ describe('the stand-in game screen', () => {
   it('orders the seats at the end: the winner, then who lasted longest, a tie by damage', () => {
     const m = room().match!;
     const rigs = m.rigs.map((r, i) => ({ ...r, alive: i === 2, outRound: [4, 5, null, 4][i]!, damageDealt: [10, 0, 0, 30][i]! }));
-    const r = room({ phase: 'finished', match: { ...m, winner: 2, rigs } as Room['match'] });
+    const r = room({ phase: 'finished', match: { ...m, over: true, winner: 2, rigs } as Room['match'] });
     expect(standings(r).map(s => s.index)).toEqual([2, 1, 3, 0]);
     expect(standings({ ...r, match: null })).toEqual([]);
+  });
+  it('with teams: the winning team stands first, whoever of it was knocked out early', () => {
+    const m = room().match!;
+    const rigs = m.rigs.map((r, i) => ({ ...r, alive: i === 2, outRound: [2, 5, null, 6][i]! }));
+    const match = { ...m, over: true, winner: 2, teams: [0, 1, 0, 1], winnerTeam: 0, rigs } as Room['match'];
+    const r = room({ phase: 'finished', match });
+    expect(standings(r).map(s => s.index)).toEqual([2, 0, 3, 1]);
+    expect(phaseLine(r, 0, false)).toBe('Your team wins the match.');
+    expect(phaseLine(r, 1, false)).toBe('Team A wins the match.');
+    expect(phaseLine(room({ phase: 'finished', match: { ...match!, winner: -1, winnerTeam: -1 } }), 0, false)).toBe('The match ends in a draw.');
   });
   it('says who may start another match', () => {
     const r = room({ phase: 'finished' });

@@ -46,7 +46,9 @@ describe('the check of a plan', () => {
   it('refuses bars that overlap, shots faster than the gun loads, and a second overcharge', () => {
     const s = flatMatch();
     expect(code(s, orders({ t: 'drive', at: 0, len: 100, dir: 1 }, { t: 'drive', at: 50, len: 100, dir: -1 }))).toBe('OVERLAP');
-    expect(code(s, orders({ t: 'drive', at: 0, len: 100, dir: 1 }, { t: 'brace', at: 50, len: 100 }))).toBe('OVERLAP');
+    expect(code(s, orders({ t: 'drive', at: 0, len: 100, dir: 1 }, { t: 'brace', at: 50, len: 100 }))).toBe('ok');
+    expect(code(s, orders({ t: 'brace', at: 0, len: 100 }, { t: 'brace', at: 50, len: 100 }))).toBe('OVERLAP');
+    expect(code(s, orders({ t: 'drive', at: 0, len: 200, dir: 1 }, { t: 'brace', at: 20, len: 40 }, { t: 'drive', at: 100, len: 60, dir: 1 }))).toBe('OVERLAP');
     expect(code(s, orders({ t: 'drive', at: 0, len: 100, dir: 1 }, { t: 'brace', at: 100, len: 100 }))).toBe('ok');
     expect(code(s, orders(fire(0), fire(100)))).toBe('RELOAD');
     expect(code(s, orders(fire(0), fire(240)))).toBe('ok');

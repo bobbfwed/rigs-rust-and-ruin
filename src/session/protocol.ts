@@ -1,16 +1,16 @@
 // Messages between a client session and the host session. Plain JSON over a Conn.
 // The host sends the whole room after every change; clients send what their player wants.
 
-import type { MatchState, Plan } from '../sim/types';
+import type { LiveAct, LiveInput, MatchState, Plan } from '../sim/types';
 import type { BotLevel } from './botLevels';
 import { isBotLevel } from './botLevels';
 import { CHAT_RAW_MAX } from './chat';
 import { isPlanShape } from './acceptRoom';
-import type { Room, RoomSettings, SeatColor } from './room';
+import type { Room, RoomSettings, SeatColor, Team } from './room';
 import { SEAT_COLORS } from './room';
 
 /** Raised when a message changes its meaning. Two builds never play together anyway (versionText.ts). */
-export const PROTOCOL = 1;
+export const PROTOCOL = 2;
 
 /** Error codes the host or the client session uses for refusals (GameRules.checkPlan adds its own). */
 export type SessionErrorCode =
@@ -30,6 +30,8 @@ export type SessionErrorCode =
   | 'BAD_SEAT'        // that seat cannot be changed that way
   | 'SEAT_OCCUPIED'   // the change would remove or replace a seated person
   | 'COLOR_TAKEN'
+  | 'NO_TEAMS'        // a team was chosen or written to, but everybody plays for themselves
+  | 'TEAM_EMPTY'      // start refused: a team has nobody
   | 'SEATS_OPEN'      // start refused: a seat is still open
   | 'SEATS_ABSENT'    // start refused: a player's seat has nobody connected
   | 'NOT_READY'       // start refused: a connected player is not ready
@@ -59,13 +61,20 @@ export type ClientMsg =
   // skipped it without a result (null): it then takes the host's.
   | { t: 'result'; battle: string; hash: string | null; ticks: number; id?: string }
   | { t: 'color'; color: SeatColor; id?: string }
+  // Lobby: a seat's team. The host for every seat, a player for their own.
+  | { t: 'team'; seat: number; team: Team; id?: string }
+  // What the player does in the running battle, in this order. Never answered: what counts comes back as `live`.
+  | { t: 'live'; battle: string; acts: LiveAct[]; id?: string }
+  // The player does not want to watch, and does nothing more in this battle. Never answered.
+  | { t: 'quiet'; battle: string; id?: string }
   | { t: 'sync'; id?: string }
   // A knocked-out player's bet on who wins the match. The host answers `ok` to the sender alone.
   | { t: 'bet'; on: number; id?: string }
   // Leaving on purpose: sent just before the link closes, so a lobby seat opens at once instead of
   // being held for the device's return (LOBBY_HOLD_MS). Never answered.
   | { t: 'bye'; id?: string }
-  | { t: 'chat'; text: string; id?: string }
+  // `team`: only for the sender's own team.
+  | { t: 'chat'; text: string; team?: true; id?: string }
   // A player's own seat back from the bot (on: false), or the host's choice for any player's seat.
   | { t: 'autopilot'; seat: number; on: boolean; id?: string }
   // host only
@@ -103,6 +112,9 @@ export type HostMsg =
   // `leaving`: the page is being closed, or a phone puts it to sleep: it is probably gone, and the
   // others wait only a few seconds.
   | { t: 'hostAway'; hidden: boolean; leaving?: true }
+  // Live acts of the running battle with the tick at which each counts, and the promise that every act up to and
+  // including tick `upTo` has been sent by now: a page may run the battle that far (liveHost.ts).
+  | { t: 'live'; battle: string; inputs: LiveInput[]; upTo: number }
   // This browser's result of `battle` differed from the host's: the host's state after it.
   | { t: 'fix'; battle: string; state: MatchState };
 
@@ -113,6 +125,9 @@ function isObj(x: unknown): x is Record<string, unknown> {
 }
 const isInt = (x: unknown): x is number => typeof x === 'number' && Number.isInteger(x);
 const optId = (x: unknown): boolean => x === undefined || typeof x === 'string';
+/** More acts than any page sends at once. */
+export const LIVE_BATCH_MAX = 32;
+const isAct = (x: unknown): boolean => isObj(x) && typeof x.t === 'string';
 const shortStr = (x: unknown): x is string => typeof x === 'string' && x.length > 0 && x.length <= 64;
 
 /** Returns the message if it has a known shape, else null. What a plan says is judged by the rules. */
@@ -134,10 +149,16 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
       return ok(shortStr(raw.battle) && (raw.hash === null || shortStr(raw.hash)) && isInt(raw.ticks) && raw.ticks >= 0);
     case 'color':
       return ok(SEAT_COLORS.includes(raw.color as SeatColor));
+    case 'team':
+      return ok(isInt(raw.seat) && (raw.team === 0 || raw.team === 1));
+    case 'live':
+      return ok(shortStr(raw.battle) && Array.isArray(raw.acts) && raw.acts.length <= LIVE_BATCH_MAX && raw.acts.every(isAct));
+    case 'quiet':
+      return ok(shortStr(raw.battle));
     case 'sync': case 'start': case 'again': case 'bye':
       return raw as ClientMsg;
     case 'chat':
-      return ok(typeof raw.text === 'string' && raw.text.length <= CHAT_RAW_MAX);
+      return ok(typeof raw.text === 'string' && raw.text.length <= CHAT_RAW_MAX && (raw.team === undefined || raw.team === true));
     case 'cfg':
       return ok(isObj(raw.settings));
     case 'setSeat':
@@ -174,6 +195,9 @@ export function parseHostMsg(raw: unknown): HostMsg | null {
       return ok(CLOSED_WHY.includes(raw.why as ClosedWhy) && (raw.app === undefined || (typeof raw.app === 'string' && raw.app.length <= 64)));
     case 'hostAway':
       return ok(typeof raw.hidden === 'boolean' && (raw.leaving === undefined || raw.leaving === true));
+    case 'live':
+      return ok(shortStr(raw.battle) && isInt(raw.upTo) && Array.isArray(raw.inputs)
+        && raw.inputs.every(i => isObj(i) && isInt(i.tick) && isInt(i.seat) && isAct(i.act)));
     case 'fix':
       return ok(shortStr(raw.battle) && isObj(raw.state));
     default:

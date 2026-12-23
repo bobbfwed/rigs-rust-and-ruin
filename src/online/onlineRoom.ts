@@ -40,6 +40,8 @@ export interface OnlineOptions {
   welcomeTimeoutMs?: number;
   /** uint32 seed source for a new match (tests). */
   randomSeed?: () => number;
+  /** Measures the page's working time in the battle and of the bots (tests). */
+  workClock?: () => number;
 }
 
 export type OnlineStatus =
@@ -80,6 +82,7 @@ interface Settings {
   rejoinDelayMs: number;
   welcomeTimeoutMs: number;
   randomSeed: (() => number) | undefined;
+  workClock: (() => number) | undefined;
 }
 
 function settingsFrom(o: OnlineOptions): Settings {
@@ -95,6 +98,7 @@ function settingsFrom(o: OnlineOptions): Settings {
     rejoinDelayMs: o.rejoinDelayMs ?? 1500,
     welcomeTimeoutMs: o.welcomeTimeoutMs ?? 15_000,
     randomSeed: o.randomSeed,
+    workClock: o.workClock,
   };
 }
 
@@ -186,7 +190,7 @@ export class OnlineRoom {
     this.offStale = client.onStale(() => this.onStale());
     // While this browser hosts, its own result is the one every other browser's is compared with.
     this.offResult = client.onResult((battle, state, ticks) => this.hostSession?.battleRan(battle, state, ticks));
-    this.runner = new BattleRunner(client, s.rules, { scheduler: s.sched });
+    this.runner = new BattleRunner(client, s.rules, { scheduler: s.sched, desk: (): HostSession | null => this.hostSession, ...(s.workClock ? { workClock: s.workClock } : {}) });
   }
 
   /** Run `session` under `handle`: hear version refusals, and hear if the code is lost while the page slept. */
@@ -287,6 +291,7 @@ export class OnlineRoom {
         code, hostName: s.name, hostToken: s.token, rules: s.rules, scheduler: s.sched,
         ...(s.appVersion !== undefined ? { appVersion: s.appVersion } : {}),
         ...(s.randomSeed ? { randomSeed: s.randomSeed } : {}),
+        ...(s.workClock ? { workClock: s.workClock } : {}),
         ...(opts.copy ? { room: opts.copy.room, hostSeat: opts.copy.seat } : {}),
       };
       session = new HostSession(hostOpts);
@@ -658,8 +663,10 @@ export class OnlineRoom {
       session = promoteToHost(room, me, {
         hostToken: this.s.token, rules: this.s.rules, scheduler: this.s.sched,
         planLeftMs: room.phase === 'planning' ? this.client.msLeft(room.deadline) : null,
+        battleMs: room.battle ? this.client.hostNow() - room.battle.at : null,
         ...(this.s.appVersion !== undefined ? { appVersion: this.s.appVersion } : {}),
         ...(this.s.randomSeed ? { randomSeed: this.s.randomSeed } : {}),
+        ...(this.s.workClock ? { workClock: this.s.workClock } : {}),
       });
     } catch {
       door.turnAway();

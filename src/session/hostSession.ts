@@ -3,21 +3,24 @@
 // each battle. What a plan or a battle means is the rules' business (rules.ts).
 
 import type { Conn } from '../net/conn';
-import type { MatchState, Plan } from '../sim/types';
+import type { LiveInput, MatchState, Plan } from '../sim/types';
 import { TICK_RATE } from '../sim/types';
+import { wonBy } from '../sim/teams';
 import { DEFAULT_BOT_LEVEL, articled, botLabel, botName } from './botLevels';
 import { BetBook } from './bets';
 import { BotPlanner } from './botPlanner';
 import type { BotSeat } from './botPlanner';
-import { ChatRateLimit, appendChat, cleanChatName, cleanChatText, nextChatId, normalizeChat } from './chat';
+import { ChatRateLimit, TeamMail, appendChat, cleanChatName, cleanChatText, nextChatId, normalizeChat } from './chat';
+import type { LiveDesk } from './battleRun';
+import { LiveHost } from './liveHost';
 import { isMapId } from './maps';
 import { memoryPair } from './memoryConn';
 import type { ClientMsg, ClosedWhy, HostMsg, OwnDraft, WireError } from './protocol';
 import { PROTOCOL, parseClientMsg } from './protocol';
 import type { ChatEntry, Room, RoomSettings, Seat } from './room';
 import {
-  AWAY_GRACE_RANGE, MAX_PLAYERS, MIN_PLAYERS, NAME_MAX, PLAN_TIMES, appendLog, battleWaitsFor, botRoleOf, cleanName, clipName, inMatch,
-  isHumanControlled, newLobbyRoom, onlyHostPlays, openSeat, planTimeOf, planningWaitsFor, sameName, seatBotLevel, stillIn, withoutPause,
+  AWAY_GRACE_RANGE, MAX_PLAYERS, MIN_PLAYERS, NAME_MAX, PLAN_TIMES, TEAM_NAMES, appendLog, battleWaitsFor, botRoleOf, cleanName, clipName, dealtTeam, inMatch,
+  isHumanControlled, newLobbyRoom, onlyHostPlays, openSeat, planTimeOf, planningWaitsFor, sameName, seatBotLevel, stillIn, teamSeats, withoutPause,
 } from './room';
 import type { BattleResult, GameRules } from './rules';
 import { MAX_BATTLE_TICKS, runBattle } from './rules';
@@ -39,6 +42,8 @@ export interface HostOptions {
   hostSeat?: number;
   /** Take-over while planning: what was left of the time limit on this browser's clock (ms). */
   planLeftMs?: number | null;
+  /** Take-over in a battle: how long it has run (ms), by the old host's clock. Unknown: nobody acts live in it any more. */
+  battleMs?: number | null;
   scheduler?: Scheduler;
   /** Measures how long the bots think in one go; injectable for tests. */
   workClock?: () => number;
@@ -67,6 +72,7 @@ export interface DivergenceRecord {
   name: string;
   before: MatchState;
   plans: (Plan | null)[];
+  live: LiveInput[];
   hostHash: string;
   theirHash: string;
 }
@@ -115,7 +121,7 @@ const TOKEN_MAX = 64;
 const err = (code: string, message: string): WireError => ({ code, message });
 const ticksToMs = (ticks: number): number => Math.ceil((ticks * 1000) / TICK_RATE);
 
-export class HostSession {
+export class HostSession implements LiveDesk {
   room: Room;
   /** Battles that ended differently in another browser, newest last. */
   readonly records: DivergenceRecord[] = [];
@@ -144,6 +150,8 @@ export class HostSession {
   private readonly bets = new BetBook();
   /** The bots' plans for the running round: just as secret. */
   private readonly bots: BotPlanner;
+  /** What is done by hand during a battle (liveHost.ts). */
+  private readonly live: LiveHost;
   /** The planning time is over, and the reveal waits only for the bots. */
   private timeUp = false;
   /** The planning limit: its timer, the round it runs for, and whether it ran out with an awaited player away. */
@@ -155,6 +163,8 @@ export class HostSession {
   /** This battle: the host's own result, the others' (hash, or null for skipped), its limit. */
   private own: BattleResult | null = null;
   private readonly reports = new Map<number, { hash: string | null; compared: boolean }>();
+  /** The limit rests on the host's own result, not on what others said. */
+  private lengthSure = false;
   private battleTimer: unknown = null;
   private battleTimerFor: string | null = null;
 
@@ -198,6 +208,7 @@ export class HostSession {
   /** Each connection's chat rate limit (chat.ts); kept out of the room, like tokens. */
   private readonly chatLimits = new Map<Conn, ChatRateLimit>();
 
+  private readonly mail = new TeamMail();
   private waitingSeq = 0;
   private disposed = false;
   /** Broadcasts sent so far (guard() never rolls back past one). */
@@ -209,6 +220,11 @@ export class HostSession {
     this.realClock = opts.scheduler ?? realScheduler;
     this.bots = new BotPlanner(this.rules, this.realClock, opts.workClock ?? ((): number => performance.now()), complain, () => this.botsReady());
     this.wake = new HostClock(this.realClock);
+    this.live = new LiveHost({
+      rules: this.rules, now: (): number => this.wake.now(), timers: this.realClock, complain,
+      // (This host's own page reads the acts straight from the room: see liveOf.)
+      send: (msg): void => { for (const [conn, info] of this.conns) if (info.token !== null && !this.localConns.has(conn)) this.send(conn, msg); },
+    });
     this.wake.onNeedLease = (): void => this.leaseEvents?.needLease(false);
     this.wake.onActivity = (): void => this.leaseEvents?.activity();
     this.wake.onRelease = (): void => { if (!this.disposed) this.guard(() => this.afterChange()); };
@@ -251,7 +267,8 @@ export class HostSession {
     });
     this.room = {
       ...withoutPause(base), code: opts.code, seats, hostSeat, waiting: [], deadline: null, chat: normalizeChat(base.chat, base.seats.length),
-      battle: base.battle ? { ...base.battle, at: now, done: [] } : null,
+      // The battle goes on at the tick it has reached, with the acts this browser knows.
+      battle: base.battle ? { ...base.battle, at: now - Math.max(0, opts.battleMs ?? 0), live: [...base.battle.live], done: [] } : null,
       // Every take-over starts a new host generation, so rooms of the old host and of the new one can
       // be told apart.
       gen: base.gen + 1,
@@ -259,6 +276,8 @@ export class HostSession {
     this.tokens.set(opts.hostToken, hostSeat);
     this.note(hostSeat, `${this.seatName(hostSeat)} took over as host.`);
     for (const s of this.room.seats) if (s.kind === 'human' && !s.connected) this.armAway(s.index);
+    this.mail.taken(this.room, hostSeat);
+    this.live.follow(this.room, opts.battleMs == null ? 'unknown' : 'known');
     this.afterChange();
   }
 
@@ -370,6 +389,7 @@ export class HostSession {
     if (this.disposed || (hidden === this.hidden && leaving === this.leaving)) return;
     this.hidden = hidden;
     this.leaving = leaving;
+    this.live.setHidden(hidden);
     for (const [conn, info] of this.conns) {
       if (info.token !== null && !this.localConns.has(conn)) this.send(conn, { t: 'hostAway', hidden, ...(leaving ? { leaving: true as const } : {}) });
     }
@@ -401,10 +421,21 @@ export class HostSession {
     this.guard(() => {
       const copy = JSON.parse(JSON.stringify(state)) as MatchState;
       this.own = { state: copy, hash: this.rules.hashState(copy), ticks };
+      this.setBattleLength(ticks);
       this.compareReports();
       this.afterChange();
     });
   }
+
+  // The battle on the host's own page (battleRun.ts LiveDesk).
+
+  liveOf(battle: string): readonly LiveInput[] | null {
+    const b = this.room.battle;
+    return !this.disposed && b?.id === battle ? b.live : null;
+  }
+  get liveFree(): boolean { return this.live.free; }
+  ranTo(battle: unknown, ticks: number): void { this.live.ranTo(battle, ticks); }
+  flushLive(): void { this.live.flush(); }
 
   /** Stop everything. With `notify`, clients are told the room ended; otherwise they just lose the host. */
   dispose(opts: { notify?: boolean } = {}): void {
@@ -415,6 +446,7 @@ export class HostSession {
     this.holdTimers.clear();
     this.drafts.clear();
     this.bots.stop();
+    this.live.stop();
     this.versionListeners.clear();
     this.presenceListeners.clear();
     this.leaseEvents = null;
@@ -502,7 +534,13 @@ export class HostSession {
     const id = msg.id ?? null;
     if (info.token === null) { this.nope(conn, id, err('HELLO_FIRST', 'Say hello first.')); return; }
 
-    if (msg.t === 'chat') { this.onChat(conn, info, msg.text, id); return; }
+    if (msg.t === 'live' || msg.t === 'quiet') {
+      const seat = info.seat;
+      if (seat === null || this.seatConn.get(seat) !== conn) return;
+      if (msg.t === 'live') this.live.person(seat, msg.battle, msg.acts); else this.live.giveUp(seat, msg.battle);
+      return;
+    }
+    if (msg.t === 'chat') { this.onChat(conn, info, msg.text, msg.team === true, id); return; }
     if (msg.t === 'sync') { this.sendRoom(conn, id); return; }
     if (msg.t === 'draft') {
       const refusal = this.takeDraft(conn, info, msg.round, msg.plan);
@@ -631,15 +669,16 @@ export class HostSession {
     this.afterChange();
   }
 
-  // --- Chat (chat.ts): to everyone, in every phase ----------------------------------------
+  // --- Chat (chat.ts): to everyone or to one team, in every phase --------------------------
 
   /**
    * A chat message from `conn`. The sender is whoever holds the connection: a seated person (their
    * seat and its name) or a waiting visitor (no seat, their shown name); nothing in the message
    * says who it is from. Empty after cleaning: ignored without an answer. More than the rate limit
-   * allows: refused (CHAT_TOO_FAST) and not kept.
+   * allows: refused (CHAT_TOO_FAST) and not kept. `toTeam`: kept here like the others, but sent only to
+   * the sender's team (roomFor).
    */
-  private onChat(conn: Conn, info: ConnInfo, raw: string, id: string | null): void {
+  private onChat(conn: Conn, info: ConnInfo, raw: string, toTeam: boolean, id: string | null): void {
     const text = cleanChatText(raw);
     if (!text) return;
     const r = this.room;
@@ -652,13 +691,15 @@ export class HostSession {
       if (w) sender = { seat: null, name: w.name };
     }
     if (!sender) { this.nope(conn, id, err('NO_SEAT', 'You are not in this room.')); return; }
+    if (toTeam && (!r.settings.teams || sender.seat === null)) { this.nope(conn, id, err('NO_TEAMS', 'There are no teams.')); return; }
     let limit = this.chatLimits.get(conn);
     if (!limit) { limit = new ChatRateLimit(); this.chatLimits.set(conn, limit); }
     const now = this.realClock.now(); // the time of day (the host clock stands still while held)
     if (!limit.take(now)) { this.nope(conn, id, err('CHAT_TOO_FAST', 'You are sending messages too quickly.')); return; }
     const name = cleanChatName(sender.name) || (sender.seat === null ? 'Guest' : `Seat ${sender.seat + 1}`);
-    const entry: ChatEntry = { id: nextChatId(r.chat), seat: sender.seat, name, text, at: Math.round(now) };
+    const entry: ChatEntry = { id: nextChatId(r.chat), seat: sender.seat, name, text, at: Math.round(now), ...(toTeam ? { team: r.seats[sender.seat!]!.team } : {}) };
     this.room = { ...r, chat: appendChat(r.chat, entry) };
+    this.mail.sent(this.room, entry);
     this.afterChange({ conn, id });
   }
 
@@ -731,8 +772,9 @@ export class HostSession {
     this.clearPlanTimer();
     this.drafts.clear();
     this.own = null;
+    this.lengthSure = false;
     this.reports.clear();
-    this.room = { ...this.room, phase: 'battle', deadline: null, battle: { id: randomId(), plans, at: this.wake.now(), done: [] } };
+    this.room = { ...this.room, phase: 'battle', deadline: null, battle: { id: randomId(), plans, at: this.wake.now(), live: [], lag: LiveHost.lagFor(this.room), done: [] } };
   }
 
   private beginPlanning(match: MatchState): void {
@@ -766,7 +808,7 @@ export class HostSession {
       }
       this.forgetSeatTokens(s.index);
       this.removedSeats.delete(s.index);
-      return openSeat(s.index, s.color);
+      return openSeat(s.index, s.color, s.team);
     });
     const room = { ...this.room };
     delete room.bets;
@@ -810,15 +852,22 @@ export class HostSession {
     if (seat === null || this.seatConn.get(seat) !== conn || !b || b.id !== msg.battle) { this.sendRoom(conn, id); return; }
     this.reports.set(seat, { hash: msg.hash, compared: false });
     this.room = { ...this.room, battle: { ...b, done: [...b.done.filter(s => s !== seat), seat].sort((x, y) => x - y) } };
-    this.setBattleLength(Math.min(msg.ticks, MAX_BATTLE_TICKS));
+    // A page that could not run the battle says nothing about its length, and the others' word counts for at
+    // least the full time: nobody can cut the battle short for everybody else.
+    if (this.own) this.setBattleLength(this.own.ticks);
+    else if (msg.hash !== null) this.setBattleLength(Math.min(MAX_BATTLE_TICKS, Math.max(msg.ticks, this.rules.combatTicks(this.room.match!))));
     this.compareReports();
     this.afterChange({ conn, id });
   }
 
-  /** The first report tells how long the battle is: the last reports have until then plus BATTLE_GRACE_MS. */
+  /**
+   * The first report starts the limit: the last ones have until the battle's end plus BATTLE_GRACE_MS. How long the
+   * battle is, only the host's own result tells for sure.
+   */
   private setBattleLength(ticks: number): void {
     const b = this.room.battle;
-    if (!b || this.room.deadline !== null) return;
+    if (!b || (this.room.deadline !== null && (this.lengthSure || !this.own))) return;
+    this.lengthSure = this.own !== null;
     const now = this.wake.now();
     const until = Math.max(now, b.at + ticksToMs(ticks)) + BATTLE_GRACE_MS;
     this.armBattleTimer(b.id, until - now);
@@ -847,7 +896,7 @@ export class HostSession {
       if (rep.hash === null || rep.hash === own.hash) continue;
       this.records.push({
         v: 1, app: this.app, at: Math.round(this.realClock.now()), code: this.room.code, round: match.round, seat, name: this.seatName(seat),
-        before: match, plans: battle.plans, hostHash: own.hash, theirHash: rep.hash,
+        before: match, plans: battle.plans, live: [...battle.live], hostHash: own.hash, theirHash: rep.hash,
       });
       if (this.records.length > RECORDS_MAX) this.records.splice(0, this.records.length - RECORDS_MAX);
       const conn = this.seatConn.get(seat);
@@ -856,10 +905,10 @@ export class HostSession {
   }
 
   /** The host's result: what its page reported, or the battle run here and now. */
-  private ownResult(match: MatchState, plans: readonly (Plan | null)[]): MatchState {
+  private ownResult(match: MatchState, plans: readonly (Plan | null)[], live: readonly LiveInput[]): MatchState {
     if (this.own) return this.own.state;
     try {
-      this.own = runBattle(this.rules, match, plans);
+      this.own = runBattle(this.rules, match, plans, live);
       return this.own.state;
     } catch (e) {
       // A battle the rules cannot run must not end the evening: the round passes without one.
@@ -871,7 +920,7 @@ export class HostSession {
   private endBattle(): void {
     const { battle, match } = this.room;
     if (!battle || !match) return;
-    const after = this.ownResult(match, battle.plans);
+    const after = this.ownResult(match, battle.plans, battle.live);
     this.compareReports();
     this.wake.clearTimeout(this.battleTimer);
     this.battleTimer = null;
@@ -882,7 +931,9 @@ export class HostSession {
     if (bets.length) this.room = { ...this.room, bets };
     if (!after.over) { this.beginPlanning(after); return; }
     this.room = { ...this.room, phase: 'finished', match: after, battle: null, deadline: null, seats: this.room.seats.map(s => ({ ...s, ready: false })) };
-    this.note(null, after.winner >= 0 ? `${this.seatName(after.winner)} wins the match.` : 'The match ends in a draw.');
+    const winners = this.room.seats.filter(s => wonBy(after, s.index));
+    this.note(null, winners.length === 0 ? 'The match ends in a draw.'
+      : after.teams ? `${TEAM_NAMES[winners[0]!.team]} wins the match: ${winners.map(s => s.name).join(', ')}.` : `${winners[0]!.name} wins the match.`);
   }
 
   /**
@@ -915,7 +966,7 @@ export class HostSession {
   // --- Commands --------------------------------------------------------------------
 
   /** Handle a command. Returns a refusal, or null after applying it. */
-  private command(conn: Conn, info: ConnInfo, msg: Exclude<ClientMsg, { t: 'hello' | 'bye' | 'sync' | 'chat' | 'draft' | 'result' }>): WireError | null {
+  private command(conn: Conn, info: ConnInfo, msg: Exclude<ClientMsg, { t: 'hello' | 'bye' | 'sync' | 'chat' | 'draft' | 'result' | 'live' | 'quiet' }>): WireError | null {
     const r = this.room;
     const done = (): null => {
       this.afterChange({ conn, id: msg.id ?? null });
@@ -935,6 +986,18 @@ export class HostSession {
         if (holder?.kind === 'human') return err('COLOR_TAKEN', 'Another player already uses that colour.');
         if (holder) this.patchSeat(holder.index, { color: mySeat.color });
         this.patchSeat(mySeat.index, { color: msg.color });
+        return done();
+      }
+
+      case 'team': {
+        if (r.phase !== 'lobby') return err('NOT_IN_LOBBY', 'The match has already started.');
+        if (!r.settings.teams) return err('NO_TEAMS', 'There are no teams.');
+        if (!r.seats[msg.seat]) return err('BAD_SEAT', 'There is no such seat.');
+        if (!this.isHost(info) && mySeat?.index !== msg.seat) return err('NOT_HOST', 'Only the host can move other players.');
+        if (r.seats[msg.seat]!.team === msg.team) return done();
+        // Another match than the one the others agreed to; whoever made the change stays ready.
+        this.room = { ...r, seats: unreadyOthers(r.seats, r.hostSeat, info.seat) };
+        this.patchSeat(msg.seat, { team: msg.team });
         return done();
       }
 
@@ -968,9 +1031,10 @@ export class HostSession {
           if (!seats) return err('SEAT_OCCUPIED', 'A player is sitting in a seat that would be removed.');
         }
         // Ready means "I agree to play this match". A change to the match itself (the number of
-        // players, the map) asks the other players again; the time limits and the away rule do not.
+        // players, the map, teams, the kind of rounds) asks the other players again; the time limits and the away rule do not.
         // The host, who made the change, stays ready.
-        const changesMatch = next.playerCount !== r.settings.playerCount || next.map !== r.settings.map;
+        if (next.teams && !r.settings.teams) seats = seats.map(s => ({ ...s, team: dealtTeam(s.index) }));
+        const changesMatch = (['playerCount', 'map', 'teams', 'live'] as const).some(k => next[k] !== r.settings[k]);
         this.room = { ...r, settings: next, seats: changesMatch ? unreadyOthers(seats, r.hostSeat) : seats };
         this.seatWaiting();
         return done();
@@ -985,8 +1049,8 @@ export class HostSession {
           this.clearHold(seat.index);
           this.forgetSeatTokens(seat.index);
           const next: Seat = msg.kind === 'open'
-            ? openSeat(seat.index, seat.color)
-            : { ...openSeat(seat.index, seat.color), kind: 'bot', botId: level, name: botName(namesInUse(r, seat.index), cryptoUint32()) };
+            ? openSeat(seat.index, seat.color, seat.team)
+            : { ...openSeat(seat.index, seat.color, seat.team), kind: 'bot', botId: level, name: botName(namesInUse(r, seat.index), cryptoUint32()) };
           this.room = { ...r, seats: unreadyOthers(r.seats, r.hostSeat).map(s => (s.index === seat.index ? next : s)) };
           this.seatWaiting();
           return done();
@@ -1008,7 +1072,11 @@ export class HostSession {
         }
         // Bots are always ready, and a host playing alone with bots can always start.
         if (!onlyHostPlays(r) && r.seats.some(s => s.kind === 'human' && !s.ready)) return err('NOT_READY', 'Every player must be ready.');
-        this.beginPlanning(this.rules.createMatch({ map: r.settings.map, seed: this.randomSeed() >>> 0, seats: r.settings.playerCount }));
+        if (r.settings.teams && ([0, 1] as const).some(t => teamSeats(r, t).length === 0)) return err('TEAM_EMPTY', 'Both teams need at least one player.');
+        this.beginPlanning(this.rules.createMatch({
+          map: r.settings.map, seed: this.randomSeed() >>> 0, seats: r.settings.playerCount,
+          ...(r.settings.teams ? { teams: r.seats.map(s => s.team) } : {}), ...(r.settings.live ? { live: true as const } : {}),
+        }));
         this.note(null, 'The match begins.');
         return done();
       }
@@ -1084,7 +1152,7 @@ export class HostSession {
           this.clearHold(seat.index);
           this.forgetSeatTokens(seat.index);
           if (r.phase === 'lobby') {
-            this.patchSeat(seat.index, openSeat(seat.index, seat.color));
+            this.patchSeat(seat.index, openSeat(seat.index, seat.color, seat.team));
             this.seatWaiting();
           } else this.patchSeat(seat.index, { connected: false });
         } else {
@@ -1173,7 +1241,7 @@ export class HostSession {
     if (!visitor) return;
     info.waitingId = null;
     this.room = { ...this.room, waiting: this.room.waiting.filter(w => w.id !== visitor.id) };
-    this.forgetSeatTokens(seat);
+    this.forgetSeatTokens(seat, samePerson);
     if (samePerson) {
       this.attach(conn, info, seat, info.name);
       return;
@@ -1255,12 +1323,13 @@ export class HostSession {
     const s = this.room.seats[seat];
     if (!s) return;
     this.forgetSeatTokens(seat);
-    this.patchSeat(seat, openSeat(seat, s.color));
+    this.patchSeat(seat, openSeat(seat, s.color, s.team));
     this.seatWaiting();
   }
 
   /** Forget every token pointing at a seat (except the host's own). */
-  private forgetSeatTokens(seat: number): void {
+  private forgetSeatTokens(seat: number, samePerson = false): void {
+    if (!samePerson) this.mail.forgetSeat(seat);
     for (const [token, s] of [...this.tokens]) if (s === seat && token !== this.hostToken) this.tokens.delete(token);
   }
 
@@ -1309,6 +1378,7 @@ export class HostSession {
     this.advance();
     this.updateTimers();
     this.broadcast(re);
+    this.live.follow(this.room);
     const { phase, match } = this.room;
     if (phase === 'planning' && match) this.bots.follow(match, this.botSeats(match), this.timeUp || planningWaitsFor(this.room).length === 0);
     else this.bots.stop();
@@ -1354,22 +1424,38 @@ export class HostSession {
     const now = this.wake.now();
     // While the host clock stands still the players' countdowns stand still too (wakeHold.ts).
     const stopped = this.wake.stopped ? { clockStopped: true as const } : {};
+    // A welcome holds all live acts so far; none of them may follow it once more.
+    if (this.welcomes.size > 0) this.live.flush();
     for (const [conn, info] of this.conns) {
       if (info.token === null) continue;
       if (this.welcomes.has(conn)) {
         this.send(conn, {
-          t: 'welcome', v: PROTOCOL, seat: info.seat, room: this.room, now, app: this.app,
+          t: 'welcome', v: PROTOCOL, seat: info.seat, room: this.roomFor(info, true), now, app: this.app,
           // A player who joins (or joins again) while the host's page is hidden learns it here.
           ...(this.hidden ? { hostHidden: true } : {}), ...(info.newSeat ? { newSeat: true } : {}), ...stopped, ...this.ownDraftOf(info),
         });
         info.newSeat = false;
+        const promise = this.localConns.has(conn) ? null : this.live.promise();
+        if (promise) this.send(conn, promise);
       } else {
         const id = re && re.conn === conn ? re.id : null;
-        this.send(conn, { t: 'room', room: this.room, now, ...(id !== null ? { re: id } : {}), ...stopped });
+        this.send(conn, { t: 'room', room: this.roomFor(info), now, ...(id !== null ? { re: id } : {}), ...stopped });
       }
     }
     this.welcomes.clear();
     this.broadcasts++;
+  }
+
+  /**
+   * The room as one page gets it: without the messages of the other team, and without the live acts of the
+   * battle, which it has already (`whole`: a page that has just come gets them).
+   */
+  private roomFor(info: ConnInfo | undefined, whole = false): Room {
+    const r = this.room;
+    const secret = r.chat.some(e => e.team !== undefined);
+    const bare = !whole && r.battle !== null && r.battle.live.length > 0;
+    if (!secret && !bare) return r;
+    return { ...r, ...(secret ? { chat: this.mail.read(r.chat, info?.seat ?? null) } : {}), ...(bare ? { battle: { ...r.battle!, live: [] } } : {}) };
   }
 
   /** A returning page gets its own plan back, if this very device wrote it. */
@@ -1380,7 +1466,7 @@ export class HostSession {
 
   private sendRoom(conn: Conn, re: string | null): void {
     this.send(conn, {
-      t: 'room', room: this.room, now: this.wake.now(), ...(re !== null ? { re } : {}), ...(this.wake.stopped ? { clockStopped: true as const } : {}),
+      t: 'room', room: this.roomFor(this.conns.get(conn)), now: this.wake.now(), ...(re !== null ? { re } : {}), ...(this.wake.stopped ? { clockStopped: true as const } : {}),
     });
   }
 
@@ -1414,15 +1500,21 @@ function complain(what: string, e?: unknown): void {
   console.error(`HostSession: ${what}`, ...(e === undefined ? [] : [e]));
 }
 
-/** Every seat's ready flag cleared, except the host's own. */
-function unreadyOthers(seats: readonly Seat[], hostSeat: number): Seat[] {
-  return seats.map(s => (s.index === hostSeat ? s : { ...s, ready: false }));
+/** Every seat's ready flag cleared, except the host's own (and that of who made the change). */
+function unreadyOthers(seats: readonly Seat[], hostSeat: number, by: number | null = null): Seat[] {
+  return seats.map(s => (s.index === hostSeat || s.index === by ? s : { ...s, ready: false }));
 }
 
 /** Apply a partial settings change, the grace time clamped to its range; null if a value is not usable. */
 function mergeSettings(cur: RoomSettings, patch: Partial<RoomSettings>): RoomSettings | null {
   const next: RoomSettings = { ...cur };
   const { playerCount, map, planMs, awayPolicy, awayGraceMs } = patch;
+  for (const k of ['teams', 'live'] as const) {
+    const v: unknown = patch[k];
+    if (v === undefined) continue;
+    if (typeof v !== 'boolean') return null;
+    next[k] = v;
+  }
   if (playerCount !== undefined) {
     if (!Number.isInteger(playerCount) || playerCount < MIN_PLAYERS || playerCount > MAX_PLAYERS) return null;
     next.playerCount = playerCount;

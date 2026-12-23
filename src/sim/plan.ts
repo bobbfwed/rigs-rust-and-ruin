@@ -69,7 +69,6 @@ function readOrder(x: unknown): Order | null {
     case 'tilt': return len !== null && isNum(x.to) ? { t: 'tilt', at, len, to: Math.max(-90, Math.min(90, Math.round(x.to))) + 0 } : null;
     case 'guard': return len !== null && isJointKey(x.part) ? { t: 'guard', at, len, part: x.part } : null;
     case 'overcharge': return angle !== null ? { t: 'overcharge', at, angle } : null;
-    case 'eject': return angle !== null ? { t: 'eject', at, angle } : null;
     case 'fire': {
       if (angle === null || power === null || !isJointKey(x.part)) return null;
       if (x.fuse === undefined) return { t: 'fire', at, part: x.part, angle, power };
@@ -79,7 +78,7 @@ function readOrder(x: unknown): Order | null {
   }
 }
 
-const RANK: Readonly<Record<Order['t'], number>> = { drive: 0, brace: 1, tilt: 2, hop: 3, guard: 4, fire: 5, overcharge: 6, eject: 7 };
+const RANK: Readonly<Record<Order['t'], number>> = { drive: 0, brace: 1, tilt: 2, hop: 3, guard: 4, fire: 5, overcharge: 6 };
 function before(a: Order, b: Order): number {
   const pa = 'part' in a ? a.part : 0;
   const pb = 'part' in b ? b.part : 0;
@@ -105,11 +104,15 @@ export function checkPlan(state: MatchState, seat: number, plan: unknown): PlanC
   }
   const built = applyBuild(state, seat, build);
   if (!built.ok) return built;
+  // In a live match everything else is done by hand, in the battle.
+  if (state.live) return { ok: true, value: { build, orders: [] }, notes: [] };
   const parts = new Map(built.value.parts.map((p) => [p.at, p]));
 
   const notes = new Set<string>();
   const orders: Order[] = [];
   for (const raw of plan.orders as unknown[]) {
+    // Ejecting was an order once; now it is done by hand (LiveAct).
+    if (isObj(raw) && raw.t === 'eject') continue;
     const o = readOrder(raw);
     if (!o) return UNREADABLE;
     if (o.t === 'fire' || o.t === 'guard') {
@@ -128,23 +131,25 @@ export function checkPlan(state: MatchState, seat: number, plan: unknown): PlanC
   }
   orders.sort(before);
 
-  let chassis = 0;
-  let chassisDoes = '';
+  let driving = 0;
+  let braced = 0;
   let hop = -HOP_RELOAD;
   let tilting = 0;
   const tank = fuelTank(built.value);
   let fuel = tank;
   let surges = 0;
-  let ejects = 0;
   const ready = new Map<number, number>();
   const onFor = new Map<number, number>();
   for (const o of orders) {
     fuel -= fuelCost(o);
     if (fuel < 0) return refuse('FUEL', `Not enough jump fuel: the tank holds ${tank} for one battle.`);
-    if (o.t === 'drive' || o.t === 'brace') {
-      if (o.at < chassis) return refuse('OVERLAP', o.t === chassisDoes ? 'Two bars of the same kind overlap.' : 'The rig cannot drive while it is braced.');
-      chassis = o.at + o.len;
-      chassisDoes = o.t;
+    if (o.t === 'drive') {
+      if (o.at < driving) return refuse('OVERLAP', 'Two bars of the same kind overlap.');
+      driving = o.at + o.len;
+    } else if (o.t === 'brace') {
+      // (Over a drive it may lie: the rig stands still for that long.)
+      if (o.at < braced) return refuse('OVERLAP', 'Two bars of the same kind overlap.');
+      braced = o.at + o.len;
     } else if (o.t === 'tilt') {
       if (o.at < tilting) return refuse('OVERLAP', 'Two bars of the same kind overlap.');
       tilting = o.at + o.len;
@@ -163,9 +168,7 @@ export function checkPlan(state: MatchState, seat: number, plan: unknown): PlanC
       const most = kind === 'dome' ? DOME_TICKS : FLAK_TICKS;
       if (total > most) return refuse('GUARD', `The ${partName(kind)} can be on for ${seconds(most)} in one battle.`);
       onFor.set(o.part, total);
-    } else if (o.t === 'overcharge') {
-      if (++surges > 1) return refuse('ONCE', 'The Core can be overcharged once in a battle.');
-    } else if (++ejects > 1) return refuse('ONCE', 'The Core can be ejected once in a battle.');
+    } else if (++surges > 1) return refuse('ONCE', 'The Core can be overcharged once in a battle.');
   }
   return { ok: true, value: { build, orders }, notes: [...notes] };
 }

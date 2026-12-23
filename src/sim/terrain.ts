@@ -57,6 +57,25 @@ export interface RuinStep {
   floor: number;
 }
 
+/**
+ * The halves of a map are never equally good, and with teams that is not evened out by some of either side
+ * having the better starts.
+ */
+export interface TeamStarts {
+  /** Instead of `picks`, for some numbers of players. */
+  picks?: Readonly<Record<number, readonly number[]>>;
+  /** Instead of `extra`, from 3 players on. Set by bot matches (`tools/match.mjs --teams`), see `extraFor` in maps.ts. */
+  extra: HalfMoney;
+  /** The same for live rounds, where other things count: everybody is under way at once and shoots while driving. */
+  live: HalfMoney;
+}
+
+/** The extra money of every player of the western and of the eastern team: up to six players in all, and seven or eight. */
+export interface HalfMoney {
+  few: readonly [west: number, east: number];
+  many: readonly [west: number, east: number];
+}
+
 export interface MapDef {
   id: string;
   name: string;
@@ -72,6 +91,8 @@ export interface MapDef {
   picks?: Readonly<Record<number, readonly number[]>>;
   /** Extra money for those with the long way or the ruin close by, for each start used, by number of players (missing: none). Everybody is told. */
   extra?: Readonly<Record<number, readonly number[]>>;
+  /** What is different in a match of two teams, one on each side of the map. */
+  teams?: TeamStarts;
   /** The safe area at the start of round 1, 2, 3 ...; the last one stays. During a battle it moves on to the next. */
   ruinPlan?: readonly RuinStep[];
 }

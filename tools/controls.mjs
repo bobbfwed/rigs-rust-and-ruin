@@ -1,5 +1,5 @@
 // Tries every control of the game screen on the running page with real mouse or touch input, and prints
-// PASS or FAIL for each. Needs the dev server (or a build opened with ?debug).
+// PASS or FAIL for each. (The playhead, hops, what is done by hand in a battle, live rounds and teams: hands.mjs.) Needs the dev server (or a build opened with ?debug).
 //   node tools/controls.mjs [mouse|touch] [http://localhost:5173/] [--size=1600x900] [--picture=<folder>]
 // Both kinds of input at once: run it twice, side by side.
 import { enterName, longPresses, openPage, sleep, startSolo } from './page.mjs';
@@ -24,7 +24,7 @@ async function check(name, fn) {
 
 /** What the screen knows. */
 const S = () => t.ev(`(()=>{const g=__game,e=g.ed,m=e?.model,c=g.pic.r.camera;return {phase:__app.room.phase,round:__app.room.match.round,money:m?.rig.credits,beams:m?.rig.beams.length,parts:m?.rig.parts.map(p=>({...p})),
-  orders:m?.items.map(i=>({id:i.id,...i.o})),order:e?.order,sel:e?.sel,tool:e?.tool,armed:e?.armed,view:e?.view,lane:e?.lane,card:document.querySelector('.card')?.dataset.card??null,x:c.tx,y:c.ty,k:c.tk,rehearsing:!!g.rehearsal,
+  orders:m?.items.map(i=>({id:i.id,...i.o})),order:e?.order,sel:e?.sel,tool:e?.tool,armed:e?.armed,view:e?.view,lane:e?.lane,card:document.querySelector('.card')?.dataset.card??null,x:c.tx,y:c.ty,k:c.tk,playing:!!e?.head.playing,head:e?.head.at,
   summary:!!g.summary,follow:g.cam.follow,say:g.toast.hidden?'':g.toast.textContent,wear:m?m.rig.beams.filter(b=>b.wear>0).length+m.rig.parts.filter(b=>b.wear>0).length:0,core:m?.rig.core}})()`);
 const settled = () => t.until('(()=>{const c=__game.pic.r.camera;return Math.abs(c.tk/c.k-1)<.002&&Math.hypot(c.tx-c.x,c.ty-c.y)*c.k<.6&&!__game.dirty})()', 6000);
 /** Screen place of the joint so many steps from the Core. */
@@ -130,33 +130,14 @@ try {
     return (o.length === 2 && o[0].at === o[1].at && new Set(o.map(x => x.part)).size === 2 && o.find(x => x.part === one.part).angle === one.angle) || { o, say: (await S()).say };
   });
   await check('Fire all is one step for undo', async () => { await t.press('[data-do="undo"]'); return (await S()).orders.length === 1; });
-  await check('a tap on the seconds offers Fire all there', async () => {
-    const q = await t.ev('(()=>{const r=document.querySelector(".tl-ruler").getBoundingClientRect();return [r.x+12+(r.width-24)*0.6,r.y+r.height/2]})()');
-    await t.tap(...q); if ((await S()).card !== 'all') return await S(); await t.press('[data-do="fire-all-at"]'); const o = (await S()).orders; return (o.length === 3 && o[1].at === 720 && o[2].at === 720) || o;
-  });
   await wipe();
   await openLane('move');
   await check('pull on the Move line: a bar as long as the pull', async () => { await t.drag(await lane('move', 1), await lane('move', 4)); const o = (await S()).orders[0]; return (o?.t === 'drive' && o.at === 60 && o.len === 180) || o; });
   await check('pull the end of the bar', async () => { await t.drag(await lane('move', 3.94), await lane('move', 5.94)); const o = (await S()).orders[0]; return near(o.len, 300, 1) || o; });
   await check('push the whole bar', async () => { await t.drag(await lane('move', 2), await lane('move', 6)); const o = (await S()).orders[0]; return (near(o.at, 300, 1) && o.len === 300) || o; });
   await check('step: length', async () => { const a = (await S()).orders[0].len; await t.press('[data-do="len-"]'); return (await S()).orders[0].len === a - 6; });
-  for (const [k, word] of [['left', 'drive'], ['brace', 'brace'], ['hop', 'hop'], ['right', 'drive']]) await check(`change the kind to ${k}`, async () => { await t.press(`[data-do="kind-${k}"]`); await sleep(200); return (await S()).orders[0].t === word || (await S()).orders; });
-  // --- a jump
-  await check('a jump shows its handle, its slider and how much jump fuel is left', async () => { await t.press('[data-do="kind-hop"]'); await settled(); return await t.ev('!!__game.ed.handle && !!__game.ed.spinner && [...document.querySelectorAll(".tl-fuel,.moves .fuel")].some(e=>e.offsetWidth&&/Jump fuel \\d+/.test(e.textContent))'); });
-  await check('the signs of the kinds have names', async () => t.ev('["Left","Right","Hop","Brace"].every(n=>[...document.querySelectorAll(".kinds .btn")].some(b=>b.textContent===n))'));
-  await check('pull the handle of a jump: direction and power', async () => { const a = (await S()).orders[0]; const h = await t.ev('[__game.ed.handle.x,__game.ed.handle.y]'); await t.drag(h, [h[0] - 40, h[1] + 6]); await settled(); const b = (await S()).orders[0]; return (b.t === 'hop' && b.angle !== a.angle) || { a, b }; });
-  await check('pull the slider: the rig turns in the air', async () => { const p = await t.ev('[__game.ed.spinner.knob,__game.ed.spinner.y]'); await t.drag(p, [p[0] + 40, p[1]]); await settled(); const b = (await S()).orders[0]; return (b.spin > 30 && b.spin < 75) || b; });
-  await check('step: spin', async () => { const a = (await S()).orders[0].spin; await t.press('[data-do="spin-"]'); return (await S()).orders[0].spin === a - 5; });
-  await t.ev('__game.ed.changeOrder({power:20});__game.changed()');
-  await check('a jump too weak to leave the ground says so, or shows its landing', async () => t.until('(j=>!!j&&(j.lands!==null||j.why==="weak"))(__game.ed.track.jump(__game.ed.item.o.at))', 8000));
-  await t.picture(`${folder || '.claude/scratch/game'}/weak-${touch ? 'touch' : 'mouse'}.png`);
-  await t.ev('__game.ed.changeOrder({power:90});__game.changed()');
-  await check('where it lands is known', async () => t.until('(j=>!!j&&(j.lands>__game.ed.item.o.at||j.why==="gone"))(__game.ed.track.jump(__game.ed.item.o.at))', 8000));
-  await check('no fuel for a second jump: the reason is said', async () => {
-    await t.ev('__game.ed.changeOrder({power:100});__game.ed.clear();__game.ed.lane="move";__game.changed()'); await sleep(200); const at = (await S()).orders[0].at / 60;
-    await t.tap(...await lane('move', at > 9 ? 2 : 17)); const s = await S(); return (s.orders.length === 1 && /fuel/.test(s.say)) || s;
-  });
-  await t.ev('__game.ed.selectOrder(__game.ed.model.items[0].id);__game.changed()'); await settled(); await t.press('[data-do="kind-right"]');
+  for (const [k, dir] of [['left', -1], ['right', 1]]) await check(`the other way: ${k}`, async () => { await t.press(`[data-do="kind-${k}"]`); await sleep(200); return (await S()).orders[0].dir === dir || (await S()).orders; });
+  await check('Left and Right have names', async () => t.ev('["Left","Right"].every(n=>[...document.querySelectorAll(".kinds .btn")].some(b=>b.textContent===n))'));
   // --- the balance, while it drives
   await home(); await openLane('lean');
   await check('pull on the Balance line, at the same time as a drive: it stays upright', async () => {
@@ -178,7 +159,7 @@ try {
   await t.ev('(()=>{const e=__game.ed;e.selectOrder(e.model.items.find(i=>i.o.t==="drive").id);__game.changed()})()'); await words('drive');
   await t.ev(`(()=>{const e=__game.ed;const id=e.addOrder("fire","${gunLane}",60);e.selectOrder(id);e.refresh();__game.changed()})()`); await words('shot');
   await t.press('[data-do="remove"]'); await t.ev('(()=>{const e=__game.ed;e.selectOrder(e.model.items.find(i=>i.o.t==="tilt").id);__game.changed()})()'); await settled();
-  await check('leaning uses fuel', async () => (await t.ev('__game.ed.fuel()')) < 100);
+  await check('leaning uses fuel', async () => t.ev('__game.ed.fuel()<__game.ed.tank'));
   await t.press('[data-do="remove"]'); await openLane('move');
   if (!touch) await check('Shift: fine steps', async () => {
     await home(); const o0 = (await S()).orders[0];
@@ -190,9 +171,7 @@ try {
   });
   await wipe();
   await openLane('core');
-  await check('tap on the Core line asks what to do', async () => { await t.tap(...await lane('core', 10)); return (await S()).card === 'core-ask'; });
-  await check('Overcharge', async () => { await t.press('[data-do="overcharge"]'); return (await S()).orders[0]?.t === 'overcharge' || (await S()).say; });
-  await check('change to Eject', async () => { await settled(); await t.press('[data-do="kind-eject"]'); return (await S()).orders[0]?.t === 'eject'; });
+  await check('a tap on the Core line overcharges it', async () => { await t.tap(...await lane('core', 10)); return (await S()).orders[0]?.t === 'overcharge' || await S(); });
   await wipe();
 
   // --- the view
@@ -232,7 +211,7 @@ try {
     await check('arrow keys move the view', async () => { const a = await S(); await t.key('ArrowRight'); await t.key('ArrowUp'); const b = await S(); return b.x > a.x && b.y < a.y; });
     await check('M switches the view', async () => { await home(); await t.key('m'); const b = await S(); await t.key('m'); return b.view === 'map' && (await S()).view === 'rig'; });
     await check('? shows the list of keys, Esc closes it', async () => { await t.key('?'); const a = await t.ev('!!document.querySelector("[data-sheet=help]")'); await t.key('Escape'); return a && await t.ev('!document.querySelector("[data-sheet=help]")'); });
-    await check('Space rehearses and stops', async () => { await t.key(' '); await sleep(300); const a = await S(); await t.key(' '); return a.rehearsing && !(await S()).rehearsing; });
+    await check('Space plays the plan and pauses', async () => { await t.key(' '); await sleep(300); const a = await S(); await t.key(' '); const b = await S(); await t.ev('__game.ed.head.toStart()'); return (a.playing && !b.playing) || { a, b }; });
     await wipe();
   }
 
@@ -241,8 +220,8 @@ try {
   await t.drag(await lane('move', 0.5), await lane('move', 1.5));
   await openLane(gunLane); await t.tap(...await lane(gunLane, 5)); await home(); await openLane(gunLane); await t.tap(...await lane(gunLane, 17));
   await home();
-  await check('Rehearse plays the plan and its marker runs', async () => { await t.press('[data-do="rehearse"]'); await t.until('(__game.rehearsal?.c.tick??0)>40', 15000); return (await S()).rehearsing && await t.ev('!document.querySelector(".tl-now").hidden'); });
-  await check('Stop brings the plan back', async () => { const a = await S(); await t.press('[data-do="rehearse"]'); await sleep(300); const b = await S(); return !b.rehearsing && b.orders.length === a.orders.length && b.orders.length === 3; });
+  await check('Play shows the plan, and its marker runs', async () => { await t.press('[data-do="play"]'); await t.until('__game.ed.head.at>40', 15000); return (await S()).playing && await t.ev('!document.querySelector(".tl-now").hidden'); });
+  await check('Pause, and back to the start: the plan is as it was', async () => { const a = await S(); await t.press('[data-do="play"]'); const p = await S(); await t.ev('__game.ed.head.toStart();__game.changed()'); await sleep(300); const b = await S(); return (!p.playing && p.head > 0 && b.head === 0 && b.orders.length === a.orders.length && b.orders.length === 3) || { p, b }; });
 
   // --- menu and help
   await check('menu opens and closes', async () => { await t.press('[data-do="menu"]'); const a = await t.ev('!!document.querySelector("[data-sheet=people]")'); await t.press('[data-do="close"]'); return a && await t.ev('!document.querySelector("[data-sheet]")'); });
@@ -331,14 +310,14 @@ try {
     await check('the aim says when flak in sight covers the shot', async () => {
       await both('const b=m.rigs.find(r=>r.seat!==a.seat&&r.alive);if(!b.parts.some(p=>p.kind==="flak"))b.parts.push({at:b.beams[0].a,kind:"flak",facing:90,wear:0});'); await sleep(500);
       await ed(`${free}const g=e.rig.parts.find(p=>p.kind==='cannon');const id=e.addOrder('fire','p'+g.at,60);e.selectOrder(id);e.refresh()`); await sleep(1200);
-      const aim = await t.ev(`(()=>{const e=__game.ed,i=e.item,o=i.o;let ok=null;for(let a=5;a<=175&&!ok;a+=5)for(let p=20;p<=100;p+=5){i.o={...o,angle:a,power:p};e.pathKey='';e.computePath(e.aimTarget());if(e.miss?.hit&&e.pathAngle===a){ok=[a,p];break}}i.o=o;e.pathKey='';if(ok)e.changeOrder({angle:ok[0],power:ok[1]});__game.changed();return ok})()`);
+      const aim = await t.ev(`(()=>{const e=__game.ed,i=e.item,o=i.o,m=__app.room.match,B=m.rigs.find(q=>q.seat!==__app.mySeat&&q.alive).seat;let ok=null;for(let a=5;a<=175&&!ok;a+=5)for(let p=20;p<=100;p+=5){i.o={...o,angle:a,power:p};e.pathKey='';e.computePath(e.aimTarget());if(e.miss?.hit&&e.miss.seat===B&&e.pathAngle===a){ok=[a,p];break}}i.o=o;e.pathKey='';if(ok)e.changeOrder({angle:ok[0],power:ok[1]});__game.changed();return ok})()`);
       if (!aim) { console.log('      (no aim strikes from here: flak not tried)'); return true; }
-      await sleep(1500); const v = await t.ev('document.querySelector("[data-verdict]").textContent'); return /flak/.test(v) || { aim, v };
+      await sleep(1500); const v = await t.ev('document.querySelector("[data-verdict]").textContent'); return /flak/.test(v) || { aim, v, carrier: await t.ev('__app.room.seats[__app.room.match.rigs.find(q=>q.seat!==__app.mySeat&&q.alive).seat].name') };
     });
     await check('a shot late in the battle promises less', async () => { const g = await t.ev('__game.ed.model.items[0].o.part'); await ed(`${free}const j=e.addOrder('right','move',60);e.model.replace(j,{t:'drive',at:60,len:900,dir:1});const i=e.addOrder('fire','p${g}',1080);e.selectOrder(i);e.refresh()`); await sleep(3500); const v = await t.ev('document.querySelector("[data-verdict]").textContent'); return (/would|give or take|too far|way/.test(v) && !/^Hits/.test(v)) || v; });
     if (!small) await check('the bar of an order covers no button and no panel', async () => { for (const k of ['fire', 'hop', 'right']) { await ed(`${free}const g=e.rig.parts.find(p=>p.kind==='cannon');const i=e.addOrder('${k}','${k}'==='fire'?'p'+g.at:'move',60);e.selectOrder(i);e.refresh()`); await sleep(900); const r = await t.ev(`(()=>{const a=document.querySelector('.card').getBoundingClientRect();return [...document.querySelectorAll('.float-row > *,.side,.dock,.mini')].filter(q=>{const b=q.getBoundingClientRect();return b.width&&a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top}).map(q=>q.className+' '+(q.dataset.do??''))})()`); if (r.length) return { k, r }; } return true; });
     if (!small) await check('all parts and the text about them stay in view beside many weapons', async () => { await ed(`${free}e.pickTool('repair')`); const r = await t.ev(`(()=>{const s=document.querySelector('.side-left'),b=s.getBoundingClientRect(),d=document.querySelector('.dock').getBoundingClientRect(),q=s.querySelector('.tip').getBoundingClientRect();return {hidden:s.scrollHeight-s.clientHeight,over:b.bottom>d.top,tip:q.bottom<=b.bottom+1}})()`); await t.press('[data-tool="timber"]'); return (r.hidden < 9 && !r.over && r.tip) || r; });
-    await check('a refused order leaves the selected one', async () => { await ed(`${free}const i=e.addOrder('eject','core',600);e.selectOrder(i)`); const r = await t.ev('(()=>{const e=__game.ed,o=e.order;return [o,e.addOrder("eject","core",900),e.order]})()'); return (r[0] !== null && r[1] === null && r[2] === r[0]) || r; });
+    await check('a refused order leaves the selected one', async () => { await ed(`${free}const i=e.addOrder('overcharge','core',600);e.selectOrder(i)`); const r = await t.ev('(()=>{const e=__game.ed,o=e.order;return [o,e.addOrder("overcharge","core",900),e.order]})()'); return (r[0] !== null && r[1] === null && r[2] === r[0]) || r; });
     // The storm comes.
     await both('m.ruin.kind="storm";m.ruin.next.left=a.x+500;m.ruin.next.right=12000;'); await sleep(500); await ed(free);
     await check('the warning says what would help', async () => (await t.until('!!document.querySelector("[data-ways]")', 30000)) || await t.ev('document.querySelector("[data-panel=danger]")?.innerText ?? "no warning"'));
@@ -358,7 +337,9 @@ try {
     if (await t.ev('!!document.querySelector("[data-fell]")')) {
       await check('knocked out: the summary says first what did it', async () => t.ev('document.querySelector(".summary .sheet-body").firstElementChild.dataset.fell.length>0'));
       if (folder) await t.picture(`${folder}/out-${touch ? 'touch' : 'mouse'}.png`);
+      await t.ev('window.__was=[__game.battle,__game.battleBefore,__game.summary.after]');
       await t.press('[data-do="close-summary"]');
+      await check('a closed summary stays closed, also when the next battle is just beginning', () => t.ev('(()=>{const g=__game,k=[g.battle,g.battleBefore];[g.battle,g.battleBefore]=[__was[0],__was[1]];const r=g.sumUp(__app.room,__was[2]),open=!!g.summary;[g.battle,g.battleBefore]=k;return (!r&&!open)||[r,open]})()'));
       if (await t.until('!!document.querySelector("[data-do=rush]")', 8000)) {
         await check('out: watching twice as fast', async () => { await t.press('[data-do="double"]'); const a = await t.ev('__app.state.online.runner.rate'); await t.press('[data-do="double"]'); return a === 2 && await t.ev('__app.state.online.runner.rate') === 1; });
         await check('out: to the result', async () => { await t.press('[data-do="rush"]'); return t.until('__app.room.phase==="finished"&&!!document.querySelector(".over-title")', 180000); });

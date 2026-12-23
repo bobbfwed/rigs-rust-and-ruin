@@ -2,6 +2,7 @@
 // hears of them. The host keeps a pick to itself until its round is over, and then puts it in the room,
 // so nobody still playing learns a thing, and another player who takes over as host has the rest.
 
+import { wonBy } from '../sim/teams';
 import type { Bet, Room } from './room';
 
 /** A pick made this early in a battle still counts for it; later ones count from the next round on. */
@@ -42,13 +43,13 @@ export class BetBook {
   clear(): void { this.picks = []; }
 }
 
-/** After the match: how often each player who bet had the winner. Best first. */
+/** After the match: how often each player who bet had the winner, or somebody of the winning team. Best first. */
 export function betScores(room: Pick<Room, 'bets' | 'match'>): { seat: number; right: number; of: number }[] {
   const by = new Map<number, { seat: number; right: number; of: number }>();
   for (const b of room.bets ?? []) {
     const e = by.get(b.seat) ?? { seat: b.seat, right: 0, of: 0 };
     e.of++;
-    if (b.on === room.match?.winner) e.right++;
+    if (room.match && wonBy(room.match, b.on)) e.right++;
     by.set(b.seat, e);
   }
   return [...by.values()].sort((a, b) => b.right - a.right || a.of - b.of || a.seat - b.seat);

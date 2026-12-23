@@ -25,6 +25,8 @@ export class BattleCam {
 
   /** What the player may see: the camera goes nowhere else. Null: everything. */
   eyes: Eyes | null = null;
+  /** Somebody steers by hand: the camera stays with the own rig (or Core), looks a little ahead, and as near as the player wants (null: as is usual). */
+  hands: { loose: boolean; near: number | null; x: number; y: number } | null = null;
 
   constructor(private readonly cam: Camera, private readonly small: () => boolean) {}
 
@@ -48,7 +50,12 @@ export class BattleCam {
     const alive = (i: number): boolean => i >= 0 && w.rigAlive[i] !== 0;
     if (typeof this.follow === 'number' && (!alive(followed) || !sees(followed))) this.follow = alive(mine) ? 'me' : 'action';
     if (this.follow === 'me' && !alive(mine)) this.follow = 'action';
-    const c = this.cam;
+    const c = this.cam, q = this.hands;
+    if (q && this.follow === 'me') {
+      const j = w.rigCore[mine]!, k = q.near ?? (q.loose ? (this.small() ? 1.6 : 2.1) : this.small() ? 0.8 : 1.15);
+      c.lookAt(w.jx[j]! + w.jvx[j]! * 0.3 + q.x + (c.padR - c.padL) / 2 / k, w.jy[j]! + q.y - 20 / k + (c.padB - c.padT) / 2 / k, k);
+      return;
+    }
     const at = (i: number): [number, number] => [w.jx[w.rigCore[i]!]!, w.jy[w.rigCore[i]!]!];
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     const put = (x: number, y: number, r: number): void => { x0 = Math.min(x0, x - r); y0 = Math.min(y0, y - r); x1 = Math.max(x1, x + r); y1 = Math.max(y1, y + r); };

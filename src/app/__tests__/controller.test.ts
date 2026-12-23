@@ -231,6 +231,34 @@ describe('solo', () => {
 });
 
 describe('in a room', () => {
+  it('teams, live acts and messages to the team go through', async () => {
+    const w = world();
+    const a = device(w, { name: 'Ann' }), b = device(w, { name: 'Bea' });
+    a.ctrl.live({ t: 'steer', x: 5 }); // no room: nothing happens
+    await match(w, a, b);
+    expect(a.ctrl.teams || a.ctrl.teamChat).toBe(false);
+    a.ctrl.live({ t: 'steer', x: 5 }); // planning
+    for (const d of [a, b]) await run(w, d.ctrl.setReady(true, planOf(1)));
+    await until(w, () => b.ctrl.room!.phase === 'battle');
+    b.ctrl.live({ t: 'eject', angle: 90 });
+    await until(w, () => a.ctrl.state.online!.hostSession!.room.battle!.live.length === 1);
+    expect(a.ctrl.state.online!.hostSession!.room.battle!.live[0]).toMatchObject({ seat: 1, act: { t: 'eject', angle: 90 } });
+    await until(w, () => round(a) === 2 && round(b) === 2);
+    expect(a.ctrl.divergenceCount).toBe(0);
+    a.ctrl.leave(); b.ctrl.leave();
+    const c = device(w, { name: 'Cy' }), d = device(w, { name: 'Dee' });
+    await run(w, c.ctrl.host());
+    await run(w, c.ctrl.configure({ teams: true, live: true }));
+    await run(w, d.ctrl.join(codeOf(c)));
+    expect(c.ctrl.teams && d.ctrl.teamChat).toBe(true);
+    expect(await run(w, d.ctrl.setTeam(1, 0))).toBe(true);
+    expect(d.ctrl.sendChat('left', true)).toBe('sent');
+    await until(w, () => c.ctrl.room!.chat.length === 1);
+    expect(c.ctrl.room!.chat[0]).toMatchObject({ team: 0 });
+    expect(await run(w, d.ctrl.setTeam(0, 1))).toBe(false);
+    expect(d.ctrl.state.error).toBe('Only the host can move other players.');
+  });
+
   it('Play again brings both back to the lobby; only the host may', async () => {
     const w = world();
     const a = device(w, { name: 'Ann' }), b = device(w, { name: 'Bea' });

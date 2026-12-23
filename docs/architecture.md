@@ -18,6 +18,11 @@
 | `startCombat(state, plans): Combat` | `plans[seat]` or null (a rig that only stands there). The state is not changed. |
 | `stepCombat(combat): void` | One tick. Leaves what happened in `combat.world.events` for drawing and sound (`EV` in `physics.ts` lists the kinds). |
 | `combatDone(combat): boolean` | |
+| `combatTicks(state): number` | How long the battle of a round lasts: 20 s planned, 40 s live. |
+| `giveLive(combat, input)` | A live act (see below). Counts from the start of its tick, or of the next one if that has passed. |
+| `readLive(raw): LiveAct \| null` | A live act from outside, rebuilt from known fields. |
+| `coreState(combat, seat)`, `jumpReady`, `loaded`, `guardLeft` | For the buttons of a running battle: is the Core in its cradle, and what is ready. |
+| `allied(state, a, b)`, `teamOf(state, seat)`, `wonBy(state, seat)` | Teams. Use these instead of comparing seats. |
 | `finishCombat(combat): MatchState` | Clean-up, money, shrinking, winner; the planning phase of the next round. |
 | `hashState(state): string` | For comparing browsers. |
 | `canBeam`, `beamTargets`, `mendOps`, `coreMendCost`, `rigWorth` | For the build screen: may this beam be built and what does it cost, every point a beam can reach, mending. `Draft` makes many changes one by one without starting over each time. |
@@ -44,15 +49,37 @@ ground does not block sight. Whoever fires, hops or is hit is seen from `GLOW_SI
 From beyond that a player only learns the side and roughly how far: `state.heard[viewer]`, a list without seats, for
 the last battle only (`noise` and `heardAfter` in `sight.ts`). After a battle
 `state.known[viewer][seat]` holds the place and the round of the last sighting, or null. Players who are out
-see everybody, and from round 10 on everybody does. This is for the picture and for fair bots, not a secret:
+see everybody (in a team only when all of it is out), and from round `SEE_ALL_ROUND` on everybody does. This is for the picture and for fair bots, not a secret:
 every browser holds the whole state. `state.crates` lie on the ground for whoever's Core comes near first
 (`EV.CRATE`). Pictures of a planning phase show only rigs for which `seesNow` holds, and a marker for the rest
 of `whereabouts`. In a running battle `combat.heard[viewer][seat]` has the seat too: never show whose noise it was.
 
 Who begins in a poor place gets extra money (`MapDef.extra`, `Rig.extra`); the interface tells everybody.
+In a match of teams `MapDef.teams` takes its place: one sum for every player of the western team and one for the
+eastern, others for live rounds, and other starts where a half is too far from where the last rounds are fought.
+
+### Live acts
+Plans are not all that travels: `LiveAct` is what a player does while the battle runs. The host gives each a tick, and
+every browser hands it to `giveLive`; the order of arrival does not matter as long as each is there before its tick, and
+acts of one tick count in the order given. `eject`, `steer` and `jump` (the Core) work in every match; the others only in a
+live one (`MatchState.live`), by the same rules as the orders of the same kind. An act that the rules do not allow at that
+moment does nothing: it is never queued.
+- A Core that is out of its cradle looks after itself (`autopilot` in `live.ts`): into the coming safe area, up from the
+  water, not over a cliff. The first act of its player ends that for the battle. So nobody has to send anything for bots
+  or for players who are away.
+- In a live match `checkPlan` leaves all orders out, damage is `LIVE_HARM` of the usual, and a Core that has lost
+  `SHUTTER_LOSS` in a battle (`SHUTTER_EARLY` in the first rounds) takes no more from shells until the next one. The battle
+  ends early only when one side is left. Bots fight through `LiveBot` (`src/bots/live.ts`): the host calls `think` once per
+  tick of its own battle and sends what comes back like any other act.
+
+### Teams
+`MatchState.teams` gives each seat its team, 0 or 1; without it everybody is a side of their own. Teams start on
+opposite sides of the map. They share their eyes: `seesNow`, `known` and `whereabouts` hold for the whole team, also
+for members who are out, until the whole team is. Shots hurt team-mates but earn nothing. `winnerTeam` has won;
+`winner` is then the best placed of them.
 
 ### Moving
-- **Jump fuel** is a budget for one battle: a tank of 100 and 50 more per thruster. A hop costs its power (20 at
+- **Jump fuel** is a budget for one battle: a tank of 160, enough for two useful hops, and 50 more per thruster. A hop costs its power (20 at
   least), leaning one unit for every `FUEL_TILT_TICKS`. A hop needs ground under the rig (now or within the last
   ten ticks); with a thruster there is
   one push in the air. Otherwise nothing happens and nothing is spent.
@@ -95,8 +122,11 @@ play is the same host session on an in-memory link.
    (`src/session/botPlanner.ts`, in the short steps of `planSteps`); a reveal that comes sooner waits for the
    rest. Like every other plan they stay out of the room until then.
 4. Everyone, the host included, checks the plans again, runs the battle by the host clock and shows it.
-   Someone who joins late or whose page slept steps through quickly to catch up.
-5. Each client reports the hash of its result. If it differs from the host page, the host sends its
+   Someone who joins late or whose page slept steps through quickly to catch up. What players do by hand
+   meanwhile is described under "Live acts".
+5. Each client reports the hash of its result. The first report starts the limit for the others: the full length of
+   the battle (`combatTicks`) and ten seconds, or exactly the host's own length once that is known. A page that could not
+   run the battle takes the host's result and says nothing about the length. If it differs from the host page, the host sends its
    state to that client alone, which takes it over; the host keeps a record (state before, plans, both
    hashes) that can be saved as a file.
 6. The next planning phase starts when everyone connected has reported or skipped, or after a limit,
@@ -106,15 +136,50 @@ play is the same host session on an in-memory link.
    remain. In a battle everyone already has all plans, and the results are reported to the new host.
    A host whose page was hidden (a locked phone, another app in front) is waited for 60 seconds first.
    A page that says goodbye (`pagehide`: it is closing, or a phone puts it to sleep) is probably gone: the
-   others wait 8 seconds. A host that is back within that time carries on; one that is back later joins
+   others wait 8 seconds. In a battle the clock goes on, and so does the list of live acts. A host that is back within that time carries on; one that is back later joins
    as a player.
 8. After the last round the host can press Play again: everyone still there goes back to the lobby of the
    same room, with seats, colours, settings, bots and chat kept and nobody ready.
 9. A solo match with a time limit pauses when its page is hidden while planning. Resume starts the
    planning time again in full. Matches with other people never pause.
 
+## Live acts
+Ejecting and steering the Core, and in live rounds everything, is done by hand (`LiveAct`, `ctrl.live(act)`).
+There is one way for all of it (`src/session/liveHost.ts` on the host's page, `battleRun.ts` on every page).
+
+1. A page sends `{ t: 'live', battle, acts }`, at most every 80 ms (40 ms in live rounds), several acts together.
+   Of what is held (steer, drive, brace, lean, guard) only the newest waits; what happens once is never left out.
+2. The host checks each act (`readLive`, a seated person with a rig in play and no bot in charge, a limit per
+   seat) and gives it a tick that nobody can have run yet: the one its clock has reached, plus one. Ticks in
+   the list `BattleInfo.live` never go down.
+3. It sends `{ t: 'live', battle, inputs, upTo }` to every page, about every 60 ms also without acts.
+   `upTo` is a promise: every act up to that tick is known to you. No page runs further, also not when it
+   skips, catches up or watches faster.
+4. Every picture runs `BattleInfo.lag` ticks behind the host's clock (7, or 1 when one person plays with bots),
+   so an act is there before its tick. `giveDue` in `rules.ts` hands acts to the rules, at the same moment everywhere.
+5. No promise for two seconds of a page's own running time: it goes on by the clock without. If it turns out after
+   a reconnect that acts were missing, the page runs the battle again from its start, quickly, like
+   somebody who joins late (once per join). What still differs, the comparison after the battle puts right.
+6. The room is broadcast without the list; only a welcome holds it whole, for late joiners and reloads.
+   Another player who takes over as host continues list and clock (`battleMs`), 75 ticks further on, as far as a
+   hidden host may have promised. Everything held (steer, drive, brace, lean, guard) goes back to rest whenever a seat
+   changes hands and at a hand-over; a player who is back presses it again.
+7. While the host's page is hidden its timers are slow: it then promises 75 ticks ahead, and acts take
+   over a second to count.
+8. Once no person can act any more (out, away on a bot, or they pressed Skip: `{ t: 'quiet' }`), the host's page may run
+   ahead of its clock. If no bot acts either, everybody may.
+
+In live rounds the host's page asks a `LiveBot` per bot seat once per tick of its own battle; their acts go the
+same way. If that page sleeps, the bots stand still until it is back or somebody takes over.
+
+## Teams
+`RoomSettings.teams` and `Seat.team` (0 or 1, shown as Team A and Team B) go into the match when it starts. A seat keeps its
+team when who sits there changes. Who has won is asked with `wonBy`. A chat message to the team stays with
+the host (`ChatEntry.team`), which remembers which seats got it (`TeamMail`), so changing sides shows nobody older
+messages; after a change of host the other team's messages are lost. Allies and sight are the simulation's business.
+
 ## Measuring
-- `node tools/match.mjs 72 [--seats=2,4,8] [--maps=...]` plays whole bot matches on all processor cores and prints
+- `node tools/match.mjs 72 [--seats=2,4,8] [--maps=...] [--teams] [--live]` plays whole bot matches on all processor cores and prints
   length, knock-outs, first meetings, wins and what each weapon does. `--fuzz=300` plays random plans instead
   and checks every state.
 - `node tools/maps.mjs --routes` drives a rig over every map; `node tools/sim-bench.mjs` measures the physics.

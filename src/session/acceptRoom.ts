@@ -3,7 +3,7 @@
 // trimmed, and anything a page would trip over (a match without rigs, a battle without plans) refused.
 // Whether a MatchState makes sense as a game is the rules' business; here only its shape is checked.
 
-import type { MatchState, Plan } from '../sim/types';
+import type { LiveInput, MatchState, Plan } from '../sim/types';
 import { betsOf } from './bets';
 import { isBotLevel } from './botLevels';
 import { normalizeChat } from './chat';
@@ -22,6 +22,8 @@ const PHASES: readonly unknown[] = ['lobby', 'planning', 'battle', 'finished'];
 const MAX_WAITING_SHOWN = 16;
 /** Far more beams, parts, holes or plan steps than a real match has. */
 const MAX_LIST = 20_000;
+/** Ticks: longer than any host lets the pictures wait. */
+const MAX_LAG = 120;
 
 function numbers(x: Obj, keys: readonly string[]): boolean {
   return keys.every(k => isNum(x[k]));
@@ -36,6 +38,8 @@ export function isMatchState(x: unknown, seats: number): x is MatchState {
     && Array.isArray(r.beams) && r.beams.length <= MAX_LIST && r.beams.every(isObj)
     && Array.isArray(r.parts) && r.parts.length <= MAX_LIST && r.parts.every(isObj));
   if (!rigsOk || !x.carves.every(c => isObj(c) && numbers(c, ['x', 'y', 'r', 'x2', 'y2', 'n']))) return false;
+  if (x.teams !== undefined && !(Array.isArray(x.teams) && x.teams.length === seats && x.teams.every(t => t === 0 || t === 1))) return false;
+  if ((x.winnerTeam !== undefined && !isInt(x.winnerTeam)) || (x.live !== undefined && x.live !== true)) return false;
   return isObj(x.ruin) && numbers(x.ruin, ['left', 'right', 'floor']) && isObj(x.ruin.next) && numbers(x.ruin.next, ['left', 'right', 'floor']);
 }
 
@@ -44,11 +48,23 @@ export function isPlanShape(x: unknown): x is Plan {
   return isObj(x) && [x.build, x.orders].every(l => Array.isArray(l) && l.length <= MAX_LIST && l.every(e => isObj(e) && typeof e.t === 'string'));
 }
 
+/** The live acts so far; what they say is judged by the rules (battleRun.ts). */
+function liveOf(x: unknown, seats: number): LiveInput[] {
+  const out: LiveInput[] = [];
+  let last = 0;
+  for (const e of list(x).slice(0, MAX_LIST)) {
+    if (!isObj(e) || !isInt(e.tick) || e.tick < last || !isInt(e.seat) || e.seat < 0 || e.seat >= seats || !isObj(e.act)) continue;
+    out.push({ tick: e.tick, seat: e.seat, act: e.act as LiveInput['act'] });
+    last = e.tick;
+  }
+  return out;
+}
+
 function battleOf(x: unknown, seats: number): BattleInfo | null {
   if (!isObj(x) || !isStr(x.id, 64) || x.id === '' || !isNum(x.at) || !Array.isArray(x.plans) || x.plans.length !== seats) return null;
   if (!x.plans.every(p => p === null || isPlanShape(p))) return null;
   const done = list(x.done).filter((s): s is number => isInt(s) && s >= 0 && s < seats);
-  return { id: x.id, plans: x.plans as (Plan | null)[], at: x.at, done };
+  return { id: x.id, plans: x.plans as (Plan | null)[], at: x.at, live: liveOf(x.live, seats), lag: isInt(x.lag) ? Math.min(MAX_LAG, Math.max(0, x.lag)) : 0, done };
 }
 
 function seatsOf(raw: readonly unknown[]): Seat[] | null {
@@ -62,7 +78,7 @@ function seatsOf(raw: readonly unknown[]): Seat[] | null {
     out.push({
       index: i, kind: s.kind, color, name: s.kind === 'open' ? '' : clipName(s.name, `Seat ${i + 1}`),
       botId: isBotLevel(s.botId) ? s.botId : null, connected: s.connected === true, ready: s.ready === true,
-      awaySince: isNum(s.awaySince) ? s.awaySince : null, autopilot: s.autopilot === true,
+      awaySince: isNum(s.awaySince) ? s.awaySince : null, autopilot: s.autopilot === true, team: s.team === 1 ? 1 : 0,
     });
   }
   return out;
@@ -71,7 +87,7 @@ function seatsOf(raw: readonly unknown[]): Seat[] | null {
 function settingsOf(x: unknown, seats: number): RoomSettings | null {
   if (!isObj(x) || x.playerCount !== seats || !isStr(x.map, 40) || !isNum(x.planMs) || !isNum(x.awayGraceMs)) return null;
   if (x.awayPolicy !== 'bot' && x.awayPolicy !== 'wait') return null;
-  return { playerCount: seats, map: x.map, planMs: x.planMs, awayPolicy: x.awayPolicy, awayGraceMs: x.awayGraceMs };
+  return { playerCount: seats, map: x.map, planMs: x.planMs, awayPolicy: x.awayPolicy, awayGraceMs: x.awayGraceMs, teams: x.teams === true, live: x.live === true };
 }
 
 function logOf(x: unknown, seats: number): LogEntry[] {

@@ -1,7 +1,8 @@
-// The timeline at the bottom: lanes with bars and shots, touched directly. On a small screen the lanes are
+// The timeline at the bottom: lanes with bars and shots, touched directly, and at its head the playhead with its
+// buttons: it shows in the picture where the planned battle has come at that second. On a small screen the lanes are
 // buttons with a small picture of their orders, and the chosen one is open below them.
 
-import { FUEL_HOP_MIN, fuelTank } from '../../sim/index';
+import { fuelTank } from '../../sim/index';
 import type { Order } from '../../sim/index';
 import { append, h, morph, on } from '../dom';
 import type { Child } from '../dom';
@@ -12,77 +13,120 @@ import { art } from './pictures';
 import type { Art } from './pictures';
 import type { Drag, Pointers, Press } from './pointer';
 import { tilePicture } from './tileArt';
-import { FINE, ROUND_TICKS, STEP, blocksOf, busyOf, dragLength, fitStart, groupOf, isGuard, isWeapon, laneOf, lanesOf, leanText, seconds, snap } from './timelineMath';
+import type { Mark } from './film';
+import type { Playhead } from './playhead';
+import { FINE, ROUND_TICKS, STEP, blocksOf, busyOf, dragLength, fitStart, groupOf, heldParts, isGuard, laneOf, lanesOf, leanText, seconds, snap } from './timelineMath';
 import type { Lane } from './timelineMath';
 
 /** What an order is called and which sign it has; keeping the balance has more than one. */
 export const nameOf = (o: Order): string => (o.t !== 'tilt' ? KIND_NAME[kindOf(o)] : o.to === 0 ? 'Stay upright' : `Lean ${leanText(o.to)}`);
 export const artOf = (o: Order): Art => (o.t !== 'tilt' ? kindOf(o) as Art : o.to === 0 ? 'upright' : o.to < 0 ? 'leanl' : 'leanr');
 
-export const KIND_NAME: Record<OrderKind, string> = { left: 'Drive left', right: 'Drive right', hop: 'Hop', tilt: 'Balance', brace: 'Brace', fire: 'Fire', guard: 'On', overcharge: 'Overcharge', eject: 'Eject Core' };
+export const KIND_NAME: Record<OrderKind, string> = { left: 'Drive left', right: 'Drive right', hop: 'Hop', tilt: 'Balance', brace: 'Brace', fire: 'Fire', guard: 'On', overcharge: 'Overcharge' };
 /** Empty edge of a lane, so that the first and last second are easy to hit. */
 const PAD = 12;
 const SECONDS = ROUND_TICKS / 60;
 const pct = (t: number): string => `calc(${PAD}px + (100% - ${2 * PAD}px) * ${(t / ROUND_TICKS).toFixed(5)})`;
 const wide = (t: number): string => `calc((100% - ${2 * PAD}px) * ${(t / ROUND_TICKS).toFixed(5)})`;
 
+/** What the head of the timeline can do; the screen does it. */
+export interface Player { readonly head: Playhead; toggle(): void; toStart(): void; faster(): void; put(tick: number): void }
+const MARK: Record<Mark['kind'], string> = { breaks: 'beams break', over: 'falls over', loose: 'Core loose', lost: 'Core lost' };
+
 export class Dock {
   readonly el: HTMLElement;
   private readonly tabs: HTMLElement;
   private readonly rows: HTMLElement;
-  private readonly now: HTMLElement;
-  private readonly guide: HTMLElement;
-  private readonly bubble: HTMLElement;
-  private readonly gauge = h('span', { class: 'tl-fuel' });
-  private readonly pick = h('div', { class: 'tl-guide', hidden: true });
+  private readonly line = h('div', { class: 'tl-now', hidden: true });
+  private readonly guide = h('div', { class: 'tl-guide', hidden: true });
+  private readonly bubble = h('div', { class: 'tl-bubble', hidden: true });
+  private readonly knob = h('div', { class: 'tl-knob', attrs: { 'data-knob': '', role: 'slider', 'aria-label': 'Playhead' } }, h('b'));
+  private readonly come = h('div', { class: 'tl-come' });
+  private readonly marks = h('div', { class: 'tl-flags' });
+  private readonly play: HTMLButtonElement;
+  private readonly start: HTMLButtonElement;
+  private readonly speed: HTMLButtonElement;
+  private readonly ruler = h('div', { class: 'tl-ruler', attrs: { 'data-ruler': '' } });
   private ed: Editor | null = null;
   private wasSelected: number | null = null;
+  private headKey = '';
 
-  constructor(private readonly ptr: Pointers, private readonly changed: () => void, private readonly small: () => boolean, private readonly fine: () => boolean) {
+  constructor(private readonly ptr: Pointers, private readonly changed: () => void, private readonly small: () => boolean, private readonly fine: () => boolean, private readonly player: Player) {
     this.tabs = h('div', { class: 'tl-tabs' });
     this.rows = h('div', { class: 'tl-rows scrolls' });
-    this.now = h('div', { class: 'tl-now', hidden: true });
-    this.guide = h('div', { class: 'tl-guide', hidden: true });
-    this.bubble = h('div', { class: 'tl-bubble', hidden: true });
-    const ruler = h('div', { class: 'tl-ruler' });
-    for (let s = 0; s <= SECONDS; s++) ruler.append(h('i', { class: s % 2 ? 'sm' : '', style: `left:${pct(s * 60)}`, text: s % 2 ? '' : s === SECONDS ? `${s} s` : String(s) }));
-    // A tap on the seconds: everything at once, at that moment.
-    on(ruler, 'click', (e) => {
-      const ed = this.ed;
-      if (!ed || this.el.classList.contains('locked') || !ed.rig.parts.some(p => isWeapon(p.kind))) return;
-      const r = ruler.getBoundingClientRect(), x = (e as MouseEvent).clientX - r.left - PAD;
-      const at = Math.max(0, Math.min(ROUND_TICKS - STEP, snap((x / (r.width - 2 * PAD)) * ROUND_TICKS, STEP)));
-      const again = ed.allAt === at;
-      ed.clear();
-      ed.allAt = again ? null : at;
-      this.changed();
+    for (let s = 0; s <= SECONDS; s++) this.ruler.append(h('i', { class: s % 2 ? 'sm' : '', style: `left:${pct(s * 60)}`, text: s % 2 ? '' : s === SECONDS ? `${s} s` : String(s) }));
+    this.ruler.append(this.come, this.marks, this.knob);
+    // Anywhere on the seconds: the playhead comes to the finger and goes along with it.
+    on(this.ruler, 'pointerdown', (ev) => {
+      const e = ev as PointerEvent;
+      if (!this.ed || this.ptr.drag || e.button === 2) return;
+      e.preventDefault();
+      const to = (x: number): void => { const r = this.ruler.getBoundingClientRect(); this.player.put(((x - r.left - PAD) / (r.width - 2 * PAD)) * ROUND_TICKS); };
+      // (Taken by its knob, it does not jump to the finger's middle.)
+      const k = this.knob.getBoundingClientRect(), off = Math.abs(e.clientX - (k.left + k.width / 2)) < 24 && this.player.head.at > 0 ? e.clientX - (k.left + k.width / 2) : 0;
+      this.ptr.begin(e, () => ({ move: (x): void => to(x - off), up: (): undefined => undefined, cancel: (): undefined => undefined }));
+      if (!off) to(e.clientX);
     });
-    this.el = h('div', { class: 'dock panel', attrs: { 'data-panel': 'dock' } }, this.tabs, h('div', { class: 'tl-body' }, h('div', { class: 'tl-marks' }, this.now, this.guide, this.pick), this.gauge, ruler, this.rows), this.bubble);
+    const button = (id: string, label: string, run: () => void): HTMLButtonElement => h('button', { class: 'btn only', attrs: { 'data-do': id, 'aria-label': label }, onclick: () => { run(); this.changed(); } }) as HTMLButtonElement;
+    this.start = button('to-start', 'Back to the start, to build', () => this.player.toStart());
+    this.start.append(art('first'));
+    this.play = button('play', 'Play the plan', () => this.player.toggle());
+    this.speed = button('speed', 'Speed', () => this.player.faster());
+    this.el = h('div', { class: 'dock panel', attrs: { 'data-panel': 'dock' } }, this.tabs, h('div', { class: 'tl-body' },
+      h('div', { class: 'tl-play' }, this.start, this.play, this.speed), this.ruler, h('div', { class: 'tl-marks' }, this.line, this.guide), this.rows), this.bubble);
+  }
+
+  /** The head of the timeline, every frame: cheap, only what changed is touched. */
+  showHead(ed: Editor): void {
+    const { at, playing, speed } = this.player.head, { ticks, done } = ed.track.come, come = done ? ROUND_TICKS : ticks, marks = (ed.film?.film.marks ?? []).filter(m => m.at <= ROUND_TICKS);
+    const key = `${at}|${playing}|${speed}|${Math.round(come / 12)}|${marks.map(m => `${m.at}${m.kind}`).join()}|${ed.film?.old}`;
+    if (key === this.headKey) return;
+    this.headKey = key;
+    this.knob.style.left = this.line.style.left = pct(Math.min(at, ROUND_TICKS));
+    this.knob.setAttribute('aria-valuetext', `${seconds(at)} s`);
+    (this.knob.firstElementChild as HTMLElement).textContent = at > 0 ? seconds(at) : '';
+    this.line.hidden = at <= 0;
+    this.start.disabled = at <= 0 && !playing;
+    if (this.play.dataset.is !== String(playing)) { this.play.dataset.is = String(playing); this.play.replaceChildren(art(playing ? 'pause' : 'play')); this.play.setAttribute('aria-label', playing ? 'Pause' : 'Play the plan'); }
+    if (this.speed.textContent !== `${speed}x`) this.speed.textContent = `${speed}x`;
+    // How far the outcome has been worked out; all of it: no line.
+    this.come.hidden = come >= ROUND_TICKS;
+    this.come.style.width = wide(come);
+    this.marks.replaceChildren(...marks.map(m => h('i', { class: `mark-at is-${m.kind}`, style: `left:${pct(m.at)}`, attrs: { role: 'img', 'aria-label': `${MARK[m.kind]} at ${seconds(m.at)} s`, 'data-mark': m.kind } })));
   }
 
   render(ed: Editor, locked: boolean): void {
     this.ed = ed;
     const small = this.small();
     const lanes = lanesOf(ed.rig);
-    const left = ed.fuel(), tank = fuelTank(ed.rig);
-    this.gauge.className = `tl-fuel${left < FUEL_HOP_MIN ? ' low' : ''}`;
-    this.gauge.style.setProperty('--left', `${Math.max(0, (left / tank) * 100)}%`);
-    this.gauge.textContent = `Jump fuel ${left}`;
-    this.gauge.title = 'For hops and for keeping the balance. Fresh in every battle; driving needs none.';
     this.el.classList.toggle('tabs', small);
     this.el.classList.toggle('locked', locked);
     this.el.classList.toggle('many', !small && lanes.length > 6);
     const busy = (o: Order): number => busyOf(o, ed.rig);
+    const strip = this.tabs.scrollLeft;
     const tabs = h('div', { class: 'tl-tabs' }, small ? lanes.map(l => this.tab(l, ed, busy)) : null);
     morph(this.tabs, tabs);
-    this.pick.hidden = ed.allAt === null;
-    if (ed.allAt !== null) this.pick.style.left = pct(ed.allAt);
+    this.tabs.scrollLeft = strip;
     const shown = small ? lanes.filter(l => l.id === ed.lane) : lanes;
     const top = this.rows.scrollTop;
     const rows = h('div', { class: 'tl-rows scrolls' });
     append(rows, shown.map(l => this.row(l, ed, small, busy)));
     morph(this.rows, rows);
     this.rows.scrollTop = top;
+    if (this.laneShown !== ed.lane && !this.ptr.drag) { this.laneShown = ed.lane; this.reveal(ed.lane); }
+    this.showHead(ed);
+  }
+  private laneShown = '';
+
+  /** Scrolls just so far that the line of what has been chosen is in view. */
+  private reveal(lane: string): void {
+    const to = (box: HTMLElement, el: HTMLElement | null): void => {
+      if (!el) return;
+      const a = box.getBoundingClientRect(), b = el.getBoundingClientRect();
+      box.scrollLeft += Math.min(0, b.left - a.left - 8) + Math.max(0, b.right - a.right + 8);
+      box.scrollTop += Math.min(0, b.top - a.top) + Math.max(0, b.bottom - a.bottom);
+    };
+    if (this.small()) to(this.tabs, this.tabs.querySelector(`[data-lane-tab="${lane}"]`)); else to(this.rows, this.trackEl(lane)?.parentElement ?? null);
   }
 
   private tab(l: Lane, ed: Editor, busy: (o: Order) => number): HTMLElement {
@@ -92,14 +136,14 @@ export class Dock {
   }
 
   private laneArt(l: Lane): HTMLElement {
-    return l.part ? h('i', { class: 'pic', style: `background-image:url(${tilePicture(l.part.kind, 30, 20)})` }) : art(l.id === 'core' ? 'core' : l.id === 'lean' ? 'upright' : 'right');
+    return l.part ? h('i', { class: 'pic', style: `background-image:url(${tilePicture(l.part.kind, 30, 20)})` }) : art(l.id === 'core' ? 'core' : l.id === 'lean' ? 'upright' : l.id === 'move' ? 'right' : l.id as 'hop' | 'brace');
   }
 
-  /** On a phone the Balance tab says how much jump fuel is left; elsewhere there is one gauge over the lines. */
+  /** Hops and Balance share the jump fuel: their lines say how much of it the plan leaves. */
   private laneName(l: Lane, ed: Editor): HTMLElement {
-    if (l.id !== 'lean' || !this.small()) return h('span', { text: l.name });
-    const left = ed.fuel();
-    return h('span', { class: 'moves' }, h('b', { text: l.name }), h('small', { class: `fuel${left < FUEL_HOP_MIN ? ' low' : ''}`, text: `Jump fuel ${left}` }));
+    if (l.id !== 'lean' && l.id !== 'hop') return h('span', { text: l.name });
+    const left = ed.fuel(), tank = fuelTank(ed.rig);
+    return h('span', { class: 'moves' }, h('b', { text: l.name }), h('small', { class: `fuel${left < ed.liftFuel ? ' low' : ''}`, style: `--left:${Math.max(0, (left / tank) * 100)}%`, text: `${left} of ${tank} left` }));
   }
 
   private pickLane(l: Lane): void {
@@ -114,19 +158,19 @@ export class Dock {
   private row(l: Lane, ed: Editor, small: boolean, busy: (o: Order) => number): HTMLElement {
     const items = ed.model.items.filter(i => laneOf(i.o) === l.id);
     const track = h('div', { class: 'tl-track', attrs: { 'data-lane': l.id } },
-      items.length ? null : h('p', { text: l.id === 'move' ? 'Pull here to drive' : l.id === 'lean' ? 'Pull here to stay upright, or to lean' : l.id === 'core' ? 'Tap for the last resorts' : isGuard(l.part!.kind) ? 'Pull here to switch it on' : 'Tap where it should fire' }),
-      items.flatMap((i): Child[] => this.bar(i, i.id === ed.order, busy(i.o))));
+      items.length ? (l.id === 'hop' && ed.fuel() < ed.liftFuel ? h('p', { class: 'why-not', text: `${ed.fuel()} fuel left: too little for another hop` }) : null) : h('p', { text: l.id === 'move' ? 'Pull here to drive' : l.id === 'hop' ? (ed.fuel() < ed.liftFuel ? `Too little jump fuel for a hop: ${ed.fuel()} left` : 'Tap where it should hop') : l.id === 'brace' ? 'Pull here to dig the feet in' : l.id === 'lean' ? 'Pull here to stay upright, or to lean' : l.id === 'core' ? 'Tap to overcharge the Core' : isGuard(l.part!.kind) ? 'Pull here to switch it on' : 'Tap where it should fire' }),
+      items.flatMap((i): Child[] => this.bar(i, i.id === ed.order, busy(i.o), i.o.t === 'drive' ? heldParts(ed.model.items, i.o) : [])));
     on(track, 'pointerdown', e => this.down(e as PointerEvent, l));
     return h('div', { class: `tl-row${ed.lane === l.id ? ' cur' : ''}` },
       small ? null : h('button', { class: 'tl-lab', attrs: { 'data-lane-label': l.id }, onclick: () => this.pickLane(l) }, this.laneArt(l), this.laneName(l, ed)), track);
   }
 
-  private bar(i: OrderItem, sel: boolean, busy: number): Child[] {
+  private bar(i: OrderItem, sel: boolean, busy: number, held: readonly { from: number; to: number }[] = []): Child[] {
     const o = i.o, kind = kindOf(o);
     const cls = `k-${kind}${sel ? ' sel' : ''}`;
-    if ('len' in o) return [h('div', { class: `bar ${cls}`, style: `left:${pct(o.at)};width:${wide(o.len)}`, attrs: { 'data-order': String(i.id) } }, art(artOf(o)), o.len >= 150 ? h('span', { text: nameOf(o) }) : null, h('em'))];
-    const tail = Math.min(kind === 'overcharge' || kind === 'eject' ? 0 : busy, ROUND_TICKS - o.at);
-    const text = o.t === 'fire' || o.t === 'hop' ? `${o.angle}° ${o.power}%` : '';
+    if ('len' in o) return [h('div', { class: `bar ${cls}`, style: `left:${pct(o.at)};width:${wide(o.len)}`, attrs: { 'data-order': String(i.id) } }, art(artOf(o)), o.len >= 150 ? h('span', { text: nameOf(o) }) : null, held.map(b => h('i', { class: 'held', style: `left:${((b.from - o.at) / o.len) * 100}%;width:${((b.to - b.from) / o.len) * 100}%`, attrs: { 'aria-label': 'braced: stands still' } })), h('em'))];
+    const tail = Math.min(kind === 'overcharge' ? 0 : busy, ROUND_TICKS - o.at);
+    const text = o.t === 'fire' ? `${o.angle}° ${o.power}%` : o.t === 'hop' ? `${Math.max(20, o.power)} fuel` : '';
     return [
       tail > 0 ? h('div', { class: `tail ${cls}`, style: `left:${pct(o.at)};width:${wide(tail)}` }, tail >= 150 ? h('span', null, h('b', { text }), o.t === 'fire' ? h('small', { text: ' reload' }) : null) : null) : null,
       h('div', { class: `shot ${cls}`, style: `left:${pct(o.at)}`, attrs: { 'data-order': String(i.id) } }, art(artOf(o))),
@@ -150,7 +194,6 @@ export class Dock {
     const per = this.geo(lane.id).w / ROUND_TICKS;
     const t = timeAt(e.clientX);
     const step = (): number => (this.fine() ? FINE : STEP);
-    ed.coreAsk = null;
     ed.armed = null;
 
     // The nearest order, with room for a finger around narrow ones.
@@ -170,16 +213,12 @@ export class Dock {
     this.wasSelected = ed.order;
     if (found) { const f = found; this.ptr.begin(e, p => this.moveDrag(ed, f.id, lane, p, edge, t, timeAt, step)); return; }
 
-    if (lane.id === 'core') {
-      this.ptr.begin(e, () => ({ move: (): undefined => undefined, up: (): void => { ed.clear(); ed.lane = 'core'; ed.sel = { t: 'core' }; ed.coreAsk = Math.max(0, snap(Math.min(t, ROUND_TICKS - STEP), STEP)); this.changed(); }, cancel: (): undefined => undefined }));
-      return;
-    }
-    const kind: OrderKind = lane.id === 'move' ? ed.moveKind : lane.id === 'lean' ? 'tilt' : isGuard(lane.part!.kind) ? 'guard' : 'fire';
-    const long = kind !== 'hop' && kind !== 'fire';
+    const kind: OrderKind = lane.id === 'move' ? ed.moveKind : lane.id === 'lean' ? 'tilt' : lane.id === 'core' ? 'overcharge' : lane.id === 'hop' || lane.id === 'brace' ? lane.id : isGuard(lane.part!.kind) ? 'guard' : 'fire';
+    const long = kind !== 'hop' && kind !== 'fire' && kind !== 'overcharge';
     const start = Math.max(0, long ? Math.floor(t / STEP + 0.25) * STEP : snap(t, STEP));
     const id = ed.addOrder(kind, lane.id, start, 'line');
     if (id === null) return;
-    ed.selectOrder(id, false);
+    ed.selectOrder(id, false, false);
     ed.refresh();
     this.ptr.begin(e, p => this.newDrag(ed, id, lane, p, long, timeAt, step));
   }
@@ -199,6 +238,7 @@ export class Dock {
         // A tap makes a bar of two seconds, or as long as there is room.
         if (long && !moved) for (const len of [120, 90, 60]) if (this.stretch(ed, id, ed.model.get(id)!.o.at + len, STEP, true)) break;
         this.settle(ed, id);
+        if (!moved) ed.frame();
       },
       cancel: (): void => { this.hide(); ed.model.seal(); ed.undo(); },
     };
@@ -209,10 +249,11 @@ export class Dock {
     const end0 = o0.at + ('len' in o0 ? o0.len : 0);
     let moved = false;
     ed.model.seal();
+    const steps = ed.model.steps;
     return {
       move: (x, y): void => {
         if (!moved && Math.hypot(x - p.x0, y - p.y0) < (p.touch ? 7 : 3)) return;
-        if (!moved) { moved = true; ed.selectOrder(id, false); }
+        if (!moved) { moved = true; ed.selectOrder(id, false, false); }
         const d = timeAt(x) - t0;
         if (edge) this.stretch(ed, id, end0 + d, step(), false); else this.slide(ed, id, o0.at + d, step());
         this.show(ed, id, lane, edge, p.touch);
@@ -221,15 +262,18 @@ export class Dock {
         // A second tap on the same order closes its bar again.
         if (!moved && this.wasSelected === id && ed.card) { ed.clear(); this.hide(); this.changed(); return; }
         this.settle(ed, id);
+        // (A tap chooses it, and may bring it into the picture; a drag never moves the picture.)
+        if (!moved) ed.frame();
       },
-      cancel: (): void => { this.hide(); ed.model.seal(); if (moved) ed.undo(); },
+      // (Pulled, but nowhere it could go: there is nothing to take back.)
+      cancel: (): void => { this.hide(); ed.model.seal(); if (ed.model.steps !== steps) ed.undo(); },
     };
   }
 
   private settle(ed: Editor, id: number): void {
     this.hide();
     ed.model.seal();
-    ed.selectOrder(id);
+    ed.selectOrder(id, true, false);
     ed.refresh();
     this.changed();
   }
@@ -266,12 +310,6 @@ export class Dock {
   }
 
   private hide(): void { this.bubble.hidden = true; this.guide.hidden = true; }
-
-  /** The running line of a rehearsal; null: none. */
-  setNow(tick: number | null): void {
-    this.now.hidden = tick === null;
-    if (tick !== null) this.now.style.left = pct(Math.min(tick, ROUND_TICKS));
-  }
 
   /** Place of a second in the page. */
   secondAt(at: number): number { const g = this.geo(this.ed!.lane); return g.x + (at / ROUND_TICKS) * g.w; }

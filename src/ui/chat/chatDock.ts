@@ -28,7 +28,7 @@ import { h } from '../dom';
 import { icon } from '../icons';
 import { chatMuted, onChatMuteChange, setChatMuted } from './mutePref';
 import {
-  FEED_BACK, FEED_INK, MUTE_TITLE, feedBack, NOT_SENT_TEXT, TOO_FAST_TEXT, badgeText, chatButtonLabel, chatTime, feedLabel, hexAlpha, senderColor, sharesNameLine,
+  CHAT_TO, FEED_BACK, FEED_INK, MUTE_TITLE, TEAM_ONLY, feedBack, NOT_SENT_TEXT, TOO_FAST_TEXT, badgeText, chatButtonLabel, chatTime, feedLabel, hexAlpha, senderColor, sharesNameLine,
 } from './chatText';
 import { placeFeedBox, type Box, type FeedColumn } from './feedPlace';
 
@@ -38,7 +38,9 @@ export interface ChatSource {
   readonly chatConnected: boolean;
   readonly room: Room | null;
   readonly banner: { text: string } | null;
-  sendChat(text: string): ChatSend;
+  /** There is a team to write to alone. */
+  readonly teamChat?: boolean;
+  sendChat(text: string, toTeam?: boolean): ChatSend;
   isOwnChat(e: ChatEntry): boolean;
   subscribe(fn: () => void): () => void;
   /** Messages of ours the host refused (they were not kept). */
@@ -122,6 +124,9 @@ export function createChatDock(root: HTMLElement, src: ChatSource, opts: ChatDoc
     class: 'chat-input', type: 'text', placeholder: 'Message everyone',
     attrs: { maxlength: '200', enterkeyhint: 'send', autocomplete: 'off', autocorrect: 'on', spellcheck: 'true', 'aria-label': 'Message everyone' },
   });
+  /** The next message goes only to one's own team. */
+  let toTeam = false;
+  const toBtn = h('button', { class: 'chat-to', hidden: true, onclick: () => { toTeam = !toTeam; refreshTo(); input.focus({ preventScroll: true }); } });
   const sendBtn = h('button', { class: 'chat-send', onclick: () => send() }, 'Send');
   const panel = h('section', {
     class: 'chat-panel', id: 'chat-panel', hidden: true,
@@ -130,7 +135,7 @@ export function createChatDock(root: HTMLElement, src: ChatSource, opts: ChatDoc
   h('header', { class: 'chat-head' }, h('b', { class: 'chat-title', text: 'Chat' }), muteBtn, closeBtn),
   h('div', { class: 'chat-body' }, empty, list, jump),
   status,
-  h('div', { class: 'chat-row' }, input, sendBtn));
+  h('div', { class: 'chat-row' }, toBtn, input, sendBtn));
 
   // ── The feed of recent lines ──────────────────────────────────────────────────────
   // A polite live region, so each new line is read out once; lines that leave are not announced
@@ -171,7 +176,7 @@ export function createChatDock(root: HTMLElement, src: ChatSource, opts: ChatDoc
     if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); send(); }
   });
   // Pressing Send must not take the focus (and the phone keyboard) away from the text field.
-  sendBtn.addEventListener('pointerdown', (e) => { if (document.activeElement === input) e.preventDefault(); });
+  for (const b of [sendBtn, toBtn]) b.addEventListener('pointerdown', (e) => { if (document.activeElement === input) e.preventDefault(); });
   list.addEventListener('scroll', () => {
     if (open && atBottom()) { jump.hidden = true; markRead(); }
   }, { passive: true });
@@ -180,10 +185,23 @@ export function createChatDock(root: HTMLElement, src: ChatSource, opts: ChatDoc
 
   function send(): void {
     if (input.disabled) return;
-    const res = src.sendChat(input.value);
+    const res = src.sendChat(input.value, toTeam);
     if (res === 'sent' || res === 'empty') input.value = '';
     if (res === 'too-fast') showNote(TOO_FAST_TEXT);
     input.focus({ preventScroll: true });
+  }
+
+  /** The switch between everyone and the team, shown only where there are teams. */
+  function refreshTo(): void {
+    const teams = src.teamChat === true;
+    if (!teams) toTeam = false;
+    const to = toTeam ? CHAT_TO.team : CHAT_TO.all;
+    toBtn.hidden = !teams;
+    if (toBtn.textContent !== to.label) toBtn.textContent = to.label;
+    toBtn.title = to.title;
+    toBtn.setAttribute('aria-label', to.title);
+    toBtn.classList.toggle('on', toTeam);
+    if (input.placeholder !== to.field) { input.placeholder = to.field; input.setAttribute('aria-label', to.field); }
   }
 
   /** The status line, written only when its text changes (it is a live region). */
@@ -261,7 +279,7 @@ export function createChatDock(root: HTMLElement, src: ChatSource, opts: ChatDoc
     return h('div', { class: 'chat-feed-line' },
       h('div', { class: 'chat-feed-clamp' },
         h('b', { class: `chat-feed-name${color ? '' : ' visitor'}`, text: e.name, ...(color ? { style: `color:${color}` } : {}) }),
-        ': ',
+        e.team === undefined ? ': ' : ` (${TEAM_ONLY}): `,
         h('span', { class: 'chat-feed-text', text: e.text })));
   }
 
@@ -350,6 +368,7 @@ export function createChatDock(root: HTMLElement, src: ChatSource, opts: ChatDoc
 
   function refreshInput(): void {
     const connected = src.chatConnected;
+    refreshTo();
     input.disabled = !connected;
     sendBtn.disabled = !connected;
     if (noteTimer && connected) return; // a note stays for its few seconds
@@ -362,7 +381,7 @@ export function createChatDock(root: HTMLElement, src: ChatSource, opts: ChatDoc
     const cont = sharesNameLine(prev, e);
     const color = senderColor(room, e);
     const name = cont ? null : h('div', { class: `chat-name${color ? '' : ' visitor'}`, ...(color ? { style: `color:${color}` } : {}) },
-      h('span', { class: 'chat-who', text: e.name }), own ? ' (you)' : null);
+      h('span', { class: 'chat-who', text: e.name }), own ? ' (you)' : null, e.team === undefined ? null : h('span', { class: 'chat-tag', text: TEAM_ONLY }));
     return h('div', { class: `chat-msg${cont ? ' cont' : ''}${own ? ' own' : ''}`, attrs: { 'data-id': String(e.id) } },
       name,
       h('div', { class: 'chat-line' }, h('span', { class: 'chat-text', text: e.text }), h('time', { class: 'chat-time', text: chatTime(e.at) })));

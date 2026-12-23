@@ -123,8 +123,8 @@ describe('the starts', () => {
   it('are as many as there are players, far apart, and on different levels', () => {
     for (const map of GAME_MAPS) {
       const t = ground(map, 7);
-      for (const n of COUNTS) {
-        const s = startsFor(map, n);
+      for (const teams of [false, true]) for (const n of COUNTS) {
+        const s = startsFor(map, n, teams);
         expect(s.length, `${map.id} for ${n}`).toBe(n * 2);
         const least = n <= 3 ? 2000 : 1200;
         // Fewer players start closer to each other.
@@ -149,8 +149,8 @@ describe('the starts', () => {
   it('are hidden from each other by the ground wherever a shot could be seen', () => {
     for (const map of GAME_MAPS) {
       const t = ground(map, 7);
-      for (const n of COUNTS) {
-        const s = startsFor(map, n);
+      for (const teams of [false, true]) for (const n of COUNTS) {
+        const s = startsFor(map, n, teams);
         const eye = (i: number): number => surfaceBelow(t, s[i * 2]!, s[i * 2 + 1]!) - 60;
         // (Farther apart than a flash is seen, open air between them gives nobody away.)
         const far = (i: number, j: number): boolean => !near(s[i * 2]!, eye(i), s[j * 2]!, eye(j), SIGHT * GLOW_SIGHT);
@@ -221,7 +221,7 @@ describe('the starts', () => {
 });
 
 describe('the safe areas', () => {
-  it('leave the whole map for two rounds, then only shrink, to about half by round 5 or 6 and 900 to 1200 in the end', () => {
+  it('leave the whole map for two rounds, then only shrink, to about half by round 6 or 7 and 900 to 1200 in the end', () => {
     for (const map of GAME_MAPS) {
       const plan = map.ruinPlan!;
       expect(plan[0]!.left).toBe(0);
@@ -238,7 +238,7 @@ describe('the safe areas', () => {
       expect(plan[1]).toEqual(plan[0]);
       const last = plan[plan.length - 1]!;
       if (map.ruin === 'storm' || map.ruin === 'crumble') {
-        const half = 4;
+        const half = 5;
         expect((plan[half]!.right - plan[half]!.left) / map.w).toBeGreaterThan(0.45);
         expect((plan[half]!.right - plan[half]!.left) / map.w).toBeLessThan(0.6);
         // (The two storm maps end narrower: on several storeys a few rigs could sit it out for rounds.)
@@ -251,7 +251,7 @@ describe('the safe areas', () => {
         const dry = standable(t, 0, map.w, last.floor);
         expect(dry).toBeGreaterThanOrEqual(900);
         expect(dry).toBeLessThanOrEqual(1200);
-        const half = standable(t, 0, map.w, plan[5]!.floor) / standable(t, 0, map.w, map.h);
+        const half = standable(t, 0, map.w, plan[7]!.floor) / standable(t, 0, map.w, map.h);
         expect(half).toBeGreaterThan(0.4);
         expect(half).toBeLessThan(0.6);
       }

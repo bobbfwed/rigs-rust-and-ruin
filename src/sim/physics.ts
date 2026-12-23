@@ -10,6 +10,7 @@
 //   setControls(world, rig, drive, brace)      drive -1 / 0 / 1 and brace, kept until changed
 //   hop(world, rig, angle, power)              jump jets; angle in whole degrees (0 right, 90 up)
 //   eject(world, rig, angle)                   throws the Core out of its cradle
+//   rollCore(world, rig, x)                    steers a Core that is out: -1 (left) to 1, kept until changed
 //   fire(world, rig, jointKey, angle, power, fuse) -> shell index or -1
 //   launch(world, shellKind, x, y, vx, vy, owner, fuse)   a shell from anywhere
 //   explodeAt(world, x, y, shellKind, owner)   the blast and hole of a shell, without the shell
@@ -40,7 +41,7 @@
 //                 bLoad = load / strength, smoothed: above 0 pulled, below 0 squeezed, 1 = breaking;
 //                 bRig owner. A beam is debris if its joints carry F_DEBRIS.
 //   shells (ns):  shLive, shX, shY, shPX, shPY, shKind (row of SHELLS), shOwner
-//   rigs (nr):    rigCore (joint index of the Core), rigHp 0..1, rigSealed, rigOut (Core out of the
+//   rigs (nr):    rigCore (joint index of the Core), rigHp 0..1, rigSealed (2: shells do nothing to it), rigOut (Core out of the
 //                 cradle), rigAlive, rigDealt, and rigB0 + CRADLE_BEAMS = index of rig.beams[0]
 //   domes (nd):   dOn, dRig, dJoint (its middle), dFace (degrees), dLeft (points it can still swallow);
 //                 radius DOME_R, DOME_HALF degrees to each side of dFace
@@ -72,7 +73,7 @@
 // - Shells are swept along their whole path of a tick, against beams as the beams moved.
 
 import {
-  BEAM_HALF, BOUNCE, BRACE_GRIP, BRACE_PUSH, CORE_BOUNCE, CORE_HOPS, CORE_HIT_MOST, CORE_HOP_SPEED, CORE_MASS, CORE_R, CORE_TOUGH,
+  BEAM_HALF, BOUNCE, BRACE_GRIP, BRACE_PUSH, CORE_BOUNCE, CORE_HIT_MOST, CORE_JUMP_SPEED, CORE_MASS, CORE_R, CORE_ROLL_GRIP, CORE_ROLL_PUSH, CORE_ROLL_SPEED, CORE_TOUGH,
   CRACK_CAP, CRACK_RATE, DOME_HALF, DOME_R, DOME_SOAK, DROWN_DEPTH, DROWN_FACTOR, SHOCK_FREE, SHOCK_RECOVER, CRADLE_HALF, CRADLE_PULL, CRADLE_SPEED, FRICTION_GROUND, FRICTION_RIGS, GRAVITY, GROUND_MASS,
   HOP_FULL_MASS, HOP_SPEED, HOP_SPIN, HOP_SPIN_MASS, HOP_TICKS, IMPACT_DAMAGE, IMPACT_SPEED, JET_PUSH, JOINT_MASS, JOINT_R, LEG_PUSH, LEG_REACH, LEG_SPEED, MATERIALS, MAT_CABLE,
   MAT_CRADLE, MAT_REACTIVE, MAX_SPEED, PARTS, PART_THRUSTER, PART_WHEEL, REACTIVE_SPENT, SAMPLE_SPACING, SEAL_FACTOR, SHELLS,
@@ -279,7 +280,15 @@ export interface World {
   rigLeanTo: Int16Array;
   /** Which way it is turning to get there: 1 clockwise, -1 counter-clockwise, 0 once it is there. */
   rigTilting: Int8Array;
+  /** Jumps of a Core that is out, counted downward from 0 (for the sound). */
   rigFuel: Int32Array;
+  /** 1 once a Core that is out is steered, and how: -1 (left) to 1. */
+  rigSteered: Uint8Array;
+  rigRoll: Float64Array;
+  /** What is left of the damage that shells, blasts and collisions do (1: all of it). */
+  harm: number;
+  /** Team of each rig; -1: for itself. Damage to a team-mate is nobody's merit. */
+  rigTeam: Int8Array;
   rigDealt: Float64Array;
   rigLand: Int32Array;
   rigX0: Float64Array; rigY0: Float64Array; rigX1: Float64Array; rigY1: Float64Array;
@@ -434,11 +443,13 @@ export function createWorld(setup: WorldSetup): World {
     rigDrive: new Int8Array(MAX_RIGS), rigThrottle: new Float64Array(MAX_RIGS), rigBrace: new Uint8Array(MAX_RIGS),
     rigHop: new Int32Array(MAX_RIGS), rigHopX: new Float64Array(MAX_RIGS), rigHopY: new Float64Array(MAX_RIGS),
     rigHopAngle: new Int16Array(MAX_RIGS), rigHopPower: new Float64Array(MAX_RIGS), rigHopSpin: new Float64Array(MAX_RIGS), rigTilting: new Int8Array(MAX_RIGS), rigLean: new Uint8Array(MAX_RIGS), rigLeanTo: new Int16Array(MAX_RIGS),
+    rigSteered: new Uint8Array(MAX_RIGS), rigRoll: new Float64Array(MAX_RIGS), rigTeam: new Int8Array(MAX_RIGS).fill(-1),
     rigFuel: new Int32Array(MAX_RIGS), rigDealt: new Float64Array(MAX_RIGS), rigLand: new Int32Array(MAX_RIGS),
     rigX0: new Float64Array(MAX_RIGS), rigY0: new Float64Array(MAX_RIGS), rigX1: new Float64Array(MAX_RIGS), rigY1: new Float64Array(MAX_RIGS),
     rigKeys: [],
     rigUserBeams: new Int32Array(MAX_RIGS),
     rigLost: new Uint8Array(MAX_RIGS), rigLostBy: new Int16Array(MAX_RIGS),
+    harm: 1,
     atWork: BY_CRASH, dealtBy: new Float64Array(SHELLS.length + 1),
     nd: 0,
     dOn: new Uint8Array(MAX_DOMES), dRig: new Int16Array(MAX_DOMES), dJoint: new Int32Array(MAX_DOMES), dFace: new Int16Array(MAX_DOMES),
@@ -603,7 +614,7 @@ export function addRig(w: World, rig: Rig): number {
   w.rigSealed[r] = rig.sealed ? 1 : 0;
   w.rigOut[r] = 0;
   w.rigAlive[r] = rig.alive && rig.core > 0 ? 1 : 0;
-  w.rigDrive[r] = 0; w.rigThrottle[r] = 0; w.rigBrace[r] = 0; w.rigHop[r] = 0; w.rigTilting[r] = 0; w.rigLean[r] = 0; w.rigLeanTo[r] = 0; w.rigFuel[r] = CORE_HOPS; w.rigDealt[r] = 0; w.rigLand[r] = 0;
+  w.rigDrive[r] = 0; w.rigThrottle[r] = 0; w.rigBrace[r] = 0; w.rigHop[r] = 0; w.rigTilting[r] = 0; w.rigLean[r] = 0; w.rigLeanTo[r] = 0; w.rigFuel[r] = 0; w.rigSteered[r] = 0; w.rigRoll[r] = 0; w.rigTeam[r] = -1; w.rigDealt[r] = 0; w.rigLand[r] = 0;
   w.topoDirty = true;
   return r;
 }
@@ -783,7 +794,7 @@ function wake(w: World, joint: number): void {
 /**
  * Fires the jump jets. The cradle's own jets lift the whole rig evenly (so a hop does not tear a rig
  * apart) but have a fixed push, so heavy rigs hop lower. Thrusters push at their own joint, along
- * their own facing. A Core out of its cradle has CORE_HOPS hops. `spin` from -100 to 100: the jets push
+ * their own facing. A Core out of its cradle jumps by itself, always as high. `spin` from -100 to 100: the jets push
  * unevenly and turn the rig as it flies, clockwise above 0. (Fuel and footing are the rules' business.)
  */
 export function hop(w: World, rig: number, angle: number, power: number, spin = 0): boolean {
@@ -792,10 +803,9 @@ export function hop(w: World, rig: number, angle: number, power: number, spin = 
   const core = w.rigCore[rig]!;
   wake(w, core);
   if (w.rigOut[rig] !== 0) {
-    if (w.rigFuel[rig]! <= 0) return false;
     w.rigFuel[rig] = w.rigFuel[rig]! - 1;
-    w.jvx[core] = w.jvx[core]! + cosDeg(angle) * CORE_HOP_SPEED * p;
-    w.jvy[core] = w.jvy[core]! - sinDeg(angle) * CORE_HOP_SPEED * p;
+    w.jvx[core] = w.jvx[core]! + cosDeg(angle) * CORE_JUMP_SPEED * p;
+    w.jvy[core] = w.jvy[core]! - sinDeg(angle) * CORE_JUMP_SPEED * p;
     return true;
   }
   if (w.rigHop[rig]! > 0) return false;
@@ -810,6 +820,14 @@ export function hop(w: World, rig: number, angle: number, power: number, spin = 
   const turn = mass > HOP_SPIN_MASS ? HOP_SPIN_MASS / mass : 1;
   w.rigHopSpin[rig] = (HOP_SPIN * p * turn * Math.max(-100, Math.min(100, spin))) / 100 / HOP_TICKS;
   return true;
+}
+
+/** Steers a Core that is out of its cradle: -1 (left) to 1, kept until changed. At 0 it brakes and stays where it is. */
+export function rollCore(w: World, rig: number, x: number): void {
+  if (w.rigAlive[rig] === 0 || w.rigOut[rig] === 0) return;
+  w.rigSteered[rig] = 1;
+  w.rigRoll[rig] = x;
+  if (x !== 0) wake(w, w.rigCore[rig]!);
 }
 
 /** Throws the Core out of its cradle. Everything else of the rig is then debris. */
@@ -1232,11 +1250,18 @@ function pairPass(w: World): void {
   }
 }
 
+/** Whether two rigs are in the same team. */
+function mates(w: World, a: number, b: number): boolean {
+  return b >= 0 && w.rigTeam[a]! >= 0 && w.rigTeam[a] === w.rigTeam[b];
+}
+
 function damageCore(w: World, rig: number, damage: number, attacker: number, x: number, y: number): void {
   if (w.rigAlive[rig] === 0 || damage <= 0) return;
-  const share = Math.min(CORE_HIT_MOST, damage / CORE_TOUGH) * (w.rigSealed[rig] !== 0 ? SEAL_FACTOR : 1);
+  damage *= w.harm;
+  const share = Math.min(CORE_HIT_MOST, damage / CORE_TOUGH) * (w.rigSealed[rig] === 0 ? 1 : w.rigSealed[rig] === 1 ? SEAL_FACTOR : 0);
+  if (share === 0) return;
   w.rigHp[rig] = w.rigHp[rig]! - share;
-  if (attacker >= 0 && attacker !== rig) {
+  if (attacker >= 0 && attacker !== rig && !mates(w, attacker, rig)) {
     w.rigDealt[attacker] = w.rigDealt[attacker]! + share * CORE_TOUGH;
     w.dealtBy[w.atWork] = w.dealtBy[w.atWork]! + share * CORE_TOUGH;
   }
@@ -1257,12 +1282,13 @@ function loseCore(w: World, rig: number, cause: number, by: number): void {
 
 function damageBeam(w: World, b: number, damage: number, attacker: number, cause: number, x: number, y: number): void {
   if (w.bBroken[b] !== 0 || damage <= 0) return;
+  damage *= w.harm;
   const add = damage / MATERIALS[w.bMat[b]!]!.tough;
   w.bWear[b] = w.bWear[b]! + add;
   // A weakened beam may no longer hold what it held: its rig has to be looked at again.
   wake(w, w.bA[b]!);
   const rig = w.bRig[b]!;
-  if (attacker >= 0 && attacker !== rig) {
+  if (attacker >= 0 && attacker !== rig && !mates(w, attacker, rig)) {
     w.rigDealt[attacker] = w.rigDealt[attacker]! + damage;
     w.dealtBy[w.atWork] = w.dealtBy[w.atWork]! + damage;
   }
@@ -1276,6 +1302,7 @@ function damageBeam(w: World, b: number, damage: number, attacker: number, cause
 function damagePart(w: World, j: number, damage: number): void {
   const kind = w.jPart[j]!;
   if (kind < 0 || damage <= 0) return;
+  damage *= w.harm;
   w.jPartWear[j] = w.jPartWear[j]! + damage / PARTS[kind]!.tough;
   if (w.jPartWear[j]! >= 1) {
     emit(w, EV.PART_LOST, w.jx[j]!, w.jy[j]!, w.jRig[j]!, j, kind, 0, 0);
@@ -1466,6 +1493,19 @@ function substep(w: World, flip: boolean): void {
       const engine = (track ? TRACK_PULL : WHEEL_PULL) * GRAVITY * jw[j]! * H * H;
       if (engine < lim) lim = engine;
       fix = drive * (track ? TRACK_SPEED : WHEEL_SPEED) * H - slide;
+      if (fix > lim) fix = lim;
+      else if (fix < -lim) fix = -lim;
+    } else if ((f & F_CORE) !== 0 && mine && w.rigSteered[rig] !== 0) {
+      // A steered Core rolls up to its speed the more briskly the further it is from it: so it is slower uphill.
+      const roll = w.rigRoll[rig]!;
+      const want = roll * CORE_ROLL_SPEED * H - slide;
+      let lim = CORE_ROLL_GRIP * depth;
+      if (roll === 0) fix = want;
+      else {
+        // Faster than that already (downhill): it runs on.
+        if (want * roll < 0) lim = 0.04 * depth;
+        fix = want * CORE_ROLL_PUSH * H;
+      }
       if (fix > lim) fix = lim;
       else if (fix < -lim) fix = -lim;
     } else if ((f & (F_FOOT | F_CORE)) !== 0 && drive !== 0 && (f & F_WHEEL) === 0) {
@@ -2514,6 +2554,8 @@ export function hashWorld(w: World): string {
   hashArray(h, w.rigThrottle, w.nr * 8);
   hashArray(h, w.rigHop, w.nr * 4);
   hashArray(h, w.rigFuel, w.nr * 4);
+  hashArray(h, w.rigSteered, w.nr);
+  hashArray(h, w.rigRoll, w.nr * 8);
   hashArray(h, w.rigTilting, w.nr);
   hashArray(h, w.rigLean, w.nr);
   hashArray(h, w.rigLeanTo, w.nr);

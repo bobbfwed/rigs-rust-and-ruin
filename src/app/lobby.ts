@@ -3,7 +3,7 @@
 
 import { mapName } from '../session/maps';
 import type { Room, RoomSettings, Seat, SeatColor } from '../session/room';
-import { SEAT_COLORS, inMatch, onlyHostPlays } from '../session/room';
+import { SEAT_COLORS, TEAM_NAMES, inMatch, onlyHostPlays, teamSeats } from '../session/room';
 
 export interface LobbyInfo {
   isHost: boolean;
@@ -31,6 +31,7 @@ export function lobbyInfo(room: Room, mySeat: number | null): LobbyInfo {
   if (open > 0) parts.push(open === 1 ? '1 seat open: add a bot or wait for a player' : `${open} seats open: add bots or wait for players`);
   if (away.length > 0) parts.push(`${listNames(away)} ${away.length === 1 ? 'is' : 'are'} not connected`);
   if (notReady.length > 0) parts.push(`waiting for ${listNames(notReady.map(s => (s.index === mySeat ? 'you' : s.name)))} to be ready`);
+  for (const t of room.settings.teams ? [0, 1] as const : []) if (teamSeats(room, t).length === 0) parts.push(`${TEAM_NAMES[t]} is empty: somebody has to change sides`);
   const needs = parts.length > 0 ? `${capitalise(parts.join('; '))}.`
     : isHost ? 'Everyone is ready. Start when you like.' : 'Everyone is ready. Waiting for the host to start.';
   return { isHost, readyCount, canStart: isHost && parts.length === 0, needs };
@@ -93,6 +94,11 @@ export const graceWords = (ms: number): string => (ms <= 0 ? 'At once' : `After 
 /** What happens when a player drops (the host's buttons). */
 export const AWAY_POLICY_LABEL: Record<RoomSettings['awayPolicy'], string> = { bot: 'A bot takes over', wait: 'Wait for the player' };
 
+/** The kind of rounds and the sides, as the host's buttons show them and what they mean. */
+export const ROUNDS_LABEL = { planned: 'Planned', live: 'Live' } as const;
+export const ROUNDS_NOTE = { planned: 'Plan it, then watch', live: 'Drive and fire by hand' } as const;
+export const SIDES_LABEL = { alone: 'Everyone for themselves', teams: 'Two teams' } as const;
+
 /** One line of the settings as a player who cannot change them sees it. */
 export interface SettingLine { readonly name: string; readonly value: string }
 
@@ -100,6 +106,8 @@ export interface SettingLine { readonly name: string; readonly value: string }
 export function lobbySettingLines(st: RoomSettings): SettingLine[] {
   return [
     { name: 'Players', value: String(st.playerCount) },
+    { name: 'Rounds', value: st.live ? `${ROUNDS_LABEL.live}: driven by hand` : ROUNDS_LABEL.planned },
+    { name: 'Sides', value: st.teams ? SIDES_LABEL.teams : SIDES_LABEL.alone },
     { name: 'Map', value: mapName(st.map) },
     { name: 'Planning time', value: st.planMs > 0 ? `${planTimeWords(st.planMs)} (round 1 longer)` : planTimeWords(0) },
     { name: 'If a player drops', value: st.awayPolicy === 'bot' ? `${AWAY_POLICY_LABEL.bot} ${graceWords(st.awayGraceMs).toLowerCase()}` : AWAY_POLICY_LABEL.wait },

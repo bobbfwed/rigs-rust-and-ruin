@@ -84,9 +84,13 @@ export const CORE_HIT_MOST = 0.24;
 export const SEAL_FACTOR = 0.25;
 /** Half the side of the cradle, in grid points. */
 export const CRADLE_HALF = 2;
-/** Hops a Core has once it is out of its cradle. */
-export const CORE_HOPS = 3;
-export const CORE_HOP_SPEED = 210;
+/** Speed a full jump gives a Core that is out of its cradle, and the time from one jump to the next. */
+export const CORE_JUMP_SPEED = 230;
+export const CORE_JUMP_RELOAD = 90;
+/** How fast a steered Core rolls on the flat, how hard it gets up to that (share per second), and how well it grips. */
+export const CORE_ROLL_SPEED = 130;
+export const CORE_ROLL_PUSH = 4;
+export const CORE_ROLL_GRIP = 1;
 export const CORE_BOUNCE = 0.45;
 
 // --- load and breaking ------------------------------------------------------------------------
@@ -275,13 +279,19 @@ export const GROUND_MASS = 0.05;
 // --- a round ----------------------------------------------------------------------------------
 /** Orders lie within this time. */
 export const COMBAT_TICKS = 1200;
+/** The battle of a live round, in which everybody steers by hand. See `combatTicks`. */
+export const LIVE_TICKS = 2400;
+/** What is left of all damage in such a battle: it is longer, and whoever sees where a shot lands corrects the next one. */
+export const LIVE_HARM = 0.6;
 /** Afterwards the battle runs on until everything has landed, but not longer than this. */
 export const CALM_TICKS = 240;
 /** Once at most one Core is left the battle ends after this time. */
 export const VICTORY_TICKS = 120;
 /** From this round on every map closes in, whatever it did before; after the last one there is a tie-break. */
-export const SUDDEN_ROUND = 10;
-export const LAST_ROUND = 15;
+export const SUDDEN_ROUND = 12;
+export const LAST_ROUND = 17;
+/** From this round on everybody sees everybody. */
+export const SEE_ALL_ROUND = 10;
 /** The seal of the Core holds through this round. */
 export const SEALED_ROUNDS = 2;
 /** Later a Core that has lost this share of a whole one in a battle closes its shutters: sealed until that battle is over. Less in the first round after the seal. */
@@ -358,8 +368,8 @@ export const ORDERS_MAX = 200;
 export const BUILD_OPS_MAX = 600;
 /** Ticks between two hops. */
 export const HOP_RELOAD = 120;
-/** Jump fuel for one battle; every working thruster adds some. Nothing is carried over. */
-export const FUEL_TANK = 100;
+/** Jump fuel for one battle, enough for two useful hops; every working thruster adds some. Nothing is carried over. */
+export const FUEL_TANK = 160;
 export const FUEL_THRUSTER = 50;
 /** A hop costs its power, but at least this much. */
 export const FUEL_HOP_MIN = 20;

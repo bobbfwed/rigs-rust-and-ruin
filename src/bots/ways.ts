@@ -135,6 +135,15 @@ const DOWN = 1.15;
 
 /** The cheapest way from a place to everywhere it can reach, without leaping off from the nodes that are shut. */
 export function reachFrom(t: Terrain, x: number, y: number, legs: Legs, shut: ReadonlySet<number> = new Set()): Reach {
+  const steps = reachSteps(t, x, y, legs, shut, Infinity);
+  for (;;) {
+    const s = steps.next();
+    if (s.done) return s.value;
+  }
+}
+
+/** The same with a pause after every so many places, for a bot that thinks while the battle runs. */
+export function* reachSteps(t: Terrain, x: number, y: number, legs: Legs, shut: ReadonlySet<number>, every: number): Generator<void, Reach> {
   const f = floorsOf(t);
   const n = f.x.length;
   const cost = new Float32Array(n).fill(Infinity);
@@ -188,16 +197,19 @@ export function reachFrom(t: Terrain, x: number, y: number, legs: Legs, shut: Re
   const tall = Math.min(MOST_ROOM - 20, Math.max(LEAST_ROOM, legs.tall * 1.1));
   const span = Math.max(2, Math.min(4, Math.round((legs.half * 1.2) / COL)));
   const clear = (ax: number, ay: number, bx: number, by: number, lift: number): boolean => {
-    const steps = Math.max(1, Math.ceil(Math.abs(bx - ax) / 16));
+    // (By the longer side: a steep leap must not slip through a thin floor between two looks.)
+    const steps = Math.max(1, Math.ceil(Math.max(Math.abs(bx - ax), Math.abs(by - ay)) / 16));
     for (let k = 1; k < steps; k++) if (solidAt(t, ax + ((bx - ax) * k) / steps, ay + ((by - ay) * k) / steps - lift)) return false;
     return true;
   };
   cost[start] = 0;
   push(0, start);
+  let count = 0;
   while (heapC.length > 0) {
     const a = pop();
     if (done[a]) continue;
     done[a] = 1;
+    if (++count >= every) { count = 0; yield; }
     const ax = f.x[a]!;
     const ay = f.y[a]!;
     const col = Math.floor(ax / COL);

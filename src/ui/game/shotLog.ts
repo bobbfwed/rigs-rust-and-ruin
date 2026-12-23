@@ -2,7 +2,7 @@
 // beams and its Core. It reads the events of every tick and keeps only what the player could know: that something
 // was hit (and whom, if they can be seen there then), and how far a miss was from where they last saw somebody.
 
-import { COMBAT_TICKS, PARTS, SHELLS, partIndex, seesNow } from '../../sim/index';
+import { PARTS, SHELLS, allied, combatTicks, partIndex, seesNow } from '../../sim/index';
 import type { Combat, JointKey, Order } from '../../sim/index';
 import { EV, EV_STRIDE } from '../../sim/physics';
 import { distanceText, missOf, throwOf } from './aimInfo';
@@ -175,7 +175,7 @@ export class ShotLog {
     const { c, seat } = this, w = c.world, out: Target[] = [];
     for (let s = 0; s < c.rigOf.length; s++) {
       const r = c.rigOf[s]!;
-      if (s === seat || r < 0 || w.rigAlive[r] === 0) continue;
+      if (s === seat || r < 0 || w.rigAlive[r] === 0 || allied(c.before, seat, s)) continue;
       const k = c.known[seat]?.[s];
       if (seesNow(c, seat, s)) { const j = w.rigCore[r]!; out.push({ seat: s, x: w.jx[j]!, y: w.jy[j]!, now: true, round: c.before.round, name: this.name(s) }); } else if (k) out.push({ seat: s, x: k.x, y: k.y, now: false, round: k.round, name: this.name(s) });
     }
@@ -193,7 +193,7 @@ export class ShotLog {
       hit = rig !== this.me;
       const what = [Math.round(d.core * 100) >= 1 ? `Core ${Math.min(100, Math.round(d.core * 100))}%` : '', d.beams ? count(d.beams, 'beam') : '', d.parts ? count(d.parts, 'part') : ''].filter(Boolean).join(', ');
       if (!d.known) text = `hit ${SOMEBODY}, ${this.away(s, s.path[n - 2] ?? 0, s.path[n - 1] ?? 0)}`;
-      else text = `hit ${hit ? this.name(w.rigSeat[rig]!) : 'your own rig'}${what ? `: ${what}` : s.pulse ? ', and switched it off' : ', no beam lost'}`;
+      else text = `hit ${hit ? `${allied(this.c.before, this.seat, w.rigSeat[rig]!) ? 'your team-mate ' : ''}${this.name(w.rigSeat[rig]!)}` : 'your own rig'}${what ? `: ${what}` : s.pulse ? ', and switched it off' : ', no beam lost'}`;
     } else if (!text) {
       // The shell that came nearest to somebody speaks for all of them.
       const targets = this.targets(), x0 = s.path[0] ?? 0, y0 = s.path[1] ?? 0;
@@ -221,7 +221,7 @@ export class ShotLog {
   /** One line for each own shot, by time. Shots still in the air at the end are ended where they are. */
   reports(): ShotReport[] {
     for (const s of this.shots) if (s.state === 'flies') this.finish(s);
-    return this.shots.map(s => (s.state === 'waits' ? { ...s.report, text: s.at >= COMBAT_TICKS ? '' : 'did not fire' } : s.report)).filter(r => r.text);
+    return this.shots.map(s => (s.state === 'waits' ? { ...s.report, text: s.at >= combatTicks(this.c.before) ? '' : 'did not fire' } : s.report)).filter(r => r.text);
   }
 
   /** "Core 35% down: Oops 20, the storm 15." and "9 beams gone: 4 to Oops, 3 to the storm, 2 broke under load." Empty: nothing was lost. */

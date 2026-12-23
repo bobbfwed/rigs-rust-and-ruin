@@ -8,7 +8,7 @@ import { BattleSound } from '../../../audio/battle';
 import type { Output } from '../../../audio/battle';
 import { combatDone, createMatch, finishCombat, jointKey, seesNow, startCombat, stepCombat } from '../../../sim/index';
 import type { Combat, MatchState, Plan } from '../../../sim/index';
-import { GLOW_SIGHT, SUDDEN_ROUND } from '../../../sim/constants';
+import { GLOW_SIGHT, SEE_ALL_ROUND } from '../../../sim/constants';
 import { EV, EV_STRIDE } from '../../../sim/physics';
 import { BattleCam } from '../battleCam';
 import { spotsOf } from '../miniMap';
@@ -45,7 +45,7 @@ class Watch {
 
   tick(): void {
     const { c, seat, r } = this, w = c.world, me = c.rigOf[seat]!, mine = w.rigCore[me]!;
-    const all = w.rigAlive[me] === 0 || c.before.round >= SUDDEN_ROUND;
+    const all = w.rigAlive[me] === 0 || c.before.round >= SEE_ALL_ROUND;
     const sees = (i: number): boolean => seesNow(c, seat, w.rigSeat[i]!);
     const dist = (x: number, y: number, j: number): number => Math.hypot(w.jx[j]! - x, w.jy[j]! - y);
     for (let i = 0; i < w.nr; i++) { this.hiddenFor[i] = sees(i) ? 0 : this.hiddenFor[i]! + 1; if (sees(i)) this.met.add(w.rigSeat[i]!); }

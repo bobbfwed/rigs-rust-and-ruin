@@ -27,7 +27,7 @@ describe('a browser that gets another result', () => {
     await until(t.host, t.sched, r => r.phase === 'planning');
     const right = runBattle(fakeRules, before, plans);
     expect(t.host.records).toEqual([{
-      v: 1, app: 'dev', at: expect.any(Number), code: 'KQMTV', round: 1, seat: 2, name: 'Cy', before, plans, hostHash: right.hash,
+      v: 1, app: 'dev', at: expect.any(Number), code: 'KQMTV', round: 1, seat: 2, name: 'Cy', before, plans, live: [], hostHash: right.hash,
       theirHash: runBattle(wrongRules, before, plans).hash,
     }]);
     expect(odd.client.fixed).toEqual({ battle: id, state: right.state });
@@ -198,17 +198,25 @@ describe('watching faster', () => {
     expect(zed.runner.rate).toBe(rate);
     return { t, zed };
   };
-  it('runs the battle at twice its speed, also from the middle of it, and comes to the same end', async () => {
-    const length = async (rate: number): Promise<{ ms: number; hash: string }> => {
+  it('runs the battle at twice its speed once nobody acts live any more, and comes to the same end', async () => {
+    const length = async (rate: number, over: boolean): Promise<{ ms: number; hash: string }> => {
       const { t, zed } = await watched(rate);
+      if (over) {
+        await t.me.setAutopilot(1, true);
+        for (const c of [t.me, t.p[1]!.client]) c.giveUpActing(t.host.room.battle!.id);
+        await settle();
+      }
       const start = t.sched.now();
       await until(t.host, t.sched, () => !zed.runner.running);
       const ms = t.sched.now() - start;
       await until(t.host, t.sched, r => r.phase === 'planning');
       return { ms, hash: JSON.stringify(t.host.room.match) };
     };
-    const plain = await length(1), fast = await length(2);
+    const plain = await length(1, true), fast = await length(2, true), bound = await length(2, false);
     expect(fast.ms).toBeLessThan(plain.ms * 0.7);
+    // While somebody may still act, nobody can see further than that.
+    expect(bound.ms).toBeGreaterThan(plain.ms * 0.9);
+    expect(bound.hash).toBe(plain.hash);
     expect(fast.hash).toBe(plain.hash);
   });
 
@@ -233,7 +241,7 @@ describe('a new host in the middle of a battle', () => {
     const start = sched.now();
     const long: GameRules<FakeBattle> = { ...fakeRules, combatDone: (): boolean => false };
     const client = {
-      room: { phase: 'battle', match, battle: { id: 'x', at: start - late, plans, done: [] } }, seat: 0, lastResult: null,
+      room: { phase: 'battle', match, battle: { id: 'x', at: start - late, plans, live: [], lag: 0, done: [] } }, liveHeard: { count: 1, upTo: MAX_BATTLE_TICKS }, seat: 0, lastResult: null,
       hostNow: (): number => sched.now() + off, subscribe: (f: () => void): (() => void) => { tell = f; return (): void => undefined; }, reportResult: (): void => { ended = sched.now(); }, skipBattle: (): void => undefined,
     };
     const runner = new BattleRunner(client as never, long, { scheduler: sched, frameMs: 100, workClock: (): number => 0 });

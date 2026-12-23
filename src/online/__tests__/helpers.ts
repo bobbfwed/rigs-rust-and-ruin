@@ -88,7 +88,7 @@ export function newWorld(hubOpts: MemoryHubOptions = {}, extra: Partial<OnlineOp
     hub, clock, transports,
     opts: (i: number): OnlineOptions => ({
       transport: transports[i]!, name: NAMES[i]!, token: tokenFor(NAMES[i]!), rules: fakeRules, scheduler: clock,
-      randomSeed: (): number => seedN++, ...extra,
+      randomSeed: (): number => seedN++, workClock: (): number => 0, ...extra,
     }),
   };
 }

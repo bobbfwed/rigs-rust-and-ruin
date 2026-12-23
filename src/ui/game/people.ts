@@ -11,23 +11,26 @@ import { COLORS, emblem, icon } from '../icons';
 import { removePlayerButton } from '../removePlayer';
 import { levelPicker } from '../seatParts';
 import { art } from './pictures';
+import { allied, teamOf } from '../../sim/index';
 
 const line = (s: Seat): string => `--seat:${COLORS[s.color]}`;
 
 /** `core[seat]`: 0 to 1, or -1 for out; `bare`: the Core is out of its cradle. */
 /** `space` in CSS pixels decides whether there is space for the names, or just for the signs. */
 export function playerStrip(room: Room, mySeat: number | null, core: readonly number[], bare: readonly boolean[], followed: number | null, space: number, pick: (seat: number) => void): HTMLElement {
-  const waits = planningWaitsFor(room);
-  return h('div', { class: `people${space < room.seats.length * 142 ? ' tight' : ''}`, attrs: { 'data-panel': 'people', role: 'group', 'aria-label': 'Players' } }, room.seats.map((s) => {
+  const waits = planningWaitsFor(room), m = room.match, teams = m?.teams !== undefined, me = mySeat ?? -1;
+  // With teams: the own one first, and a gap between the two.
+  const order = teams ? [...room.seats].sort((a, b) => Number(allied(m!, me, b.index)) - Number(allied(m!, me, a.index)) || teamOf(m!, a.index) - teamOf(m!, b.index) || a.index - b.index) : room.seats;
+  return h('div', { class: `people${space < room.seats.length * 142 ? ' tight' : ''}`, attrs: { 'data-panel': 'people', role: 'group', 'aria-label': 'Players' } }, order.map((s, i) => {
     const c = core[s.index] ?? -1;
-    const out = c < 0;
+    const out = c < 0, mate = teams && s.index !== mySeat && allied(m!, me, s.index), other = teams && i > 0 && teamOf(m!, s.index) !== teamOf(m!, order[i - 1]!.index);
     const planning = room.phase === 'planning' && !out;
     const words = out ? 'Out' : planning ? (waits.includes(s.index) ? 'Planning' : 'Ready') : bare[s.index] ? 'Bare Core' : `${Math.ceil(c * 100)}%`;
     return h('button', {
-      class: `person${out ? ' out' : ''}${s.index === mySeat ? ' mine' : ''}${followed === s.index ? ' on' : ''}${bare[s.index] ? ' bare' : ''}`,
+      class: `person${out ? ' out' : ''}${s.index === mySeat ? ' mine' : ''}${followed === s.index ? ' on' : ''}${bare[s.index] ? ' bare' : ''}${mate ? ' mate' : ''}${other ? ' other-team' : ''}`,
       style: `${line(s)};--core:${Math.max(0, Math.round(c * 100))}`, disabled: out,
-      attrs: { 'data-person': String(s.index), 'aria-label': `${s.name}: ${words}. Show this rig`, title: `${s.name}: ${words}` }, onclick: () => pick(s.index),
-    }, h('span', { class: 'ring' }, emblem(s.color)), h('span', { class: 'pn' }, h('b', { text: s.name }), h('small', { text: words })),
+      attrs: { 'data-person': String(s.index), 'aria-label': `${s.name}${mate ? ', your team' : ''}: ${words}. Show this rig`, title: `${s.name}: ${words}` }, onclick: () => pick(s.index),
+    }, mate ? art('mate', 'ic mate-sign') : null, h('span', { class: 'ring' }, emblem(s.color)), h('span', { class: 'pn' }, h('b', { text: s.name }), h('small', { text: words })),
     planning && isHumanControlled(s) && !waits.includes(s.index) ? art('check', 'ic tick') : null);
   }));
 }

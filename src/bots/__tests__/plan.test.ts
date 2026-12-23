@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { GAME_MAPS, PARTS, applyBuild, createMatch, finishCombat, partIndex, startCombat, stepCombat, whereabouts } from '../../sim/index';
 import type { MatchState } from '../../sim/index';
+import { ROCK } from '../../sim/constants';
 import { groundOf } from '../../sim/ground';
+import { buildTerrain } from '../../sim/terrain';
 import { CHARACTERS } from '../drawings';
 import { RUN_UP, hopTo } from '../pilot';
 import { botPlan, characterOf } from '../plan';
@@ -40,6 +42,22 @@ describe('ways', () => {
         expect(way!.x[0]!).toBeLessThan(r.x + 60);
       }
     }
+  });
+});
+
+describe('a leap', () => {
+  it('does not go through a thin floor to the storey below', () => {
+    const line = (y: number): number[] => [0, y, 2000, y];
+    const t = buildTerrain({
+      id: 'two', name: '', w: 2000, h: 900, ruin: 'none', starts: [],
+      pieces: [{ mat: ROCK, top: line(400), bottom: line(440), rough: 0, skin: 0 }, { mat: ROCK, top: line(640), bottom: line(900), rough: 0, skin: 0 }],
+    }, 1, []);
+    const reach = reachFrom(t, 1000, 380, { tall: 90, half: 50, drop: 260, hop: () => true });
+    const at = (y: number): number[] => [...reach.cost].filter((_, n) => Math.abs(reach.floors.y[n]! - y) < 10);
+    expect(at(400).length).toBeGreaterThan(50);
+    expect(at(400).every((c) => c < Infinity)).toBe(true);
+    expect(at(640).length).toBeGreaterThan(50);
+    expect(at(640).every((c) => c === Infinity)).toBe(true);
   });
 });
 

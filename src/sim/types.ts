@@ -147,8 +147,14 @@ export interface MatchState {
   /** The coming (or current) round, from 1. */
   round: number;
   over: boolean;
-  /** Seat of the winner once `over`; -1 for a draw. */
+  /** Seat of the winner once `over`; -1 for a draw. With teams: the best placed of the winning team (see `winnerTeam`). */
   winner: number;
+  /** By seat: its team, 0 or 1. Missing: everybody plays for themselves. */
+  teams?: number[];
+  /** With teams, once `over`: the team that won; -1 for a draw. */
+  winnerTeam?: number;
+  /** Live rounds: planning is only for building, and everybody drives and fires by hand in the battle (`LiveAct`). */
+  live?: true;
   /** Wind during the coming combat, shown to everyone while planning. Positive blows right. */
   wind: number;
   rigs: Rig[];
@@ -167,6 +173,10 @@ export interface MatchSetup {
   seed: number;
   seats: number;
   startCredits?: number;
+  /** By seat: its team, 0 or 1; both must have somebody. Missing: everybody plays for themselves. */
+  teams?: number[];
+  /** Live rounds instead of planned ones. */
+  live?: true;
 }
 
 /** One change to a rig in the planning phase. A plan holds them in order; undo drops the last one. */
@@ -193,14 +203,41 @@ export type Order =
    * upright, or stands it up. Costs jump fuel, see fuel.ts.
    */
   | { t: 'tilt'; at: number; len: number; to: number }
-  /** Digs the feet in: no driving, far less recoil and push. */
+  /** Digs the feet in: far less recoil and push. It may lie over a drive: the rig stands still for that long. */
   | { t: 'brace'; at: number; len: number }
   /** `fuse`: ticks after the shot at which the shell splits (cluster) or goes off in the air. */
   | { t: 'fire'; at: number; part: JointKey; angle: number; power: number; fuse?: number }
   /** Switches a dome or a flak gun on for a while. */
   | { t: 'guard'; at: number; len: number; part: JointKey }
-  | { t: 'overcharge'; at: number; angle: number }
-  | { t: 'eject'; at: number; angle: number };
+  | { t: 'overcharge'; at: number; angle: number };
+
+/**
+ * What a player does while the battle runs. In planned rounds only the Core is steered by hand, and only once it is
+ * out of its cradle; everything else follows the plan. `eject` throws it out (`angle` in whole degrees, as `Part.facing`).
+ * `steer` holds until the next one: -100 (left) to 100. `jump` needs firm ground.
+ * The rest only counts in a live match, by the same rules as the orders of the same kind: reload, jump fuel, arcs, time
+ * of the defences, one overcharge (`surge`). What the rules do not allow at that moment does nothing.
+ */
+export type LiveAct =
+  | { t: 'eject'; angle: number }
+  | { t: 'steer'; x: number }
+  | { t: 'jump'; angle: number; power: number }
+  /** Holds until the next one. */
+  | { t: 'drive'; dir: -1 | 0 | 1 }
+  | { t: 'brace'; on: boolean }
+  /** As `to` of the order `tilt`; holds; null: let go. */
+  | { t: 'lean'; to: number | null }
+  | { t: 'hop'; angle: number; power: number; spin?: number }
+  | { t: 'fire'; part: JointKey; angle: number; power: number; fuse?: number }
+  | { t: 'guard'; part: JointKey; on: boolean }
+  | { t: 'surge'; angle: number };
+
+/** A live act as the host has put it in order: it counts from the start of `tick`, in every browser. */
+export interface LiveInput {
+  tick: number;
+  seat: number;
+  act: LiveAct;
+}
 
 /** Everything one player decides in one round. Kept secret by the host until all plans are in. */
 export interface Plan {

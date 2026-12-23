@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CALM_TICKS, COMBAT_TICKS, CORE_HIT_MOST, CORE_TOUGH, CRATE_WORTH, SHUTTER_LOSS, SURGE_COST, aimPath, combatDone, finishCombat, hashState, jointKey as k, rehearse, startCombat, stepCombat,
+  CALM_TICKS, COMBAT_TICKS, CORE_HIT_MOST, CORE_TOUGH, CRATE_WORTH, SHUTTER_LOSS, SURGE_COST, aimPath, combatDone, finishCombat, giveLive, hashState, jointKey as k, rehearse, startCombat, stepCombat,
 } from '../index';
 import type { BuildOp, Combat, MatchState, Order } from '../index';
 import { shellIndex } from '../constants';
@@ -62,7 +62,7 @@ describe('orders in a battle', () => {
   });
 
   it('eject the Core out of its cradle; it gets a new one after the battle', () => {
-    const { c, after } = fight(flatMatch(), [orders({ t: 'eject', at: 60, angle: 80 }), null]);
+    const { c, after } = fight(flatMatch(), [orders({ t: 'brace', at: 0, len: 100 }), null], (b) => { if (b.tick === 60) giveLive(b, { tick: 60, seat: 0, act: { t: 'eject', angle: 80 } }); });
     expect(c.world.rigOut[c.rigOf[0]!]).toBe(1);
     const rig = after.rigs[0]!;
     expect(rig).toMatchObject({ alive: true, beams: [], parts: [], sealed: false });

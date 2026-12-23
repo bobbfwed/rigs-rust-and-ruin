@@ -380,3 +380,121 @@ body[data-screen="game"] .toast { bottom: auto; top: calc(58px + env(safe-area-i
 @media (max-height: 519px) {
   .planning.mapped .notes, .planning.mapped .say { left: calc(78px + var(--sl)); right: calc(362px + var(--sr)); width: auto; max-width: none; transform: none; }
 }
+
+/* --- the head of the timeline: play buttons, seconds with the playhead, and what happens when --- */
+.tl-body { --lab: 104px; }
+.tl-ruler { position: relative; height: 26px; margin-left: var(--lab); cursor: ew-resize; touch-action: none; }
+.tl-ruler::before { inset: -8px 0 -10px; z-index: 4; }
+.tl-ruler i { line-height: 16px; pointer-events: none; }
+.tl-play { position: absolute; left: 0; top: 2px; bottom: 0; width: calc(var(--lab) - 6px); display: flex; gap: 4px; z-index: 5; }
+.game-live .tl-play .btn { min-width: 0; min-height: 44px; flex: 1 1 44px; background: var(--panel-2); font-weight: 700; font-size: 14px; padding: 0; }
+.game-live .tl-play [data-do="play"] { background: var(--cool-back); box-shadow: inset 0 0 0 1px var(--cool); }
+.tl-knob { position: absolute; z-index: 5; top: -9px; width: 44px; height: 44px; margin-left: -22px; display: grid; justify-items: center; align-items: center; pointer-events: none; }
+.tl-knob b { min-width: 14px; height: 20px; padding: 0 4px; border-radius: 6px 6px 10px 10px; background: var(--text); color: var(--night); font-size: 12px; line-height: 20px; font-variant-numeric: tabular-nums; text-align: center; box-shadow: 0 0 0 2px var(--panel-solid), 0 0 10px var(--cool); }
+.tl-now { top: 20px; z-index: 4; }
+.tl-now::before { display: none; }
+.tl-come { position: absolute; left: 12px; bottom: 2px; height: 2px; border-radius: 1px; background: var(--cool); opacity: 0.8; pointer-events: none; }
+.tl-flags .mark-at { position: absolute; bottom: 0; width: 0; height: 0; border: 5px solid transparent; border-bottom: 8px solid var(--bad); transform: translateX(-50%) !important; }
+.tl-flags .mark-at.is-lost, .tl-flags .mark-at.is-loose { border-bottom-color: #ff5a4a; border-width: 7px; border-bottom-width: 11px; }
+.dock.tabs { height: 126px; }
+.dock.tabs .tl-play { height: 70px; } .dock.tabs .tl-play .btn { height: 68px; } .dock.tabs .tl-play [data-do="to-start"] { display: none; }
+.dock.tabs .tl-rows { margin-left: var(--lab); }
+.side { bottom: calc(130px + var(--sb) + 2px); }
+.tl-tab { min-width: 72px; }
+.bar .held { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(-55deg, rgba(8,12,26,.72) 0 5px, rgba(8,12,26,.38) 5px 9px); }
+.tl-track p.why-not { justify-content: end; place-items: center end; padding-right: 14px; color: var(--bad); }
+.moves .fuel { border-radius: 3px; background: linear-gradient(90deg, color-mix(in srgb, var(--k-hop) 34%, transparent) var(--left), transparent 0); padding: 0 3px; }
+.stale .world { opacity: 0.72; }
+.stray > .btn { position: fixed; z-index: 9; white-space: nowrap; }
+.stray > .btn.to-left .ic { transform: scaleX(-1); }
+.game-live .plan-word { background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); font-size: 13px; font-weight: 600; max-width: 46vw; }
+.game-live .plan-word span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.game-live .plan-word.bad { color: var(--bad); box-shadow: inset 0 0 0 1px var(--bad); }
+.aiming .stray { display: none; }
+@media (min-height: 520px) {
+  .tl-body { --lab: 148px; }
+  .tl-ruler { height: 44px; }
+  .tl-ruler i { top: 4px; }
+  .tl-ruler i.sm::after { top: 10px; }
+  .tl-ruler::before { inset: 0; }
+  .tl-knob { top: 0; }
+  .tl-knob b { margin-top: 14px; }
+  .tl-play { height: 44px; top: 0; }
+  .tl-lab { width: 148px; }
+  .tl-now { top: 32px; }
+  .side-left { max-height: calc(100% - 76px - var(--dockh, 200px)); }
+}
+@media (min-height: 520px) and (pointer: fine) { .dock.many [data-lane-label="lean"] .fuel, .dock.many .moves .fuel { display: inline; } .dock.many .moves { gap: 8px; } }
+.tl-ruler .mark-at, .tl-ruler .mark-at.is-lost, .tl-ruler .mark-at.is-loose { width: 9px; height: 9px; border: 0; background: var(--bad); clip-path: polygon(50% 0, 100% 100%, 0 100%); bottom: 1px; }
+.tl-ruler .mark-at.is-lost, .tl-ruler .mark-at.is-loose { width: 13px; height: 13px; background: #ff5a4a; }
+@media (max-height: 519px) {
+  .dock.tabs { height: 114px; }
+  .dock.tabs .tl-ruler { height: 21px; }
+  .dock.tabs .tl-play { height: 65px; } .dock.tabs .tl-play .btn { height: 63px; }
+  .side { bottom: calc(118px + var(--sb) + 2px); }
+  .side-left .tile { min-height: 44px; }
+  .more { bottom: calc(120px + var(--sb)); }
+}
+.tl-ruler i.mark-at { width: 11px; height: 10px; } .tl-ruler i.mark-at.is-lost, .tl-ruler i.mark-at.is-loose { width: 15px; height: 14px; }
+
+/* --- by hand during the battle: under both thumbs, on a desktop with their keys --- */
+.pilot { position: absolute; z-index: 8; left: calc(10px + var(--sl)); right: calc(10px + var(--sr)); bottom: calc(10px + var(--sb)); display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; pointer-events: none; }
+.pilot[hidden] { display: none; }
+.pbtn { position: relative; pointer-events: auto; touch-action: none; min-width: 48px; min-height: 48px; padding: 4px 6px; border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; color: var(--text); background: var(--panel); box-shadow: inset 0 0 0 1px var(--line), inset 0 1px 0 1px var(--line-hi); }
+.game-live .pbtn small { color: inherit; line-height: 13px; white-space: nowrap; }
+.pbtn kbd { font: 600 12px/14px ui-monospace, monospace; color: var(--text-2); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; }
+.pbtn.big { width: 72px; height: 72px; border-radius: 16px; }
+.game-live .pbtn.big .ic { width: 32px; height: 32px; }
+.pbtn.down { background: var(--cool-back); box-shadow: inset 0 0 0 2px var(--cool); }
+.pbtn.wait { color: var(--text-2); }
+.pbtn.loads::after { content: ""; position: absolute; left: 6px; right: 6px; bottom: 3px; height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--k-fire) var(--ring, 100%), var(--panel-3) 0); }
+.pbtn .pic { width: 30px; height: 20px; background: center / contain no-repeat; }
+.pbtn.throw-out { min-width: 76px; min-height: 56px; color: #ffd0b8; }
+.pbtn.armed { background: #7a2418; color: #fff; box-shadow: inset 0 0 0 2px #ff8a6a; }
+.pilot-left, .pilot-right { display: flex; gap: 8px; align-items: flex-end; }
+.is-rig .pilot-left { flex-direction: column; align-items: flex-start; }
+.pilot .pair { display: flex; gap: 8px; align-items: flex-end; }
+.pilot-row { display: flex; flex-direction: column; align-items: center; gap: 6px; flex: 1 1 0; min-width: 0; }
+.pilot .bars { display: flex; gap: 8px; }
+.pbar { position: relative; min-width: 128px; height: 22px; padding: 0 8px; border-radius: 6px; display: flex; align-items: center; justify-content: space-between; gap: 10px; background: linear-gradient(90deg, color-mix(in srgb, var(--cool) 38%, transparent) var(--part), transparent 0), var(--panel); box-shadow: inset 0 0 0 1px var(--line); font-size: 13px; font-variant-numeric: tabular-nums; }
+.pbar.low { background: linear-gradient(90deg, color-mix(in srgb, var(--bad) 45%, transparent) var(--part), transparent 0), var(--panel); }
+.pilot .pilot-tools { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; max-width: 100%; }
+.pilot-pad { position: relative; pointer-events: auto; touch-action: none; width: 132px; height: 132px; border-radius: 50%; background: radial-gradient(circle, rgba(20,34,60,.72) 0 14%, rgba(12,20,40,.6) 15%); box-shadow: inset 0 0 0 2px rgba(255,200,130,.45); }
+.pilot-pad i { position: absolute; inset: 61px; border-radius: 50%; background: rgba(255,226,180,.6); pointer-events: none; }
+.pilot-pad b { position: absolute; left: 50%; top: 50%; width: 36px; height: 36px; margin: -18px 0 0 -18px; border-radius: 50%; background: radial-gradient(circle, #ffd9a0, #c47a34); box-shadow: 0 0 14px rgba(255,170,90,.6); pointer-events: none; }
+.pbtn.fire { width: 78px; height: 78px; border-radius: 50%; color: #1a0f08; background: radial-gradient(circle at 40% 35%, #ffc27a, #e07a2c); }
+.pbtn.fire.down { filter: brightness(1.25); box-shadow: 0 0 22px #ff9a4a; }
+.flying .float-row { display: none; }
+@media (max-height: 519px) {
+  .pilot .pilot-tools { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; justify-content: safe center; pointer-events: auto; touch-action: pan-x; }
+  .pilot .pilot-tools .pbtn { flex: none; }
+  .is-rig .pbtn.big { width: 66px; height: 62px; }
+  .pbar { min-width: 96px; }
+}
+
+/* --- teams: a friend has chevrons, everywhere --- */
+.game-live .person .mate-sign { width: 16px; height: 16px; margin-right: -3px; color: #eaf4f8; flex: none; }
+.person.mate { box-shadow: inset 0 0 0 1px rgba(234,244,248,.55), inset 3px 0 0 var(--seat); }
+.person.other-team { margin-left: 14px; position: relative; }
+.person.other-team::before { content: "vs"; position: absolute; left: -15px; top: 50%; transform: translateY(-50%); font-size: 12px; color: var(--text-2); }
+.pbar.flee { min-width: 0; color: #fff; background: #7a2418; box-shadow: inset 0 0 0 1px #ff8a6a; gap: 6px; }
+.game-live .pbar.flee .ic { width: 16px; height: 16px; }
+
+/* --- messages at the top stand below each other --- */
+body:has(.toast:not([hidden])) .game-live { --under-toast: 42px; }
+.game-live:has(> .say:not([hidden])) .feed { --under-say: 44px; }
+.say, .notes, .feed { margin-top: calc(var(--under-toast, 0px) + var(--under-say, 0px)); }
+.lesson { margin: 0; padding: 8px 14px; border-radius: 8px; background: var(--panel-solid); box-shadow: 0 6px 20px var(--shadow), inset 0 0 0 1px var(--cool); font-size: 15px; font-weight: 600; text-align: center; }
+/* The rig lies on its side: this gets it up. (It stays in sight when the row of tools is longer than the screen.) */
+.pbtn.calls { color: #1a0f08; background: #ffc27a; position: sticky; left: 0; right: 0; z-index: 1; min-width: 72px; animation: calls 0.55s ease-in-out infinite alternate; }
+.pbtn.calls kbd { color: inherit; border-color: currentColor; }
+@keyframes calls { to { box-shadow: 0 0 0 4px rgba(255,194,122,.55), 0 0 22px #ff9a4a; } }
+
+/* --- hands: Eject has its own place; the row of tools scrolls, and fades where it goes on --- */
+.pilot-act { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.pilot-pad[hidden] { display: none; }
+.pbtn.lost { opacity: 0.45; }
+.pilot .pilot-tools.scrolls-x, .pilot .pilot-tools.scrolls-x .pbtn { touch-action: pan-x; }
+.pilot .pilot-tools.more-r { -webkit-mask: linear-gradient(90deg, #000 calc(100% - 44px), transparent); mask: linear-gradient(90deg, #000 calc(100% - 44px), transparent); }
+.pilot .pilot-tools.more-l { -webkit-mask: linear-gradient(270deg, #000 calc(100% - 44px), transparent); mask: linear-gradient(270deg, #000 calc(100% - 44px), transparent); }
+.pilot .pilot-tools.more-l.more-r { -webkit-mask: linear-gradient(90deg, transparent, #000 44px calc(100% - 44px), transparent); mask: linear-gradient(90deg, transparent, #000 44px calc(100% - 44px), transparent); }

@@ -3,8 +3,8 @@
 // at whom it knows of (gunner.ts). It uses only what a player can see and do, and the same state gives the same plan.
 
 import {
-  COMBAT_TICKS, DOME_TICKS, FLAK_TICKS, GRID, HOP_FULL_MASS, MATERIALS, PARTS, checkPlan, cradleKeys, fuelLeft, groundOf, jointX, jointY, mapById, materialIndex, partIndex,
-  safeArea, shellIndex, shellPath, standing, whereabouts,
+  COMBAT_TICKS, DOME_TICKS, FLAK_TICKS, GRID, HOP_FULL_MASS, MATERIALS, PARTS, checkPlan, cradleKeys, fuelLeft, groundOf, jointX, jointY, mapById, materialIndex, partIndex, allied,
+  SHELLS, safeArea, shellIndex, shellPath, standing, whereabouts,
 } from '../sim/index';
 import type { BuildOp, MatchState, Order, Plan, Rig } from '../sim/index';
 import { cosDeg, hash3, makeRng, rngFloat, rngRange, sinDeg } from '../sim/fixed';
@@ -15,7 +15,7 @@ import { buildRig, isGun, restFacing } from './builder';
 import type { Thrift } from './builder';
 import { CHARACTERS, drawing } from './drawings';
 import type { Character, Drawing } from './drawings';
-import { openLine, volley } from './gunner';
+import { meets, openLine, volley } from './gunner';
 import type { Aimer, Foe, Pose } from './gunner';
 import { RUN_UP, hopTo, ride } from './pilot';
 import type { Ride } from './pilot';
@@ -82,7 +82,8 @@ function outside(a: { left: number; right: number; floor: number }, x: number, y
 
 // --- who is about ------------------------------------------------------------------------------
 
-function foesOf(state: MatchState, seat: number): Foe[] {
+/** Everybody a seat knows of: the others, and those of its own team. */
+function foesOf(state: MatchState, seat: number): { foes: Foe[]; mates: Foe[] } {
   const me = state.rigs[seat]!;
   const ground = groundOf(state);
   const floors = floorsOf(ground);
@@ -119,7 +120,8 @@ function foesOf(state: MatchState, seat: number): Foe[] {
     return foe;
   });
   // Old news last.
-  return out.sort((a, b) => Number(b.now) - Number(a.now) || far(a) - far(b) || a.seat - b.seat);
+  out.sort((a, b) => Number(b.now) - Number(a.now) || far(a) - far(b) || a.seat - b.seat);
+  return { foes: out.filter((f) => !allied(state, seat, f.seat)), mates: out.filter((f) => allied(state, seat, f.seat)) };
 }
 
 // --- where to go ---------------------------------------------------------------------------------
@@ -143,7 +145,7 @@ function searchX(state: MatchState, seat: number): number {
 }
 
 /** The best places to be, best first. */
-function spots(state: MatchState, seat: number, rig: Rig, reach: Reach, legs: Legs, foes: readonly Foe[], plan: Drawing, skill: Skill, rng: Rng, fight: boolean, pace: number): Spot[] {
+function spots(state: MatchState, seat: number, rig: Rig, reach: Reach, legs: Legs, foes: readonly Foe[], mates: readonly Foe[], plan: Drawing, skill: Skill, rng: Rng, fight: boolean, pace: number): Spot[] {
   const map = mapById(state.map);
   const f = reach.floors;
   const next = state.ruin.next;
@@ -194,6 +196,11 @@ function spots(state: MatchState, seat: number, rig: Rig, reach: Reach, legs: Le
         if ((o.x - x) * (o.x - x) + (o.y - y) * (o.y - y) < 700 * 700) score -= 45;
       }
     } else score -= Math.abs(goal - x) * (state.round > 1 ? 0.9 : 0.45);
+    // A team that stands on one spot is one target.
+    for (const m of mates) {
+      const d = Math.sqrt((m.x - x) * (m.x - x) + (m.y - y) * (m.y - y));
+      if (d < 520) score -= (520 - d) * 0.6;
+    }
     for (const k of crates) if (Math.abs(k.x - x) < 40 && Math.abs(k.y - y) < 110 && cost < 1700) score += 330 * plan.crates;
     // Not on a thin slab, not beside an abyss, and not where it does not fit when it is set upright again.
     if (f.thick[n]! < 50) score -= 60;
@@ -233,7 +240,7 @@ function massOf(rig: Rig): number {
   return m;
 }
 
-function legsOf(rig: Rig, shape: Shape): Legs {
+export function legsOf(rig: Rig, shape: Shape): Legs {
   const mass = massOf(rig);
   const jets = { mass, facing: rig.parts.filter((p) => p.kind === 'thruster').map((p) => p.facing) };
   const known = new Map<number, boolean>();
@@ -265,13 +272,14 @@ function needsHops(state: MatchState, me: Rig, skill: Skill): boolean {
 }
 
 /** A shot into the dark, when it knows of nobody: whoever is not too far away sees the flash, and so they find each other. */
-function calling(state: MatchState, rig: Rig, at: Pose, still: number): Order[] {
+function calling(state: MatchState, rig: Rig, at: Pose, still: number, mates: readonly Foe[]): Order[] {
   for (const p of rig.parts) {
     const row = PARTS[partIndex(p.kind)]!;
     if (row.shell === undefined || p.kind === 'emp') continue;
     const x = at.x + jointX(p.at) * GRID;
     const y = at.y + jointY(p.at) * GRID;
     const { points } = shellPath(groundOf(state), state.wind, shellIndex(row.shell), x + cosDeg(p.facing) * (row.r + 3), y - sinDeg(p.facing) * (row.r + 3), p.facing, 90);
+    if (meets(points, mates, SHELLS[shellIndex(row.shell)]!.blastR)) continue;
     const dx = points.at(-2)! - at.x;
     const dy = points.at(-1)! - at.y;
     // Not into the roof over its own head.
@@ -293,7 +301,7 @@ export function* planSteps(state: MatchState, seat: number, level: BotLevel): Ge
   const rng = makeRng(hash3(state.seed, state.round * 16 + seat, 1201));
   const plan = drawingOf(state.seed, seat);
   const me = state.rigs[seat]!;
-  const foes = foesOf(state, seat);
+  const { foes, mates } = foesOf(state, seat);
   const middle = (state.ruin.next.left + state.ruin.next.right) / 2;
   const side: 1 | -1 = (foes[0]?.x ?? middle) >= me.x ? 1 : -1;
   const light = needsHops(state, me, skill);
@@ -312,6 +320,11 @@ export function* planSteps(state: MatchState, seat: number, level: BotLevel): Ge
     return shape.bottom - shape.top < roof;
   });
   yield;
+  // In a live match the rest is done during the battle (live.ts).
+  if (state.live) {
+    const built = checkPlan(state, seat, { build: ops, orders: [] });
+    return built.ok ? built.value : EMPTY;
+  }
 
   const rig = draft.rig;
   const at = standing(state, rig);
@@ -325,7 +338,7 @@ export function* planSteps(state: MatchState, seat: number, level: BotLevel): Ge
   // What a rig gets done in a battle, in units of cost: the big ones are slow, and dear to think about.
   const size = rig.beams.length + 20;
   const pace = Math.min(1100, (skill.work / size) * 1.5);
-  let list = spots(state, seat, { ...rig, ...at }, reach, legs, foes, plan, skill, rng, fight, pace);
+  let list = spots(state, seat, { ...rig, ...at }, reach, legs, foes, mates, plan, skill, rng, fight, pace);
   let urgent = list[0]?.score === Infinity;
   yield;
 
@@ -356,7 +369,7 @@ export function* planSteps(state: MatchState, seat: number, level: BotLevel): Ge
       // The leap failed: is there a way without it?
       shut.add(way.nodes[run.leapt]!);
       reach = reachFrom(groundOf(state), at.x, at.y + shape.bottom - 6, legs, shut);
-      list = spots(state, seat, { ...rig, ...at }, reach, legs, foes, plan, skill, rng, fight, pace);
+      list = spots(state, seat, { ...rig, ...at }, reach, legs, foes, mates, plan, skill, rng, fight, pace);
       urgent = list[0]?.score === Infinity;
       i = -1;
     } else if (run.bad && run.badAt > 260 && cut === 0) { cut = run.badAt - 170; i--; } else {
@@ -379,7 +392,7 @@ export function* planSteps(state: MatchState, seat: number, level: BotLevel): Ge
   const near = foes.filter((k) => k.now || state.round - k.round <= 2);
   const end = pose(COMBAT_TICKS);
   const inReach = near.filter((k) => (k.x - end.x) * (k.x - end.x) + (k.y - end.y) * (k.y - end.y) < 2100 * 2100).sort((a, b) => Number(b.now) - Number(a.now)).slice(0, level === 'easy' ? 1 : 3);
-  const fire = yield* volley(state, { ...rig, parts: rig.parts.map((p) => ({ ...p })) }, draft, ops, inReach, pose, still, skill.aim, rng);
+  const fire = yield* volley(state, { ...rig, parts: rig.parts.map((p) => ({ ...p })) }, draft, ops, inReach, mates, pose, still, skill.aim, rng);
 
   const orders: Order[] = [];
   let braced = 0;
@@ -396,7 +409,7 @@ export function* planSteps(state: MatchState, seat: number, level: BotLevel): Ge
     orders.splice(k, 1);
   }
   braced = Math.max(braced, still);
-  if (foes.length === 0 && state.round > 1) orders.push(...calling(state, draft.rig, end, still));
+  if (foes.length === 0 && state.round > 1) orders.push(...calling(state, draft.rig, end, still, mates));
   orders.push(...fire, { t: 'brace', at: braced, len: COMBAT_TICKS - braced });
   // Defences: while the shells are most likely to come.
   if (foes.length > 0) for (const p of rig.parts) {

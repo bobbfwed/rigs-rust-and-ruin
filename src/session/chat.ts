@@ -3,7 +3,7 @@
 // message to the room's list, and checking a list that came from outside (another host).
 // Chat never touches the match, the plans or the log.
 
-import type { ChatEntry } from './room';
+import type { ChatEntry, Room, Team } from './room';
 import { CHAT_CAP, CHAT_TEXT_MAX, cleanName } from './room';
 
 /** Longest text a `chat` message may carry before cleaning (UTF-16 units); longer is BAD_MESSAGE. */
@@ -69,6 +69,40 @@ export function nextChatId(chat: readonly ChatEntry[]): number {
   return last ? last.id + 1 : 1;
 }
 
+/**
+ * Who got each message to a team: the seats that were in it when it was sent. Somebody who changes sides
+ * later does not get the older ones, and loses none they had. A seat is forgotten when somebody else may sit there.
+ */
+export class TeamMail {
+  private readonly to = new Map<number, Set<number>>();
+
+  sent(room: Room, e: ChatEntry): void {
+    if (e.team === undefined) return;
+    this.to.set(e.id, new Set(room.seats.filter(s => s.kind === 'human' && s.team === e.team).map(s => s.index)));
+    for (const id of this.to.keys()) if (id < (room.chat[0]?.id ?? 0)) this.to.delete(id); // (gone from the room)
+  }
+
+  /**
+   * Another host's room, as this page's player at `mine` had it: these messages were theirs to read. During a match
+   * nobody changes sides, so the team of now had them too; in the lobby nobody can say.
+   */
+  taken(room: Room, mine: number): void {
+    for (const e of room.chat) {
+      if (e.team === undefined) continue;
+      if (room.phase === 'lobby') this.to.set(e.id, new Set());
+      else this.sent(room, e);
+      this.to.get(e.id)!.add(mine);
+    }
+  }
+
+  forgetSeat(seat: number): void { for (const seats of this.to.values()) seats.delete(seat); }
+
+  /** What the seat may read (null: a visitor). */
+  read(chat: readonly ChatEntry[], seat: number | null): ChatEntry[] {
+    return chat.filter(e => e.team === undefined || (seat !== null && this.to.get(e.id)?.has(seat) === true));
+  }
+}
+
 /** The list with `entry` added, keeping only the newest CHAT_CAP messages. */
 export function appendChat(chat: readonly ChatEntry[], entry: ChatEntry): ChatEntry[] {
   const next = [...chat, entry];
@@ -117,7 +151,7 @@ export function normalizeChat(raw: unknown, playerCount: number): ChatEntry[] {
     const clean = cleanChatText(text);
     if (!clean) continue;
     const who = cleanChatName(name) || (seat === null ? 'Guest' : `Seat ${seat + 1}`);
-    out.push({ id, seat, name: who, text: clean, at: Math.round(at) });
+    out.push({ id, seat, name: who, text: clean, at: Math.round(at), ...(e.team === 0 || e.team === 1 ? { team: e.team as Team } : {}) });
     lastId = id;
   }
   return out.length > CHAT_CAP ? out.slice(out.length - CHAT_CAP) : out;

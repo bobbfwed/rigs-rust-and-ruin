@@ -2,14 +2,16 @@
 // pseudo-random bit of its Core in each battle, a battle takes 3 seconds, the last rig standing wins.
 // Deterministic: the same state and plans give the same result in every browser.
 
-import type { MatchState, Plan, Result, Rig } from '../sim/types';
+import type { LiveAct, LiveInput, MatchState, Plan, Result, Rig } from '../sim/types';
 import { MAX_SEATS, TICK_RATE } from '../sim/types';
 import type { GameRules } from './rules';
 
 export const FAKE_BATTLE_TICKS = 3 * TICK_RATE;
+export const FAKE_LIVE_TICKS = 10 * TICK_RATE;
 const MAX_ITEMS = 400;
 
-export interface FakeBattle { before: MatchState; plans: readonly (Plan | null)[]; tick: number }
+/** `did`: every live act and the tick at which it counted here. */
+export interface FakeBattle { before: MatchState; plans: readonly (Plan | null)[]; tick: number; did: LiveInput[] }
 
 /** Integer mixing (no floating point, so equal everywhere). */
 function mix(...xs: number[]): number {
@@ -38,6 +40,8 @@ function rigFor(seat: number, seats: number): Rig {
   };
 }
 
+const KINDS: readonly LiveAct['t'][] = ['eject', 'steer', 'jump', 'drive', 'brace', 'lean', 'hop', 'fire', 'guard', 'surge'];
+
 const windOf = (seed: number, round: number): number => (mix(seed, round, 77) % 41) - 20;
 
 export const fakeRules: GameRules<FakeBattle> = {
@@ -46,6 +50,7 @@ export const fakeRules: GameRules<FakeBattle> = {
     const seed = setup.seed >>> 0;
     return {
       v: 1, map: setup.map, seed, round: 1, over: false, winner: -1, wind: windOf(seed, 1),
+      ...(setup.teams ? { teams: [...setup.teams] } : {}), ...(setup.live ? { live: true as const } : {}),
       rigs: Array.from({ length: setup.seats }, (_, i) => rigFor(i, setup.seats)),
       carves: [],
       ruin: { kind: 'none', left: 0, right: 2000, floor: 1000, next: { left: 0, right: 2000, floor: 1000 } },
@@ -66,17 +71,21 @@ export const fakeRules: GameRules<FakeBattle> = {
     return { ok: true, value: copy({ build: p.build, orders: p.orders }) as Plan };
   },
 
-  startCombat: (state, plans) => ({ before: copy(state), plans: copy(plans), tick: 0 }),
+  startCombat: (state, plans) => ({ before: copy(state), plans: copy(plans), tick: 0, did: [] }),
   stepCombat(b): void { b.tick++; },
-  combatDone: b => b.tick >= FAKE_BATTLE_TICKS,
+  combatDone: b => b.tick >= fakeRules.combatTicks(b.before),
+  combatTicks: state => (state.live ? FAKE_LIVE_TICKS : FAKE_BATTLE_TICKS),
+  readLive: raw => (KINDS.includes((raw as { t?: unknown } | null)?.t as LiveAct['t']) ? copy(raw as LiveAct) : null),
+  giveLive(b, input): void { b.did.push({ ...input, tick: Math.max(b.tick, input.tick) }); },
 
   finishCombat(b): MatchState {
     const s = copy(b.before);
+    const did = hashText(JSON.stringify(b.did));
     for (const rig of s.rigs) {
       if (!rig.alive) continue;
       const plan = b.plans[rig.seat];
       // The plans count, so two browsers with different plans get different results.
-      const loss = 5 + (mix(s.seed, s.round, rig.seat, hashText(JSON.stringify(plan ?? null))) % 20);
+      const loss = 5 + (mix(s.seed, s.round, rig.seat, hashText(JSON.stringify(plan ?? null)), did) % 20);
       const left = Math.max(0, Math.round(rig.core * 100) - loss);
       rig.core = left / 100;
       rig.credits += 220 + 80 * s.round;
@@ -84,7 +93,12 @@ export const fakeRules: GameRules<FakeBattle> = {
       if (left === 0) { rig.alive = false; rig.outRound = s.round; }
     }
     const up = s.rigs.filter(r => r.alive);
-    if (up.length <= 1) { s.over = true; s.winner = up[0]?.seat ?? -1; }
+    const teams = s.teams;
+    if (up.length <= 1 || (teams && new Set(up.map(r => teams[r.seat])).size === 1)) {
+      s.over = true;
+      s.winner = up[0]?.seat ?? -1;
+      if (teams) s.winnerTeam = up[0] ? teams[up[0].seat]! : -1;
+    }
     s.round++;
     s.wind = windOf(s.seed, s.round);
     return s;

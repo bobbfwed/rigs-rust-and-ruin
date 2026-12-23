@@ -13,7 +13,7 @@ import { addRig, createWorld } from '../../sim/physics';
 import type { World } from '../../sim/physics';
 
 /** The players as the picture shows them, by seat. `you`: -1 for somebody without a rig. */
-export interface Who { names: readonly string[]; colors: readonly number[]; you: number }
+export interface Who { names: readonly string[]; colors: readonly number[]; you: number; mates: readonly boolean[] }
 /** Round in which it is deep night; round 1 has the last ember of the sunset. */
 const DARKEST = 10;
 
@@ -60,6 +60,10 @@ export class Picture {
     this.load(f.world, state, who);
     this.scene = 'fight';
   }
+
+  /** The planned battle, moment by moment (film.ts): counts as a fight, though nothing runs. */
+  loadFilm(world: World, state: MatchState, who: Who): void { this.load(world, state, who); this.scene = 'fight'; }
+  jumpFilm(world: World, state: MatchState, dug: boolean): void { this.r.jump(world, dug, { map: state.map, seed: state.seed, carves: state.carves }); }
 
   private load(world: World, state: MatchState, who: Who): void {
     const t = performance.now();

@@ -17,6 +17,7 @@ import { findPlace, shapeOf } from './place';
 import type { Placed, Shape } from './place';
 import { inside, ruinFor } from './ruin';
 import { heardAfter, knownAfter } from './sight';
+import { teamOf } from './teams';
 import { solidAt, surfaceBelow } from './terrain';
 import type { Terrain } from './terrain';
 import { GRID, MAX_SEATS, jointX, jointY } from './types';
@@ -39,14 +40,28 @@ export function createMatch(setup: MatchSetup): MatchState {
   const state: MatchState = {
     v: 1, map: map.id, seed, round: 1, over: false, winner: -1, wind: windFor(seed, 1), rigs: [], carves: [], ruin: ruinFor(map, 1),
   };
-  const starts = startsFor(map, seats);
-  const extra = extraFor(map, seats);
+  if (setup.live) state.live = true;
+  if (setup.teams) {
+    if (setup.teams.length !== seats || setup.teams.some((t) => t !== 0 && t !== 1) || !setup.teams.includes(0) || !setup.teams.includes(1)) throw new Error('Two teams, each with at least one player.');
+    state.teams = [...setup.teams];
+  }
+  // One team on each side of the map; which one is drawn from the seed.
+  const west = hash3(seed, 3, 10) % 2;
+  const starts = startsFor(map, seats, state.teams !== undefined);
+  const extra = extraFor(map, seats, state.teams?.filter((t) => t === west).length, state.live);
   // Who starts where is drawn from the seed.
   const order = Array.from({ length: seats }, (_, i) => i);
   const rng = makeRng(hash3(seed, 3, 9));
   for (let i = seats - 1; i > 0; i--) {
     const k = rngRange(rng, 0, i);
     [order[i], order[k]] = [order[k]!, order[i]!];
+  }
+  if (state.teams) {
+    // Within a team it stays as drawn.
+    const drawn = [...order];
+    Array.from({ length: seats }, (_, seat) => seat)
+      .sort((a, b) => Number(state.teams![a] !== west) - Number(state.teams![b] !== west) || drawn[a]! - drawn[b]!)
+      .forEach((seat, i) => { order[seat] = i; });
   }
   const ground = groundOf(state);
   const placed: Placed[] = [];
@@ -256,7 +271,7 @@ function jackUp(next: MatchState, c: Combat): void {
   const placed: Placed[] = [];
   for (const rig of order) {
     const shape = shapeOf(rig);
-    const pulled = c.lostAt[rig.seat]! >= 0 ? null : winch(ground, rig, shape, placed, c);
+    const pulled = c.lostAt[rig.seat]! >= 0 ? null : winch(next, ground, rig, shape, placed, c);
     if (pulled) {
       rig.x = pulled.x;
       rig.y = pulled.y;
@@ -281,13 +296,14 @@ function jackUp(next: MatchState, c: Combat): void {
 }
 
 /** For a rig that drove and got nowhere: a place a little further on the way it drove, over the edge that held it. */
-function winch(ground: Terrain, rig: Rig, shape: Shape, placed: readonly Placed[], c: Combat): { x: number; y: number } | null {
+function winch(next: MatchState, ground: Terrain, rig: Rig, shape: Shape, placed: readonly Placed[], c: Combat): { x: number; y: number } | null {
   const from = c.rigs[rig.seat]!;
   const run = c.runs.find((r) => r.seat === rig.seat);
   if (!run) return null;
   let way = 0;
   let dir = 0;
-  for (const o of run.orders) if (o.t === 'drive') { way += o.len; dir += o.len * o.dir; }
+  if (next.live) { way = run.drove; dir = run.droveTo; }
+  else for (const o of run.orders) if (o.t === 'drive') { way += o.len; dir += o.len * o.dir; }
   if (way < WINCH_TICKS || dir === 0 || Math.abs(rig.y - from.y) > WINCH_UP) return null;
   const bothWays = Math.abs(dir) < way;
   dir = dir > 0 ? 1 : -1;
@@ -313,21 +329,36 @@ function winch(ground: Terrain, rig: Rig, shape: Shape, placed: readonly Placed[
   return null;
 }
 
+/** Whether it is over, and who has won: the last side with a Core. Without teams everybody is a side. */
 function decide(next: MatchState, c: Combat): void {
   const alive = next.rigs.filter((r) => r.alive);
-  if (alive.length === 1) {
+  const sides = [...new Set(alive.map((r) => teamOf(next, r.seat)))];
+  /** The better placed of a side first; those who are out last. */
+  const placed = (l: readonly Rig[]): Rig[] => [...l].sort((a, b) => Number(b.alive) - Number(a.alive) || compare(a, b) || a.seat - b.seat);
+  const win = (side: number): void => {
     next.over = true;
-    next.winner = alive[0]!.seat;
-  } else if (alive.length === 0) {
+    if (next.teams) next.winnerTeam = side;
+    next.winner = side < 0 ? -1 : placed(next.rigs.filter((r) => teamOf(next, r.seat) === side))[0]!.seat;
+  };
+  if (sides.length === 1) win(sides[0]!);
+  else if (sides.length === 0) {
     // All went in the same battle: the last Core standing was the last one to fall.
-    next.over = true;
     const when = c.lostAt.map((t, seat) => (c.rigs[seat] ? (t < 0 ? c.tick + 1 : t) : -1));
     const last = Math.max(...when);
-    next.winner = when.filter((t) => t === last).length === 1 ? when.indexOf(last) : -1;
+    const by = [...new Set(when.flatMap((t, seat) => (t === last ? [teamOf(next, seat)] : [])))];
+    win(by.length === 1 ? by[0]! : -1);
+    // (Of a team the one who fell last, not the one who did best.)
+    if (next.winner >= 0) next.winner = when.indexOf(last);
   } else if (next.round > LAST_ROUND) {
-    next.over = true;
-    alive.sort((a, b) => compare(a, b) || a.seat - b.seat);
-    next.winner = compare(alive[0]!, alive[1]!) === 0 ? -1 : alive[0]!.seat;
+    const sums = sides.map((side) => {
+      const own = alive.filter((r) => teamOf(next, r.seat) === side).map(standingOf);
+      return { side, of: [0, 1, 2].map((i) => own.reduce((n, x) => n + x[i]!, 0)) };
+    });
+    // (A Core is a number of thousandths: added up as such, so the order of adding does not matter.)
+    for (const s of sums) s.of[0] = whole(s.of[0]! * 1000);
+    sums.sort((p, q) => q.of[0]! - p.of[0]! || q.of[1]! - p.of[1]! || q.of[2]! - p.of[2]! || p.side - q.side);
+    const [p, q] = [sums[0]!, sums[1]!];
+    win(p.of.every((x, i) => x === q.of[i]) ? -1 : p.side);
   }
 }
 
@@ -364,6 +395,9 @@ export function hashState(s: MatchState): string {
   for (const row of s.heard ?? []) { num(h, row.length); for (const k of row) { num(h, k.dir); num(h, k.up); num(h, k.far); } }
   num(h, s.crates?.length ?? -1);
   for (const k of s.crates ?? []) { num(h, k.x); num(h, k.y); num(h, k.worth); }
+  // (Only if there: a match without them has the hash it always had.)
+  if (s.teams) { for (const t of s.teams) num(h, t); num(h, s.winnerTeam ?? -2); }
+  if (s.live) num(h, 1);
   num(h, s.carves.length);
   for (const c of s.carves) { text(h, c.shape); for (const x of [c.x, c.y, c.r, c.x2, c.y2, c.n]) num(h, x); }
   return hashHex(h);

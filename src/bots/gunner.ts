@@ -57,16 +57,33 @@ interface Shot {
   way: number;
   /** What the Core may lose by it, in points, if the foe stands where it stood. */
   harm: number;
+  /** Somebody of the own team is in the way, or would get some of it. */
+  mate: boolean;
+}
+
+/** Whether a flight comes near somebody, or goes off beside them. */
+export function meets(points: readonly number[], who: readonly Foe[], blast: number, berth = 25): boolean {
+  for (const m of who) {
+    const wide = Math.max(m.half, m.top * 0.6) + berth;
+    for (let i = 4; i < points.length; i += 2) {
+      const dx = points[i]! - m.x, dy = points[i + 1]! - m.y;
+      const r = i >= points.length - 2 ? wide + blast : wide;
+      if (dx * dx + dy * dy < r * r) return true;
+    }
+  }
+  return false;
 }
 
 export function* volley(
-  state: MatchState, rig: Rig, draft: Draft, ops: BuildOp[], foes: readonly Foe[], pose: (t: number) => Pose, still: number, skill: Aimer, rng: Rng,
+  state: MatchState, rig: Rig, draft: Draft, ops: BuildOp[], foes: readonly Foe[], mates: readonly Foe[], pose: (t: number) => Pose, still: number, skill: Aimer, rng: Rng,
 ): Generator<void, Order[]> {
   const orders: Order[] = [];
   if (foes.length === 0) return orders;
   const ground = groundOf(state);
   const floors = floorsOf(ground);
   let tries = skill.tries;
+  // Nobody knows where their mates will drive in the coming battle, so they get a wide berth.
+  const BERTH = 130;
 
   /** A look through the frame of a foe: where a shell on this path goes off, and what the Core gets of that. */
   const harmOf = (points: readonly number[], shell: number, foe: Foe, dx: number, dy: number): number => {
@@ -126,7 +143,7 @@ export function* volley(
     miss = Math.sqrt(miss);
     const ex = p[p.length - 2]! - x;
     const ey = p[p.length - 1]! - y;
-    return { angle, power, ticks: at, miss, way: Math.sqrt(ex * ex + ey * ey), harm: skill.clever ? harmOf(p, kind, foe, dx, dy) : 0 };
+    return { angle, power, ticks: at, miss, way: Math.sqrt(ex * ex + ey * ey), harm: skill.clever ? harmOf(p, kind, foe, dx, dy) : 0, mate: meets(p, mates, SHELLS[kind]!.blastR, BERTH) };
   };
 
   /** The flights that would reach a point if there were no ground, tried out one by one. */
@@ -144,7 +161,7 @@ export function* volley(
     let bestScore = Infinity;
     const consider = (angle: number, power: number): void => {
       const shot = fly(shell, muzzle, x, y, tx, ty, angle, power, foe, driftX, driftY);
-      const score = shot.miss + shot.ticks * 0.12 - shot.harm * 6 + (shot.way < s.blastR + 70 && s.blastR > 0 ? 800 : 0);
+      const score = shot.miss + shot.ticks * 0.12 - shot.harm * 6 + (shot.way < s.blastR + 70 && s.blastR > 0 ? 800 : 0) + (shot.mate ? 1500 : 0);
       if (score < bestScore) { bestScore = score; best = shot; }
     };
     if (s.drop < 0.1) {
@@ -262,7 +279,7 @@ export function* volley(
       if (got.miss < 60) found.set(key, got);
       // A clean hit, on somebody seen, near, whose Core is nearly gone; a big shell also digs its way.
       const reach = Math.max(0, got.miss - s.blastR * 0.5);
-      let score = Math.min(reach, 400) + foe.core * 60 + (foe.now ? 0 : 130) + far * 0.05 - got.harm * 4;
+      let score = (got.mate ? 2000 : 0) + Math.min(reach, 400) + foe.core * 60 + (foe.now ? 0 : 130) + far * 0.05 - got.harm * 4;
       if (skill.clever) {
         if (gun.kind === 'drill' && foe.top > 130) score -= 60;
         if (gun.kind === 'mortar' && foe.edge !== 0) score -= 30;
@@ -274,7 +291,7 @@ export function* volley(
     const digs = s.carveR > 0 && s.id !== 'pellet';
     // (Nor does it bury its own rig under a shell that goes off in front of its nose.)
     const least = gun.kind === 'scatter' ? 0 : s.blastR + 70;
-    if (shot.way < least || shot.miss > (gun.kind === 'scatter' ? 90 : gun.kind === 'emp' ? 110 : digs ? 1500 : 200)) continue;
+    if (shot.mate || shot.way < least || shot.miss > (gun.kind === 'scatter' ? 90 : gun.kind === 'emp' ? 110 : digs ? 1500 : 200)) continue;
     const turn: BuildOp = { t: 'part', at: gun.at, kind: gun.kind, facing };
     if (facing !== gun.facing && !draft.try(turn)) ops.push(turn);
 
@@ -296,7 +313,7 @@ export function* volley(
         const [dx, dy] = drift(target, t + flight.ticks, n % 3 === 2 ? 0 : guess);
         const got: Shot | null = tries > 0 ? solve(gun.kind, mx, my, facing, p.tilt, tx0 + dx, ty0 + dy, flight, target, dx, dy) : null;
         if (got && (got.miss <= flight.miss + 60 || t > still)) flight = got;
-        if (flight.way >= least && (t >= still || (got !== null && got.miss < 120))) {
+        if (flight.way >= least && !flight.mate && (t >= still || (got !== null && got.miss < 120))) {
           const angle = inArc(flight.angle + Math.round(offA + shake() * skill.angle * 0.5), facing, row.arc);
           const power = Math.max(1, Math.min(100, flight.power + Math.round(offP + shake() * skill.power * 0.5)));
           const o: Order = { t: 'fire', at: t, part: gun.at, angle, power };

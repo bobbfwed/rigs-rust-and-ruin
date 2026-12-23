@@ -3,7 +3,7 @@
 // possible. Host-private data (tokens, connections, timers, and above all the plans of a round that
 // is still being planned) never goes in here.
 
-import type { MatchState, Plan } from '../sim/types';
+import type { LiveInput, MatchState, Plan } from '../sim/types';
 import { MAX_SEATS } from '../sim/types';
 import type { BotLevel } from './botLevels';
 import { STAND_IN_BOT } from './botLevels';
@@ -25,7 +25,12 @@ export interface Seat {
   ready: boolean;
   awaySince: number | null;  // host clock (ms) when a human dropped during a match
   autopilot: boolean;        // a bot is currently planning for this human's seat
+  /** Its side when the room plays in teams (`RoomSettings.teams`); stays with the seat, like its colour. */
+  team: Team;
 }
+
+export type Team = 0 | 1;
+export const TEAM_NAMES: readonly [string, string] = ['Team A', 'Team B'];
 
 export const MIN_PLAYERS = 2;
 export const MAX_PLAYERS = MAX_SEATS;
@@ -43,6 +48,8 @@ export interface RoomSettings {
   planMs: number;               // one of PLAN_TIMES
   awayPolicy: 'bot' | 'wait';   // what happens to a seat whose player dropped
   awayGraceMs: number;          // how long an away seat waits before a bot plans for it
+  teams: boolean;               // two teams instead of everybody for themselves
+  live: boolean;                // live rounds: planning is only building, and everybody drives and fires by hand
 }
 
 /** The planning time of a round, in ms; 0 is no limit. */
@@ -66,6 +73,13 @@ export interface BattleInfo {
   plans: (Plan | null)[];
   /** Host clock (ms) when it began. */
   at: number;
+  /**
+   * What players did live so far, in the order in which the host put it (ticks never go down). The host sends
+   * each act by itself (protocol.ts `live`); only a welcome carries the whole list, for whoever starts late.
+   */
+  live: LiveInput[];
+  /** The picture of every page runs this many ticks behind the host's clock, so that acts arrive before their tick. */
+  lag: number;
   /** Seats whose browser has reported its result (or skipped). */
   done: number[];
 }
@@ -103,6 +117,7 @@ export interface ChatEntry {
   name: string;         // sender's name when sent
   text: string;         // cleaned text (chat.ts cleanChatText), 1..CHAT_TEXT_MAX characters
   at: number;           // host clock, ms since epoch
+  team?: Team;          // only this team got it (the host sends it to nobody else)
 }
 
 /** Chat messages kept in the room. */
@@ -148,17 +163,23 @@ export function seatBotLevel(seat: Seat): BotLevel {
 export const AWAY_GRACE_RANGE = [0, 3_600_000] as const;
 
 export function defaultSettings(): RoomSettings {
-  return { playerCount: DEFAULT_PLAYER_COUNT, map: MAPS[0]!.id, planMs: DEFAULT_PLAN_MS, awayPolicy: 'bot', awayGraceMs: 90_000 };
+  return { playerCount: DEFAULT_PLAYER_COUNT, map: MAPS[0]!.id, planMs: DEFAULT_PLAN_MS, awayPolicy: 'bot', awayGraceMs: 90_000, teams: false, live: false };
 }
 
-export function openSeat(index: number, color: SeatColor): Seat {
-  return { index, kind: 'open', name: '', color, botId: null, connected: false, ready: false, awaySince: null, autopilot: false };
+export function openSeat(index: number, color: SeatColor, team: Team): Seat {
+  return { index, kind: 'open', name: '', color, botId: null, connected: false, ready: false, awaySince: null, autopilot: false, team };
 }
+
+/** Where a seat plays when teams are dealt out afresh: one here, one there. */
+export const dealtTeam = (index: number): Team => (index % 2 === 0 ? 0 : 1);
+
+/** The members of a team, in the order of the seats. */
+export function teamSeats(room: Pick<Room, 'seats'>, team: Team): Seat[] { return room.seats.filter(s => s.team === team); }
 
 /** A fresh lobby: seat 0 belongs to the host (not yet connected), the rest are open. */
 export function newLobbyRoom(code: string, hostName: string, settings: RoomSettings = defaultSettings()): Room {
   const seats: Seat[] = [];
-  for (let i = 0; i < settings.playerCount; i++) seats.push(openSeat(i, SEAT_COLORS[i]!));
+  for (let i = 0; i < settings.playerCount; i++) seats.push(openSeat(i, SEAT_COLORS[i]!, dealtTeam(i)));
   seats[0] = { ...seats[0]!, kind: 'human', name: hostName };
   return {
     v: 1, code, phase: 'lobby', hostSeat: 0, gen: 0, seats, waiting: [], settings,

@@ -1,10 +1,11 @@
 // Where the guns will be at every moment of the coming battle: the player's own plan is run alone in the
 // background, a few milliseconds per frame, and the places are kept. The aim starts from there.
 
-import { LOST, grounded, rigTilt } from '../../sim/physics';
+import { LOST, grounded, rigMass, rigTilt } from '../../sim/physics';
 import { COMBAT_TICKS, combatDone, startRehearsal, stepCombat } from '../../sim/index';
 import type { Combat, JointKey, MatchState, Plan, Rehearsal } from '../../sim/index';
 
+import { Film } from './film';
 import { ShotLog } from './shotLog';
 
 /** Tipped this far, in degrees, a rig is lying down. */
@@ -24,7 +25,7 @@ export function landingOf(air: ArrayLike<number>, at: number): number | null {
 /** How a run ended: where the Core was, how the rig lay, and whether it was lost on the way. */
 export interface End { x: number; y: number; tilt: number; ticks: number; lost: 'fell' | 'broken' | null }
 
-interface Growing { log: ShotLog; lost: End['lost']; r: Rehearsal; air: number[]; spent: number[]; x: number[]; y: number[]; tilt: number[]; parts: { at: JointKey; joint: number; x: number[]; y: number[] }[]; done: boolean }
+interface Growing { film: Film | null; mass: number; log: ShotLog; lost: End['lost']; r: Rehearsal; air: number[]; spent: number[]; x: number[]; y: number[]; tilt: number[]; parts: { at: JointKey; joint: number; x: number[]; y: number[] }[]; done: boolean }
 
 /** `why` there is no landing: the hop was too weak to lift the rig, or it does not come down again in this battle. */
 export interface Jump { happens: boolean; lands: number | null; why: 'weak' | 'gone' | null }
@@ -38,6 +39,9 @@ export class MotionTrack {
   /** Ticks after which a run ends, for a look at the start only. */
   private most = Infinity;
 
+  /** `filmed`: every moment is kept for the playhead. */
+  constructor(private readonly filmed = false) {}
+
   /** `fresh`: something was built, so the places kept so far are of another rig. */
   start(state: MatchState, seat: number, plan: Plan, fresh: boolean, most = Infinity): void {
     this.most = most;
@@ -47,7 +51,7 @@ export class MotionTrack {
     const c = this.c = startRehearsal(state, seat, plan);
     const index = c.rigOf[seat]!;
     const rig = c.rigs[seat]!;
-    const g: Growing = { log: new ShotLog(c, seat, () => ''), lost: null, air: [], spent: [], x: [], y: [], tilt: [], parts: rig.parts.map(p => ({ at: p.at, joint: c.world.rigKeys[index]!.get(p.at)!, x: [], y: [] })), done: false, r: null as never };
+    const g: Growing = { film: this.filmed ? new Film(c, seat) : null, mass: rigMass(c.world, index), log: new ShotLog(c, seat, () => ''), lost: null, air: [], spent: [], x: [], y: [], tilt: [], parts: rig.parts.map(p => ({ at: p.at, joint: c.world.rigKeys[index]!.get(p.at)!, x: [], y: [] })), done: false, r: null as never };
     // The rules take a finished rehearsal; its lists may as well still be growing.
     g.r = {
       rig, ticks: 0, x: g.x as unknown as Float32Array, y: g.y as unknown as Float32Array, tilt: g.tilt as unknown as Int16Array,
@@ -68,6 +72,7 @@ export class MotionTrack {
     while (!combatDone(c) && c.tick < this.most) {
       stepCombat(c);
       this.now.log.take();
+      this.now.film?.take();
       this.note();
       if (performance.now() >= until) return false;
     }
@@ -99,6 +104,16 @@ export class MotionTrack {
     const g = this.now;
     return g?.done ? { x: g.x.at(-1)!, y: g.y.at(-1)!, tilt: g.tilt.at(-1)!, ticks: g.r.ticks, lost: g.lost } : null;
   }
+
+  /** The film to show a tick from; `old`: of the plan before the last change, until the new run has come that far. */
+  film(tick: number): { film: Film; old: boolean } | null {
+    const now = this.now?.film, old = this.old?.film;
+    if (now && (this.now!.done || now.ticks >= tick)) return { film: now, old: false };
+    return old ? { film: old, old: true } : now ? { film: now, old: false } : null;
+  }
+  /** How far the run has come, and whether the battle ends there. */
+  get come(): { ticks: number; done: boolean } { return { ticks: this.now?.r.ticks ?? 0, done: this.now?.done ?? false }; }
+  get mass(): number { return this.now?.mass ?? 300; }
 
   /** The run to take the place at a tick from, or null while there is none. */
   upTo(tick: number): Rehearsal | null {

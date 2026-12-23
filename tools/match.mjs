@@ -1,5 +1,6 @@
 // Plays many bot matches, on several processor cores at once, and prints what matters for the balance.
 // Usage: node tools/match.mjs [matches=200] [--seats=2,4,8] [--maps=terraces,shelf,quarry,longgorge]
+//        [--live] [--teams] (seats take turns: 0 1 0 1 ...; --teams=3 gives team 0 three seats)
 //        [--level=medium|easy|hard|mix, or one per seat: easy,medium,medium] [--duel=hard,medium] [--seed=1] [--jobs=N] [--fuzz=N]
 // --duel=a,b lets two levels play each other, every match also with the seats swapped.
 // Matches are spread evenly over the maps and the numbers of players, and the same seed gives the same
@@ -17,6 +18,9 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 // What runs in the workers, bundled from the sources.
 const entry = `
 import { PARTS, SHELLS, applyBuild, createMatch, finishCombat, mapById, startCombat, stepCombat, rigWorth, partIndex, whereabouts } from './src/sim/index';
+import { EV, EV_STRIDE } from './src/sim/physics';
+import { giveLive } from './src/sim/index';
+import { LiveBot } from './src/bots/live';
 import { botPlan, characterOf } from './src/bots/plan';
 import { fuzzMatch } from './src/sim/fuzz';
 
@@ -27,10 +31,11 @@ export const fuzz = (job) => fuzzMatch(job.seed, job.map, job.seats, job.rounds)
 
 export function play(job) {
   const t0 = performance.now();
-  let s = createMatch({ map: job.map, seed: job.seed, seats: job.seats });
+  const teams = job.teams ? Array.from({ length: job.seats }, (_, i) => (job.teams > 0 ? (i < job.teams ? 0 : 1) : i % 2)) : undefined;
+  let s = createMatch({ map: job.map, seed: job.seed, seats: job.seats, ...(teams ? { teams } : {}), ...(job.live ? { live: true } : {}) });
   const byX = s.rigs.map((r) => r.seat).sort((a, b) => s.rigs[a].x - s.rigs[b].x);
   const levels = s.rigs.map((r) => job.level === 'mix' ? LEVELS[(r.seat + job.seed) % 3] : job.levels ? job.levels[r.seat % job.levels.length] : job.level);
-  const out = { rounds: 0, outs: [], winner: -1, winnerStart: -1, winnerLevel: '', dealt: {}, guns: {}, gunsOf: s.rigs.map(() => ({})), beams: [], worth: [], credits: [], idle: 0, plans: 0, noShot: 0, mute: 0, chances: 0, saw: s.rigs.map(() => 0), knows: [], income: [], lost: [], characters: s.rigs.map((r) => characterOf(job.seed, r.seat)), botWorst: 0, ticks: 0, botMs: 0, stepMs: 0, met: 0, hurt: 0, crates: 0 };
+  const out = { rounds: 0, outs: [], winner: -1, winnerStart: -1, winnerLevel: '', dealt: {}, guns: {}, gunsOf: s.rigs.map(() => ({})), beams: [], worth: [], credits: [], idle: 0, plans: 0, noShot: 0, mute: 0, chances: 0, saw: s.rigs.map(() => 0), knows: [], income: [], lost: [], characters: s.rigs.map((r) => characterOf(job.seed, r.seat)), botWorst: 0, ticks: 0, botMs: 0, stepMs: 0, met: 0, hurt: 0, crates: 0, mateHits: 0, foeHits: 0, matePoints: 0, foePoints: 0, thinkMs: 0, thinkWorst: 0, acts: 0, loose: 0, west: '' };
   while (!s.over) {
     const b0 = performance.now();
     const plans = s.rigs.map((r) => { if (!r.alive) return null; const t = performance.now(); const p = botPlan(s, r.seat, levels[r.seat]); out.botWorst = Math.max(out.botWorst, performance.now() - t); return p; });
@@ -57,7 +62,28 @@ export function play(job) {
     });
     out.beams.push(beams);
     out.worth.push(worth / n);
-    while (!c.done) stepCombat(c);
+    const bots = job.live ? s.rigs.map((r) => (r.alive ? new LiveBot(r.seat, levels[r.seat]) : null)) : [];
+    const wasOut = s.rigs.map(() => false);
+    while (!c.done) {
+      for (const b of bots) {
+        if (!b) continue;
+        const t = performance.now();
+        for (const act of b.think(c)) { giveLive(c, { tick: c.tick, seat: b.seat, act }); out.acts++; }
+        const took = performance.now() - t;
+        out.thinkMs += took;
+        if (took > out.thinkWorst) out.thinkWorst = took;
+      }
+      stepCombat(c);
+      const w = c.world;
+      for (let r = 0; r < w.nr; r++) if (w.rigOut[r] && w.rigAlive[r] && !wasOut[w.rigSeat[r]]) { wasOut[w.rigSeat[r]] = true; out.loose++; }
+      if (teams) for (let e = 0; e < w.nev; e++) {
+        const o = e * EV_STRIDE;
+        if (w.events[o] !== EV.CORE_HIT || w.events[o + 6] < 0 || w.events[o + 6] === w.events[o + 3]) continue;
+        const mate = teams[w.rigSeat[w.events[o + 3]]] === teams[w.rigSeat[w.events[o + 6]]];
+        out[mate ? 'mateHits' : 'foeHits']++;
+        out[mate ? 'matePoints' : 'foePoints'] += w.events[o + 4];
+      }
+    }
     out.ticks += c.tick;
     SHELLS.forEach((row, i) => { if (c.world.dealtBy[i] > 0) out.dealt[row.id] = (out.dealt[row.id] ?? 0) + c.world.dealtBy[i]; });
     out.dealt.crash = (out.dealt.crash ?? 0) + c.world.dealtBy[SHELLS.length];
@@ -79,6 +105,7 @@ export function play(job) {
     s = next;
   }
   out.winner = s.winner;
+  if (teams) out.west = s.winnerTeam < 0 ? 'draw' : s.winnerTeam === teams[byX[0]] ? 'west' : 'east';
   out.winnerStart = s.winner < 0 ? -1 : byX.indexOf(s.winner);
   out.winnerLevel = s.winner < 0 ? '' : levels[s.winner];
   out.stood = s.rigs.map((r, i) => ({ level: levels[i], rounds: r.alive ? out.rounds : r.outRound }));
@@ -97,18 +124,20 @@ async function main() {
   const seed = Number(opt('seed', '1'));
   const level = opt('level', 'medium');
   const duel = opt('duel', '');
+  const live = args.includes('--live');
+  const teams = args.includes('--teams') ? -1 : Number(opt('teams', '0'));
   const fuzz = Number(opt('fuzz', '0'));
   const cores = Number(opt('jobs', String(Math.max(1, cpus().length - 1))));
   const jobs = [];
   for (let i = 0; i < (fuzz || matches); i++) {
     if (duel) {
       const two = duel.split(',');
-      jobs.push({ map: maps[(i >> 1) % maps.length], seats: 2, seed: seed * 100003 + (i >> 1), levels: i % 2 ? [two[1], two[0]] : two });
+      jobs.push({ map: maps[(i >> 1) % maps.length], seats: 2, seed: seed * 100003 + (i >> 1), live, teams, levels: i % 2 ? [two[1], two[0]] : two });
       continue;
     }
     const n = seats[i % seats.length];
     const map = maps[Math.floor(i / seats.length) % maps.length];
-    jobs.push(fuzz ? { fuzz: true, map, seats: n, seed: seed * 100003 + i, rounds: 4 } : { map, seats: n, seed: seed * 100003 + i, ...(level.includes(',') ? { levels: level.split(',') } : { level }) });
+    jobs.push(fuzz ? { fuzz: true, map, seats: n, seed: seed * 100003 + i, rounds: 4 } : { map, seats: n, seed: seed * 100003 + i, live, teams, ...(level.includes(',') ? { levels: level.split(',') } : { level }) });
   }
   // The long ones first, so that no core is left with one at the end.
   jobs.sort((a, b) => b.seats - a.seats);
@@ -180,6 +209,11 @@ function report(done, wall, cores, failed) {
     perRound.push(`${r + 1}: ${median(l.flatMap((d) => d.result.beams[r]))} / ${mean(l.map((d) => d.result.worth[r])).toFixed(0)} / ${outs.filter((o) => o.round === r + 1).length}`);
   }
   console.log(`\nPer round: median beams per living rig / worth / knock-outs\n  ${perRound.join('   ')}`);
+  const total2 = (k) => done.reduce((a, d) => a + d.result[k], 0);
+  if (done.some((d) => d.job.teams)) console.log(`Teams: won by the west ${done.filter((d) => d.result.west === 'west').length}, the east ${done.filter((d) => d.result.west === 'east').length}, nobody ${done.filter((d) => d.result.west === 'draw').length}; hits on Cores of the own team ${pct(total2('mateHits'), total2('mateHits') + total2('foeHits'))}, of all damage to Cores ${pct(total2('matePoints'), total2('matePoints') + total2('foePoints'))}`);
+  if (done.some((d) => d.job.teams)) for (const n of [...new Set(done.map((d) => d.job.seats))].sort((a, b) => a - b)) console.log(`  ${n} players, west to east: ${[...new Set(done.map((d) => d.job.map))].sort().map((m) => { const l = done.filter((d) => d.job.map === m && d.job.seats === n); return `${m} ${l.filter((d) => d.result.west === 'west').length}:${l.filter((d) => d.result.west === 'east').length}`; }).join(', ')}`);
+  if (done.some((d) => d.job.live)) console.log(`Live: ${(total2('thinkMs') / total2('ticks')).toFixed(3)} ms of thinking per tick for all bots together, the longest ${Math.max(...done.map((d) => d.result.thinkWorst)).toFixed(1)} ms; ${(total2('acts') / total2('ticks') * 60).toFixed(1)} acts per second`);
+  console.log(`Cores out of their cradle but alive: ${(total2('loose') / total2('rounds')).toFixed(2)} per battle`);
   const pay = [];
   for (let r = 0; r < 10; r++) {
     const l = done.map((d) => d.result.income[r]).filter((x) => x && x.n > 0);

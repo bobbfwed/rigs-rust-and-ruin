@@ -179,7 +179,7 @@ describe('hopping', () => {
 });
 
 describe('a Core out of its cradle', () => {
-  it('is a ball that flies clear of its rig, rolls downhill, has three hops and a weak drive', () => {
+  it('is a ball that flies clear of its rig, rolls downhill, jumps by itself and has a weak drive', () => {
     const start = (drive: number, x0: number): { x: number; alive: number; hops: boolean[]; top: number; rolled: number } => {
       const w = createWorld({ map: 'proving', seed: 7 });
       const ground = surfaceBelow(w.terrain!, x0, 400);
@@ -201,7 +201,7 @@ describe('a Core out of its cradle', () => {
         run(w, 20);
       }
       setControls(w, r, drive, false);
-      run(w, 150);
+      run(w, 300);
       expect(allFinite(w)).toBe(true);
       return { x: w.jx[core]!, alive: w.rigAlive[r]!, hops, top: ground - top, rolled };
     };
@@ -212,7 +212,8 @@ describe('a Core out of its cradle', () => {
     expect(Math.abs(left.rolled)).toBeLessThan(40);
     // On the long gentle slope on the right (down toward larger x) it rolls away downhill.
     expect(start(0, 1600).rolled).toBeGreaterThan(60);
-    expect(left.hops).toEqual([true, true, true, false]);
+    // (How often it may is the business of the rules: live.test.ts.)
+    expect(left.hops).toEqual([true, true, true, true]);
     expect(left.alive).toBe(1);
     expect(right.alive).toBe(1);
     // Its own drive is weak but it works: the one steering left ends up to the left of the other.

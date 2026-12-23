@@ -134,7 +134,7 @@ describe('a plan the rules always take', () => {
   it('gives up the latest hops when a thruster is sold, says which, and can still be changed', () => {
     const s = rich(), m = fresh(s);
     expect(m.change(jet(-2), jet(2)).ok).toBe(true);
-    for (let i = 0; i < 4; i++) expect(m.add({ t: 'hop', at: i * 200, angle: 90, power: 50 }).ok).toBe(true);
+    for (let i = 0; i < 4; i++) expect(m.add({ t: 'hop', at: i * 200, angle: 90, power: 65 }).ok).toBe(true);
     const r = m.change({ t: 'unpart', at: jointKey(-2, -2) }, { t: 'unpart', at: jointKey(2, -2) });
     expect(r).toMatchObject({ ok: true });
     expect(r.ok && r.fuel.map(o => o.at)).toEqual([600, 400]);
@@ -163,14 +163,14 @@ describe('a plan the rules always take', () => {
         const at = rnd(200) * 6, len = 6 + rnd(60) * 6, angle = rnd(360), power = 1 + rnd(100);
         const order = (): Order => pick<Order>([
           { t: 'drive', at, len, dir: rnd(2) ? 1 : -1 }, { t: 'brace', at, len }, { t: 'hop', at, angle, power }, { t: 'hop', at, angle, power }, { t: 'tilt', at, len, to: rnd(181) - 90 },
-          { t: 'fire', at, part: part?.at ?? 0, angle, power }, { t: 'fire', at, part: part?.at ?? 0, angle, power }, { t: 'guard', at, len, part: part?.at ?? 0 }, { t: 'overcharge', at, angle }, { t: 'eject', at, angle },
+          { t: 'fire', at, part: part?.at ?? 0, angle, power }, { t: 'fire', at, part: part?.at ?? 0, angle, power }, { t: 'guard', at, len, part: part?.at ?? 0 }, { t: 'overcharge', at, angle },
         ]);
         const n = m.items.length;
         switch (rnd(14)) {
-          case 0: case 1: case 2: { const r = m.change({ t: 'part', at: pick(joints), kind: pick(PARTS).id, facing: angle }); if (r.ok) dropped += r.dropped; break; }
+          case 0: case 1: case 2: { if (!joints.length) break; const r = m.change({ t: 'part', at: pick(joints), kind: pick(PARTS).id, facing: angle }); if (r.ok) dropped += r.dropped; break; }
           case 3: if (part) { const r = m.change({ t: 'unpart', at: part.at }); if (r.ok) dropped += r.dropped; } break;
-          case 4: { const b = pick(m.rig.beams), r = m.change({ t: 'cut', a: b.a, b: b.b }); if (r.ok) dropped += r.dropped; break; }
-          case 5: { const a = pick(joints); m.change({ t: 'beam', a, b: a + (rnd(9) - 4) + (rnd(9) - 4) * 256, mat: pick(MATERIALS.filter(q => q.id !== 'cradle')).id as 'timber' }); break; }
+          case 4: { if (!m.rig.beams.length) break; const b = pick(m.rig.beams), r = m.change({ t: 'cut', a: b.a, b: b.b }); if (r.ok) dropped += r.dropped; break; }
+          case 5: { if (!joints.length) break; const a = pick(joints); m.change({ t: 'beam', a, b: a + (rnd(9) - 4) + (rnd(9) - 4) * 256, mat: pick(MATERIALS.filter(q => q.id !== 'cradle')).id as 'timber' }); break; }
           case 6: case 7: case 8: case 9: m.add(order()); break;
           case 10: if (some) m.replace(some.id, { ...some.o, at }); break;
           case 11: if (some) { m.remove(some.id); expect(m.items.length).toBeLessThan(n); expect(m.get(some.id)).toBeNull(); } break;

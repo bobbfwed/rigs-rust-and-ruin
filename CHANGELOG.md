@@ -2,6 +2,19 @@
 
 What changed in each release, for players. Newest first.
 
+## 0.1.05 - 23 December 2026
+
+**Live rounds, teams, and a timeline that shows you the future.**
+
+- Live rounds: choose "Live" in the lobby, and you drive, hop, aim and fire by hand. Planning is then only for building.
+- Teams: two teams of any size, with bots too. Team-mates start side by side, share what they see, and have a chat of their own. Shots hurt friends as well.
+- Rehearsing happens on the timeline: press play, at up to four times the speed, or drag the marker to see your rig at any second.
+- Hops: drag the outline of your rig to where it should land. It lands on its wheels unless you turn it.
+- Hop and Brace have their own rows, and there is fuel for two good hops in a battle.
+- Eject is a button during the battle. A Core that is out of its rig is yours to steer.
+- Nothing you do on the timeline moves the picture you have set.
+- The edges close in more slowly: two more rounds until the last, smallest area.
+
 ## 0.1.04 - 23 December 2026
 
 **Those who hide stay hidden, and some traps in the planning are gone.**

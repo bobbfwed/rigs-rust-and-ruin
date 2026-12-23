@@ -11,7 +11,7 @@ export interface Area {
   floor: number;
 }
 /** For a map without a plan of its own: share of the way from the whole map to its last area, for rounds 1, 2, 3 ... */
-const PACE = [0, 0.06, 0.16, 0.3, 0.46, 0.64, 0.82, 1];
+const PACE = [0, 0.04, 0.1, 0.2, 0.32, 0.46, 0.61, 0.76, 0.9, 1];
 const LAST_WIDTH = 800;
 /** Share of its height that a flood takes by default. */
 const LAST_FLOOD = 0.5;
@@ -57,8 +57,8 @@ export function ruinFor(map: MapDef, round: number): Ruin {
 }
 
 /** Moves the edges of `out` to where they are at a tick of the battle that started from `from`. */
-export function moveRuin(from: Ruin, tick: number, out: Ruin): void {
-  const f = Math.min(1, tick / COMBAT_TICKS);
+export function moveRuin(from: Ruin, tick: number, out: Ruin, time = COMBAT_TICKS): void {
+  const f = Math.min(1, tick / time);
   out.left = from.left + (from.next.left - from.left) * f;
   out.right = from.right + (from.next.right - from.right) * f;
   out.floor = from.floor + (from.next.floor - from.floor) * f;

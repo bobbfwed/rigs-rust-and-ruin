@@ -1,0 +1,297 @@
+// The host's part of what is done by hand during a battle. A page sends an act; the host puts it in order: it
+// gets the first tick nobody can have run yet, goes into the battle's list (BattleInfo.live) and out to every
+// page, which applies it at exactly that tick. With every message, and about PULSE_MS apart when there are
+// none, goes the promise `upTo`: all acts up to this tick are known to you. No page runs beyond the last
+// promise (battleRun.ts), so all of them compute the same battle however late a message is.
+//
+// In live rounds the bots' acts are made here too, from the battle as the host's own page runs it.
+
+import type { LiveAct, LiveInput } from '../sim/types';
+import { TICK_RATE } from '../sim/types';
+import type { BotLevel } from './botLevels';
+import type { HostMsg } from './protocol';
+import type { Room, Seat } from './room';
+import { onlyHostPlays, seatBotLevel, stillIn } from './room';
+import type { GameRules, LivePilot } from './rules';
+import { MAX_BATTLE_TICKS } from './rules';
+import type { Scheduler } from './scheduler';
+
+/** Ticks the pictures run behind the host's clock when several people play, and when one plays alone. */
+export const LIVE_LAG = 7;
+export const SOLO_LAG = 1;
+/** Time between two promises (about 4 ticks). */
+export const PULSE_MS = 60;
+/** A hidden page's timers run once a second: the host then promises, and stamps, this many ticks further ahead. */
+export const HIDDEN_AHEAD = 75;
+/** Acts per second and seat, and how many may come at once (after a hiccup of the link), in planned and in live rounds. */
+export const LIVE_RATE = { planned: { perSecond: 14, burst: 24 }, live: { perSecond: 40, burst: 80 } } as const;
+/** Acts kept of one battle; far more than people and bots make. */
+const LIVE_MAX = 15_000;
+/** Holding acts kept back per seat while it is over its limit. */
+const HELD_BACK_MAX = 16;
+
+/** What an act sets until the next one of the same kind (then only the newest matters), or null for one that happens once. */
+export function holdKey(a: LiveAct): string | null {
+  switch (a.t) {
+    case 'steer': case 'drive': case 'brace': case 'lean': return a.t;
+    case 'guard': return `guard ${String(a.part)}`;
+    default: return null;
+  }
+}
+
+/** The act that ends what `a` holds; null for one that holds nothing. */
+function letGoOf(a: LiveAct): LiveAct | null {
+  switch (a.t) {
+    case 'steer': return { t: 'steer', x: 0 };
+    case 'drive': return { t: 'drive', dir: 0 };
+    case 'brace': return { t: 'brace', on: false };
+    case 'lean': return { t: 'lean', to: null };
+    case 'guard': return { t: 'guard', part: a.part, on: false };
+    default: return null;
+  }
+}
+/** Whether `a` is itself such an act. */
+function atRest(a: LiveAct): boolean {
+  switch (a.t) {
+    case 'steer': return a.x === 0;
+    case 'drive': return a.dir === 0;
+    case 'brace': case 'guard': return !a.on;
+    case 'lean': return a.to === null;
+    default: return true;
+  }
+}
+
+export interface LiveHostDeps {
+  rules: GameRules;
+  /** The host's clock, which may stand still, and the page's timers. */
+  now(): number;
+  timers: Scheduler;
+  /** To every other page. */
+  send(msg: HostMsg): void;
+  complain(what: string, e?: unknown): void;
+}
+
+interface Bucket { tokens: number; at: number; back: Map<string, LiveAct> }
+type Driver = 'person' | 'bot' | 'nobody';
+
+export class LiveHost {
+  /** The battle on hand; null outside one. */
+  private room: Room | null = null;
+  private id: string | null = null;
+  /** The last promise, and how far this page itself has run the battle. */
+  private upTo = -1;
+  private ran = 0;
+  /** Nothing more comes, from anybody: the pages may run to the end as fast as they like. */
+  private closed = false;
+  /** Seats whose player gave up acting in this battle. */
+  private readonly quiet = new Set<number>();
+  private readonly buckets = new Map<number, Bucket>();
+  private readonly drivers = new Map<number, Driver>();
+  /** By seat, what is held now, by kind (holdKey). */
+  private readonly holding = new Map<number, Map<string, LiveAct>>();
+  private readonly bots = new Map<number, { level: BotLevel; pilot: LivePilot | null }>();
+  private botSeats: Seat[] = [];
+  private people = 0;
+  private out: LiveInput[] = [];
+  private timer: unknown = null;
+  private hidden = false;
+
+  constructor(private readonly deps: LiveHostDeps) {}
+
+  /** The lag for a battle that begins in this room. */
+  static lagFor(room: Room): number { return onlyHostPlays(room) ? SOLO_LAG : LIVE_LAG; }
+
+  /**
+   * The room changed. With `taken`, this page has just taken it over from another host. `known`: the
+   * battle's start is right by this clock. `unknown`: nobody can say how far the others have run it, so nobody acts any more in it.
+   */
+  follow(room: Room, taken: 'known' | 'unknown' | null = null): void {
+    const b = room.phase === 'battle' ? room.battle : null;
+    if (!b) { if (this.id !== null) this.stop(); return; }
+    this.room = room;
+    if (b.id !== this.id) {
+      this.stop();
+      this.room = room;
+      this.id = b.id;
+      this.closed = taken === 'unknown';
+      this.upTo = b.live.length > 0 ? b.live.at(-1)!.tick - 1 : -1;
+      // Taken over: the old host may have promised, hidden or saying goodbye, that much more than its clock said.
+      if (taken === 'known') this.upTo = Math.max(this.upTo, Math.min(MAX_BATTLE_TICKS - 1, this.clock() + HIDDEN_AHEAD));
+      // Controls that were held then are let go: whoever comes back presses them again, and a new bot starts at rest.
+      for (const i of b.live) this.hold(i.seat, i.act);
+      if (!this.closed) for (const seat of [...this.holding.keys()]) this.letGo(seat);
+    }
+    this.assign(room);
+    if (!this.closed && this.people === 0 && this.botSeats.length === 0) { this.closed = true; this.flush(); }
+    if (this.timer === null && !this.closed) this.pulse();
+  }
+
+  stop(): void {
+    this.deps.timers.clearTimeout(this.timer);
+    this.timer = null;
+    this.room = null;
+    this.id = null;
+    this.upTo = -1;
+    this.ran = 0;
+    this.closed = false;
+    this.people = 0;
+    this.botSeats = [];
+    this.out = [];
+    for (const m of [this.quiet, this.buckets, this.drivers, this.holding, this.bots]) m.clear();
+  }
+
+  setHidden(hidden: boolean): void { this.hidden = hidden; if (this.timer !== null) this.flush(); }
+
+  /** Nobody steers: this page may run ahead of the clock, and the bots' acts follow its battle. */
+  get free(): boolean { return this.closed || this.people === 0; }
+
+  /** For one page that has just been given the whole room: how far it may run. */
+  promise(): HostMsg | null {
+    return this.id === null ? null : { t: 'live', battle: this.id, inputs: [], upTo: Math.max(0, this.closed ? MAX_BATTLE_TICKS : this.upTo) };
+  }
+
+  /** Acts of a seated person. */
+  person(seat: number, battle: string, raw: readonly unknown[]): void {
+    if (battle !== this.id || this.closed || this.drivers.get(seat) !== 'person') return;
+    const bucket = this.bucket(seat);
+    for (const r of raw) {
+      const act = this.deps.rules.readLive(r);
+      if (!act) continue;
+      const key = holdKey(act);
+      if (bucket.tokens >= 1) {
+        bucket.tokens--;
+        if (key !== null) bucket.back.delete(key);
+        this.give(seat, act);
+      } else if (key !== null && (bucket.back.has(key) || bucket.back.size < HELD_BACK_MAX)) bucket.back.set(key, act);
+    }
+    this.flush();
+  }
+
+  /** A player gives up acting in this battle. */
+  giveUp(seat: number, battle: string): void {
+    if (battle !== this.id || !this.room || this.quiet.has(seat)) return;
+    this.quiet.add(seat);
+    this.follow(this.room);
+    this.flush();
+  }
+
+  /** This page has run the battle so far; in live rounds the bots look at it and act. */
+  ranTo(battle: unknown, ticks: number): void {
+    this.ran = ticks;
+    if (this.closed) return;
+    for (const s of this.botSeats) {
+      const pilot = this.pilot(s);
+      if (!pilot) continue;
+      try {
+        for (const raw of pilot.think(battle)) {
+          const act = this.deps.rules.readLive(raw);
+          if (act) this.give(s.index, act);
+        }
+      } catch (e) {
+        this.deps.complain('a bot failed in the battle', e);
+        this.bots.set(s.index, { level: seatBotLevel(s), pilot: null });
+        this.letGo(s.index);
+      }
+    }
+  }
+
+  /** Send what has come together, and the promise if it has grown. */
+  flush(): void {
+    if (this.id === null) return;
+    const upTo = this.closed ? MAX_BATTLE_TICKS : this.edge();
+    if (this.out.length === 0 && upTo <= this.upTo) return;
+    this.upTo = Math.max(this.upTo, upTo);
+    const inputs = this.out;
+    this.out = [];
+    this.deps.send({ t: 'live', battle: this.id, inputs, upTo: this.upTo });
+  }
+
+  private clock(): number { return Math.floor(((this.deps.now() - this.room!.battle!.at) * TICK_RATE) / 1000); }
+
+  /** The last tick somebody may have run by now. */
+  private edge(): number {
+    return Math.min(MAX_BATTLE_TICKS - 1, Math.max(this.upTo, this.ran, this.clock() + (this.hidden ? HIDDEN_AHEAD : 0)));
+  }
+
+  private give(seat: number, act: LiveAct): void {
+    const live = this.room!.battle!.live;
+    if (live.length >= LIVE_MAX) return;
+    const input: LiveInput = { tick: Math.max(this.edge() + 1, live.at(-1)?.tick ?? 0), seat, act };
+    live.push(input);
+    this.out.push(input);
+    this.hold(seat, act);
+  }
+
+  private letGo(seat: number): void {
+    for (const act of [...this.holding.get(seat)?.values() ?? []]) this.give(seat, letGoOf(act)!);
+  }
+
+  private hold(seat: number, act: LiveAct): void {
+    const key = holdKey(act);
+    if (key === null) return;
+    const held = this.holding.get(seat) ?? new Map<string, LiveAct>();
+    if (atRest(act)) held.delete(key); else held.set(key, act);
+    this.holding.set(seat, held);
+  }
+
+  /** Who acts for each seat now. Controls somebody held go back to rest when they change hands. */
+  private assign(room: Room): void {
+    this.people = 0;
+    this.botSeats = [];
+    for (const s of room.seats) {
+      const out = this.quiet.has(s.index) || room.battle!.done.includes(s.index);
+      let now: Driver = 'nobody';
+      if (stillIn(room, s.index)) {
+        if (s.kind === 'bot' || (s.kind === 'human' && s.autopilot)) {
+          if (room.match!.live && this.deps.rules.liveBot) { now = 'bot'; this.botSeats.push(s); }
+        } else if (s.kind === 'human' && !out) {
+          this.people++; // (also one who is away for a moment, and may come back)
+          if (s.connected) now = 'person';
+        }
+      }
+      const before = this.drivers.get(s.index);
+      this.drivers.set(s.index, now);
+      if (before === undefined || before === now) continue;
+      if (now === 'bot') this.bots.delete(s.index);
+      if (this.closed) continue;
+      this.letGo(s.index);
+      this.buckets.delete(s.index);
+    }
+  }
+
+  private pilot(s: Seat): LivePilot | null {
+    const level = seatBotLevel(s);
+    const have = this.bots.get(s.index);
+    if (have?.level === level) return have.pilot;
+    this.letGo(s.index); // (a new pilot takes everything to be at rest)
+    const pilot = this.deps.rules.liveBot!(s.index, level);
+    this.bots.set(s.index, { level, pilot });
+    return pilot;
+  }
+
+  private bucket(seat: number): Bucket {
+    const { perSecond, burst } = this.room!.match!.live ? LIVE_RATE.live : LIVE_RATE.planned;
+    const now = this.deps.timers.now();
+    const b = this.buckets.get(seat) ?? { tokens: burst, at: now, back: new Map<string, LiveAct>() };
+    b.tokens = Math.min(burst, b.tokens + (Math.max(0, now - b.at) * perSecond) / 1000);
+    b.at = now;
+    this.buckets.set(seat, b);
+    return b;
+  }
+
+  private pulse(): void {
+    this.timer = this.deps.timers.setTimeout(() => {
+      this.timer = null;
+      if (this.id === null || this.closed) return;
+      try {
+        for (const [seat, b] of this.buckets) {
+          if (b.back.size === 0 || this.bucket(seat).tokens < b.back.size) continue;
+          b.tokens -= b.back.size;
+          for (const act of b.back.values()) this.give(seat, act);
+          b.back.clear();
+        }
+        this.flush();
+      } finally { this.pulse(); }
+    }, PULSE_MS);
+  }
+}

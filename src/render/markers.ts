@@ -34,6 +34,16 @@ export function drawEmblem(g: Ctx, seat: number, x: number, y: number, size: num
   g.restore();
 }
 
+/** Two chevrons, pointing up: a friend. */
+export function drawChevrons(g: Ctx, x: number, y: number, s: number): void {
+  g.save();
+  g.strokeStyle = '#eaf4f8'; g.lineWidth = Math.max(1.6, s * 0.42); g.lineCap = 'round'; g.lineJoin = 'round';
+  g.beginPath();
+  for (const d of [-0.1, 0.95]) { g.moveTo(x - s, y + s * (d + 0.15)); g.lineTo(x, y + s * (d - 0.85)); g.lineTo(x + s, y + s * (d + 0.15)); }
+  g.stroke();
+  g.restore();
+}
+
 const H = 20;
 
 export class Markers {
@@ -41,10 +51,12 @@ export class Markers {
   private readonly signs: (HTMLCanvasElement | null)[] = new Array<null>(SEATS).fill(null);
   private names: readonly string[] = [];
   private you = -1;
+  private mates: readonly boolean[] = [];
   private ratio = 1;
 
   /** Names by seat, and the seat of the player at this screen (-1: only watching). */
-  setPlayers(names: readonly string[], you: number): void {
+  setPlayers(names: readonly string[], you: number, mates: readonly boolean[] = []): void {
+    this.mates = mates;
     this.names = names;
     this.you = you;
     this.plates.fill(null);
@@ -62,7 +74,9 @@ export class Markers {
     const font = `600 11.5px ${FONT}`;
     g.font = font;
     const text = name.length > 14 ? `${name.slice(0, 13)}…` : name;
-    const w = Math.ceil(H + (text ? g.measureText(text).width + 7 : 0));
+    // A team-mate's sign has two chevrons and a white rim: to be told from the others also without colour.
+    const mate = this.mates[seat] === true, lead = mate ? 13 : 0;
+    const w = Math.ceil(H + lead + (text ? g.measureText(text).width + 7 : 0));
     c.width = Math.ceil((w + 2) * q);
     c.height = Math.ceil((H + 8) * q);
     g = context(c);
@@ -73,9 +87,10 @@ export class Markers {
     roundRect(g, 0, 0, w, H, 6);
     g.fillStyle = mine ? 'rgba(18,28,54,.94)' : 'rgba(7,11,26,.84)';
     g.fill();
-    g.strokeStyle = mine ? TEAM_LINE[color]! : rgba(TEAM_LINE[color]!, 0.55);
-    g.lineWidth = mine ? 1.8 : 1.1;
+    g.strokeStyle = mate ? '#eaf4f8' : mine ? TEAM_LINE[color]! : rgba(TEAM_LINE[color]!, 0.55);
+    g.lineWidth = mine || mate ? 1.8 : 1.1;
     g.stroke();
+    if (mate) drawChevrons(g, 9, H / 2, 4);
     // The small tip points at the rig.
     g.fillStyle = TEAM_LINE[color]!;
     g.beginPath();
@@ -83,12 +98,12 @@ export class Markers {
     g.lineTo(w / 2 + 4, H + 0.6);
     g.lineTo(w / 2, H + 5.6);
     g.fill();
-    drawEmblem(g, color, H / 2 + 0.5, H / 2, 14);
+    drawEmblem(g, color, lead + H / 2 + 0.5, H / 2, 14);
     if (text) {
       g.font = font;
       g.textBaseline = 'middle';
       g.fillStyle = '#eaf4f8';
-      g.fillText(text, H + 1, H / 2 + 1);
+      g.fillText(text, lead + H + 1, H / 2 + 1);
     }
     store[seat] = c;
     return c;

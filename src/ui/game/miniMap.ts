@@ -2,15 +2,15 @@
 // safe area now and next, and the frame of the camera. A tap or a drag on it goes there.
 
 import type { Camera } from '../../render/index';
-import { drawEmblem } from '../../render/index';
+import { drawChevrons, drawEmblem } from '../../render/index';
 import type { Combat, Crate, Heard, Ruin } from '../../sim/index';
-import { CELL, seesNow } from '../../sim/index';
+import { CELL, allied, seesNow } from '../../sim/index';
 import type { World } from '../../sim/physics';
 import { solidAt } from '../../sim/terrain';
 import { h } from '../dom';
 import type { Pointers } from './pointer';
 
-export interface Spot { x: number; y: number; color: number; me: boolean; /** False: only a last known place. */ now: boolean }
+export interface Spot { x: number; y: number; color: number; me: boolean; /** False: only a last known place. */ now: boolean; /** Of the own team. */ mate?: boolean }
 export interface MiniView { world: World; cam: Camera; ruin: Ruin; spots: readonly Spot[]; crates: readonly Crate[]; /** Nobody is known: the middle is marked as the way to go. */ middle?: boolean; /** Noises from beyond sight, for marks at the sides. */ heard?: readonly Heard[]; pad: { l: number; t: number; r: number; b: number } }
 
 /** The rigs on the overview during a battle: where they are if they can be seen, else where they were last seen. */
@@ -19,7 +19,7 @@ export function spotsOf(c: Combat, me: number, color: (seat: number) => number):
   for (let i = 0; i < w.nr; i++) {
     if (w.rigAlive[i] === 0) continue;
     const seat = w.rigSeat[i]!, core = w.rigCore[i]!;
-    if (seesNow(c, me, seat)) { spots.push({ x: w.jx[core]!, y: w.jy[core]!, color: color(seat), me: seat === me, now: true }); continue; }
+    if (seesNow(c, me, seat)) { spots.push({ x: w.jx[core]!, y: w.jy[core]!, color: color(seat), me: seat === me, now: true, mate: seat !== me && allied(c.before, me, seat) }); continue; }
     const k = c.known[me]?.[seat];
     if (k) spots.push({ x: k.x, y: k.y, color: color(seat), me: false, now: false });
   }
@@ -106,6 +106,7 @@ export class MiniMap {
       g.globalAlpha = p.now ? 1 : 0.5;
       if (p.me) { g.strokeStyle = '#ffffff'; g.lineWidth = 1.5; g.beginPath(); g.arc(p.x * s, p.y * s, 7, 0, Math.PI * 2); g.stroke(); }
       drawEmblem(g, p.color, p.x * s, p.y * s, p.me ? 10 : 9);
+      if (p.mate) drawChevrons(g, p.x * s, p.y * s - 8, 3.2);
     }
     g.globalAlpha = 1;
     if (v.middle) {
