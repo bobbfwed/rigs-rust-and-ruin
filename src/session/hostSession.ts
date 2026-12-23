@@ -8,6 +8,8 @@ import { TICK_RATE } from '../sim/types';
 import type { BotLevel } from './botLevels';
 import { DEFAULT_BOT_LEVEL, articled, botLabel, isAutoBotName } from './botLevels';
 import { BetBook } from './bets';
+import { BotPlanner } from './botPlanner';
+import type { BotSeat } from './botPlanner';
 import { ChatRateLimit, appendChat, cleanChatName, cleanChatText, nextChatId, normalizeChat } from './chat';
 import { isMapId } from './maps';
 import { memoryPair } from './memoryConn';
@@ -39,6 +41,8 @@ export interface HostOptions {
   /** Take-over while planning: what was left of the time limit on this browser's clock (ms). */
   planLeftMs?: number | null;
   scheduler?: Scheduler;
+  /** Measures how long the bots think in one go; injectable for tests. */
+  workClock?: () => number;
   /** uint32 seed source for a new match; injected so tests are deterministic. */
   randomSeed?: () => number;
   appVersion?: string;
@@ -102,6 +106,8 @@ export const NAME_TAKEOVER_SILENT_MS = 5000;
 export const BATTLE_GRACE_MS = 10_000;
 /** After a hand-over while planning, everyone has at least this long to come back and finish. */
 export const HANDOVER_PLAN_MIN_MS = 30_000;
+/** At the reveal the bots may think this long in one go; if that is not enough, it waits for them (botPlanner.ts). */
+const REVEAL_WORK_MS = 30;
 /** Differences kept for the host to save. */
 export const RECORDS_MAX = 5;
 const TOKEN_MIN = 16;
@@ -137,6 +143,10 @@ export class HostSession {
    */
   private readonly drafts = new Map<number, Draft>();
   private readonly bets = new BetBook();
+  /** The bots' plans for the running round: just as secret. */
+  private readonly bots: BotPlanner;
+  /** The planning time is over, and the reveal waits only for the bots. */
+  private timeUp = false;
   /** The planning limit: its timer, the round it runs for, and whether it ran out with an awaited player away. */
   private planTimer: unknown = null;
   private planRound: number | null = null;
@@ -198,6 +208,7 @@ export class HostSession {
     this.rules = opts.rules;
     this.hostToken = opts.hostToken;
     this.realClock = opts.scheduler ?? realScheduler;
+    this.bots = new BotPlanner(this.rules, this.realClock, opts.workClock ?? ((): number => performance.now()), complain, () => this.botsReady());
     this.wake = new HostClock(this.realClock);
     this.wake.onNeedLease = (): void => this.leaseEvents?.needLease(false);
     this.wake.onActivity = (): void => this.leaseEvents?.activity();
@@ -404,6 +415,7 @@ export class HostSession {
     this.awayTimers.clear();
     this.holdTimers.clear();
     this.drafts.clear();
+    this.bots.stop();
     this.versionListeners.clear();
     this.presenceListeners.clear();
     this.leaseEvents = null;
@@ -694,19 +706,28 @@ export class HostSession {
     // The last plan the player sent, ready or not, present or away: it is their own.
     const draft = this.drafts.get(seat.index);
     if (draft && draft.round === match.round) return draft.plan;
-    const bot = seat.kind === 'bot' || seat.autopilot || (!seat.connected && this.room.settings.awayPolicy === 'bot');
-    if (!bot) return null;
-    try {
-      const checked = this.rules.checkPlan(match, seat.index, this.rules.botPlan(match, seat.index, seatBotLevel(seat)));
-      if (checked.ok) return checked.value;
-      complain(`a bot's plan was refused (${checked.code})`);
-    } catch (e) { complain('a bot failed to plan', e); }
-    return null;
+    return botRoleOf(this.room, seat) === null ? null : this.bots.planOf(seat.index);
+  }
+
+  /** The seats a bot has to plan for as things stand: bots, and players who are away and have sent no plan. */
+  private botSeats(match: MatchState): BotSeat[] {
+    return this.room.seats
+      .filter(s => match.rigs[s.index]?.alive && botRoleOf(this.room, s) !== null && this.drafts.get(s.index)?.round !== match.round)
+      .map(s => ({ seat: s.index, level: seatBotLevel(s) }));
+  }
+
+  /** The last bot has finished, and the reveal was waiting for it. */
+  private botsReady(): void {
+    if (this.disposed || this.room.phase !== 'planning') return;
+    // Time that was up is a host timer again, which waits for a lease if need be (wakeHold.ts).
+    if (this.timeUp) this.planTimer = this.timer(() => { this.planTimer = null; this.onPlanTimeout(); }, 0);
+    else this.guard(() => this.afterChange());
   }
 
   /** All plans become public, in one message, and the battle begins. */
   private reveal(): void {
     const match = this.room.match!;
+    this.bots.finish(match, this.botSeats(match), Infinity);
     const plans = this.room.seats.map(s => this.planFor(s, match));
     this.clearPlanTimer();
     this.drafts.clear();
@@ -770,7 +791,8 @@ export class HostSession {
       this.afterChange();
       return;
     }
-    this.reveal();
+    if (this.bots.finish(r.match!, this.botSeats(r.match!), REVEAL_WORK_MS)) this.reveal();
+    else this.timeUp = true;
     this.afterChange();
   }
 
@@ -874,7 +896,10 @@ export class HostSession {
       const r = this.room;
       if (r.paused || !r.seats.some(s => s.kind === 'human' && s.connected)) return;
       const due = r.phase === 'planning' ? planningWaitsFor(r).length === 0 : r.phase === 'battle' && battleWaitsFor(r).length === 0;
-      if (!due || !this.mayMoveOn()) return;
+      if (!due) return;
+      // Bots that still think are let finish first; then this is called again.
+      if (r.phase === 'planning' && !this.bots.finish(r.match!, this.botSeats(r.match!), REVEAL_WORK_MS)) return;
+      if (!this.mayMoveOn()) return;
       if (r.phase === 'planning') this.reveal(); else this.endBattle();
     }
   }
@@ -1294,6 +1319,9 @@ export class HostSession {
     this.advance();
     this.updateTimers();
     this.broadcast(re);
+    const { phase, match } = this.room;
+    if (phase === 'planning' && match) this.bots.follow(match, this.botSeats(match), this.timeUp || planningWaitsFor(this.room).length === 0);
+    else this.bots.stop();
     for (const fn of [...this.listeners]) {
       // A listener (the interface) that throws must not undo a change everyone already received.
       try { fn(); } catch (e) { complain('a listener failed', e); }
@@ -1305,6 +1333,7 @@ export class HostSession {
     this.planTimer = null;
     this.planRound = null;
     this.planWaitsForAway = false;
+    this.timeUp = false;
   }
 
   private updateTimers(): void {

@@ -49,7 +49,8 @@ of `whereabouts`.
 
 ### Moving
 - **Jump fuel** is a budget for one battle: a tank of 100 and 50 more per thruster. A hop costs its power (20 at
-  least), leaning one unit for every `FUEL_TILT_TICKS`. A hop needs ground under the rig; with a thruster there is
+  least), leaning one unit for every `FUEL_TILT_TICKS`. A hop needs ground under the rig (now or within the last
+  ten ticks); with a thruster there is
   one push in the air. Otherwise nothing happens and nothing is spent.
 - `hop` takes a `spin` (-100 to 100, clockwise above 0). The order `tilt` leans the rig, also while it drives or
   flies. In `physics.ts` these are `hop(world, rig, angle, power, spin)` and `tilt(world, rig, dir)`; `tilt` is a
@@ -83,7 +84,9 @@ play is the same host session on an in-memory link.
 3. All ready, or time is up: the host broadcasts the room with all plans in it. For a player who was
    not ready it takes the last plan they sent, also if they are away. Only when there is none does a
    bot plan the round (away players), or the rig stands there (players who are present). A bot seat
-   always plays the bot plan.
+   always plays the bot plan. The host makes the bots' plans in the background while people plan
+   (`src/session/botPlanner.ts`, in the short steps of `planSteps`); a reveal that comes sooner waits for the
+   rest. Like every other plan they stay out of the room until then.
 4. Everyone, the host included, checks the plans again, runs the battle by the host clock and shows it.
    Someone who joins late or whose page slept steps through quickly to catch up.
 5. Each client reports the hash of its result. If it differs from the host page, the host sends its

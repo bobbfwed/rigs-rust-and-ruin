@@ -73,7 +73,7 @@ import {
   BEAM_HALF, BOUNCE, BRACE_GRIP, BRACE_PUSH, CORE_BOUNCE, CORE_HOPS, CORE_HOP_SPEED, CORE_MASS, CORE_R, CORE_TOUGH,
   CRACK_CAP, CRACK_RATE, DOME_HALF, DOME_R, DOME_SOAK, DROWN_DEPTH, DROWN_FACTOR, SHOCK_FREE, SHOCK_RECOVER, CRADLE_HALF, CRADLE_PULL, CRADLE_SPEED, FRICTION_GROUND, FRICTION_RIGS, GRAVITY, GROUND_MASS,
   HOP_FULL_MASS, HOP_SPEED, HOP_SPIN, HOP_SPIN_MASS, HOP_TICKS, IMPACT_DAMAGE, IMPACT_SPEED, JOINT_MASS, JOINT_R, MATERIALS, MAT_CABLE,
-  MAT_CRADLE, MAT_REACTIVE, MAX_SPEED, PARTS, PART_THRUSTER, PART_WHEEL, SAMPLE_SPACING, SEAL_FACTOR, SHELLS,
+  MAT_CRADLE, MAT_REACTIVE, MAX_SPEED, PARTS, PART_THRUSTER, PART_WHEEL, REACTIVE_SPENT, SAMPLE_SPACING, SEAL_FACTOR, SHELLS,
   SLEEP_SPEED, SLEEP_TICKS, STRAIN_AT_BREAK, SUBSTEPS, THRUSTER_PUSH, WEAR_WEAKENS, WHEEL_GRIP, WHEEL_PULL, WHEEL_R,
   TILT_AIR_RATE, TILT_FAR, TILT_NEAR, TILT_NEAR_RATE, TILT_RATE, TILT_STRENGTH, WHEEL_SPEED, materialIndex, partIndex,
 } from './constants';
@@ -480,7 +480,7 @@ function newBeam(w: World, rig: number, a: number, b: number, mat: number, len: 
   w.bGive[i] = 2 * STRAIN_AT_BREAK * len;
   const dead = wear >= 1 || len <= 0 || a === b;
   w.bBroken[i] = dead ? 1 : 0;
-  w.bFlags[i] = flags; w.bRig[i] = rig;
+  w.bFlags[i] = mat === MAT_REACTIVE && wear >= REACTIVE_SPENT ? flags | 2 : flags; w.bRig[i] = rig;
   if (!dead) {
     const half = (len * row.mass) / 2;
     w.jm[a] = w.jm[a]! + half;
@@ -2405,7 +2405,9 @@ export function rigOutcome(w: World, index: number, rig: Rig): RigOutcome {
     const b = b0 + i;
     if (w.bBroken[b] !== 0 || (w.jFlags[w.bA[b]!]! & (F_DEBRIS | F_DEAD)) !== 0) continue;
     const src = rig.beams[i]!;
-    out.beams.push({ a: src.a, b: src.b, mat: src.mat, wear: Math.min(0.999, Math.round(w.bWear[b]! * 1000) / 1000) });
+    // Reactive plate without its charge shows it by its wear, and stays so until it is mended.
+    const wear = Math.max((w.bFlags[b]! & 2) !== 0 ? REACTIVE_SPENT : 0, Math.round(w.bWear[b]! * 1000) / 1000);
+    out.beams.push({ a: src.a, b: src.b, mat: src.mat, wear: Math.min(0.999, wear) });
   }
   for (const part of rig.parts) {
     const j = jointOf(w, index, part.at);

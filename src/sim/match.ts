@@ -4,7 +4,7 @@ import { rigWorth, startingRig } from './build';
 import { crumbleTo } from './combat';
 import type { Combat } from './combat';
 import {
-  CARRY_ROUNDS, CRATES, CRATE_WORTH, DAMAGE_PAY, DAMAGE_PAY_MAX, HAUL_COST, INCOME_START, INCOME_STEP, LAST_ROUND, REPAIR_R, REPAIR_WEAR, SALVAGE,
+  CARRY_ROUNDS, CRATES, CRATE_WORTH, DAMAGE_PAY, DAMAGE_PAY_MAX, HAUL_COST, INCOME_START, INCOME_STEP, LAST_ROUND, REACTIVE_SPENT, REPAIR_R, REPAIR_WEAR, SALVAGE,
   SEALED_ROUNDS, START_CREDITS, UNDERDOG, UPKEEP, WINCH_FAR, WINCH_STUCK, WINCH_TICKS, WINCH_UP, WIND_MAX, WIND_START, WIND_STEP,
 } from './constants';
 import { hash3, hashArray, hashHex, hashInt, makeHasher, makeRng, rngRange } from './fixed';
@@ -139,7 +139,9 @@ function repairBays(rig: Rig): void {
     for (const b of rig.beams) {
       const x = ((jointX(b.a) + jointX(b.b)) * GRID) / 2;
       const y = ((jointY(b.a) + jointY(b.b)) * GRID) / 2;
-      if (b.wear > 0 && near(bay.at, x, y)) b.wear = milli(Math.max(0, b.wear - REPAIR_WEAR));
+      // (New charges for reactive plate have to be paid for.)
+      const least = b.mat === 'reactive' && b.wear >= REACTIVE_SPENT ? REACTIVE_SPENT : 0;
+      if (b.wear > 0 && near(bay.at, x, y)) b.wear = milli(Math.max(least, b.wear - REPAIR_WEAR));
     }
     for (const p of rig.parts) if (p.wear > 0 && near(bay.at, jointX(p.at) * GRID, jointY(p.at) * GRID)) p.wear = milli(Math.max(0, p.wear - REPAIR_WEAR));
   }
@@ -184,8 +186,8 @@ export function finishCombat(c: Combat): MatchState {
       if (w.rigLost[r] === LOST.FALL && round <= SEALED_ROUNDS && built.core > HAUL_COST) {
         // Nobody is out this early for one wrong turn: back up it goes, as it was built.
         Object.assign(rig, { x: built.x, y: built.y, core: milli(built.core - HAUL_COST), sealed: round + 1 <= SEALED_ROUNDS, winched: true });
-        rig.earned = { base, balance: 0, damage: 0, scrap: 0, crates: 0 };
-        rig.credits = Math.min(built.credits, CARRY_ROUNDS * base) + base;
+        // What it earned before it fell is its own.
+        pay(rig, built.credits, base, o.dealt, 0, c.found[seat]!);
         return rig;
       }
       const by = w.rigLostBy[r]!;
@@ -199,9 +201,7 @@ export function finishCombat(c: Combat): MatchState {
     rig.parts = o.parts;
     // Scrap for what was lost, pay for damage done, and only so much of the savings is kept.
     const lost = Math.max(0, rigWorth({ ...rig, beams: built.beams, parts: built.parts }) - rigWorth(rig));
-    const damage = whole(Math.min(DAMAGE_PAY_MAX * base, DAMAGE_PAY * o.dealt));
-    rig.earned = { base, balance: 0, damage, scrap: whole(lost * SALVAGE), crates: c.found[seat]! };
-    rig.credits = Math.min(built.credits, CARRY_ROUNDS * base) + base + damage + rig.earned.scrap + rig.earned.crates;
+    pay(rig, built.credits, base, o.dealt, whole(lost * SALVAGE), c.found[seat]!);
     repairBays(rig);
     return rig;
   });
@@ -219,6 +219,13 @@ export function finishCombat(c: Combat): MatchState {
   next.known = knownAfter(next, c.known);
   decide(next, c);
   return next;
+}
+
+/** What a rig gets after a battle, and what it keeps of its savings. */
+function pay(rig: Rig, saved: number, base: number, dealt: number, scrap: number, crates: number): void {
+  const damage = whole(Math.min(DAMAGE_PAY_MAX * base, DAMAGE_PAY * dealt));
+  rig.earned = { base, balance: 0, damage, scrap, crates };
+  rig.credits = Math.min(saved, CARRY_ROUNDS * base) + base + damage + scrap + crates;
 }
 
 function knockOut(rig: Rig, round: number, how: NonNullable<Rig['out']>['how'], by: number): void {
@@ -272,10 +279,16 @@ function winch(ground: Terrain, rig: Rig, shape: Shape, placed: readonly Placed[
   if (!run) return null;
   let way = 0;
   let dir = 0;
-  for (const o of run.orders) if (o.t === 'drive') { way += o.len; dir = o.dir; }
-  if (way < WINCH_TICKS || (rig.x - from.x) * dir >= WINCH_STUCK || Math.abs(rig.y - from.y) > WINCH_UP) return null;
-  // If it slid back, on from where it began: so it gets out in the end, whatever the ground is like.
-  const { x: x0, y: y0 } = (rig.x - from.x) * dir < 0 ? from : rig;
+  for (const o of run.orders) if (o.t === 'drive') { way += o.len; dir += o.len * o.dir; }
+  if (way < WINCH_TICKS || dir === 0 || Math.abs(rig.y - from.y) > WINCH_UP) return null;
+  const bothWays = Math.abs(dir) < way;
+  dir = dir > 0 ? 1 : -1;
+  const got = (rig.x - from.x) * dir;
+  // Whoever drove both ways went out and came back, unless it was never far from its start.
+  if ((bothWays ? run.furthest : got) >= WINCH_STUCK) return null;
+  // Whoever drove one way only and is behind its start has slid back into its hole: on from the start, or it
+  // would slide back the same way every round. Everybody else goes on from where they stand.
+  const { x: x0, y: y0 } = !bothWays && got < 0 ? from : rig;
   // Rather a good bit than a step; the smaller steps last.
   for (const [near, far] of [[120, WINCH_FAR], [60, 120]] as const) {
     for (let dx = near; dx <= far; dx += 20) {

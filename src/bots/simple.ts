@@ -6,9 +6,9 @@
 
 import {
   COMBAT_TICKS, Draft, GRAVITY, GRID, PARTS, SHELLS, WHEEL_SPEED, WINCH_STUCK, WINCH_TICKS, checkPlan, coreMendCost, fuelLeft, groundOf, jointKey, jointX, jointY, mendOps, partIndex,
-  rehearse, shellIndex, shellPath, standUp, turnBetween, whereabouts, wholeAngle,
+  rehearseSteps, runSteps, shellIndex, shellPath, standUpSteps, turnBetween, whereabouts, wholeAngle,
 } from '../sim/index';
-import type { BuildOp, MatchState, MaterialId, Order, Part, PartId, Plan, Rig } from '../sim/index';
+import type { BuildOp, MatchState, MaterialId, Order, Part, PartId, Plan, Rehearsal, Rig } from '../sim/index';
 import { atan2Deg, cosDeg, hash3, makeRng, rngFloat, rngRange, sinDeg } from '../sim/fixed';
 import type { Rng } from '../sim/fixed';
 
@@ -182,7 +182,7 @@ function outside(state: MatchState, x: number, y: number): number {
 }
 
 /** Tries a few ways to go in a rehearsal and takes the one that gets furthest for the least harm. */
-function move(state: MatchState, seat: number, ops: BuildOp[], rig: Rig, rng: Rng, inRange: boolean): Move {
+function* move(state: MatchState, seat: number, ops: BuildOp[], rig: Rig, rng: Rng, inRange: boolean): Generator<void, Move> {
   const stay: Move = { orders: [], still: 0, x: rig.x, y: rig.y };
   const bad = outside(state, rig.x, rig.y);
   const foe = nearestFoes(state, seat)[0];
@@ -198,7 +198,7 @@ function move(state: MatchState, seat: number, ops: BuildOp[], rig: Rig, rng: Rn
   }
   for (const goal of goals) {
     if (Math.abs(goal - rig.x) < 50) continue;
-    const found = go(state, seat, ops, rig, rng, inRange, goal, stay);
+    const found = yield* go(state, seat, ops, rig, rng, inRange, goal, stay);
     if (found !== stay) return found;
     if (inRange && bad === 0) break;
   }
@@ -208,10 +208,10 @@ function move(state: MatchState, seat: number, ops: BuildOp[], rig: Rig, rng: Rn
 /** One way to go: drive this long, and on the way perhaps hop and turn the rig back onto its wheels. */
 interface Way { len: number; extra: Order[]; depth: number }
 
-type Rehearsed = NonNullable<ReturnType<typeof rehearse>>;
+
 
 /** What goes wrong first on a way: it lies on its side, falls over an edge, or stands before a wall. */
-function trouble(run: Rehearsed, from: number, len: number): { kind: 'side' | 'edge' | 'wall'; at: number } | null {
+function trouble(run: Rehearsal, from: number, len: number): { kind: 'side' | 'edge' | 'wall'; at: number } | null {
   const end = Math.min(run.ticks, len + 240);
   for (let t = Math.max(60, from); t + 30 <= end; t += 10) {
     if (Math.abs(run.tilt[t]!) > 60 && Math.abs(run.tilt[t + 30]!) > 60) return { kind: 'side', at: t + 30 };
@@ -225,7 +225,7 @@ function trouble(run: Rehearsed, from: number, len: number): { kind: 'side' | 'e
  * The best way toward `goal` (an x), or `stay` if every way is worse than that. It starts by simply
  * driving there, looks at what goes wrong in the rehearsal, and tries again with an order against that.
  */
-function go(state: MatchState, seat: number, ops: BuildOp[], rig: Rig, rng: Rng, inRange: boolean, goal: number, stay: Move): Move {
+function* go(state: MatchState, seat: number, ops: BuildOp[], rig: Rig, rng: Rng, inRange: boolean, goal: number, stay: Move): Generator<void, Move> {
   const bad = outside(state, rig.x, rig.y);
   const dir: -1 | 1 = goal >= rig.x ? 1 : -1;
   // Far from everybody it drives nearly the whole battle; with somebody in reach it only shifts a little.
@@ -241,7 +241,7 @@ function go(state: MatchState, seat: number, ops: BuildOp[], rig: Rig, rng: Rng,
     const { len, extra, depth } = ways[i]!;
     const orders: Order[] = [{ t: 'drive', at: 40, len, dir }, ...extra];
     // Until it lies still, however long it rolls.
-    const run = rehearse(state, seat, { build: ops, orders: [...orders, { t: 'brace', at: len + 60, len: 60 }] }, Math.min(COMBAT_TICKS, len + 420));
+    const run = yield* rehearseSteps(state, seat, { build: ops, orders: [...orders, { t: 'brace', at: len + 60, len: 60 }] }, Math.min(COMBAT_TICKS, len + 420));
     if (!run) continue;
     const end = run.ticks;
     const x = run.x[end]!;
@@ -271,7 +271,7 @@ function go(state: MatchState, seat: number, ops: BuildOp[], rig: Rig, rng: Rng,
     };
     const hopped = extra.some((o) => o.t === 'hop');
     if (what.kind === 'side') {
-      const stand = standUp(state, seat, { build: ops, orders }, what.at, run);
+      const stand = yield* standUpSteps(state, seat, { build: ops, orders }, what.at, run);
       if (stand) add(stand);
     } else if (!hopped) {
       // Over a gap it leaps flat, at a wall steeply; it leaves a little fuel to right itself.
@@ -337,7 +337,7 @@ function solve(state: MatchState, kind: PartId, x: number, y: number, facing: nu
 interface Target { gun: Part; facing: number; shot: Shot }
 
 /** For every gun that can reach someone from a place: the shot, and which way the gun has to face. */
-function targets(state: MatchState, seat: number, rig: Rig, x: number, y: number): Target[] {
+function* targets(state: MatchState, seat: number, rig: Rig, x: number, y: number): Generator<void, Target[]> {
   const foes = nearestFoes(state, seat).slice(0, 3);
   const out: Target[] = [];
   for (const gun of guns(rig)) {
@@ -347,6 +347,7 @@ function targets(state: MatchState, seat: number, rig: Rig, x: number, y: number
     let bestScore = Infinity;
     for (const foe of foes) {
       const facing = gun.kind === 'railgun' ? atan2Deg(gy - foe.y, foe.x - gx) : facingFor(gun.kind, foe.x >= gx ? 1 : -1);
+      yield;
       const shot = solve(state, gun.kind, gx, gy, facing, foe.x, foe.y - 10);
       // Rather someone whose Core is nearly gone, if the shot is as good.
       // and rather someone it sees than a place where someone was.
@@ -378,17 +379,24 @@ function shoot(list: readonly Target[], draft: Draft, ops: BuildOp[], from: numb
 
 /** A plan for the coming battle. Always legal; empty for a rig that is out. */
 export function botPlan(state: MatchState, seat: number, level: SimpleLevel): Plan {
+  return runSteps(planSteps(state, seat, level));
+}
+
+/** The same plan, worked out in steps of a few milliseconds, so that a page can do other things in between. */
+export function* planSteps(state: MatchState, seat: number, level: SimpleLevel): Generator<void, Plan> {
   if (!state.rigs[seat]?.alive || state.over) return { build: [], orders: [] };
   const skill = SKILLS[level];
   const rng = makeRng(hash3(state.seed, state.round * 16 + seat, 1201));
   const { draft, ops } = build(state, seat, skill, rng);
   const rig = draft.rig;
   // Whether anyone can be hit from here decides if it stays.
-  let aims = targets(state, seat, rig, rig.x, rig.y);
-  const go = move(state, seat, ops, rig, rng, aims.some((a) => a.shot.miss < 80));
-  if (go.orders.length > 0) aims = targets(state, seat, rig, go.x, go.y);
-  const orders = shoot(aims, draft, ops, go.still, skill, rng);
-  const all: Order[] = [...go.orders, ...orders, { t: 'brace', at: go.still, len: COMBAT_TICKS }];
+  yield;
+  let aims = yield* targets(state, seat, rig, rig.x, rig.y);
+  const way = yield* move(state, seat, ops, rig, rng, aims.some((a) => a.shot.miss < 80));
+  if (way.orders.length > 0) aims = yield* targets(state, seat, rig, way.x, way.y);
+  yield;
+  const orders = shoot(aims, draft, ops, way.still, skill, rng);
+  const all: Order[] = [...way.orders, ...orders, { t: 'brace', at: way.still, len: COMBAT_TICKS }];
   for (const p of rig.parts) if (p.kind === 'flak') all.push({ t: 'guard', at: 60, len: 720, part: p.at });
   const checked = checkPlan(state, seat, { build: ops, orders: all });
   // Should the plan be refused after all (it never is in the tests), the rig at least stands there.

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GAME_MAPS, applyBuild, checkPlan, createMatch, finishCombat, hashState, rehearse, seesNow, startCombat, stepCombat, whereabouts } from '../../sim/index';
 import type { MatchState } from '../../sim/index';
-import { botPlan } from '../simple';
+import { botPlan, planSteps } from '../simple';
 import type { SimpleLevel } from '../simple';
 
 const LEVELS: readonly SimpleLevel[] = ['easy', 'medium', 'hard'];
@@ -76,4 +76,24 @@ describe('the simple bot', () => {
     expect(a.rigs.filter((r) => r.alive).length).toBeLessThanOrEqual(1);
     expect(hashState(play(createMatch({ map: 'quarry', seed: 21, seats: 3 }), 99))).toBe(hashState(a));
   }, 120000);
+});
+
+describe('a plan made in steps', () => {
+  it('is the same plan, also when two bots think by turns', () => {
+    const s = play(createMatch({ map: 'shelf', seed: 9, seats: 4 }), 2);
+    const seats = s.rigs.filter((r) => r.alive).map((r) => r.seat).slice(0, 2);
+    const at = seats.map((seat) => planSteps(s, seat, 'medium'));
+    const plans = seats.map((): unknown => null);
+    let steps = 0;
+    while (plans.some((p) => p === null)) {
+      at.forEach((g, i) => {
+        if (plans[i] !== null) return;
+        const n = g.next();
+        steps++;
+        if (n.done) plans[i] = n.value;
+      });
+    }
+    expect(steps).toBeGreaterThan(20);
+    expect(plans).toEqual(seats.map((seat) => botPlan(s, seat, 'medium')));
+  }, 60000);
 });

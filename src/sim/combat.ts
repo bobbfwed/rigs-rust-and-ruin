@@ -49,6 +49,9 @@ interface SeatRun {
   /** Jump fuel used so far, and whether the thrusters have pushed once in the air. */
   spent: number;
   airPush: boolean;
+  /** Tick at which it last stood on the ground, and how far its Core has been from where it began (sideways). */
+  footing: number;
+  furthest: number;
   /** Tick at which the last order is over. */
   lastEnd: number;
 }
@@ -94,6 +97,8 @@ const RAIL = shellIndex('rail');
 const HOWITZER = shellIndex('howitzer');
 /** The ruin works in steps of this many ticks. */
 const WEAR_EVERY = 6;
+/** A rig counts as standing for this long after it last touched the ground. */
+const FOOTING_TICKS = 10;
 /** Nothing may have moved for this long before a battle ends: a rig at the top of its jump stands still for one tick, too. */
 const STILL_TICKS = 12;
 
@@ -102,12 +107,20 @@ function othersOf(state: MatchState, seat: number): Placed[] {
   return state.rigs.filter((r) => r.alive && r.seat !== seat && seesNow(state, seat, r.seat)).map((r) => ({ x: r.x, y: r.y, shape: shapeOf(r) }));
 }
 
-/** Where a rig will stand at the start of the battle once it looks like this: it may have to be lifted or shifted. */
-export function standing(state: MatchState, rig: Rig, others: readonly Placed[] = othersOf(state, rig.seat)): { x: number; y: number } {
+/** A place for a rig that looks like this, free of the ground and of the others, or null if there is none. */
+function placeFor(state: MatchState, rig: Rig, others: readonly Placed[]): { x: number; y: number } | null {
   const now = inside(state.ruin, rig.x, rig.y);
   const then = inside(state.ruin.next, rig.x, rig.y);
-  const at = findPlace(groundOf(state), shapeOf(rig), rig.x, rig.y, others, (x, y) => inside(state.ruin, x, y) === now && inside(state.ruin.next, x, y) === then);
-  return at ?? { x: rig.x, y: rig.y };
+  const ground = groundOf(state);
+  const shape = shapeOf(rig);
+  // Nobody is carried into the safe area, or out of it. Late in a match it can be too narrow for that.
+  return findPlace(ground, shape, rig.x, rig.y, others, (x, y) => inside(state.ruin, x, y) === now && inside(state.ruin.next, x, y) === then)
+    ?? (now ? findPlace(ground, shape, rig.x, rig.y, others) : null);
+}
+
+/** Where a rig will stand at the start of the battle once it looks like this: it may have to be lifted or shifted. */
+export function standing(state: MatchState, rig: Rig, others: readonly Placed[] = othersOf(state, rig.seat)): { x: number; y: number } {
+  return placeFor(state, rig, others) ?? { x: rig.x, y: rig.y };
 }
 
 export interface CombatOptions {
@@ -128,11 +141,17 @@ export function startCombat(state: MatchState, plans: readonly (Plan | null)[], 
     guards: [], runs: [],
     ruin: { ...before.ruin, next: { ...before.ruin.next } },
     tick: 0, done: false, solo: options.only !== undefined,
-    offUntil: new Int32Array(0), wonAt: -1, still: 0, brokenLeft: before.ruin.left, brokenRight: before.ruin.right,
+    offUntil: new Int32Array(0), wonAt: -1, still: 0,
+    // Until a side has broken for the first time, all its ground is still there.
+    brokenLeft: before.carves.some((k) => k.shape === 'fall' && k.x2 >= k.x) ? before.ruin.left : 0,
+    brokenRight: before.carves.some((k) => k.shape === 'fall' && k.x2 < k.x) ? before.ruin.right : mapById(before.map).w,
   };
   const orders: Order[][] = before.rigs.map(() => []);
-  // Who stands first keeps their place if two rigs have grown into each other; that goes round.
+  // Who stands first keeps their place if two rigs have grown into each other; that goes round. Everybody also
+  // keeps clear of those who are not set down yet, as they stand now: so there is always room for the old shape.
   const placed: Placed[] = c.solo ? othersOf(before, options.only!) : [];
+  const waiting = new Map<number, Placed>();
+  if (!c.solo) for (const r of before.rigs) if (r.alive) waiting.set(r.seat, { x: r.x, y: r.y, shape: shapeOf(r) });
   for (let i = 0; i < n; i++) {
     const seat = (i + before.round) % n;
     const old = before.rigs[seat]!;
@@ -145,7 +164,14 @@ export function startCombat(state: MatchState, plans: readonly (Plan | null)[], 
       if (built.ok) rig = built.value;
       orders[seat] = checked.value.orders;
     }
-    const at = standing(before, rig, placed);
+    waiting.delete(seat);
+    const others = [...placed, ...waiting.values()];
+    let at = placeFor(before, rig, others);
+    if (!at) {
+      // What was built fits nowhere: the rig goes into the battle as it was, and keeps its money.
+      rig = copyRig(old);
+      at = standing(before, rig, others);
+    }
     rig.x = at.x;
     rig.y = at.y;
     placed.push({ x: rig.x, y: rig.y, shape: shapeOf(rig) });
@@ -159,7 +185,7 @@ export function startCombat(state: MatchState, plans: readonly (Plan | null)[], 
     c.rigOf[seat] = r;
     let lastEnd = 0;
     for (const o of orders[seat]!) lastEnd = Math.max(lastEnd, o.at + ('len' in o ? o.len : 0) + (o.t === 'hop' ? 30 : 0));
-    c.runs.push({ seat, orders: orders[seat]!, next: 0, driveUntil: 0, driveDir: 0, braceUntil: 0, tiltUntil: 0, tiltDir: 0, spent: 0, airPush: false, lastEnd });
+    c.runs.push({ seat, orders: orders[seat]!, next: 0, driveUntil: 0, driveDir: 0, braceUntil: 0, tiltUntil: 0, tiltDir: 0, spent: 0, airPush: false, footing: 0, furthest: 0, lastEnd });
     for (const p of rig.parts) {
       if (p.kind !== 'dome' && p.kind !== 'flak') continue;
       const joint = jointOf(world, r, p.at);
@@ -220,7 +246,8 @@ function jump(c: Combat, run: SeatRun, r: number, o: Extract<Order, { t: 'hop' }
   const loose = w.rigOut[r] !== 0;
   if (!loose) {
     if (fuelNow(c, run.seat) < fuelCost(o)) return;
-    if (!grounded(w, r)) {
+    // (Driving over rough ground a rig is in the air every now and then: that is not flying yet.)
+    if (c.tick - run.footing > FOOTING_TICKS) {
       if (run.airPush || thrusters(c, run.seat) === 0) return;
       run.airPush = true;
     }
@@ -296,7 +323,11 @@ function guard(c: Combat): void {
 function ruin(c: Combat): void {
   const { before, world: w } = c;
   moveRuin(before.ruin, c.tick, c.ruin);
-  if (c.ruin.kind === 'crumble' && c.tick % CRUMBLE_TICKS === 0) crumbleTo(c, c.ruin.left, c.ruin.right);
+  // The two sides take turns, so no tick has to break both.
+  if (c.ruin.kind === 'crumble') {
+    if (c.tick % CRUMBLE_TICKS === 0) crumbleTo(c, c.ruin.left, c.brokenRight);
+    else if (c.tick % CRUMBLE_TICKS === CRUMBLE_TICKS / 2) crumbleTo(c, c.brokenLeft, c.ruin.right);
+  }
   if (c.tick % WEAR_EVERY === 0) {
     const part = WEAR_EVERY / TICK_RATE;
     wearOutside(w, c.ruin.left, c.ruin.right, c.ruin.floor, (RUIN_BEAM + RUIN_BEAM_STEP * (before.round - 1)) * part, (RUIN_CORE + RUIN_CORE_STEP * (before.round - 1)) * part);
@@ -311,6 +342,17 @@ export function crumbleTo(c: Combat, left: number, right: number): void {
   if (right < c.brokenRight) breakAway(c.world, Math.min(wide, Math.ceil(c.brokenRight) + 60), right, n + 2);
   c.brokenLeft = Math.max(c.brokenLeft, left);
   c.brokenRight = Math.min(c.brokenRight, right);
+}
+
+/** Notes where every rig stands, for its hops and for the winch after the battle. */
+function follow(c: Combat): void {
+  const w = c.world;
+  for (const run of c.runs) {
+    const r = c.rigOf[run.seat]!;
+    if (w.rigAlive[r] === 0) continue;
+    if (grounded(w, r)) run.footing = c.tick;
+    run.furthest = Math.max(run.furthest, Math.abs(w.jx[w.rigCore[r]!]! - c.rigs[run.seat]!.x));
+  }
 }
 
 /** What the events of a tick mean for the rules: who has been hit is seen, and EMP pulses switch parts off. */
@@ -407,6 +449,7 @@ export function stepCombat(c: Combat): void {
   }
   step(c.world);
   c.tick++;
+  follow(c);
   pulses(c);
   if (isOver(c)) c.done = true;
 }

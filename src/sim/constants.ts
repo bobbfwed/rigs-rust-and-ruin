@@ -139,6 +139,8 @@ export const MAT_STONE = 2;
 export const MAT_CABLE = 3;
 export const MAT_PLATE = 4;
 export const MAT_REACTIVE = 5;
+/** Reactive plate worn this much or more has no charge left to swallow an explosion, until it is mended. */
+export const REACTIVE_SPENT = 0.5;
 export const MAT_CRADLE = 6;
 
 export function materialIndex(id: MaterialId | 'cradle'): number {
@@ -288,7 +290,7 @@ export const CRATE_WORTH = 120;
 export const CRATE_REACH = 70;
 
 // --- the winch: nobody is stuck for good --------------------------------------------------------
-/** A rig that drove for at least this many ticks and got less than WINCH_STUCK further that way is winched on. */
+/** A rig that drove for at least this many ticks and got no further than WINCH_STUCK is winched on (`winch` in match.ts). */
 export const WINCH_TICKS = 120;
 export const WINCH_STUCK = 80;
 /** How far the winch carries it at most the way it drove, and how far up. */

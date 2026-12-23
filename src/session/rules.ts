@@ -19,6 +19,8 @@ export interface GameRules<B = unknown> {
   finishCombat(battle: B): MatchState;
   hashState(state: MatchState): string;
   botPlan(state: MatchState, seat: number, level: BotLevel): Plan;
+  /** The same plan, worked out in short steps: for rules whose bots think for long. */
+  planSteps?(state: MatchState, seat: number, level: BotLevel): Generator<void, Plan>;
 }
 
 /** A battle that is not over after this many ticks is stopped where it is (a safety net: 2 minutes). */

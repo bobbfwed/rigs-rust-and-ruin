@@ -5,17 +5,17 @@
 import { AIR, RUBBLE_MAX } from './constants';
 import { hashInt, makeHasher, noise1 } from './fixed';
 import { mapById } from './maps';
-import { buildTerrain, carveTerrain, finishTerrain } from './terrain';
+import { blurRect, buildFar, buildTerrain, carveTerrain } from './terrain';
 import type { Terrain } from './terrain';
 import { CELL } from './types';
 import type { Carve } from './types';
 
 /**
- * Lets all ground between a side of the map and a ragged line near x2 fall away. Never takes anything
+ * Lets all ground between x and a ragged line near x2 fall away; beyond x there is none left. Never takes anything
  * inside x2. Fills in the changed rectangle and the fallen ground the way carveTerrain does.
  */
 export function fallAway(t: Terrain, c: Carve): boolean {
-  const { w, h, mat, den } = t;
+  const { w, h, mat } = t;
   const left = c.x2 >= c.x;
   t.fallCells = 0;
   t.fallCount = 0;
@@ -24,8 +24,8 @@ export function fallAway(t: Terrain, c: Carve): boolean {
     const y = cy * CELL;
     // The line of the break is the same shape every time, so each piece fits the one before.
     const wobble = 14 + 9 * noise1(y / 70, c.n) + 5 * noise1(y / 19, c.n + 1);
-    const from = left ? 0 : Math.max(0, Math.ceil((c.x2 + wobble) / CELL));
-    const to = left ? Math.min(w, Math.floor((c.x2 - wobble) / CELL)) : w;
+    const from = Math.max(0, left ? Math.floor(c.x / CELL) : Math.ceil((c.x2 + wobble) / CELL));
+    const to = Math.min(w, left ? Math.floor((c.x2 - wobble) / CELL) : Math.ceil(c.x / CELL));
     const row = cy * w;
     for (let cx = from; cx < to; cx++) {
       if (mat[row + cx] === AIR) continue;
@@ -49,18 +49,7 @@ export function fallAway(t: Terrain, c: Carve): boolean {
   y0 = Math.max(0, y0 - 2);
   x1 = Math.min(w, x1 + 2);
   y1 = Math.min(h, y1 + 2);
-  // The smoothed density again: solid cells among the 5 x 5 around each cell.
-  for (let cy = y0; cy < y1; cy++) {
-    for (let cx = x0; cx < x1; cx++) {
-      let n = 0;
-      if (den[cy * w + cx] !== 0) {
-        for (let yy = Math.max(0, cy - 2); yy <= cy + 2 && yy < h; yy++) {
-          for (let xx = Math.max(0, cx - 2); xx <= cx + 2 && xx < w; xx++) if (mat[yy * w + xx] !== AIR) n++;
-        }
-      }
-      den[cy * w + cx] = n;
-    }
-  }
+  blurRect(t, x0, y0, x1, y1);
   t.rx0 = x0 * CELL;
   t.ry0 = y0 * CELL;
   t.rx1 = x1 * CELL;
@@ -78,7 +67,7 @@ export function buildGround(mapId: string, seed: number, carves: readonly Carve[
     if (c.shape === 'fall') fallAway(t, c);
     else carveTerrain(t, c);
   }
-  finishTerrain(t);
+  buildFar(t);
   return t;
 }
 
@@ -120,7 +109,8 @@ export function groundOf(state: { map: string; seed: number; carves: readonly Ca
 export function keepGround(state: { map: string; seed: number; carves: readonly Carve[] }, t: Terrain): void {
   const key = keyOf(state.map, state.seed, state.carves);
   if (kept.some((k) => k.key === key)) return;
-  finishTerrain(t);
+  // (Every hole has kept the smoothed density right.)
+  buildFar(t);
   kept.push({ key, ground: t });
   if (kept.length > KEEP) kept.shift();
 }

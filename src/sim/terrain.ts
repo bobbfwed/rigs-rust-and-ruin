@@ -337,7 +337,7 @@ function fillPiece(t: Terrain, p: MapPiece, seed: number, index: number): void {
 }
 
 /** Recomputes the smoothed density for the cells of a rectangle (in cells, x1 and y1 not included). */
-function blurRect(t: Terrain, x0: number, y0: number, x1: number, y1: number): void {
+export function blurRect(t: Terrain, x0: number, y0: number, x1: number, y1: number): void {
   const w = t.w;
   const h = t.h;
   if (x0 < 0) x0 = 0;
@@ -377,7 +377,8 @@ function blurRect(t: Terrain, x0: number, y0: number, x1: number, y1: number): v
   }
 }
 
-function buildFar(t: Terrain): void {
+/** How far every block is from the nearest ground. */
+export function buildFar(t: Terrain): void {
   const { w, h, bw, bh, mat, far } = t;
   far.fill(255);
   for (let y = 0; y < h; y++) {

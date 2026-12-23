@@ -37,8 +37,21 @@ export function startRehearsal(state: MatchState, seat: number, plan: Plan | nul
   return startCombat(state, state.rigs.map((_, i) => (i === seat ? plan : null)), { only: seat });
 }
 
+/** Runs work that is cut into steps to its end, all at once. */
+export function runSteps<T>(steps: Generator<void, T>): T {
+  for (;;) {
+    const s = steps.next();
+    if (s.done) return s.value;
+  }
+}
+
 /** Runs a rehearsal to its end (or for `most` ticks) and notes where everything was. */
 export function rehearse(state: MatchState, seat: number, plan: Plan | null, most = Infinity): Rehearsal | null {
+  return runSteps(rehearseSteps(state, seat, plan, most));
+}
+
+/** The same with a pause every few ticks, for work in the background. */
+export function* rehearseSteps(state: MatchState, seat: number, plan: Plan | null, most = Infinity): Generator<void, Rehearsal | null> {
   if (!state.rigs[seat]?.alive) return null;
   const c = startRehearsal(state, seat, plan);
   const w = c.world;
@@ -62,6 +75,7 @@ export function rehearse(state: MatchState, seat: number, plan: Plan | null, mos
   while (!c.done && c.tick < most) {
     stepCombat(c);
     note();
+    if (c.tick % 8 === 0) yield;
   }
   let broken = 0;
   for (let b = w.rigB0[r]!; b < w.rigB1[r]!; b++) if (w.bBroken[b] !== 0) broken++;
@@ -78,13 +92,17 @@ export function rehearse(state: MatchState, seat: number, plan: Plan | null, mos
  * long, so that it stops on its wheels. Null if it does not lie then, or if there is not enough jump fuel left to stand it up.
  */
 export function standUp(state: MatchState, seat: number, plan: Plan, at: number, from: Rehearsal | null = rehearse(state, seat, plan, at + 1)): Extract<Order, { t: 'tilt' }> | null {
+  return runSteps(standUpSteps(state, seat, plan, at, from));
+}
+
+export function* standUpSteps(state: MatchState, seat: number, plan: Plan, at: number, from: Rehearsal | null): Generator<void, Extract<Order, { t: 'tilt' }> | null> {
   const lies = from && at <= from.ticks ? from.tilt[at]! : 0;
   if (lies > -30 && lies < 30) return null;
   const orders = plan.orders.filter((o) => o.t !== 'tilt' || o.at + o.len <= at);
   const most = Math.min(480, COMBAT_TICKS - at, fuelLeft(from!.rig, orders) * FUEL_TILT_TICKS);
   if (most < BAR_MIN) return null;
   const order = { t: 'tilt' as const, at, len: most, dir: lies > 0 ? 1 as const : -1 as const };
-  const run = rehearse(state, seat, { build: plan.build, orders: [...orders, order] }, at + 480);
+  const run = yield* rehearseSteps(state, seat, { build: plan.build, orders: [...orders, order] }, at + 480);
   if (!run) return null;
   for (let t = at + 6; t <= run.ticks; t++) if (run.tilt[t]! > -5 && run.tilt[t]! < 5) return { ...order, len: t - at };
   return null;

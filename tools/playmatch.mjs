@@ -1,6 +1,8 @@
 // Plays a whole solo match against bots through the page, by its own controls: aims, copies its orders,
 // mends, presses Ready, skips the rest of each battle after a moment, reads the summary.
 //   node tools/playmatch.mjs [mouse|touch] [http://localhost:5173/] [--size=...] [--watch=<ms of each battle>] [--picture=<file>]
+//     [--map=shelf] [--seats=8]
+// At the end: the longest time the page did not answer (one task on its main thread), by phase of the match.
 import { openPage, sleep, startSolo } from './page.mjs';
 
 const args = process.argv.slice(2);
@@ -15,7 +17,9 @@ let code = 0;
 const lane = (id, s) => t.ev(`(()=>{const e=document.querySelector('[data-lane="${id}"]');if(!e)return null;e.scrollIntoView({block:'nearest'});const r=e.getBoundingClientRect();return [r.x+12+(r.width-24)*${s}/20,r.y+r.height/2]})()`);
 const open = async (id) => { await t.press(small ? `[data-lane-tab="${id}"]` : `[data-lane-label="${id}"]`); await sleep(500); };
 try {
-  await startSolo(t, { planMs: 0, playerCount: 4 });
+  await startSolo(t, { planMs: 0, playerCount: Number(opt('seats', '4')), ...(opt('map', '') ? { map: opt('map', '') } : {}) });
+  // Every task longer than 50 ms, with the round and phase it ended in.
+  await t.ev(`window.__long=[];new PerformanceObserver(l=>{for(const e of l.getEntries())window.__long.push([Math.round(e.duration),__app.room?.match?.round??0,__app.room?.phase??''])}).observe({type:'longtask'})`);
   let rounds = 0, bets = 0;
   while (rounds < 30) {
     if (await t.ev('__app.room.phase') === 'finished') break;
@@ -66,6 +70,11 @@ try {
   console.log(`end: ${await t.ev('document.querySelector(".over-title").textContent')}`);
   console.log(`bets placed: ${bets}; ${await t.ev('document.querySelector(".bets")?.textContent ?? "no bets shown"')}`);
   if (opt('picture', '')) await t.picture(opt('picture', ''));
+  const long = await t.ev('window.__long');
+  for (const phase of ['planning', 'battle', 'finished']) {
+    const l = long.filter((e) => e[2] === phase).sort((a, b) => b[0] - a[0]);
+    console.log(`longest tasks, ${phase}: ${l.slice(0, 6).map(([ms, r]) => `${ms} ms (round ${r})`).join(', ') || 'none over 50 ms'}; over 150 ms: ${l.filter((e) => e[0] > 150).length}`);
+  }
 } catch (e) { code = 1; console.log(`FAIL  ${e.stack}`); await t.picture(`.claude/scratch/game/match-${touch ? 'touch' : 'mouse'}.png`); }
 if (t.errors.length) { code = 1; console.log(`page errors:\n${t.errors.slice(0, 5).join('\n')}`); } else console.log('no page errors');
 await t.close();

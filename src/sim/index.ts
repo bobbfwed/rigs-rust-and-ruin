@@ -23,7 +23,7 @@ export type { RestResult } from './physics';
 // Plans.
 export { checkPlan, inArc, turnBetween, wholeAngle } from './plan';
 export type { PlanCheck } from './plan';
-export { aimPath, rehearse, shellPath, standUp, startRehearsal } from './rehearse';
+export { aimPath, rehearse, rehearseSteps, runSteps, shellPath, standUp, standUpSteps, startRehearsal } from './rehearse';
 export type { Aim, Rehearsal, ShotPath } from './rehearse';
 
 // The map and the tables.
