@@ -23,7 +23,10 @@ import { noise1, noise2 } from './fixed';
 import { CELL } from './types';
 import type { Carve, RuinKind } from './types';
 
-/** One piece of a map: everything between a top line and a bottom line, of one material. */
+/**
+ * One piece of a map, of one material: either everything between a top line and a bottom line, or
+ * (with `outline`) everything inside a closed line, which can overhang, lean and curl as it likes.
+ */
 export interface MapPiece {
   mat: number;
   /** The top edge as x, y, x, y ... with rising x. Straight lines between the points. */
@@ -34,6 +37,24 @@ export interface MapPiece {
   rough: number;
   /** For dirt: below this depth it is rock. 0: dirt all the way. */
   skin: number;
+  /**
+   * The corners of a closed shape as x, y, x, y ..., either way round. Then `top` and `bottom` only
+   * say from which x to which x the shape is painted (all of it, normally): a piece whose `top` has
+   * no width paints nothing, which is how the drawing code leaves a cave out.
+   */
+  outline?: number[];
+  /** With `outline`: how far from a corner the rounding starts, in units. Flat stretches stay flat. */
+  round?: number;
+  /** With `outline`: openings right through the shape, where the sky shows (a cave shows its back wall). */
+  holes?: number[][];
+}
+
+/** The safe area during one round, in world units. */
+export interface RuinStep {
+  left: number;
+  right: number;
+  /** Everything below this height is lost (the water, on a map that floods). */
+  floor: number;
 }
 
 export interface MapDef {
@@ -47,6 +68,10 @@ export interface MapDef {
   pieces: MapPiece[];
   /** Where rigs start: x, y pairs for 8 seats. A rig is set down on the ground below the point. */
   starts: number[];
+  /** For fewer players: which of the eight starts are used, by number of players. See `startsFor` in maps.ts. */
+  picks?: Readonly<Record<number, readonly number[]>>;
+  /** The safe area at the start of round 1, 2, 3 ...; the last one stays. During a battle it moves on to the next. */
+  ruinPlan?: readonly RuinStep[];
 }
 
 /** Cells per side of a coarse block, used to skip empty sky quickly. */
@@ -104,7 +129,173 @@ function poly(pts: number[], x: number): number {
   return pts[n - 1]!;
 }
 
+/** Points along the outline are at most this far apart, so that weather can move them. */
+const OUTLINE_STEP = 9;
+
+/**
+ * Turns the corners of a closed shape into a fine line: corners rounded, the whole thing roughened by
+ * noise (floors a third as much as walls and ceilings, so that wheels like them). Adds x, y pairs to `out`.
+ */
+function traceOutline(pts: number[], round: number, rough: number, hollow: boolean, seed: number, out: number[]): void {
+  const n = pts.length / 2;
+  const line: number[] = [];
+  let area = 0;
+  for (let i = 0; i < n; i++) {
+    const bx = pts[i * 2]!;
+    const by = pts[i * 2 + 1]!;
+    const h = ((i + n - 1) % n) * 2;
+    const k = ((i + 1) % n) * 2;
+    const ax = pts[h]!;
+    const ay = pts[h + 1]!;
+    const cx = pts[k]!;
+    const cy = pts[k + 1]!;
+    area += bx * cy - cx * by;
+    const la = Math.sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by));
+    const lc = Math.sqrt((cx - bx) * (cx - bx) + (cy - by) * (cy - by));
+    if (la === 0 || lc === 0) continue;
+    // Rounded from ra before the corner to rc after it; at most half way to the next corner.
+    const ra = Math.min(round, la / 2) / la;
+    const rc = Math.min(round, lc / 2) / lc;
+    const px = bx + (ax - bx) * ra;
+    const py = by + (ay - by) * ra;
+    const qx = bx + (cx - bx) * rc;
+    const qy = by + (cy - by) * rc;
+    const bend = Math.max(1, Math.ceil((la * ra + lc * rc) / OUTLINE_STEP));
+    for (let s = 0; s <= bend; s++) {
+      const f = s / bend;
+      const g = 1 - f;
+      line.push(px * g * g + bx * 2 * f * g + qx * f * f, py * g * g + by * 2 * f * g + qy * f * f);
+    }
+    // The straight stretch up to where the next corner's rounding starts.
+    const rn = Math.min(round, lc / 2) / lc;
+    const run = lc * (1 - rc - rn);
+    const steps = Math.floor(run / OUTLINE_STEP);
+    for (let s = 1; s <= steps; s++) {
+      const f = rc + ((1 - rc - rn) * s) / (steps + 1);
+      line.push(bx + (cx - bx) * f, by + (cy - by) * f);
+    }
+  }
+  const m = line.length / 2;
+  if (rough <= 0) {
+    for (let i = 0; i < line.length; i++) out.push(line[i]!);
+    return;
+  }
+  // A floor is where the shape's outside points up; inside a hollow it points down.
+  const out1 = (area > 0 ? 1 : -1) * (hollow ? -1 : 1);
+  for (let i = 0; i < m; i++) {
+    const x = line[i * 2]!;
+    const y = line[i * 2 + 1]!;
+    const a = ((i + m - 2) % m) * 2;
+    const b = ((i + 2) % m) * 2;
+    const dx = line[b]! - line[a]!;
+    const dy = line[b + 1]! - line[a + 1]!;
+    const len = Math.sqrt(dx * dx + dy * dy);
+    if (len === 0) {
+      out.push(x, y);
+      continue;
+    }
+    const nx = dy / len;
+    const ny = -dx / len;
+    // 1 on level floors, 0 on walls, below 0 on ceilings (y points down).
+    const up = -ny * out1;
+    const k = up > 0.6 ? 0.3 : up > 0.1 ? 1 - ((up - 0.1) * 0.7) / 0.5 : 1;
+    const d = rough * k * (0.68 * noise2(x / 74, y / 74, seed) + 0.32 * noise2(x / 23, y / 23, seed + 1));
+    out.push(x + nx * d, y + ny * d);
+  }
+}
+
+function fillOutline(t: Terrain, p: MapPiece, seed: number): void {
+  const w = t.w;
+  const h = t.h;
+  const mat = t.mat;
+  const cx0 = Math.max(0, Math.floor(p.top[0]! / CELL));
+  const cx1 = Math.min(w, Math.ceil(p.top[p.top.length - 2]! / CELL));
+  if (cx0 >= cx1) return;
+  const round = p.round ?? 0;
+  const loops: number[][] = [];
+  const main: number[] = [];
+  traceOutline(p.outline!, round, p.rough, p.mat === AIR, seed, main);
+  loops.push(main);
+  for (const hole of p.holes ?? []) {
+    const line: number[] = [];
+    traceOutline(hole, round, p.rough, true, seed, line);
+    loops.push(line);
+  }
+  // Where the lines cross the middle of each row of cells: counted first, then filed row by row.
+  const first = new Int32Array(h + 1);
+  let xs = new Float64Array(0);
+  const fill = new Int32Array(h);
+  for (let pass = 0; pass < 2; pass++) {
+    for (const line of loops) {
+      const n = line.length;
+      let x0 = line[n - 2]!;
+      let y0 = line[n - 1]!;
+      for (let i = 0; i < n; i += 2) {
+        const x1 = line[i]!;
+        const y1 = line[i + 1]!;
+        const lo = Math.max(0, Math.ceil(Math.min(y0, y1) / CELL - 0.5));
+        const hi = Math.min(h, Math.ceil(Math.max(y0, y1) / CELL - 0.5));
+        if (pass === 0) {
+          for (let r = lo; r < hi; r++) first[r + 1]!++;
+        } else {
+          for (let r = lo; r < hi; r++) xs[fill[r]!++] = x0 + ((x1 - x0) * ((r + 0.5) * CELL - y0)) / (y1 - y0);
+        }
+        x0 = x1;
+        y0 = y1;
+      }
+    }
+    if (pass === 0) {
+      for (let r = 0; r < h; r++) {
+        first[r + 1]! += first[r]!;
+        fill[r] = first[r]!;
+      }
+      xs = new Float64Array(first[h]!);
+    }
+  }
+  // How far down each column has been painted without a gap, for the rock under the dirt.
+  const skinned = p.mat === DIRT && p.skin > 0;
+  const lastRow = new Int32Array(skinned ? w : 0).fill(-9);
+  const run = new Int32Array(skinned ? w : 0);
+  const skin = new Int32Array(skinned ? w : 0);
+  if (skinned) for (let cx = cx0; cx < cx1; cx++) skin[cx] = Math.round((p.skin * (1 + 0.4 * noise1((cx * CELL) / 37, seed + 4))) / CELL);
+  for (let r = 0; r < h; r++) {
+    const a = first[r]!;
+    const b = first[r + 1]!;
+    for (let i = a + 1; i < b; i++) {
+      const v = xs[i]!;
+      let j = i - 1;
+      while (j >= a && xs[j]! > v) {
+        xs[j + 1] = xs[j]!;
+        j--;
+      }
+      xs[j + 1] = v;
+    }
+    const row = r * w;
+    for (let i = a; i + 1 < b; i += 2) {
+      const from = Math.max(cx0, Math.ceil(xs[i]! / CELL - 0.5));
+      const to = Math.min(cx1, Math.ceil(xs[i + 1]! / CELL - 0.5));
+      if (from >= to) continue;
+      if (p.mat === AIR) {
+        for (let c = row + from; c < row + to; c++) if (mat[c] !== ANCHOR) mat[c] = AIR;
+      } else if (skinned) {
+        for (let cx = from; cx < to; cx++) {
+          const deep = lastRow[cx] === r - 1 ? run[cx]! + 1 : 1;
+          lastRow[cx] = r;
+          run[cx] = deep;
+          mat[row + cx] = deep > skin[cx]! ? ROCK : DIRT;
+        }
+      } else {
+        mat.fill(p.mat, row + from, row + to);
+      }
+    }
+  }
+}
+
 function fillPiece(t: Terrain, p: MapPiece, seed: number, index: number): void {
+  if (p.outline) {
+    fillOutline(t, p, seed + index * 7919);
+    return;
+  }
   const w = t.w;
   const h = t.h;
   const xa = p.top[0]!;

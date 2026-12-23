@@ -13,6 +13,11 @@
 //   fire(world, rig, jointKey, angle, power, fuse) -> shell index or -1
 //   launch(world, shellKind, x, y, vx, vy, owner, fuse)   a shell from anywhere
 //   explodeAt(world, x, y, shellKind, owner)   the blast and hole of a shell, without the shell
+//   shootDown(world, shell, rig, x, y)         takes a shell out of the air (a flak gun at x, y did it)
+//   breakAway(world, x, x2, n)                 all ground from a side of the map (x) to x2 falls
+//   wearOutside(world, left, right, floor, beamPoints, corePoints)   the ruin at work outside an area
+//   addDome(world, rig, joint) -> dome         a shield; switched and turned through dOn and dFace
+//   rigTilt(world, rig)                        how far the cradle has turned, in whole degrees
 //   step(world)                                one tick (1 / TICK_RATE seconds)
 //   hashWorld(world) -> string                 a hash of everything; equal in every browser
 //   restLoads(rig) -> { load, moved, stable }  settles one rig alone on a flat floor and returns the
@@ -35,6 +40,8 @@
 //   shells (ns):  shLive, shX, shY, shPX, shPY, shKind (row of SHELLS), shOwner
 //   rigs (nr):    rigCore (joint index of the Core), rigHp 0..1, rigSealed, rigOut (Core out of the
 //                 cradle), rigAlive, rigDealt, and rigB0 + CRADLE_BEAMS = index of rig.beams[0]
+//   domes (nd):   dOn, dRig, dJoint (its middle), dFace (degrees), dLeft (points it can still swallow);
+//                 radius DOME_R, DOME_HALF degrees to each side of dFace
 //   events of the last tick (and of anything done since the tick before it): nev entries of
 //                 EV_STRIDE numbers in `events`, see EV below.
 //   newCarves: holes made since the world was created, to append to MatchState.carves.
@@ -64,14 +71,15 @@
 
 import {
   BEAM_HALF, BOUNCE, BRACE_GRIP, BRACE_PUSH, CORE_BOUNCE, CORE_HOPS, CORE_HOP_SPEED, CORE_MASS, CORE_R, CORE_TOUGH,
-  CRACK_CAP, CRACK_RATE, SHOCK_FREE, SHOCK_RECOVER, CRADLE_HALF, CRADLE_PULL, CRADLE_SPEED, FRICTION_GROUND, FRICTION_RIGS, GRAVITY, GROUND_MASS,
+  CRACK_CAP, CRACK_RATE, DOME_HALF, DOME_R, DOME_SOAK, DROWN_DEPTH, DROWN_FACTOR, SHOCK_FREE, SHOCK_RECOVER, CRADLE_HALF, CRADLE_PULL, CRADLE_SPEED, FRICTION_GROUND, FRICTION_RIGS, GRAVITY, GROUND_MASS,
   HOP_FULL_MASS, HOP_SPEED, HOP_TICKS, IMPACT_DAMAGE, IMPACT_SPEED, JOINT_MASS, JOINT_R, MATERIALS, MAT_CABLE,
   MAT_CRADLE, MAT_REACTIVE, MAX_SPEED, PARTS, PART_THRUSTER, PART_WHEEL, SAMPLE_SPACING, SEAL_FACTOR, SHELLS,
   SLEEP_SPEED, SLEEP_TICKS, STRAIN_AT_BREAK, SUBSTEPS, THRUSTER_PUSH, WEAR_WEAKENS, WHEEL_GRIP, WHEEL_PULL, WHEEL_R,
   WHEEL_SPEED, materialIndex, partIndex,
 } from './constants';
-import { cosDeg, hash3, hashArray, hashHex, hashInt, makeHasher, makeRng, rngInt, sinDeg } from './fixed';
+import { atan2Deg, cosDeg, hash3, hashArray, hashHex, hashInt, makeHasher, makeRng, rngInt, sinDeg } from './fixed';
 import type { Rng } from './fixed';
+import { fallAway } from './ground';
 import { mapById } from './maps';
 import { buildTerrain, carveTerrain, density, groundGap, rayGround } from './terrain';
 import type { MapDef, Terrain } from './terrain';
@@ -97,23 +105,32 @@ export const CRADLE_BEAMS = 16;
  * Events of a tick, each EV_STRIDE numbers: kind, x, y, then five values:
  *   HIT         rig, beam (-1: none), damage as wear, attacker rig, 0 shell / 1 collision
  *   EXPLOSION   radius, shell kind, owner
- *   SNAP        rig, beam, cause (0 load, 1 shell, 2 blast, 3 collision), material
+ *   SNAP        rig, beam, cause (0 load, 1 shell, 2 blast, 3 collision, 4 ruin), material
  *   CARVE       x0, y0, x1, y1 of the changed rectangle, index in newCarves
  *   LANDING     rig, speed
  *   CORE_HIT    rig, damage (share of a whole Core), what is left, attacker rig
  *   CORE_OUT    rig
- *   CORE_LOST   rig, cause (0 destroyed, 1 fell out of the world)
+ *   CORE_LOST   rig, cause (0 destroyed, 1 fell out of the world, 2 ruin), by which rig (-1: none), shell kind
  *   PART_LOST   rig, joint, part kind
  *   GROUND_FALL cells that crumbled
  *   EMP         radius, owner
  *   SPLIT       shell kind
+ *   SHIELD      dome, points swallowed, points left (0: it has gone out); x, y on the shield
+ *   FLAK        rig, gun x, gun y, shell kind; x, y where the shell was
+ *   SURGE       rig, angle; an overcharged Core fires its beam (a shell of kind 'surge')
  */
 export const EV = {
   HIT: 1, EXPLOSION: 2, SNAP: 3, CARVE: 4, LANDING: 5, CORE_HIT: 6, CORE_OUT: 7, CORE_LOST: 8, PART_LOST: 9,
-  GROUND_FALL: 10, EMP: 11, SPLIT: 12,
+  GROUND_FALL: 10, EMP: 11, SPLIT: 12, SHIELD: 13, FLAK: 14, SURGE: 15,
 } as const;
 export const EV_STRIDE = 8;
 const EV_MAX = 512;
+
+/** How a Core was lost (World.rigLost). */
+export const LOST = { SHOT: 1, CRASH: 2, RUIN: 3, FALL: 4 } as const;
+/** Row of World.dealtBy for damage done by running into someone; the rows before it are SHELLS. */
+export const BY_CRASH = SHELLS.length;
+const MAX_DOMES = 64;
 
 const DT = 1 / TICK_RATE;
 const H = DT / SUBSTEPS;
@@ -250,6 +267,21 @@ export interface World {
   rigX0: Float64Array; rigY0: Float64Array; rigX1: Float64Array; rigY1: Float64Array;
   rigKeys: Map<number, number>[];
   rigUserBeams: Int32Array;
+  /** For a lost Core: how (LOST), and the rig that did it or -1. */
+  rigLost: Uint8Array;
+  rigLostBy: Int16Array;
+  /** What does the damage at this moment (a row of dealtBy), and the damage done to others by each. */
+  atWork: number;
+  dealtBy: Float64Array;
+
+  nd: number;
+  dOn: Uint8Array;
+  dRig: Int16Array;
+  dJoint: Int32Array;
+  dFace: Int16Array;
+  dLeft: Float64Array;
+  /** Set while an explosion is worked out: this dome holds part of it off. */
+  dHit: Uint8Array;
 
   ns: number;
   shLive: Uint8Array;
@@ -381,6 +413,11 @@ export function createWorld(setup: WorldSetup): World {
     rigX0: new Float64Array(MAX_RIGS), rigY0: new Float64Array(MAX_RIGS), rigX1: new Float64Array(MAX_RIGS), rigY1: new Float64Array(MAX_RIGS),
     rigKeys: [],
     rigUserBeams: new Int32Array(MAX_RIGS),
+    rigLost: new Uint8Array(MAX_RIGS), rigLostBy: new Int16Array(MAX_RIGS),
+    atWork: BY_CRASH, dealtBy: new Float64Array(SHELLS.length + 1),
+    nd: 0,
+    dOn: new Uint8Array(MAX_DOMES), dRig: new Int16Array(MAX_DOMES), dJoint: new Int32Array(MAX_DOMES), dFace: new Int16Array(MAX_DOMES),
+    dLeft: new Float64Array(MAX_DOMES), dHit: new Uint8Array(MAX_DOMES),
     ns: 0,
     shLive: new Uint8Array(MAX_SHELLS), shKind: new Uint8Array(MAX_SHELLS), shOwner: new Int16Array(MAX_SHELLS),
     shX: new Float64Array(MAX_SHELLS), shY: new Float64Array(MAX_SHELLS), shPX: new Float64Array(MAX_SHELLS), shPY: new Float64Array(MAX_SHELLS),
@@ -1054,17 +1091,22 @@ function damageCore(w: World, rig: number, damage: number, attacker: number, x: 
   if (w.rigAlive[rig] === 0 || damage <= 0) return;
   const share = (damage * (w.rigSealed[rig] !== 0 ? SEAL_FACTOR : 1)) / CORE_TOUGH;
   w.rigHp[rig] = w.rigHp[rig]! - share;
-  if (attacker >= 0 && attacker !== rig) w.rigDealt[attacker] = w.rigDealt[attacker]! + share * CORE_TOUGH;
+  if (attacker >= 0 && attacker !== rig) {
+    w.rigDealt[attacker] = w.rigDealt[attacker]! + share * CORE_TOUGH;
+    w.dealtBy[w.atWork] = w.dealtBy[w.atWork]! + share * CORE_TOUGH;
+  }
   emit(w, EV.CORE_HIT, x, y, rig, share, Math.max(0, w.rigHp[rig]!), attacker, 0);
-  if (w.rigHp[rig]! <= 0) loseCore(w, rig, 0);
+  if (w.rigHp[rig]! <= 0) loseCore(w, rig, 0, attacker);
 }
 
-function loseCore(w: World, rig: number, cause: number): void {
+function loseCore(w: World, rig: number, cause: number, by: number): void {
   if (w.rigAlive[rig] === 0) return;
+  w.rigLost[rig] = cause === 1 ? LOST.FALL : cause === 2 ? LOST.RUIN : w.atWork === BY_CRASH ? LOST.CRASH : LOST.SHOT;
+  w.rigLostBy[rig] = by;
   w.rigAlive[rig] = 0;
   w.rigHp[rig] = 0;
   const core = w.rigCore[rig]!;
-  emit(w, EV.CORE_LOST, w.jx[core]!, w.jy[core]!, rig, cause, 0, 0, 0);
+  emit(w, EV.CORE_LOST, w.jx[core]!, w.jy[core]!, rig, cause, by, w.atWork, 0);
   w.topoDirty = true;
 }
 
@@ -1075,7 +1117,10 @@ function damageBeam(w: World, b: number, damage: number, attacker: number, cause
   // A weakened beam may no longer hold what it held: its rig has to be looked at again.
   wake(w, w.bA[b]!);
   const rig = w.bRig[b]!;
-  if (attacker >= 0 && attacker !== rig) w.rigDealt[attacker] = w.rigDealt[attacker]! + damage;
+  if (attacker >= 0 && attacker !== rig) {
+    w.rigDealt[attacker] = w.rigDealt[attacker]! + damage;
+    w.dealtBy[w.atWork] = w.dealtBy[w.atWork]! + damage;
+  }
   if (cause !== 2) emit(w, EV.HIT, x, y, rig, b, add, attacker, cause === 3 ? 1 : 0);
   if (w.bWear[b]! >= 1) {
     w.bWear[b] = 1;
@@ -1149,6 +1194,7 @@ function impact(w: World, k: number, impulse: number, x: number, y: number): voi
   const b = w.pairB[k]!;
   const id = w.pairP[k]!;
   const damage = impulse * IMPACT_DAMAGE;
+  w.atWork = BY_CRASH;
   const rigB = w.bRig[b]!;
   let rigP: number;
   if (id >= 0) {
@@ -1608,7 +1654,22 @@ function carve(w: World, shape: Carve['shape'], x: number, y: number, r: number,
     x2: Math.round(x2), y2: Math.round(y2),
     n: rngInt(w.rng) & 0xffff,
   };
-  if (!carveTerrain(t, c)) return;
+  if (carveTerrain(t, c)) afterHole(w, t, c);
+}
+
+/**
+ * All the ground from x (0 or the map's width) to x2 breaks off and falls. `n` is the seed of the ragged
+ * edge: the same for a whole match, so each piece fits the one before.
+ */
+export function breakAway(w: World, x: number, x2: number, n: number): void {
+  const t = w.terrain;
+  if (t === null) return;
+  const c: Carve = { shape: 'fall', x, y: 0, r: 0, x2: Math.round(x2), y2: t.h * CELL, n };
+  if (fallAway(t, c)) afterHole(w, t, c);
+}
+
+/** Notes a hole that has just been made, wakes what stood there, and lets stones fall. */
+function afterHole(w: World, t: Terrain, c: Carve): void {
   w.newCarves.push(c);
   emit(w, EV.CARVE, c.x, c.y, t.rx0, t.ry0, t.rx1, t.ry1, w.newCarves.length - 1);
   // Whatever stood there has lost its footing.
@@ -1651,8 +1712,49 @@ function crosses(ax: number, ay: number, bx: number, by: number, cx: number, cy:
   return u > 0.02 && u < 0.98 && v >= 0 && v <= 1;
 }
 
+/** A dome for the part on this joint, switched off. Turn it with dFace, switch it with dOn. */
+export function addDome(w: World, rig: number, joint: number): number {
+  if (w.nd >= MAX_DOMES) return -1;
+  const d = w.nd++;
+  w.dOn[d] = 0; w.dRig[d] = rig; w.dJoint[d] = joint; w.dFace[d] = w.jPartFacing[joint]!; w.dLeft[d] = DOME_SOAK; w.dHit[d] = 0;
+  return d;
+}
+
+/** Where a straight path enters a dome through its shield, 0 to 1 along the path, or -1. */
+function enterDome(w: World, d: number, x0: number, y0: number, x1: number, y1: number): number {
+  if (w.dOn[d] === 0) return -1;
+  const cx = w.jx[w.dJoint[d]!]!;
+  const cy = w.jy[w.dJoint[d]!]!;
+  if ((x0 - cx) * (x0 - cx) + (y0 - cy) * (y0 - cy) <= DOME_R * DOME_R) return -1;
+  const u = segCircle(x0, y0, x1, y1, cx, cy, DOME_R);
+  if (u < 0) return -1;
+  const hx = (x0 + (x1 - x0) * u - cx) / DOME_R;
+  const hy = (y0 + (y1 - y0) * u - cy) / DOME_R;
+  return hx * cosDeg(w.dFace[d]!) - hy * sinDeg(w.dFace[d]!) >= cosDeg(DOME_HALF) ? u : -1;
+}
+
+function drainDome(w: World, d: number, points: number, x: number, y: number): void {
+  const left = Math.max(0, w.dLeft[d]! - points);
+  w.dLeft[d] = left;
+  if (left === 0) w.dOn[d] = 0;
+  emit(w, EV.SHIELD, x, y, d, points, left, 0, 0);
+}
+
+/** How far the cradle of a rig has turned from upright, in whole degrees; above 0 is counter-clockwise. */
+export function rigTilt(w: World, rig: number): number {
+  const a = jointOf(w, rig, jointKey(-CRADLE_HALF, 0));
+  const b = jointOf(w, rig, jointKey(CRADLE_HALF, 0));
+  const t = atan2Deg(w.jy[a]! - w.jy[b]!, w.jx[b]! - w.jx[a]!);
+  return t > 180 ? t - 360 : t;
+}
+
 /** Share of a blast that gets from its centre to a point, past the beams in between. */
 function shielded(w: World, nc: number, x: number, y: number, tx: number, ty: number, skipBeam: number, skipJoint: number): number {
+  for (let d = 0; d < w.nd; d++) {
+    if (enterDome(w, d, x, y, tx, ty) < 0) continue;
+    w.dHit[d] = 1;
+    return 0;
+  }
   let through = 1;
   const { cand, bA, bB, bMat, bFlags, bBroken, jx, jy } = w;
   for (let i = 0; i < nc; i++) {
@@ -1736,6 +1838,14 @@ function explosion(w: World, x: number, y: number, radius: number, damage: numbe
     const b = cand[i]!;
     if ((w.bFlags[b]! & 4) !== 0) w.bFlags[b] = (w.bFlags[b]! & ~4) | 2;
   }
+  for (let d = 0; d < w.nd; d++) {
+    if (w.dHit[d] === 0) continue;
+    w.dHit[d] = 0;
+    const cx = jx[w.dJoint[d]!]!;
+    const cy = jy[w.dJoint[d]!]!;
+    const l = Math.sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy));
+    drainDome(w, d, damage, cx + ((x - cx) / l) * DOME_R, cy + ((y - cy) / l) * DOME_R);
+  }
   // Stones of fallen ground are thrown about too.
   if (push > 0) {
     for (let j = 0; j < w.nj; j++) {
@@ -1765,6 +1875,7 @@ function detonate(w: World, kind: number, x: number, y: number, owner: number): 
 /** The blast and the hole of a shell of this kind, at a point. */
 export function explodeAt(w: World, x: number, y: number, kind: number, owner: number): void {
   if (w.topoDirty) rebuildBodies(w);
+  w.atWork = kind;
   detonate(w, kind, x, y, owner);
   if (w.topoDirty) rebuildBodies(w);
 }
@@ -1851,6 +1962,12 @@ function meet(w: World, i: number, x0: number, y0: number, x1: number, y1: numbe
       if (u >= 0 && u < metAt) { metAt = u; metWhat = isCore ? 3 : 4; metIndex = j; }
     }
   }
+  for (let d = 0; d < w.nd; d++) {
+    // Its own rig shoots out through it, and an EMP pulse is what puts domes out.
+    if (w.dOn[d] === 0 || w.dRig[d] === owner || SHELLS[w.shKind[i]!]!.emp) continue;
+    const u = enterDome(w, d, x0, y0, x1, y1);
+    if (u >= 0 && u < metAt) { metAt = u; metWhat = 5; metIndex = d; }
+  }
   return metWhat !== 0;
 }
 
@@ -1861,6 +1978,7 @@ function shellPass(w: World): void {
     const kind = w.shKind[i]!;
     const row = SHELLS[kind]!;
     const owner = w.shOwner[i]!;
+    w.atWork = kind;
     let vx = w.shVX[i]! + w.wind * row.drift * DT;
     let vy = w.shVY[i]! + GRAVITY * row.drop * DT;
     w.shVX[i] = vx;
@@ -1942,6 +2060,10 @@ function shellPass(w: World): void {
           detonate(w, kind, hx, hy, owner);
           alive = false;
         }
+      } else if (metWhat === 5) {
+        // The dome swallows it whole.
+        drainDome(w, metIndex, row.hit * w.shPow[i]! + row.blastHit * Math.max(1, row.split), hx, hy);
+        alive = false;
       } else {
         const j = metIndex;
         const rig = w.jRig[j]!;
@@ -2011,13 +2133,68 @@ function boundsPass(w: World): void {
       continue;
     }
     if (jy[j]! <= w.killY) continue;
-    if ((f & F_CORE) !== 0) loseCore(w, jRig[j]!, 1);
+    if ((f & F_CORE) !== 0) loseCore(w, jRig[j]!, 1, -1);
     jFlags[j] = f | F_DEAD;
     lost = true;
   }
   if (lost) {
     for (let b = 0; b < w.nb; b++) {
       if (w.bBroken[b] === 0 && ((jFlags[w.bA[b]!]! | jFlags[w.bB[b]!]!) & F_DEAD) !== 0) breakBeam(w, b, -1);
+    }
+  }
+}
+
+/** A flak gun at (x, y) on a rig takes a shell out of the air. */
+export function shootDown(w: World, shell: number, rig: number, x: number, y: number): void {
+  emit(w, EV.FLAK, w.shX[shell]!, w.shY[shell]!, rig, x, y, w.shKind[shell]!, 0);
+  w.shLive[shell] = 0;
+}
+
+/** Tells drawing and sound that an overcharged Core fires. */
+export function noteSurge(w: World, rig: number, angle: number): void {
+  const core = w.rigCore[rig]!;
+  emit(w, EV.SURGE, w.jx[core]!, w.jy[core]!, rig, angle, 0, 0, 0);
+}
+
+/** Damage to a rig's own Core that no seal softens (the price of an overcharge). */
+export function spendCore(w: World, rig: number, points: number): void {
+  w.rigHp[rig] = w.rigHp[rig]! - points / CORE_TOUGH;
+}
+
+/**
+ * The ruin: everything outside left..right or below floor takes this many damage points: beams (by
+ * their middle), parts, and a Core that is itself outside. Deep under water a Core goes much faster.
+ */
+export function wearOutside(w: World, left: number, right: number, floor: number, beamPoints: number, corePoints: number): void {
+  const { jx, jy, jFlags, bA, bB, bBroken } = w;
+  for (let r = 0; r < w.nr; r++) {
+    if (w.rigAlive[r] === 0) continue;
+    if (w.rigX0[r]! >= left && w.rigX1[r]! <= right && w.rigY1[r]! <= floor) continue;
+    for (let b = w.rigB0[r]!; b < w.rigB1[r]!; b++) {
+      const a = bA[b]!;
+      const c = bB[b]!;
+      if (bBroken[b] !== 0 || (jFlags[a]! & F_DEBRIS) !== 0) continue;
+      const x = (jx[a]! + jx[c]!) / 2;
+      if (x >= left && x <= right && (jy[a]! + jy[c]!) / 2 <= floor) continue;
+      w.bWear[b] = w.bWear[b]! + beamPoints / MATERIALS[w.bMat[b]!]!.tough;
+      wake(w, a);
+      if (w.bWear[b]! >= 1) {
+        w.bWear[b] = 1;
+        breakBeam(w, b, 4);
+      }
+    }
+    for (let j = w.rigJ0[r]!; j < w.rigJ1[r]!; j++) {
+      if ((jFlags[j]! & (F_DEAD | F_DEBRIS)) !== 0) continue;
+      const y = jy[j]!;
+      if (jx[j]! >= left && jx[j]! <= right && y <= floor) continue;
+      if ((jFlags[j]! & F_CORE) === 0) {
+        damagePart(w, j, beamPoints);
+        continue;
+      }
+      const share = ((corePoints * (y > floor + DROWN_DEPTH ? DROWN_FACTOR : 1)) / CORE_TOUGH) * (w.rigSealed[r] !== 0 ? SEAL_FACTOR : 1);
+      w.rigHp[r] = w.rigHp[r]! - share;
+      emit(w, EV.CORE_HIT, jx[j]!, y, r, share, Math.max(0, w.rigHp[r]!), -1, 0);
+      if (w.rigHp[r]! <= 0) loseCore(w, r, 2, -1);
     }
   }
 }
@@ -2093,6 +2270,10 @@ export function hashWorld(w: World): string {
   hashArray(h, w.shY, w.ns * 8);
   hashArray(h, w.shVX, w.ns * 8);
   hashArray(h, w.shVY, w.ns * 8);
+  if (w.nd > 0) {
+    hashArray(h, w.dOn, w.nd);
+    hashArray(h, w.dLeft, w.nd * 8);
+  }
   if (w.terrain) hashArray(h, w.terrain.mat, w.terrain.mat.length);
   return hashHex(h);
 }
@@ -2132,12 +2313,12 @@ export function rigOutcome(w: World, index: number, rig: Rig): RigOutcome {
     const b = b0 + i;
     if (w.bBroken[b] !== 0 || (w.jFlags[w.bA[b]!]! & (F_DEBRIS | F_DEAD)) !== 0) continue;
     const src = rig.beams[i]!;
-    out.beams.push({ a: src.a, b: src.b, mat: src.mat, wear: Math.round(w.bWear[b]! * 1000) / 1000 });
+    out.beams.push({ a: src.a, b: src.b, mat: src.mat, wear: Math.min(0.999, Math.round(w.bWear[b]! * 1000) / 1000) });
   }
   for (const part of rig.parts) {
     const j = jointOf(w, index, part.at);
     if (j < 0 || w.jPart[j]! < 0 || (w.jFlags[j]! & (F_DEBRIS | F_DEAD)) !== 0) continue;
-    out.parts.push({ at: part.at, kind: part.kind, facing: part.facing, wear: Math.round(w.jPartWear[j]! * 1000) / 1000 });
+    out.parts.push({ at: part.at, kind: part.kind, facing: part.facing, wear: Math.min(0.999, Math.round(w.jPartWear[j]! * 1000) / 1000) });
   }
   return out;
 }

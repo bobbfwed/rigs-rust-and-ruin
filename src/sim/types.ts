@@ -64,12 +64,17 @@ export interface Rig {
   /** Round in which the rig was knocked out; 0 while it is in play. */
   outRound: number;
   damageDealt: number;
+  /** How the rig was knocked out, and by which seat (-1: by nobody else). Only once it is out. */
+  out?: { how: 'shot' | 'crash' | 'ruin' | 'fall'; by: number };
 }
 
 /** One hole in the ground. The terrain is always "map + seed + this list", never a saved bitmap. */
 export interface Carve {
-  /** `blast` round crater, `bore` narrow shaft along an angle, `scoop` wide and shallow, `slot` thin line. */
-  shape: 'blast' | 'bore' | 'scoop' | 'slot';
+  /**
+   * `blast` round crater, `bore` narrow shaft along an angle, `scoop` wide and shallow, `slot` thin line.
+   * `fall`: all the ground from x (a side of the map) to x2 has broken off (maps that crumble); its r is 0.
+   */
+  shape: 'blast' | 'bore' | 'scoop' | 'slot' | 'fall';
   x: number;
   y: number;
   r: number;
@@ -134,7 +139,8 @@ export type Order =
   | { t: 'hop'; at: number; angle: number; power: number }
   /** Digs the feet in: no driving, far less recoil and push. */
   | { t: 'brace'; at: number; len: number }
-  | { t: 'fire'; at: number; part: JointKey; angle: number; power: number }
+  /** `fuse`: ticks after the shot at which the shell splits (cluster) or goes off in the air. */
+  | { t: 'fire'; at: number; part: JointKey; angle: number; power: number; fuse?: number }
   /** Switches a dome or a flak gun on for a while. */
   | { t: 'guard'; at: number; len: number; part: JointKey }
   | { t: 'overcharge'; at: number; angle: number }
