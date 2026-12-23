@@ -22,6 +22,7 @@ export type SessionErrorCode =
   | 'NOT_FINISHED'    // back to the lobby while the match is not over
   | 'PAUSED'          // ready while a solo match is paused
   | 'STALE_ROUND'     // a plan for a round that is over
+  | 'BAD_BET'         // only knocked-out players bet, and only on a rig still in the match
   | 'NO_PLAN'         // ready without a plan
   | 'NO_SEAT'         // the sender has no seat (a waiting visitor)
   | 'BOT_PLAYS'       // a plan from a player whose seat the host gave to a bot for now
@@ -59,6 +60,8 @@ export type ClientMsg =
   | { t: 'result'; battle: string; hash: string | null; ticks: number; id?: string }
   | { t: 'color'; color: SeatColor; id?: string }
   | { t: 'sync'; id?: string }
+  // A knocked-out player's bet on who wins the match. The host answers `ok` to the sender alone.
+  | { t: 'bet'; on: number; id?: string }
   // Leaving on purpose: sent just before the link closes, so a lobby seat opens at once instead of
   // being held for the device's return (LOBBY_HOLD_MS). Never answered.
   | { t: 'bye'; id?: string }
@@ -147,6 +150,8 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
       return ok(isInt(raw.seat) && isBotLevel(raw.botId));
     case 'kick':
       return ok(isInt(raw.seat));
+    case 'bet':
+      return ok(isInt(raw.on));
     default:
       return null;
   }

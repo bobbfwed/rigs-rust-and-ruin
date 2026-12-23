@@ -22,7 +22,7 @@ const DEEP = 64;
 const SOFT = 5;
 
 export class Shelter {
-  readonly t: Terrain;
+  t: Terrain;
   /** Per cell: the bits above. */
   readonly bits: Uint8Array;
   /** Changed cells of the last `update`, wider than the hole if roofs above other places went. */

@@ -1,4 +1,4 @@
-// The soak run shared by soak-a.test.ts and soak-b.test.ts (two files, so they run side by side):
+// The soak run shared by the four files soak-a to soak-d (so they run side by side):
 // random rigs thrown onto random ground, driven about, blasted and shot at, with every number
 // checked after every tick.
 import { expect } from 'vitest';
@@ -17,7 +17,7 @@ const KINDS = ['cannon', 'pellet', 'mortar', 'drill', 'cluster', 'emp', 'rail', 
 /** Runs `worlds` worlds of eight random rigs each. Returns how many rigs, beams, snaps and holes there were. */
 export function soak(seed: number, worlds: number): { rigs: number; beams: number; broken: number; holes: number; lost: number } {
   const rng = makeRng(seed);
-  // The same three grounds are used again and again, so they fill up with craters as the run goes on.
+  // The same grounds are used again and again, so they fill up with craters as the run goes on.
   const grounds = MAPS.map((m) => buildTerrain(m, seed, []));
   const total = { rigs: 0, beams: 0, broken: 0, holes: 0, lost: 0 };
   for (let n = 0; n < worlds; n++) {

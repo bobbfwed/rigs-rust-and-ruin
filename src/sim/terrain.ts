@@ -74,6 +74,12 @@ export interface MapDef {
   ruinPlan?: readonly RuinStep[];
 }
 
+/** While loose ground is searched for, the state of a cell is kept in the spare bits of its material. */
+const MAT_BITS = 31;
+const SEEN = 32;
+const HELD = 64;
+const LOOSE = 96;
+
 /** Cells per side of a coarse block, used to skip empty sky quickly. */
 const BLOCK = 4;
 
@@ -108,9 +114,9 @@ export interface Terrain {
   fallY: Float64Array;
   /** Number of holes made, for the hash. */
   holes: number;
-  mark: Uint8Array;
   queue: Int32Array;
   trail: Int32Array;
+  /** A few rows of work space for the smoothing. */
   scratch: Uint8Array;
 }
 
@@ -340,36 +346,34 @@ function blurRect(t: Terrain, x0: number, y0: number, x1: number, y1: number): v
   if (y1 > h) y1 = h;
   const width = x1 - x0;
   if (width <= 0 || y1 <= y0) return;
-  const ty0 = Math.max(0, y0 - 2);
-  const ty1 = Math.min(h, y1 + 2);
   const mat = t.mat;
-  const tmp = t.scratch;
-  // Sums of five cells along each row.
-  for (let y = ty0; y < ty1; y++) {
-    const row = y * w;
-    const out = (y - ty0) * width - x0;
-    let s = 0;
-    for (let x = x0 - 2; x <= x0 + 2; x++) if (x >= 0 && x < w && mat[row + x] !== 0) s++;
-    tmp[out + x0] = s;
-    for (let x = x0 + 1; x < x1; x++) {
-      const add = x + 2;
-      const drop = x - 3;
-      if (add < w && mat[row + add] !== 0) s++;
-      if (drop >= 0 && mat[row + drop] !== 0) s--;
-      tmp[out + x] = s;
-    }
-  }
-  // Sums of five rows of those.
   const den = t.den;
-  for (let y = y0; y < y1; y++) {
-    const row = y * w;
-    for (let x = x0; x < x1; x++) den[row + x] = 0;
-    for (let dy = -2; dy <= 2; dy++) {
-      const yy = y + dy;
-      if (yy < ty0 || yy >= ty1) continue;
-      const src = (yy - ty0) * width - x0;
-      for (let x = x0; x < x1; x++) den[row + x] = den[row + x]! + tmp[src + x]!;
+  // For each row, how many of the five cells around each column are solid; the last five rows of that
+  // go round in a ring, and `sum` is their total. So one pass is enough, with six rows of work space.
+  const ring = t.scratch;
+  const sum = width * 5;
+  ring.fill(0, 0, width * 6);
+  for (let y = y0 - 2; y < y1 + 2; y++) {
+    const at = ((y + 5) % 5) * width;
+    if (y >= 0 && y < h) {
+      const row = y * w;
+      let s = 0;
+      for (let x = x0 - 2; x < x0 + 2; x++) if (x >= 0 && x < w && mat[row + x] !== 0) s++;
+      // The columns whose five cells all lie on the map, and the few at its sides.
+      const safe = Math.min(x1, w - 2);
+      for (let x = x0, k = 0; x < x1; x++, k++) {
+        if (x < safe ? mat[row + x + 2] !== 0 : x + 2 < w && mat[row + x + 2] !== 0) s++;
+        ring[sum + k] = ring[sum + k]! - ring[at + k]! + s;
+        ring[at + k] = s;
+        if (x >= 2 && mat[row + x - 2] !== 0) s--;
+      }
+    } else {
+      for (let k = 0; k < width; k++) {
+        ring[sum + k] = ring[sum + k]! - ring[at + k]!;
+        ring[at + k] = 0;
+      }
     }
+    if (y >= y0 + 2) den.set(ring.subarray(sum, sum + width), (y - 2) * w + x0);
   }
 }
 
@@ -379,7 +383,11 @@ function buildFar(t: Terrain): void {
   for (let y = 0; y < h; y++) {
     const row = y * w;
     const brow = Math.floor(y / BLOCK) * bw;
-    for (let x = 0; x < w; x++) if (mat[row + x] !== 0) far[brow + Math.floor(x / BLOCK)] = 0;
+    for (let bx = 0; bx < bw; bx++) {
+      if (far[brow + bx] === 0) continue;
+      const end = Math.min(w, (bx + 1) * BLOCK);
+      for (let x = bx * BLOCK; x < end; x++) if (mat[row + x] !== 0) { far[brow + bx] = 0; break; }
+    }
   }
   // Two sweeps give the distance in blocks (counting diagonal steps as one).
   for (let by = 0; by < bh; by++) {
@@ -429,10 +437,9 @@ export function emptyTerrain(wUnits: number, hUnits: number): Terrain {
     fallX: new Float64Array(RUBBLE_MAX),
     fallY: new Float64Array(RUBBLE_MAX),
     holes: 0,
-    mark: new Uint8Array(w * h),
     queue: new Int32Array(LOOSE_LIMIT + 8),
     trail: new Int32Array(LOOSE_LIMIT * 4 + 32),
-    scratch: new Uint8Array(w * h),
+    scratch: new Uint8Array(w * 6),
   };
 }
 
@@ -707,7 +714,6 @@ function carveCells(t: Terrain, c: Carve): boolean {
   }
 
   // Ground that hangs on nothing any more crumbles.
-  const mark = t.mark;
   const queue = t.queue;
   const trail = t.trail;
   let trailN = 0;
@@ -722,7 +728,7 @@ function carveCells(t: Terrain, c: Carve): boolean {
   for (let cy = sy0; cy < sy1 && trailN + LOOSE_LIMIT < trail.length; cy++) {
     for (let cx = sx0; cx < sx1; cx++) {
       const s = cy * w + cx;
-      if (mat[s] === AIR || mark[s] !== 0) continue;
+      if (mat[s] === AIR || mat[s]! > MAT_BITS) continue;
       // Only cells at an edge can be the start of a loose piece.
       if (full(cx - 1, cy) && full(cx + 1, cy) && full(cx, cy - 1) && full(cx, cy + 1)) continue;
       if (trailN + LOOSE_LIMIT >= trail.length) break;
@@ -730,30 +736,30 @@ function carveCells(t: Terrain, c: Carve): boolean {
       let tail = 0;
       let held = false;
       queue[tail++] = s;
-      mark[s] = 1;
+      mat[s] = mat[s]! | SEEN;
       while (head < tail && !held) {
         const i = queue[head++]!;
         const qx = i % w;
         const qy = (i - qx) / w;
-        if (mat[i] === ANCHOR || qy === h - 1 || qx === 0 || qx === w - 1) {
+        if ((mat[i]! & MAT_BITS) === ANCHOR || qy === h - 1 || qx === 0 || qx === w - 1) {
           held = true;
           break;
         }
         for (let k = 0; k < 4; k++) {
           const j = k === 0 ? i - 1 : k === 1 ? i + 1 : k === 2 ? i - w : i + w;
           if (k === 2 && qy === 0) continue;
-          if (mat[j] === AIR) continue;
-          const mj = mark[j]!;
-          if (mj === 2) {
+          const mj = mat[j]!;
+          if (mj === AIR) continue;
+          if (mj > MAT_BITS && (mj & LOOSE) === HELD) {
             held = true;
             break;
           }
-          if (mj === 0) {
+          if (mj <= MAT_BITS) {
             if (tail >= LOOSE_LIMIT) {
               held = true;
               break;
             }
-            mark[j] = 1;
+            mat[j] = mj | SEEN;
             queue[tail++] = j;
           }
         }
@@ -762,12 +768,12 @@ function carveCells(t: Terrain, c: Carve): boolean {
         // Cut loose in this flat picture. But if there is ground close below much of it (the
         // roof of a tunnel, the top of a ridge with a slot shot through it), it is taken to be held
         // from behind and stays; only what has open air under it comes down.
-        for (let k = 0; k < tail; k++) mark[queue[k]!] = 3;
+        for (let k = 0; k < tail; k++) mat[queue[k]!] = mat[queue[k]!]! | LOOSE;
         let under = 0;
         let propped = 0;
         for (let k = 0; k < tail; k++) {
           const i = queue[k]!;
-          if (mark[i + w] === 3) continue;
+          if (mat[i + w]! > LOOSE) continue;
           under++;
           let n = 0;
           let j = i + w;
@@ -776,14 +782,14 @@ function carveCells(t: Terrain, c: Carve): boolean {
             j += w;
           }
           // What it finds below must be other ground, not an overhang of the piece itself.
-          if (n <= PROP_CELLS && j < mat.length && mark[j] !== 3) propped++;
+          if (n <= PROP_CELLS && j < mat.length && mat[j]! < LOOSE) propped++;
         }
         // Held if a third of its underside has ground close below; a couple of spikes that nearly
         // touch do not carry a roof.
         held = propped * 3 >= under;
       }
       if (held) {
-        for (let k = 0; k < tail; k++) mark[queue[k]!] = 2;
+        for (let k = 0; k < tail; k++) mat[queue[k]!] = (mat[queue[k]!]! & MAT_BITS) | HELD;
       } else {
         const every = Math.max(1, Math.floor(tail / RUBBLE_MAX));
         for (let k = 0; k < tail; k++) {
@@ -806,7 +812,7 @@ function carveCells(t: Terrain, c: Carve): boolean {
       for (let k = 0; k < tail; k++) trail[trailN++] = queue[k]!;
     }
   }
-  for (let k = 0; k < trailN; k++) mark[trail[k]!] = 0;
+  for (let k = 0; k < trailN; k++) mat[trail[k]!] = mat[trail[k]!]! & MAT_BITS;
 
   if (fx1 > fx0) {
     x0 = Math.min(x0, fx0);

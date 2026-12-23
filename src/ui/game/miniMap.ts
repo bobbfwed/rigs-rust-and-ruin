@@ -1,0 +1,125 @@
+// The small overview: the outline of the ground, the player's rig, what is known of the others, crates, the
+// safe area now and next, and the frame of the camera. A tap or a drag on it goes there.
+
+import type { Camera } from '../../render/index';
+import { drawEmblem } from '../../render/index';
+import type { Crate, Ruin } from '../../sim/index';
+import { CELL } from '../../sim/index';
+import type { World } from '../../sim/physics';
+import { solidAt } from '../../sim/terrain';
+import { h } from '../dom';
+import type { Pointers } from './pointer';
+
+export interface Spot { x: number; y: number; color: number; me: boolean; /** False: only a last known place. */ now: boolean }
+export interface MiniView { world: World; cam: Camera; ruin: Ruin; spots: readonly Spot[]; crates: readonly Crate[]; pad: { l: number; t: number; r: number; b: number } }
+
+/** Point of the map under a point of the strip, clamped to the map. */
+export function toMap(px: number, py: number, w: number, hh: number, W: number, H: number): { x: number; y: number } {
+  return { x: Math.max(0, Math.min(1, px / w)) * W, y: Math.max(0, Math.min(1, py / hh)) * H };
+}
+
+export class MiniMap {
+  readonly el: HTMLElement;
+  open: boolean;
+  private readonly canvas = document.createElement('canvas');
+  private readonly ground = document.createElement('canvas');
+  private world: World | null = null;
+  private groundAt = -1;
+  private drawn = '';
+  private W = 1;
+  private H = 1;
+  private w = 0;
+  private hh = 0;
+
+  constructor(ptr: Pointers, go: (x: number, y: number) => void, small: () => boolean) {
+    let kept: string | null = null;
+    try { kept = localStorage.getItem('rrr.map'); } catch { /* the default then */ }
+    this.open = kept === null ? !small() : kept === '1';
+    this.canvas.setAttribute('role', 'img');
+    this.canvas.setAttribute('aria-label', 'Overview of the map. Tap to go there.');
+    this.el = h('div', { class: 'mini panel', attrs: { 'data-panel': 'mini' }, hidden: true }, this.canvas);
+    this.canvas.addEventListener('pointerdown', (e) => {
+      if (e.button === 2) return;
+      e.preventDefault();
+      const to = (x: number, y: number): void => { const r = this.canvas.getBoundingClientRect(); const p = toMap(x - r.left, y - r.top, r.width, r.height, this.W, this.H); go(p.x, p.y); };
+      ptr.begin(e, () => { to(e.clientX, e.clientY); return { move: to, up: (): undefined => undefined, cancel: (): undefined => undefined }; });
+    });
+  }
+
+  toggle(): void { this.open = !this.open; try { localStorage.setItem('rrr.map', this.open ? '1' : '0'); } catch { /* fine */ } }
+
+  /** `wide`, `high`: the most it may take, in CSS pixels. */
+  draw(v: MiniView, wide: number, high: number, tick: number): void {
+    const t = v.world.terrain;
+    if (!t || !this.open) return;
+    const q = Math.min(2, window.devicePixelRatio || 1);
+    this.W = t.w * CELL;
+    this.H = t.h * CELL;
+    const w = Math.round(Math.min(wide, (high * this.W) / this.H)), hh = Math.round((w * this.H) / this.W);
+    if (w !== this.w || hh !== this.hh || v.world !== this.world) {
+      this.w = w; this.hh = hh;
+      this.canvas.width = w * q; this.canvas.height = hh * q;
+      this.canvas.style.width = `${w}px`; this.canvas.style.height = `${hh}px`;
+      this.groundAt = -1; this.drawn = '';
+    }
+    // The ground changes as holes are made: read it again twice a second at most.
+    if (this.world !== v.world || this.groundAt < 0 || tick - this.groundAt >= 30) { this.world = v.world; this.groundAt = tick; this.readGround(v.world); this.drawn = ''; }
+    const c = v.cam;
+    const key = `${Math.round(c.x)},${Math.round(c.y)},${c.k.toFixed(3)},${Math.round(v.ruin.left)},${Math.round(v.ruin.floor)},${v.crates.length},${v.spots.map(s => `${Math.round(s.x / 20)}:${Math.round(s.y / 20)}:${s.now ? 1 : 0}`).join()}`;
+    if (key === this.drawn) return;
+    this.drawn = key;
+    const g = this.canvas.getContext('2d')!;
+    const s = w / this.W;
+    g.setTransform(q, 0, 0, q, 0, 0);
+    g.clearRect(0, 0, w, hh);
+    g.drawImage(this.ground, 0, 0, w, hh);
+    const n = v.ruin.next, r = v.ruin;
+    g.fillStyle = 'rgba(190,70,40,.42)';
+    if (r.left > 0) g.fillRect(0, 0, r.left * s, hh);
+    if (r.right < this.W) g.fillRect(r.right * s, 0, w - r.right * s, hh);
+    if (r.floor < this.H) { g.fillStyle = 'rgba(50,130,190,.5)'; g.fillRect(0, r.floor * s, w, hh - r.floor * s); }
+    g.strokeStyle = 'rgba(255,170,110,.9)';
+    g.lineWidth = 1;
+    g.setLineDash([3, 3]);
+    g.beginPath();
+    if (n.left > r.left) { g.moveTo(n.left * s, 0); g.lineTo(n.left * s, hh); }
+    if (n.right < r.right) { g.moveTo(n.right * s, 0); g.lineTo(n.right * s, hh); }
+    if (n.floor < r.floor) { g.moveTo(0, n.floor * s); g.lineTo(w, n.floor * s); }
+    g.stroke();
+    g.setLineDash([]);
+    g.fillStyle = '#ffc98a';
+    for (const k of v.crates) g.fillRect(k.x * s - 2, k.y * s - 2, 4, 4);
+    for (const p of v.spots) {
+      g.globalAlpha = p.now ? 1 : 0.5;
+      if (p.me) { g.strokeStyle = '#ffffff'; g.lineWidth = 1.5; g.beginPath(); g.arc(p.x * s, p.y * s, 7, 0, Math.PI * 2); g.stroke(); }
+      drawEmblem(g, p.color, p.x * s, p.y * s, p.me ? 10 : 9);
+    }
+    g.globalAlpha = 1;
+    // What the camera shows between the panels.
+    g.strokeStyle = 'rgba(220,240,250,.9)';
+    g.lineWidth = 1.2;
+    const x0 = Math.max(0.6, c.toWorldX(v.pad.l) * s), x1 = Math.min(w - 0.6, c.toWorldX(c.w - v.pad.r) * s), y0 = Math.max(0.6, c.toWorldY(v.pad.t) * s), y1 = Math.min(hh - 0.6, c.toWorldY(c.h - v.pad.b) * s);
+    if (x1 > x0 && y1 > y0) g.strokeRect(x0, y0, x1 - x0, y1 - y0);
+  }
+
+  private readGround(world: World): void {
+    const t = world.terrain!;
+    const w = this.canvas.width, hh = this.canvas.height;
+    this.ground.width = w; this.ground.height = hh;
+    const g = this.ground.getContext('2d')!;
+    const img = g.createImageData(w, hh);
+    const kx = this.W / w, ky = this.H / hh;
+    const above = new Uint8Array(w);
+    for (let y = 0; y < hh; y++) for (let x = 0; x < w; x++) {
+      const solid = solidAt(t, (x + 0.5) * kx, (y + 0.5) * ky);
+      const o = (y * w + x) * 4;
+      if (solid) {
+        // The lit upper edge of the ground, as in the big picture.
+        const edge = above[x] === 0 && y > 0;
+        img.data[o] = edge ? 150 : 62; img.data[o + 1] = edge ? 214 : 88; img.data[o + 2] = edge ? 208 : 128; img.data[o + 3] = 255;
+      }
+      above[x] = solid ? 1 : 0;
+    }
+    g.putImageData(img, 0, 0);
+  }
+}

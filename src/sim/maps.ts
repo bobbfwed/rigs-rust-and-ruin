@@ -1,11 +1,17 @@
-// The maps, as data. A map is a list of pieces (see MapPiece in terrain.ts): each piece is the
-// ground between a top line and a bottom line. Later pieces paint over earlier ones, and a piece of
-// AIR cuts a cave. Floating slabs need a bit of ANCHOR inside, or the first hole brings them down.
+// The maps, as data. A map is a list of pieces (see MapPiece in terrain.ts): a piece is the ground
+// between a top line and a bottom line, or a closed outline. Later pieces paint over earlier ones, and
+// a piece of AIR cuts a cave. Floating slabs need a bit of ANCHOR inside, or the first hole brings them down.
 //
-// These three are test maps for the physics; the real maps come with the rules.
+// First the three test maps for the physics, then the four maps of the game. What to know when
+// drawing one (measured with the starter rig and rigs of 40 to 200 beams):
+// - Wheels climb 35 degrees easily and 40 just so; a hop clears a step of 60 to 70 and a gap of 200.
+//   A drop of 300 breaks a beam or two at most.
+// - The world is flat: a bridge that joins two sides shuts off everything below it, and a cave under a
+//   slope means a cliff across that slope. So nearly every bridge here is already broken in one place.
+// - A start needs about 300 x 300 units of room, for the rig that will stand there three rounds later.
 
 import { AIR, ANCHOR, DIRT, GIRDER, ROCK } from './constants';
-import type { MapDef, MapPiece } from './terrain';
+import type { MapDef, MapPiece, RuinStep } from './terrain';
 
 function piece(mat: number, top: number[], bottom: number[], rough = 0, skin = 0): MapPiece {
   return { mat, top, bottom, rough, skin };
@@ -46,9 +52,9 @@ const proving: MapDef = {
 };
 
 /** Several levels: cliffs with ledges on both sides, a hill, three floating islands, bridges, caves. */
-const terraces: MapDef = {
-  id: 'terraces',
-  name: 'Terraces',
+const terracesTest: MapDef = {
+  id: 'terraces-test',
+  name: 'Terraces (test)',
   w: 4800,
   h: 1600,
   ruin: 'storm',
@@ -123,9 +129,459 @@ const gorge: MapDef = {
   starts: [300, 700, 6100, 660, 1000, 1050, 5400, 1000, 1750, 900, 4600, 900, 2550, 600, 3850, 600],
 };
 
-export const MAPS: readonly MapDef[] = [proving, terraces, gorge];
+// --- the maps of the game --------------------------------------------------------------------------
+
+/** A closed shape with rounded corners. `rough` is how far weather moved its edge. */
+function shape(mat: number, outline: number[], rough = 0, skin = 0, round = 50, holes?: number[][]): MapPiece {
+  let x0 = Infinity;
+  let x1 = -Infinity;
+  for (let i = 0; i < outline.length; i += 2) {
+    x0 = Math.min(x0, outline[i]!);
+    x1 = Math.max(x1, outline[i]!);
+  }
+  // Room for the roughness; the painting stops at the map's edge anyway.
+  const box = [x0 - 40, 0, x1 + 40, 0];
+  return { mat, top: box, bottom: box, rough, skin, outline, round, ...(holes ? { holes } : {}) };
+}
+
+/**
+ * A floating island: `top` is its upper edge as x, y pairs from left to right, the belly hangs `thick`
+ * below it, deepest at the share `lean` of its width, and thins out toward both tips, so that a rig
+ * coming up a ramp below still gets past them. It has an anchor inside.
+ */
+function isle(mat: number, top: number[], thick: number, lean: number, rough: number): MapPiece[] {
+  const x0 = top[0]!;
+  const x1 = top[top.length - 2]!;
+  const at = (x: number): number => {
+    for (let i = 2; i < top.length; i += 2) {
+      if (x <= top[i]!) return top[i - 1]! + ((top[i + 1]! - top[i - 1]!) * (x - top[i - 2]!)) / (top[i]! - top[i - 2]!);
+    }
+    return top[top.length - 1]!;
+  };
+  const under = (f: number, depth: number): [number, number] => {
+    const x = x0 + (x1 - x0) * f;
+    return [x, at(x) + thick * depth];
+  };
+  const mid = x0 + (x1 - x0) * lean;
+  return [
+    shape(mat, [
+      ...top, x1 + 12, at(x1) + 16,
+      ...under(1 - (1 - lean) * 0.3, 0.5), ...under(lean + (1 - lean) * 0.35, 0.88), mid, at(mid) + thick, ...under(lean * 0.62, 0.82), ...under(lean * 0.25, 0.48),
+      x0 - 12, at(x0) + 16,
+    ], rough, 0, 26),
+    slab(ANCHOR, mid - 34, mid + 34, at(mid) + thick * 0.45, 12),
+  ];
+}
+
+/**
+ * A storey inside a cavern: `top` from left to right, `under` from right to left, and an anchor at (ax, ay).
+ * It is painted after the cavern was cut out.
+ */
+function stratum(mat: number, top: number[], under: number[], ax: number, ay: number): MapPiece[] {
+  return [shape(mat, [...top, ...under], 8, 0, 26), slab(ANCHOR, ax - 40, ax + 40, ay, 12)];
+}
+
+/** Points x, y, x, y ... moved by (dx, dy). */
+function off(dx: number, dy: number, pts: number[]): number[] {
+  return pts.map((v, i) => v + (i % 2 === 0 ? dx : dy));
+}
+
+/** Pieces moved by (dx, dy): a scene that was drawn on its own. */
+function moved(dx: number, dy: number, pieces: MapPiece[]): MapPiece[] {
+  return pieces.map((p) => ({
+    ...p,
+    top: off(dx, dy, p.top),
+    bottom: off(dx, dy, p.bottom),
+    ...(p.outline ? { outline: off(dx, dy, p.outline) } : {}),
+    ...(p.holes ? { holes: p.holes.map((h) => off(dx, dy, h)) } : {}),
+  }));
+}
+
+/** A riveted girder from one point to another along its top edge, hanging through by `sag` in the middle. */
+function girder(x0: number, y0: number, x1: number, y1: number, sag = 0, thick = 14): MapPiece {
+  const n = sag === 0 ? 1 : 10;
+  const top: number[] = [];
+  const bottom: number[] = [];
+  // Cells are filled column by column, so a slanting girder is as many units taller as it slants.
+  const tall = (thick * Math.sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0))) / (x1 - x0);
+  for (let i = 0; i <= n; i++) {
+    const f = i / n;
+    const x = x0 + (x1 - x0) * f;
+    const y = y0 + (y1 - y0) * f + sag * 4 * f * (1 - f);
+    top.push(x, y);
+    bottom.push(x, y + tall);
+  }
+  return piece(GIRDER, top, bottom);
+}
+
+/** A boulder half sunk into the ground at (x, y). Different seeds of roughness make each one different. */
+function boulder(x: number, y: number, r: number): MapPiece {
+  return shape(ROCK, [x - r * 1.5, y + r * 0.6, x - r, y - r * 0.35, x - r * 0.2, y - r * 0.8, x + r * 0.7, y - r * 0.55, x + r * 1.5, y + r * 0.6], r * 0.25, 0, r * 0.6);
+}
+
+/** A thin wall of rock that hangs from a ceiling at `y0` down to `y1`: it hides you, but stops no railgun. */
+function curtain(x: number, y0: number, y1: number): MapPiece {
+  return shape(ROCK, [x - 46, y0, x + 40, y0, x + 24, y0 + (y1 - y0) * 0.5, x + 16, y1, x - 12, y1 - 6, x - 20, y0 + (y1 - y0) * 0.45], 5, 0, 16);
+}
+
+/** A small stone in the air that nothing brings down for good. */
+function crumb(x: number, y: number, r: number): MapPiece[] {
+  return [
+    shape(ROCK, [x - r, y - r * 0.4, x - r * 0.3, y - r * 0.6, x + r * 0.8, y - r * 0.5, x + r * 1.1, y, x + r * 0.3, y + r * 0.9, x - r * 0.5, y + r * 0.6], r * 0.2, 0, r * 0.4),
+    slab(ANCHOR, x - 12, x + 12, y - 6, 12),
+  ];
+}
+
+/** The safe areas of a map from left and right borders and floors, one of each per round. */
+function plan(left: number[], right: number[], floor: number[]): RuinStep[] {
+  return left.map((l, i) => ({ left: l, right: right[i]!, floor: floor[Math.min(i, floor.length - 1)]! }));
+}
+
+// All four are about 10 to 12 thousand units wide, several screens, and stack four to six storeys: a road
+// of islands in the sky, the open ground, one or two storeys of galleries, and what lies below. The way up
+// is a flight of ramps that turns at each side: up a ramp, then a hop of about 200 units back onto the
+// next storey, whose tip hangs over the ramp just high enough for a small rig. The same gaps let shots,
+// and whoever slips, through to the storeys below. A big rig stays on its storey or shoots its way.
+// `node tools/maps.mjs --routes` drives a starter rig over all of it; run it after every change.
+
+/** Terraces: high country on both sides steps down to a valley with a hill in it. */
+const terraces: MapDef = {
+  id: 'terraces',
+  name: 'Terraces',
+  w: 12000,
+  h: 2600,
+  ruin: 'storm',
+  pieces: [
+    shape(DIRT, [
+      // The left country, from its peak to the cliff over the valley.
+      -300, 640, 330, 642, 545, 780, 860, 968, 980, 1010, 1800, 1015, 2300, 1235, 2440, 1246, 2860, 1250, 3040, 1152, 3180, 1148, 3500, 1345, 3850, 1560,
+      4350, 1605, 4450, 1615, 4610, 1720, 4690, 1735, 4850, 1845, 4920, 1862, 5030, 1940, 5140, 1955, 5150, 1985, 5060, 2030, 4750, 2052, 4350, 2050, 4220, 2120, 4200, 2280, 4270, 2365,
+      // The valley and its hill.
+      5290, 2378, 5380, 2360, 5580, 2250, 5660, 2222, 5740, 2242, 6110, 2242, 6180, 2220, 6270, 2250, 6470, 2365, 6570, 2385, 6910, 2382,
+      // The right-hand ledge, the overhang above it, and the ramp on its back.
+      7130, 2250, 7220, 2228, 7410, 2110, 7500, 2012, 7800, 2005, 7830, 1900, 7800, 1690, 7450, 1670, 7170, 1680, 7040, 1650, 7010, 1600, 7130, 1605, 7310, 1490, 7390, 1472, 7610, 1315, 7700, 1240,
+      // The right country with its basin.
+      8300, 1238, 8500, 1245, 8560, 1268, 8760, 1395, 9180, 1585, 9300, 1610, 9820, 1612, 10000, 1598, 10480, 1390, 10700, 1290, 11150, 1270, 11350, 1180, 11650, 965, 11750, 940, 12300, 935,
+      12300, 2900, -300, 2900,
+    ], 16, 70, 34),
+    shape(ROCK, [5380, 2362, 5580, 2250, 5660, 2222, 5740, 2242, 6110, 2242, 6180, 2220, 6270, 2250, 6470, 2367, 6350, 2480, 5500, 2480], 10, 0, 34),
+    // The caverns of the left country: in from the top or from the valley.
+    shape(AIR, [
+      980, 960, 1200, 960, 1202, 1048, 1600, 1190, 2250, 1400, 2700, 1420, 3200, 1390, 3600, 1510, 3740, 1600, 3750, 1980, 3900, 2110, 4320, 2130, 4320, 2370, 3700, 2392,
+      1800, 2395, 1650, 2372, 1150, 2138, 930, 2003, 760, 2000, 700, 1900, 800, 1720, 980, 1640,
+    ], 10, 0, 34),
+    ...stratum(ROCK, [950, 1010, 1000, 1014, 1230, 1155, 1850, 1460, 2000, 1500, 2560, 1635, 3230, 1640], [3230, 1666, 2700, 1770, 2300, 1700, 2000, 1705, 1500, 1630, 950, 1660], 2350, 1690),
+    ...stratum(ROCK, [1140, 2000, 1500, 1985, 1750, 1998, 2780, 2000, 3230, 1787, 3450, 1650, 3780, 1645], [3780, 1990, 3450, 1880, 3000, 2060, 2600, 2120, 2200, 2070, 1500, 2100, 1140, 2026], 2500, 2050),
+    // The caverns of the right country: in from the basin or from the ledge.
+    shape(AIR, [
+      9560, 1560, 9810, 1560, 9812, 1645, 10150, 1690, 10700, 1500, 11150, 1490, 11330, 1690, 11300, 2060, 10990, 2072, 10770, 2212, 10370, 2395, 8800, 2392, 8020, 2006, 7740, 2004,
+      7740, 1700, 8150, 1720, 8600, 1900, 9000, 2060, 9560, 2060,
+    ], 10, 0, 34),
+    ...stratum(ROCK, [9530, 1610, 9600, 1613, 9830, 1755, 10560, 2055, 10780, 2068], [10780, 2094, 10500, 2140, 10200, 2100, 9900, 2110, 9530, 2090], 10200, 2010),
+    // Second storey over the valley.
+    ...isle(DIRT, [5340, 1995, 5420, 1988, 5750, 1990, 5930, 2012], 92, 0.35, 8),
+    ...isle(DIRT, [6300, 2025, 6450, 1996, 7010, 1992, 7265, 2002], 76, 0.6, 8),
+    girder(5900, 2010, 6010, 2028),
+    girder(6215, 2042, 6340, 2020),
+    // Third.
+    ...isle(ROCK, [4650, 1600, 5520, 1595], 86, 0.55, 8),
+    ...isle(ROCK, [5710, 1615, 5790, 1585, 5880, 1580, 5950, 1602, 6130, 1605, 6210, 1575, 6300, 1600], 215, 0.42, 16),
+    ...isle(DIRT, [6470, 1605, 6830, 1600], 85, 0.5, 8),
+    // Fourth.
+    ...isle(DIRT, [4810, 1200, 5000, 1190, 5360, 1192], 82, 0.4, 8),
+    ...isle(DIRT, [5560, 1200, 5690, 1172, 5810, 1120, 5930, 1105, 6040, 1140, 6220, 1166], 190, 0.6, 14),
+    ...isle(DIRT, [6670, 1212, 7470, 1225], 82, 0.45, 8),
+    girder(6425, 1172, 6690, 1212),
+    // Over the basin.
+    ...isle(DIRT, [8745, 1245, 8940, 1140, 9060, 1130, 9330, 1238], 150, 0.5, 14),
+    ...isle(ROCK, [9540, 1240, 9780, 1212, 10120, 1210, 10300, 1255, 10480, 1258], 120, 0.4, 12),
+    // The road in the sky, from peak to peak.
+    ...isle(DIRT, [545, 650, 760, 655, 900, 630, 1250, 700], 80, 0.6, 10),
+    ...isle(ROCK, [1455, 712, 1600, 620, 1760, 590, 1850, 640, 2010, 700, 2300, 740], 180, 0.4, 18),
+    girder(1235, 700, 1475, 714, 14),
+    ...isle(DIRT, [2505, 755, 2900, 800, 3250, 765], 90, 0.35, 10),
+    ...isle(DIRT, [3450, 770, 3620, 690, 3740, 680, 3830, 740, 4090, 795], 210, 0.55, 18),
+    ...isle(ROCK, [4295, 800, 4700, 835, 4990, 840], 90, 0.5, 10),
+    ...isle(DIRT, [5195, 835, 5400, 780, 5600, 790, 5985, 780], 80, 0.35, 10),
+    girder(4975, 842, 5215, 836, 12),
+    ...isle(ROCK, [6190, 770, 6330, 670, 6450, 610, 6560, 620, 6680, 700, 6880, 790], 200, 0.55, 18),
+    ...isle(DIRT, [7085, 800, 7400, 765, 7790, 825], 95, 0.6, 10),
+    ...isle(DIRT, [7995, 830, 8200, 760, 8300, 765, 8420, 860, 8745, 855], 160, 0.3, 16),
+    ...isle(ROCK, [8950, 850, 9250, 780, 9480, 785, 9775, 835], 100, 0.6, 12),
+    ...isle(DIRT, [9980, 830, 10200, 850, 10330, 790, 10430, 790, 10695, 880], 90, 0.45, 14),
+    girder(9755, 836, 10000, 832, 14),
+    ...isle(DIRT, [10900, 895, 11150, 870, 11530, 922], 90, 0.4, 10),
+    curtain(3080, 2020, 2235), curtain(8900, 2020, 2240), curtain(7560, 1660, 1850),
+    boulder(2480, 2000, 28), boulder(5000, 1597, 22), boulder(9450, 1612, 26), boulder(6610, 2384, 24), boulder(3560, 2392, 26), boulder(8270, 1240, 24), boulder(10240, 2395, 26), boulder(2160, 1186, 22),
+    slab(ANCHOR, 5900, 5950, 2290, 160),
+    slab(ANCHOR, 1500, 1600, 1080, 14),
+    slab(ANCHOR, 7300, 7400, 1580, 20),
+    slab(ANCHOR, 10500, 10600, 1430, 14),
+    slab(ANCHOR, 0, 12000, 2580, 20),
+  ],
+  starts: [1700, 1900, 2650, 1150, 4700, 2260, 5080, 1090, 6760, 2270, 7950, 1130, 9300, 2280, 9960, 1100],
+  picks: { 2: [2, 5], 3: [1, 2, 5], 4: [1, 3, 4, 7], 5: [1, 2, 4, 5, 7], 6: [0, 1, 3, 4, 5, 7], 7: [0, 1, 2, 3, 4, 5, 7] },
+  ruinPlan: plan([0, 0, 500, 1300, 2650, 3650, 4450, 5050, 5450], [12000, 12000, 11500, 10700, 9350, 8350, 7550, 6950, 6550], [2600]),
+};
+
+/** The Shelf: two broken countries and a tower of shelves between them, over nothing at all. The sides go first. */
+const shelf: MapDef = {
+  id: 'shelf',
+  name: 'The Shelf',
+  w: 11600,
+  h: 2600,
+  ruin: 'crumble',
+  pieces: [
+    // The left country, hollow inside.
+    shape(DIRT, [
+      330, 728, 520, 730, 740, 866, 950, 958, 1330, 955, 1700, 962, 2150, 1000, 2270, 1085, 2660, 1090, 2800, 1030, 2950, 960, 3300, 900, 3500, 905, 3700, 930, 3885, 935, 3895, 970, 3750, 1080, 3700, 1300,
+      3700, 1560, 3765, 1632, 3750, 1670, 3450, 1900, 3100, 2080, 2700, 2270, 2300, 2420, 2050, 2480, 1800, 2400, 1400, 2290, 1000, 2120, 700, 1800, 500, 1400, 330, 1000, 310, 760,
+    ], 18, 60, 34),
+    shape(AIR, [
+      1330, 900, 1552, 900, 1554, 1000, 1950, 1180, 2400, 1250, 2700, 1255, 3000, 1130, 3500, 1170, 3800, 1240, 3800, 1640, 3400, 1660, 3400, 1716, 3080, 1722, 2870, 1856, 2440, 2100, 2380, 2143,
+      1550, 2145, 1450, 2060, 1430, 1900, 1330, 1800,
+    ], 10, 0, 34),
+    ...stratum(ROCK, [1300, 950, 1345, 956, 1575, 1100, 2150, 1395, 2380, 1538, 2680, 1700, 2872, 1712], [2872, 1740, 2600, 1830, 2250, 1770, 1900, 1770, 1300, 1810], 2300, 1640),
+    ...stratum(ROCK, [2390, 1400, 3040, 1398, 3470, 1626, 3765, 1632], [3765, 1670, 3440, 1700, 3300, 1575, 3000, 1470, 2700, 1460, 2390, 1428], 2900, 1430),
+    // Middle: a ramp, a hook of two decks, and a horn that curls back over its own island.
+    ...moved(3850, 500, [
+      shape(ROCK, [
+        1360, 1085, 1500, 1075, 2420, 1080, 2530, 1110, 2570, 1200, 2560, 1400, 2620, 1480, 2690, 1505, 2670, 1550, 2480, 1600, 2300, 1640, 2120, 1740, 1990, 1850, 1900, 1870, 1820, 1760, 1640, 1660,
+        1380, 1610, 1200, 1555, 1130, 1515, 1200, 1498, 2380, 1500, 2470, 1440, 2490, 1300, 2470, 1200, 2380, 1165, 2000, 1175, 1700, 1160, 1500, 1130, 1350, 1112,
+      ], 14, 0, 40),
+      shape(DIRT, [90, 1130, 390, 1125, 560, 1225, 640, 1240, 860, 1385, 950, 1470, 970, 1500, 900, 1560, 730, 1570, 620, 1680, 540, 1700, 460, 1580, 300, 1480, 180, 1330, 70, 1190], 16, 60, 34),
+      ...isle(DIRT, [595, 1100, 1175, 1090], 90, 0.6, 8),
+      shape(ROCK, [2650, 1085, 2790, 1075, 2960, 970, 3040, 955, 3230, 815, 3320, 742, 3640, 738, 3700, 790, 3650, 960, 3520, 1080, 3300, 1150, 3000, 1160, 2760, 1150, 2660, 1115], 12, 0, 40),
+      ...isle(DIRT, [2880, 1498, 3420, 1490], 150, 0.55, 14),
+      ...isle(DIRT, [2650, 700, 3085, 705], 88, 0.4, 8),
+      ...isle(ROCK, [1190, 665, 1500, 655, 1900, 668, 2465, 660], 95, 0.55, 12),
+      ...isle(ROCK, [270, 425, 540, 420, 800, 575, 860, 582, 1000, 672], 110, 0.55, 10),
+      ...isle(DIRT, [745, 385, 1200, 375], 80, 0.6, 8),
+      ...isle(ROCK, [1400, 335, 1750, 325, 2120, 330], 100, 0.4, 10),
+      girder(2105, 336, 2290, 372),
+      slab(ANCHOR, 1880, 1960, 1590, 100),
+      slab(ANCHOR, 1860, 1960, 1105, 14),
+      slab(ANCHOR, 480, 560, 1400, 14),
+      slab(ANCHOR, 3380, 3460, 920, 14),
+    ]),
+    // Right: a long arm over an open hall, and the body that carries it.
+    shape(DIRT, [
+      9585, 1236, 10250, 1230, 10720, 968, 11000, 955, 11180, 1000, 11290, 1250, 11260, 1600, 11080, 1900, 10700, 2150, 10200, 2330, 9700, 2430, 9300, 2340, 8900, 2260, 8300, 2190, 7700, 2130, 7480, 2040,
+      7470, 2005, 8650, 2000, 8900, 2050, 9150, 2050, 9500, 2010, 10020, 2005, 10400, 1838, 10620, 1700, 10980, 1695, 10990, 1500, 10750, 1400, 10200, 1390, 9900, 1300, 9590, 1266,
+    ], 16, 60, 34),
+    ...stratum(ROCK, [7700, 1240, 8200, 1225, 8450, 1160, 8750, 1150, 8950, 1225, 9350, 1238, 9580, 1380, 10200, 1690, 10405, 1700], [10405, 1728, 10150, 1780, 9800, 1720, 9500, 1560, 9100, 1560, 8750, 1640, 8300, 1480, 7900, 1400, 7690, 1270], 8900, 1420),
+    ...isle(DIRT, [8150, 880, 8420, 850, 8760, 870], 80, 0.4, 10),
+    // The road in the sky.
+    ...isle(DIRT, [735, 722, 950, 680, 1230, 690, 1455, 700], 85, 0.35, 10),
+    ...isle(ROCK, [1660, 700, 1900, 640, 2080, 630, 2300, 650], 110, 0.6, 12),
+    ...isle(DIRT, [2510, 645, 2900, 600, 3150, 612], 90, 0.4, 10),
+    ...isle(DIRT, [3360, 600, 3500, 510, 3620, 470, 3720, 530, 3950, 580], 210, 0.45, 18),
+    girder(3130, 612, 3380, 602, 14),
+    ...isle(ROCK, [4155, 560, 4500, 495, 4800, 535], 62, 0.6, 10),
+    ...isle(DIRT, [5010, 555, 5160, 500, 5300, 510, 5450, 440, 5700, 500], 150, 0.4, 16),
+    ...isle(ROCK, [5905, 500, 6250, 450, 6560, 520], 120, 0.6, 14),
+    ...isle(DIRT, [6765, 535, 7100, 600, 7400, 610], 95, 0.35, 10),
+    ...isle(DIRT, [7605, 625, 7800, 590, 7950, 640, 8140, 740], 90, 0.4, 10),
+    ...isle(ROCK, [8345, 770, 8540, 660, 8640, 640, 8760, 700, 8940, 790], 110, 0.5, 14),
+    ...isle(DIRT, [9145, 830, 9300, 840, 9440, 770, 9740, 860], 190, 0.6, 16),
+    girder(8920, 792, 9165, 832, 12),
+    ...isle(ROCK, [9945, 890, 10250, 875, 10505, 945], 56, 0.4, 10),
+    curtain(2230, 1740, 1985), curtain(9560, 1540, 1850),
+    boulder(8180, 2002, 28), boulder(9320, 2034, 30), boulder(5480, 1999, 24), boulder(8640, 1152, 24), boulder(3380, 902, 24),
+    ...crumb(180, 1180, 60), ...crumb(11420, 1380, 56), ...crumb(140, 860, 36),
+    slab(ANCHOR, 9600, 9700, 2150, 40),
+    slab(ANCHOR, 10800, 10900, 1240, 20),
+    slab(ANCHOR, 2000, 2100, 2260, 40),
+    slab(ANCHOR, 800, 900, 1300, 20),
+    slab(ANCHOR, 3200, 3280, 1010, 16),
+  ],
+  starts: [1800, 2040, 2450, 985, 3600, 1520, 4820, 770, 5930, 1890, 7330, 1130, 8450, 1890, 9980, 1130],
+  picks: { 2: [2, 5], 3: [1, 3, 5], 4: [1, 3, 4, 6], 5: [1, 3, 4, 5, 7], 6: [0, 2, 3, 4, 5, 7], 7: [0, 1, 2, 3, 5, 6, 7] },
+  ruinPlan: plan([0, 0, 500, 1300, 2550, 3500, 4250, 4850, 5250], [11600, 11600, 11000, 10250, 9000, 8050, 7300, 6700, 6300], [2600]),
+};
+
+/** Drowned Quarry: one mountain of rock, hollow and mined out below. The water leaves only its top. */
+const quarry: MapDef = {
+  id: 'quarry',
+  name: 'Drowned Quarry',
+  w: 9600,
+  h: 3400,
+  ruin: 'flood',
+  pieces: [
+    // A road up each side in long benches. The roads rise at less than 30 degrees and are rock, because
+    // they must still be passable once they are full of craters.
+    shape(ROCK, [
+      -300, 2490, 520, 2492, 640, 2485, 1265, 2170, 1480, 2058, 2050, 2058, 2150, 2045, 2560, 1840, 3015, 1600, 3080, 1580, 3150, 1616, 3420, 1610, 3560, 1555, 3935, 1335, 4150, 1212, 4230, 1165, 4310, 1185, 4900, 1185, 4970, 1165, 5050, 1200,
+      5265, 1330, 5650, 1520, 6150, 1530, 6365, 1655, 6900, 1950, 7400, 1960, 7615, 2090, 8100, 2335, 8800, 2345, 9900, 2350,
+      9900, 3700, -300, 3700,
+    ], 18, 0, 44, [
+      // Openings right through the mountain.
+      [3500, 3130, 3560, 2950, 3800, 2880, 4000, 2900, 4120, 3100, 4050, 3200, 3600, 3220],
+      [5000, 3000, 5120, 2880, 5420, 2860, 5600, 2980, 5640, 3180, 5500, 3230, 5100, 3210],
+      [3180, 2140, 3300, 1960, 3520, 1880, 3600, 2000, 3560, 2300, 3340, 2380, 3200, 2330],
+      [6080, 2120, 6200, 2000, 6420, 2060, 6500, 2260, 6400, 2400, 6160, 2390],
+    ]),
+    // Earth on the benches and in the hollow of the summit.
+    shape(DIRT, [1500, 2060, 1790, 2060, 1750, 2120, 1550, 2110], 6, 0, 24),
+    shape(DIRT, [3010, 1622, 3410, 1612, 3340, 1690, 3080, 1690], 6, 0, 24),
+    shape(DIRT, [4330, 1187, 4880, 1187, 4780, 1240, 4430, 1240], 6, 0, 24),
+    shape(DIRT, [6910, 1952, 7390, 1961, 7300, 2030, 6990, 2020], 6, 0, 24),
+    shape(DIRT, [8200, 2337, 9500, 2349, 9300, 2430, 8400, 2410], 6, 0, 24),
+    // Left workings: down from the second bench to a gallery, and back to the lowest pit.
+    shape(AIR, [
+      1830, 2000, 2048, 2000, 2050, 2094, 2450, 2170, 2950, 2330, 3500, 2430, 3950, 2300, 4000, 2640, 3170, 2647, 2950, 2785, 2150, 3185, 2060, 3225, 900, 3230, 780, 3100, 900, 2850, 1300, 2700, 1830, 2700,
+    ], 10, 0, 34),
+    ...stratum(ROCK, [1800, 2057, 1850, 2062, 2080, 2206, 2750, 2546, 2950, 2648], [2950, 2676, 2650, 2790, 2350, 2790, 2150, 2700, 1800, 2720], 2250, 2520),
+    // The great hall under the summit, with a flight of ramps from its floor to the right-hand road.
+    shape(AIR, [
+      6050, 1480, 5832, 1480, 5830, 1560, 5500, 1610, 5100, 1560, 4500, 1510, 3900, 1600, 3600, 1750, 3600, 1900, 3900, 1902, 3930, 2300, 3900, 2645, 6100, 2660, 6330, 2800, 7000, 3120, 7250, 3225, 8300, 3225, 8420, 3080,
+      8300, 2950, 7700, 2900, 7850, 2620, 8120, 2482, 8350, 2342, 8350, 2280, 8130, 2280, 8128, 2370, 7700, 2350, 7300, 2560, 6700, 2430, 6200, 2440, 5800, 2400, 5620, 2290, 5620, 2060, 5700, 1900, 6050, 1900,
+    ], 10, 0, 34),
+    ...stratum(ROCK, [4150, 1902, 5200, 1900, 5400, 1885, 5820, 1680, 6040, 1534, 6090, 1530], [6090, 1900, 5700, 1960, 5300, 2000, 4800, 1965, 4400, 1950, 4150, 1930], 5000, 1945),
+    ...stratum(ROCK, [3570, 1900, 3930, 1900, 4150, 2040, 4650, 2285, 4990, 2290], [4990, 2318, 4700, 2400, 4300, 2330, 4000, 2320, 3570, 2320], 4400, 2240),
+    ...stratum(ROCK, [4560, 2645, 4990, 2430, 5200, 2292, 5660, 2288], [5660, 2420, 5300, 2440, 5100, 2540, 4800, 2660, 4560, 2670], 5350, 2360),
+    ...stratum(ROCK, [6330, 2660, 6800, 2690, 7350, 2830, 7640, 2730, 7900, 2600, 8120, 2482], [8120, 2620, 7800, 2860, 7400, 2960, 6900, 2830, 6330, 2688], 7300, 2880),
+    // The benches go on as islands over the next stretch of road.
+    ...isle(DIRT, [260, 2068, 640, 2062, 860, 1980, 980, 1980, 1265, 2056], 95, 0.4, 10),
+    ...isle(ROCK, [1980, 1625, 2300, 1575, 2450, 1570, 2785, 1618], 95, 0.6, 10),
+    ...isle(DIRT, [3330, 1228, 3500, 1216, 3935, 1214], 90, 0.4, 8),
+    ...isle(ROCK, [5265, 1214, 5700, 1218, 5900, 1230], 90, 0.6, 8),
+    ...isle(DIRT, [6365, 1545, 6600, 1500, 6900, 1500, 7080, 1530], 110, 0.45, 10),
+    ...isle(ROCK, [7615, 1970, 7800, 1945, 8150, 1945, 8600, 1985], 110, 0.35, 12),
+    // The crown over the summit, which stays dry to the end.
+    ...isle(ROCK, [4330, 1130, 4420, 1120, 4680, 990, 4900, 856, 5080, 850], 60, 0.6, 6),
+    ...isle(ROCK, [4000, 624, 4110, 628, 4330, 760, 4500, 842, 4690, 852], 80, 0.5, 8),
+    ...isle(DIRT, [4320, 622, 4700, 596, 5130, 610], 86, 0.55, 8),
+    girder(5880, 1228, 6060, 1262), girder(8580, 1984, 8790, 2016), girder(90, 2106, 280, 2068),
+    curtain(3700, 2360, 2490), curtain(1750, 2690, 3070), curtain(7850, 2840, 3070), curtain(4650, 1480, 1740),
+    boulder(5000, 1901, 24), boulder(4200, 2644, 26), boulder(5900, 2658, 26), boulder(7230, 1957, 24), boulder(560, 2492, 26), boulder(8620, 2344, 26), boulder(1500, 3228, 30),
+    slab(ANCHOR, 4580, 4640, 1300, 100),
+    slab(ANCHOR, 3000, 3060, 1800, 200),
+    slab(ANCHOR, 6700, 6760, 2050, 200),
+    slab(ANCHOR, 5550, 5600, 1560, 14),
+    slab(ANCHOR, 7800, 7860, 2250, 14),
+    slab(ANCHOR, 0, 9600, 3380, 20),
+  ],
+  starts: [430, 1960, 1650, 1950, 3210, 1500, 4800, 2190, 5520, 1120, 6780, 1400, 7980, 1840, 9180, 2245],
+  picks: { 2: [3, 6], 3: [1, 3, 5], 4: [1, 2, 3, 6], 5: [1, 2, 3, 4, 6], 6: [0, 2, 3, 4, 6, 7], 7: [0, 1, 2, 3, 4, 6, 7] },
+  ruinPlan: plan([0, 0, 0, 0, 0, 0, 0, 0, 0], [9600, 9600, 9600, 9600, 9600, 9600, 9600, 9600, 9600], [3400, 3400, 3000, 2400, 1900, 1650, 1450, 1310, 1206]),
+};
+
+/** Long Gorge: two countries full of tunnels, a canyon between them, and a pillar in it that both can reach. */
+const longgorge: MapDef = {
+  id: 'longgorge',
+  name: 'Long Gorge',
+  w: 12000,
+  h: 2500,
+  ruin: 'storm',
+  pieces: [
+    shape(DIRT, [
+      -300, 1250, 430, 1256, 700, 1250, 860, 1170, 1250, 935, 1700, 930, 2050, 925, 2500, 905, 2700, 890, 2940, 772, 3150, 645, 3350, 640, 3560, 768, 3870, 950, 3930, 970, 4180, 1120, 4260, 1132, 4460, 1260, 4560, 1325,
+      ...off(3700, 500, [960, 828, 1050, 838, 1330, 834, 1430, 818, 1500, 850, 1520, 960, 1440, 1100, 1500, 1260, 1510, 1330, 1440, 1450, 1490, 1600, 1560, 1715,
+        3040, 1722, 3100, 1600, 3160, 1450, 3090, 1330, 3100, 1260, 3170, 1090, 3080, 940, 3090, 830, 3150, 812, 3230, 826, 3560, 824, 3680, 806, 3760, 770, 3850, 768, 3930, 806, 4215, 820, 4170, 900, 4000, 1000, 3860, 1230, 3910, 1262,
+        4040, 1180, 4120, 1160, 4340, 1010, 4440, 850]),
+      8300, 1345, 8700, 1340, 8850, 1318, 9150, 1318, 9250, 1310, 9270, 1360, 9200, 1500, 9330, 1700, 9345, 1800, 9250, 1900, 9180, 2100, 9270, 2212,
+      10260, 2212, 10330, 2060, 10390, 1900, 10330, 1840, 10350, 1700, 10420, 1550, 10310, 1380, 10300, 1300, 10650, 1302, 10950, 1296, 11050, 1260, 11385, 1075, 11600, 950, 12300, 945, 12300, 2800, -300, 2800,
+    ], 18, 70, 40),
+    // Left: a shaft at the far end, a sinkhole in the plateau, and three storeys of galleries between them and the gorge.
+    shape(AIR, [
+      430, 1200, 648, 1200, 650, 1290, 1080, 1370, 1500, 1380, 1700, 1330, 1700, 880, 1920, 880, 1922, 965, 2400, 1060, 2900, 1250, 3300, 1420, 3790, 1440, 3920, 1430, 5300, 1400, 5300, 1768, 3810, 1768, 3590, 1907, 2950, 2212,
+      900, 2216, 420, 1962, 250, 1955, 220, 1800, 430, 1700,
+    ], 12, 0, 36),
+    ...stratum(ROCK, [400, 1256, 440, 1258, 660, 1395, 1080, 1605, 1240, 1650], [1240, 1676, 1000, 1700, 700, 1720, 400, 1720], 800, 1590),
+    ...stratum(ROCK, [630, 1952, 1000, 1935, 1240, 1792, 1450, 1662, 1730, 1650], [1730, 1900, 1500, 1880, 1100, 2000, 800, 2010, 630, 1980], 1000, 1965),
+    ...stratum(ROCK, [1680, 928, 1720, 934, 1940, 1072, 2500, 1350, 3000, 1590, 3350, 1762, 3595, 1768], [3595, 1796, 3300, 1880, 3000, 1870, 2600, 1800, 2300, 1880, 1680, 1910], 2600, 1650),
+    // The two caves of the left cliff, joined at the back.
+    ...moved(3700, 500, [
+      shape(AIR, [1600, 1722, 1040, 1716, 800, 1570, 720, 1552, 400, 1340, 330, 1270, 90, 1266, 90, 1060, 200, 940, 500, 915, 1000, 930, 1600, 900, 1600, 1268, 620, 1272, 600, 1290, 760, 1335, 1000, 1362, 1600, 1350], 12, 0, 40),
+      // Right: a cave at the bottom, and a tunnel through the cliff.
+      shape(AIR, [3000, 1722, 3000, 1370, 3300, 1350, 3700, 1360, 4100, 1450, 4600, 1480, 5100, 1430, 5700, 1440, 5700, 1716, 5170, 1728, 5000, 1636, 4900, 1636, 4720, 1735, 3760, 1722], 12, 0, 70),
+      shape(AIR, [3000, 1268, 3000, 940, 3300, 912, 3700, 920, 3980, 900, 4060, 1100, 3920, 1268], 12, 0, 50),
+      // The pillar: a passage at the bottom and one half way up.
+      shape(ROCK, [2010, 800, 2120, 795, 2200, 768, 2330, 764, 2420, 798, 2590, 795, 2640, 820, 2560, 890, 2530, 1050, 2580, 1260, 2650, 1300, 2540, 1380, 2660, 1500, 2710, 1740, 1890, 1740, 1930, 1500, 2060, 1380, 1950, 1300, 2020, 1260, 2070, 1050, 2040, 890, 1960, 825], 16, 0, 40),
+      shape(AIR, [1980, 1262, 2030, 1010, 2150, 935, 2450, 930, 2560, 1010, 2620, 1262], 10, 0, 60),
+      shape(AIR, [1850, 1722, 1880, 1520, 2050, 1440, 2300, 1405, 2550, 1440, 2720, 1520, 2760, 1722], 10, 0, 70),
+      // The bridges: whole on the upper left, broken everywhere else.
+      girder(1480, 846, 1985, 812, 24),
+      shape(ROCK, [2570, 802, 2790, 818, 2800, 836, 2680, 858, 2540, 890], 4, 0, 14),
+      shape(ROCK, [3130, 824, 2990, 818, 2975, 834, 3060, 880, 3130, 930], 4, 0, 14),
+      girder(1490, 1266, 1690, 1300),
+      girder(1860, 1300, 1990, 1272),
+      girder(2610, 1272, 2790, 1306),
+      girder(2950, 1300, 3115, 1268),
+      ...isle(DIRT, [450, 430, 560, 416, 840, 416, 1010, 435], 90, 0.65, 8),
+      ...isle(DIRT, [1200, 440, 1290, 405, 1420, 380, 1530, 385, 1740, 430], 110, 0.4, 10),
+      ...isle(ROCK, [1980, 440, 2100, 400, 2240, 410, 2400, 400, 2520, 372, 2640, 420], 130, 0.6, 12),
+      ...isle(DIRT, [2830, 425, 3420, 415], 90, 0.6, 8),
+      girder(3400, 424, 3640, 470),
+      slab(ANCHOR, 2280, 2340, 840, 60),
+      slab(ANCHOR, 2280, 2340, 1320, 60),
+      slab(ANCHOR, 1000, 1070, 880, 14),
+      slab(ANCHOR, 1150, 1230, 1300, 14),
+      slab(ANCHOR, 3560, 3640, 868, 14),
+      slab(ANCHOR, 3420, 3500, 1296, 14),
+    ]),
+    // Right: a gallery from the surface to the second canyon.
+    shape(AIR, [8300, 1290, 8518, 1290, 8520, 1376, 8900, 1460, 9400, 1480, 9420, 1792, 9000, 1782, 8300, 1660], 10, 0, 34),
+    ...stratum(ROCK, [8270, 1344, 8320, 1346, 8545, 1488, 9040, 1740, 9340, 1790], [9340, 1900, 9000, 1960, 8600, 1930, 8270, 1900], 8800, 1780),
+    // The far cliff: a flight of ramps from the canyon floor to its upper gallery.
+    shape(AIR, [10200, 2214, 10290, 2210, 10740, 1968, 10950, 1852, 11250, 1845, 11300, 1700, 11150, 1540, 10700, 1500, 10200, 1520], 10, 0, 34),
+    ...stratum(ROCK, [10330, 1846, 10500, 1850, 10745, 1850], [10745, 1878, 10560, 1950, 10330, 1930], 10480, 1890),
+    // Islands in the second canyon.
+    ...isle(ROCK, [9555, 1795, 9800, 1780, 10110, 1825], 100, 0.4, 12),
+    ...isle(DIRT, [9460, 1322, 9640, 1220, 9800, 1215, 10090, 1306], 170, 0.6, 12),
+    // The road in the sky.
+    ...isle(DIRT, [200, 655, 450, 610, 690, 615], 90, 0.4, 10),
+    ...isle(ROCK, [900, 600, 1080, 500, 1200, 480, 1290, 530, 1440, 550], 170, 0.6, 16),
+    girder(1420, 552, 1670, 562, 14),
+    ...isle(DIRT, [1650, 552, 1900, 495, 2050, 510, 2190, 568], 70, 0.35, 10),
+    ...isle(DIRT, [2400, 605, 2560, 610, 2690, 540, 2940, 640], 100, 0.4, 14),
+    ...isle(ROCK, [3560, 640, 3850, 595, 4150, 615], 80, 0.6, 10),
+    ...isle(DIRT, [4360, 610, 4600, 545, 4760, 550, 4950, 580], 100, 0.4, 12),
+    ...isle(DIRT, [5160, 560, 5300, 530, 5420, 440, 5530, 430, 5700, 500], 160, 0.6, 16),
+    ...isle(ROCK, [5910, 485, 6100, 430, 6350, 470], 110, 0.5, 12),
+    ...isle(DIRT, [6560, 495, 6800, 470, 7050, 545], 90, 0.4, 10),
+    ...isle(ROCK, [7260, 560, 7500, 540, 7800, 625], 100, 0.6, 12),
+    girder(7030, 546, 7280, 562, 16),
+    ...isle(DIRT, [8010, 645, 8200, 540, 8310, 520, 8420, 590, 8700, 640], 200, 0.4, 18),
+    ...isle(DIRT, [8910, 655, 9200, 730, 9400, 705], 90, 0.6, 10),
+    ...isle(ROCK, [9610, 715, 9780, 600, 9900, 590, 10000, 660, 10150, 700], 170, 0.45, 16),
+    girder(9380, 708, 9630, 716, 12),
+    ...isle(DIRT, [10360, 745, 10700, 780, 10980, 860], 90, 0.4, 10),
+    ...isle(ROCK, [11180, 880, 11385, 930], 60, 0.5, 6),
+    curtain(2700, 1780, 2060), curtain(8150, 1880, 2070), curtain(4370, 1370, 1600),
+    boulder(1480, 932, 24), boulder(4620, 1330, 22), boulder(7480, 1326, 22), boulder(2350, 2214, 28), boulder(9000, 1320, 22), boulder(10050, 2212, 26),
+    slab(ANCHOR, 1300, 1380, 1060, 14),
+    slab(ANCHOR, 2550, 2630, 980, 14),
+    slab(ANCHOR, 8900, 8980, 1370, 14),
+    slab(ANCHOR, 10700, 10780, 1370, 14),
+    slab(ANCHOR, 0, 12000, 2480, 20),
+  ],
+  starts: [240, 1150, 1750, 2110, 2235, 810, 4660, 1660, 7100, 2110, 8880, 1210, 9700, 2110, 10640, 1195],
+  picks: { 2: [3, 5], 3: [2, 3, 4], 4: [2, 3, 4, 5], 5: [2, 3, 4, 5, 6], 6: [1, 2, 3, 4, 5, 7], 7: [1, 2, 3, 4, 5, 6, 7] },
+  // Open through round 5; then a storm closes in on the pillar.
+  ruinPlan: plan([0, 0, 0, 0, 0, 0, 1350, 2700, 4050, 5400], [12000, 12000, 12000, 12000, 12000, 12000, 10650, 9300, 7950, 6600], [2500]),
+};
+
+/** The maps players can choose. */
+export const GAME_MAPS: readonly MapDef[] = [terraces, shelf, quarry, longgorge];
+
+/** Every map, the three test maps first. */
+export const MAPS: readonly MapDef[] = [proving, terracesTest, gorge, ...GAME_MAPS];
 
 export function mapById(id: string): MapDef {
   for (const m of MAPS) if (m.id === id) return m;
   return MAPS[0]!;
+}
+
+/** The starts for a number of players as x, y pairs, one per rig, from left to right. */
+export function startsFor(map: MapDef, players: number): number[] {
+  const pick = map.picks?.[players];
+  const out: number[] = [];
+  const n = pick ? pick.length : Math.min(players, map.starts.length / 2);
+  for (let i = 0; i < n; i++) {
+    const s = pick ? pick[i]! : i;
+    out.push(map.starts[s * 2]!, map.starts[s * 2 + 1]!);
+  }
+  return out;
 }

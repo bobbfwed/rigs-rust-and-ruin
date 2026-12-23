@@ -8,7 +8,7 @@ import type { World } from '../sim/physics';
 import type { Camera } from './camera';
 import type { Ground } from './ground';
 import type { Lights } from './lights';
-import { SEATS, TEAM_LINE, TEAM_PALE } from './palette';
+import { SEATS, SEAT_COLOR, TEAM_LINE, TEAM_PALE } from './palette';
 import { Pool } from './pool';
 import type { Frame, Rigs } from './rigs';
 import { detailFor } from './rigArt';
@@ -355,14 +355,14 @@ export class Effects {
     const ev = w.events;
     for (let d = 0; d < DOMES; d++) {
       const v = this.domes[d]!;
-      v.on = d < w.nd && w.dOn[d] !== 0;
+      v.on = d < w.nd && w.dOn[d] !== 0 && this.rigs.hidden[w.dRig[d]!] === 0;
       if (!v.on) continue;
       v.joint = w.dJoint[d]!;
       v.left = w.dLeft[d]! / DOME_SOAK;
       v.x = w.jx[v.joint]!;
       v.y = w.jy[v.joint]!;
       v.r = DOME_R;
-      v.seat = w.rigSeat[w.dRig[d]!]! & 7;
+      v.seat = SEAT_COLOR[w.rigSeat[w.dRig[d]!]! & 7]!;
       v.angle = (-w.dFace[d]! * Math.PI) / 180;
       v.half = (DOME_HALF * Math.PI) / 180;
     }
@@ -387,14 +387,14 @@ export class Effects {
         case EV.SNAP: this.snap(w, x, y, b, ev[o + 6]!); break;
         case EV.LANDING: this.landing(x, y, b); break;
         case EV.CORE_HIT: {
-          const seat = w.rigSeat[a]! & 7;
+          const seat = SEAT_COLOR[w.rigSeat[a]! & 7]!;
           this.rigs.coreHit(a);
           this.spray(x, y, 14, -Math.PI / 2, 2.6, 230, 0.6, SPARK_SEAT + seat);
           this.ringAt(x, y, 34, 0.7, 0.25);
           break;
         }
         case EV.CORE_OUT: {
-          const seat = w.rigSeat[a]! & 7;
+          const seat = SEAT_COLOR[w.rigSeat[a]! & 7]!;
           this.flare(x, y, 120, 0.9, G_SEAT + seat, 0.7, 0.2);
           this.ringAt(x, y, 70, 0.8, 0.45);
           this.spray(x, y, 26, -Math.PI / 2, Math.PI, 260, 0.7, SPARK_SEAT + seat);
@@ -409,7 +409,7 @@ export class Effects {
           break;
         case EV.FLAK: this.flak(b, ev[o + 5]!, x, y); break;
         case EV.SURGE: {
-          const c = G_SEAT + (w.rigSeat[a]! & 7);
+          const c = G_SEAT + (SEAT_COLOR[w.rigSeat[a]! & 7]!);
           this.flare(x, y, 150, 0.9, c, 0.6, 0.3);
           this.flare(x, y, 60, 1, G_WHITE, 0.25, 0.5);
           this.light(x, y, 260, 1.2, c, 0.6);
@@ -419,7 +419,7 @@ export class Effects {
         case EV.CARVE:
           if (w.newCarves[ev[o + 7]!]?.shape === 'fall') this.breakOff(a, ev[o + 5]!, b, ev[o + 6]!);
           break;
-        case EV.CORE_LOST: this.coreLoss(x, y, w.rigSeat[a]! & 7); break;
+        case EV.CORE_LOST: this.coreLoss(x, y, SEAT_COLOR[w.rigSeat[a]! & 7]!); break;
         case EV.PART_LOST:
           this.flare(x, y, 34, 1, G_FIRE, 0.3);
           this.spray(x, y, 16, -Math.PI / 2, 2.4, 240, 0.7, SPARK_HOT);
@@ -541,7 +541,7 @@ export class Effects {
       }
       if (kind === RAIL || kind === SURGE) {
         if (kind === RAIL) this.ray(sx, sy, w.shX[i]!, w.shY[i]!, 0.75, G_HOT, 1, id);
-        else this.ray(sx, sy, w.shX[i]!, w.shY[i]!, 0.95, G_SEAT + (w.rigSeat[Math.max(0, w.shOwner[i]!)]! & 7), 1.35, id);
+        else this.ray(sx, sy, w.shX[i]!, w.shY[i]!, 0.95, G_SEAT + (SEAT_COLOR[w.rigSeat[Math.max(0, w.shOwner[i]!)]! & 7]!), 1.35, id);
         if (w.shLive[i] !== 0 && this.ground && this.ground.solid(w.shX[i]!, w.shY[i]!)) this.flare(w.shX[i]!, w.shY[i]!, 26, 0.8, G_HOT, 0.3);
         continue;
       }

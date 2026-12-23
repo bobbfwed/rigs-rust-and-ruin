@@ -8,7 +8,7 @@ import type { Transport } from '../net/conn';
 import { localTransport } from '../net/local';
 import { createMemoryHub } from '../net/memory';
 import { peerTransport } from '../net/peer';
-import { fakeRules } from '../session/fakeRules';
+import { gameRules } from '../session/gameRules';
 import type { KeyStore } from '../session/store';
 import { localStorageStore, sessionStorageStore } from '../session/store';
 import { mountApp } from '../ui/mount';
@@ -56,8 +56,7 @@ function download(name: string, text: string): void {
 const ctrl = new AppController({
   transport,
   identity: identityStore(),
-  // The stand-in rules (fakeRules.ts) until the simulation is ready.
-  rules: fakeRules,
+  rules: gameRules,
   appVersion: __APP_VERSION__,
   location: { search: window.location.search, base: window.location.origin + window.location.pathname },
   download,

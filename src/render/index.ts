@@ -39,6 +39,8 @@ import type { Ctx } from './util';
 
 export { Camera } from './camera';
 export { drawEmblem } from './markers';
+import { setSeatColors } from './palette';
+
 export { LOAD_STOPS, loadColor } from './palette';
 export { HANDLE_FAR, HANDLE_NEAR, aimFromPoint, handleDistance } from './build';
 export type { BuildView } from './build';
@@ -62,6 +64,10 @@ export interface LoadOptions {
   /** Names by seat, for the signs above the rigs, and the seat at this screen (-1: none). */
   names?: readonly string[];
   you?: number;
+  /** By seat: which of the player colours it has. Left out: the colour with the seat's own number. */
+  colors?: readonly number[];
+  /** How far the night is: 0 the last ember of sunset, 1 deep night with only the moon. */
+  night?: number;
 }
 
 export interface BattleView {
@@ -109,9 +115,11 @@ export class Renderer {
   private readonly frame: Frame = { K: 1, left: 0, top: 0, right: 1, bottom: 1, ratio: 1 };
   private clock = 0;
   private haze: HTMLCanvasElement | null = null;
+  private under: HTMLCanvasElement | null = null;
   // Places where mist lies: x, y, radii, strength.
   private readonly mist = new Float32Array(18 * 5);
   private lastDraw = 0;
+  private night = 0;
 
   constructor(canvas: HTMLCanvasElement, options: RendererOptions = {}) {
     this.canvas = canvas;
@@ -141,7 +149,7 @@ export class Renderer {
     this.cssH = Math.max(1, cssH);
     this.deviceRatio = deviceRatio;
     this.camera.setView(this.cssW, this.cssH);
-    this.sky.resize(this.cssW, this.cssH, Math.min(2, deviceRatio));
+    this.sky.resize(this.cssW, this.cssH, Math.min(2, deviceRatio), this.night);
     this.applyRatio();
   }
 
@@ -161,15 +169,22 @@ export class Renderer {
   /** Takes over a world: makes the ground's bitmaps and forgets everything about the last one. */
   load(world: World, o: LoadOptions = {}): void {
     this.world = world;
+    setSeatColors(o.colors);
+    this.night = clamp(o.night ?? 0, 0, 1);
+    this.sky.resize(this.cssW, this.cssH, Math.min(2, this.deviceRatio), this.night);
     const map = typeof o.map === 'string' ? mapById(o.map) : (o.map ?? null);
-    this.ground?.destroy();
-    this.ground = null;
+    const holes = [...(o.carves ?? []), ...world.newCarves];
+    const kept = world.terrain && this.ground?.renew(world.terrain, map, o.seed ?? 1, holes) ? this.ground : null;
+    if (!kept) this.ground?.destroy();
+    this.ground = kept;
     if (world.terrain) {
       this.mapW = world.terrain.w * CELL;
       this.mapH = world.terrain.h * CELL;
-      this.ground = new Ground(world.terrain, map, o.seed ?? 1, [...(o.carves ?? []), ...world.newCarves]);
-      this.ground.keep = this.options.touch ? 26 : 44;
-      this.ground.makeCoarse();
+      if (!this.ground) {
+        this.ground = new Ground(world.terrain, map, o.seed ?? 1, holes);
+        this.ground.keep = this.options.touch ? 26 : 44;
+        this.ground.makeCoarse();
+      }
       this.camera.setBounds(0, -this.mapH * 0.35, this.mapW, this.mapH, this.options.touch ? 7 : 9);
     } else {
       this.mapW = 2000;
@@ -363,10 +378,27 @@ export class Renderer {
       g.setTransform(1, 0, 0, 1, 0, 0);
       g.drawImage(this.haze, 0, (this.mapH - deep - f.top) * f.K, this.canvas.width, deep * f.K);
     }
+    // Below the map there is nothing but the dark (the picture may show some of it, beneath a panel).
+    if (this.ground && this.mapH < f.bottom) {
+      const y = (this.mapH - 26 - f.top) * f.K;
+      if (!this.under) {
+        this.under = makeCanvas(1, 32);
+        const h = context(this.under);
+        const gr = h.createLinearGradient(0, 0, 0, 32);
+        gr.addColorStop(0, 'rgba(9,14,30,0)');
+        gr.addColorStop(1, 'rgba(9,14,30,1)');
+        h.fillStyle = gr;
+        h.fillRect(0, 0, 1, 32);
+      }
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.drawImage(this.under, 0, y, this.canvas.width, 26 * f.K + 1);
+      g.fillStyle = 'rgb(9,14,30)';
+      g.fillRect(0, y + 26 * f.K, this.canvas.width, this.canvas.height);
+    }
     if (ruin) this.ruin.draw(g, f, ruin, this.ground, this.sprites);
     g.setTransform(f.ratio, 0, 0, f.ratio, 0, 0);
     this.sky.drawVignette(g);
-    if (ruin && next !== null) this.ruin.drawNext(g, f, ruin, next);
+    if (ruin && next !== null) this.ruin.drawNext(g, f, ruin, next, this.camera.padT);
   }
 
   /** Mist gathers in the low places, some behind the ground and some in front of it. */

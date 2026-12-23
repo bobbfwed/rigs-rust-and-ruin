@@ -54,7 +54,7 @@ describe('lobby', () => {
     expect(host.room.settings).toMatchObject({ planMs: 45_000, awayGraceMs: 0, awayPolicy: 'wait' });
     expect(host.room.seats.slice(0, 2).every(s => s.ready)).toBe(true);
 
-    for (const change of [{ playerCount: 3 }, { map: 'flood' }]) {
+    for (const change of [{ playerCount: 3 }, { map: 'quarry' }]) {
       expect((await me.configure(change)).ok).toBe(true);
       expect(host.room.seats[0]!.ready).toBe(true); // the host, who changed it, stays ready
       expect(host.room.seats[1]!.ready).toBe(false);

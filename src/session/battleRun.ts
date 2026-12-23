@@ -33,6 +33,10 @@ export class BattleRunner<B = unknown> {
   /** Id of the battle this runner has started (or finished) last. */
   id: string | null = null;
   ticks = 0;
+  /** The battle that ended here last, for the last picture and the summary. */
+  last: B | null = null;
+  /** Told after every single tick, also while catching up: what happened in it is only there until the next. */
+  onTick: (() => void) | null = null;
 
   private timer: unknown = null;
   private lastStep = 0;
@@ -65,6 +69,19 @@ export class BattleRunner<B = unknown> {
     if (!this.battle || this.skipping) return;
     this.skipping = true;
     this.plan(0);
+  }
+
+  /** How many ticks the battle here is behind the host's clock (part of a tick included). */
+  get behind(): number {
+    const info = this.client.room?.battle;
+    return this.battle && info ? Math.max(0, ((this.client.hostNow() - info.at) * TICK_RATE) / 1000 - this.ticks) : 0;
+  }
+
+  /** The picture is about to be drawn: step now, instead of when the timer fires. */
+  pump(): void {
+    if (!this.battle) return;
+    this.sched.clearTimeout(this.timer);
+    this.step();
   }
 
   dispose(): void {
@@ -121,6 +138,7 @@ export class BattleRunner<B = unknown> {
       while (this.ticks < target && this.ticks < MAX_BATTLE_TICKS && !this.rules.combatDone(battle)) {
         this.rules.stepCombat(battle);
         this.ticks++;
+        this.onTick?.();
         if (this.work() >= until) break;
       }
       if (!this.rules.combatDone(battle) && this.ticks < MAX_BATTLE_TICKS) { this.plan(this.frameMs); return; }
@@ -143,6 +161,7 @@ export class BattleRunner<B = unknown> {
   private stop(): void {
     this.sched.clearTimeout(this.timer);
     this.timer = null;
+    if (this.battle) this.last = this.battle;
     this.battle = null;
     this.skipping = false;
   }

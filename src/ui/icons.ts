@@ -23,6 +23,8 @@ const ICONS = {
   host: '<path d="M4 17.5 3 7.5l5 4 4-6 4 6 5-4-1 10z" fill="currentColor"/>',
   wifi: `${line('M3 9.5a13 13 0 0 1 18 0M6 12.8a8.5 8.5 0 0 1 12 0M9 16a4 4 0 0 1 6 0')}<circle cx="12" cy="19" r="1.4" fill="currentColor"/>`,
   play: '<path d="M8 5.5v13l10-6.5z" fill="currentColor"/>',
+  sound: `<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" fill="currentColor"/>${line('M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11')}`,
+  muted: `<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" fill="currentColor"/>${line('M15.5 9.5l5 5M20.5 9.5l-5 5')}`,
   skip: '<path d="M5 6v12l7-6zM12.5 6v12l7-6z" fill="currentColor"/>',
   download: line('M12 3.5v11M7.5 10l4.5 4.5 4.5-4.5M4.5 19.5h15'),
   chat: `<path d="${BUBBLE}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>${line('M7.5 9.5h9M7.5 13h6', 1.9)}`,

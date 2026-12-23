@@ -1,0 +1,378 @@
+// Building between two battles: what may be bolted on, what it costs, what comes back when it is taken
+// off again. Everything a player changes goes through `Draft`, one BuildOp at a time; each either
+// happens completely or is refused with a reason, and leaves nothing hanging loose.
+
+import {
+  BEAMS_MAX, BEAMS_START, BEAMS_STEP, BUILD_OPS_MAX, CORE_MEND_MAX, CORE_MEND_PRICE, CRADLE_HALF, MATERIALS, MEND_SHARE,
+  PARTS, PARTS_MAX, REACH_DOWN, REACH_SIDE, REACH_UP, REFUND, materialIndex, partIndex,
+} from './constants';
+import { cradleKeys } from './physics';
+import { GRID, jointKey, jointX, jointY } from './types';
+import type { Beam, BuildOp, JointKey, MatchState, MaterialId, Part, PartId, Refusal, Result, Rig } from './types';
+
+export const CORE_KEY = jointKey(0, 0);
+const RING = cradleKeys();
+const RING_SET: ReadonlySet<number> = new Set(RING);
+/** The beams of the cradle as pairs of points: eight around, eight spokes. */
+const CRADLE_PAIRS: readonly (readonly [number, number])[] = [
+  ...RING.map((k, i) => [k, RING[(i + 1) % 8]!] as const),
+  ...RING.map((k) => [CORE_KEY, k] as const),
+];
+
+const NAMES: Readonly<Record<MaterialId | PartId, string>> = {
+  timber: 'timber', steel: 'steel', stone: 'stone', cable: 'cable', plate: 'plate', reactive: 'reactive plate',
+  wheel: 'wheel', thruster: 'thruster', cannon: 'cannon', scatter: 'scattergun', mortar: 'mortar', drill: 'drill gun',
+  railgun: 'railgun', cluster: 'cluster gun', howitzer: 'howitzer', emp: 'EMP gun', flak: 'flak gun', dome: 'dome', repair: 'repair bay',
+};
+export function partName(kind: PartId): string {
+  return NAMES[kind];
+}
+
+export function isMaterial(x: unknown): x is MaterialId {
+  return typeof x === 'string' && x !== 'cradle' && MATERIALS.some((m) => m.id === x);
+}
+export function isPart(x: unknown): x is PartId {
+  return typeof x === 'string' && PARTS.some((p) => p.id === x);
+}
+export function isJointKey(x: unknown): x is JointKey {
+  return typeof x === 'number' && Number.isInteger(x) && x >= 0 && x < 65536;
+}
+
+const refuse = (code: string, message: string): Refusal => ({ ok: false, code, message });
+const beamId = (a: JointKey, b: JointKey): number => a * 65536 + b;
+
+export function insideReach(key: JointKey): boolean {
+  const x = jointX(key);
+  const y = jointY(key);
+  return x >= -REACH_SIDE && x <= REACH_SIDE && y >= -REACH_UP && y <= REACH_DOWN;
+}
+/** Length in grid steps, squared: a whole number, so comparisons are exact. */
+function span2(a: JointKey, b: JointKey): number {
+  const dx = jointX(a) - jointX(b);
+  const dy = jointY(a) - jointY(b);
+  return dx * dx + dy * dy;
+}
+export function beamLength(a: JointKey, b: JointKey): number {
+  return Math.sqrt(span2(a, b)) * GRID;
+}
+export function beamPrice(mat: MaterialId, a: JointKey, b: JointKey): number {
+  return Math.max(1, Math.round(beamLength(a, b) * MATERIALS[materialIndex(mat)]!.price));
+}
+export function partPrice(kind: PartId): number {
+  return PARTS[partIndex(kind)]!.price;
+}
+export function beamLimit(round: number): number {
+  return Math.min(BEAMS_MAX, BEAMS_START + BEAMS_STEP * (Math.max(1, round) - 1));
+}
+const mendPrice = (price: number, wear: number): number => Math.max(1, Math.ceil(price * wear * MEND_SHARE));
+const usedValue = (price: number, wear: number): number => Math.floor(price * (1 - wear) * REFUND);
+
+/** What a rig is worth: the price of everything on it, less wear. */
+export function rigWorth(rig: Rig): number {
+  let sum = 0;
+  for (const b of rig.beams) sum += beamPrice(b.mat, b.a, b.b) * (1 - b.wear);
+  for (const p of rig.parts) sum += partPrice(p.kind) * (1 - p.wear);
+  return Math.round(sum);
+}
+
+/** Cost of making the Core whole again, as far as one round allows. 0: nothing to mend. */
+export function coreMendCost(rig: Rig): number {
+  return Math.min(CORE_MEND_MAX, Math.round((1 - rig.core) * 100)) * CORE_MEND_PRICE;
+}
+
+/** True if two beams run along the same line and share more than a point. */
+function overlaps(a: JointKey, b: JointKey, c: JointKey, d: JointKey): boolean {
+  const ax = jointX(a), ay = jointY(a);
+  const ex = jointX(b) - ax, ey = jointY(b) - ay;
+  const cx = jointX(c) - ax, cy = jointY(c) - ay;
+  const dx = jointX(d) - ax, dy = jointY(d) - ay;
+  if (ex * cy - ey * cx !== 0 || ex * dy - ey * dx !== 0) return false;
+  const len = ex * ex + ey * ey;
+  const s = cx * ex + cy * ey;
+  const t = dx * ex + dy * ey;
+  return Math.min(len, Math.max(s, t)) > Math.max(0, Math.min(s, t));
+}
+
+/** All joints connected to the cradle through these beams. */
+export function connectedJoints(beams: readonly Beam[]): Set<JointKey> {
+  const next = new Map<number, number[]>();
+  const link = (a: number, b: number): void => {
+    const l = next.get(a);
+    if (l) l.push(b);
+    else next.set(a, [b]);
+  };
+  for (const b of beams) {
+    link(b.a, b.b);
+    link(b.b, b.a);
+  }
+  const seen = new Set<number>(RING);
+  const todo = [...RING];
+  while (todo.length > 0) {
+    const l = next.get(todo.pop()!);
+    if (l) for (const k of l) if (!seen.has(k)) { seen.add(k); todo.push(k); }
+  }
+  return seen;
+}
+
+export function copyRig(rig: Rig): Rig {
+  return { ...rig, beams: rig.beams.map((b) => ({ ...b })), parts: rig.parts.map((p) => ({ ...p })), ...(rig.out ? { out: { ...rig.out } } : {}), ...(rig.earned ? { earned: { ...rig.earned } } : {}) };
+}
+
+/** A rig being changed in one planning phase. The rig given in is not touched. */
+export class Draft {
+  readonly rig: Rig;
+  readonly round: number;
+  /** What was paid for things bought in this plan: taking them off again undoes the cost. */
+  private readonly newBeams = new Map<number, number>();
+  private readonly newParts = new Map<number, number>();
+  /** Beams ending at each joint. */
+  private readonly ends = new Map<number, number>();
+  private readonly index = new Map<number, Beam>();
+  private coreMended = false;
+
+  constructor(rig: Rig, round: number) {
+    this.rig = copyRig(rig);
+    this.round = round;
+    for (const b of this.rig.beams) this.count(b, 1);
+  }
+
+  private count(b: Beam, by: 1 | -1): void {
+    this.ends.set(b.a, (this.ends.get(b.a) ?? 0) + by);
+    this.ends.set(b.b, (this.ends.get(b.b) ?? 0) + by);
+    if (by > 0) this.index.set(beamId(b.a, b.b), b);
+    else this.index.delete(beamId(b.a, b.b));
+  }
+
+  /** Whether the rig has this joint (the Core itself does not count: nothing bolts onto it). */
+  has(key: JointKey): boolean {
+    return RING_SET.has(key) || (this.ends.get(key) ?? 0) > 0;
+  }
+  beamAt(a: JointKey, b: JointKey): Beam | undefined {
+    return this.index.get(a < b ? beamId(a, b) : beamId(b, a));
+  }
+  partAt(key: JointKey): Part | undefined {
+    return this.rig.parts.find((p) => p.at === key);
+  }
+
+  private money(cost: number): Refusal | null {
+    return cost > this.rig.credits ? refuse('MONEY', `That costs ${cost}, and there are ${this.rig.credits} credits left.`) : null;
+  }
+
+  /** What would happen to this beam: its cost (a swap already less what the old one brings), or why not. */
+  judgeBeam(a: JointKey, b: JointKey, mat: MaterialId): { ok: true; cost: number } | Refusal {
+    if (a === b) return refuse('NO_LENGTH', 'A beam needs two different ends.');
+    if (a === CORE_KEY || b === CORE_KEY) return refuse('CORE', 'Beams cannot be bolted onto the Core itself, only onto its cradle.');
+    if (!insideReach(a) || !insideReach(b)) return refuse('GRID', 'That is outside the building area.');
+    const row = MATERIALS[materialIndex(mat)]!;
+    if (span2(a, b) * GRID * GRID > row.reach * row.reach) return refuse('REACH', `That is too long for ${NAMES[mat]}: it reaches ${row.reach}.`);
+    if (!this.has(a) && !this.has(b)) return refuse('LOOSE', 'A beam has to start from the rig.');
+    const price = beamPrice(mat, a, b);
+    const old = this.beamAt(a, b);
+    let cost = price;
+    if (old) {
+      if (old.mat === mat) return refuse('SAME', old.wear > 0 ? 'That beam is already there. It can be mended.' : 'That beam is already there.');
+      cost -= this.refundBeam(old);
+    } else {
+      if (this.rig.beams.length >= beamLimit(this.round)) return refuse('BEAMS', `A rig may have ${beamLimit(this.round)} beams in this round.`);
+      for (const [c, d] of CRADLE_PAIRS) if (overlaps(a, b, c, d)) return refuse('ALONG', 'That would lie exactly along the cradle.');
+      for (const o of this.rig.beams) if (overlaps(a, b, o.a, o.b)) return refuse('ALONG', 'That would lie exactly along another beam.');
+    }
+    return this.money(cost) ?? { ok: true, cost };
+  }
+
+  private refundBeam(b: Beam): number {
+    const paid = this.newBeams.get(beamId(b.a, b.b));
+    return paid ?? usedValue(beamPrice(b.mat, b.a, b.b), b.wear);
+  }
+  private refundPart(p: Part): number {
+    return this.newParts.get(p.at) ?? usedValue(partPrice(p.kind), p.wear);
+  }
+
+  private dropPart(p: Part): void {
+    this.rig.credits += this.refundPart(p);
+    this.newParts.delete(p.at);
+    this.rig.parts.splice(this.rig.parts.indexOf(p), 1);
+  }
+  private dropBeam(b: Beam): void {
+    this.rig.credits += this.refundBeam(b);
+    this.newBeams.delete(beamId(b.a, b.b));
+    this.count(b, -1);
+    this.rig.beams.splice(this.rig.beams.indexOf(b), 1);
+  }
+
+  /** One change. Returns null if it was made, or why it was not (then nothing has changed). */
+  try(op: BuildOp): Refusal | null {
+    const rig = this.rig;
+    switch (op.t) {
+      case 'beam': {
+        const a = Math.min(op.a, op.b);
+        const b = Math.max(op.a, op.b);
+        const judged = this.judgeBeam(a, b, op.mat);
+        if (!judged.ok) return judged;
+        rig.credits -= judged.cost;
+        const old = this.beamAt(a, b);
+        if (old) {
+          old.mat = op.mat;
+          old.wear = 0;
+        } else {
+          const beam: Beam = { a, b, mat: op.mat, wear: 0 };
+          rig.beams.push(beam);
+          this.count(beam, 1);
+        }
+        this.newBeams.set(beamId(a, b), beamPrice(op.mat, a, b));
+        return null;
+      }
+      case 'cut': {
+        const beam = this.beamAt(op.a, op.b);
+        if (!beam) {
+          const cradle = CRADLE_PAIRS.some(([c, d]) => (c === op.a && d === op.b) || (c === op.b && d === op.a));
+          return cradle ? refuse('CRADLE', 'The cradle holds the Core and cannot be taken apart.') : refuse('NO_BEAM', 'There is no beam there.');
+        }
+        this.dropBeam(beam);
+        // Whatever hung on it alone goes too, by the same prices.
+        const held = connectedJoints(rig.beams);
+        for (const b of [...rig.beams]) if (!held.has(b.a)) this.dropBeam(b);
+        for (const p of [...rig.parts]) if (!held.has(p.at)) this.dropPart(p);
+        return null;
+      }
+      case 'part': {
+        const facing = ((Math.round(op.facing) % 360) + 360) % 360;
+        const row = PARTS[partIndex(op.kind)]!;
+        const old = this.partAt(op.at);
+        // The same part again: it is turned round, for nothing.
+        if (old && old.kind === op.kind) {
+          if (old.facing === facing) return refuse('SAME', `The ${NAMES[op.kind]} already points that way.`);
+          old.facing = facing;
+          return null;
+        }
+        if (old) return refuse('TAKEN', `There is a ${NAMES[old.kind]} on that joint.`);
+        if (op.at === CORE_KEY || !this.has(op.at)) return refuse('NO_JOINT', 'A part needs a joint of the rig to sit on.');
+        if (row.from > this.round) return refuse('ROUND', `The ${NAMES[op.kind]} is for sale from round ${row.from}.`);
+        if (rig.parts.length >= PARTS_MAX) return refuse('PARTS', `A rig may have ${PARTS_MAX} parts.`);
+        const short = this.money(row.price);
+        if (short) return short;
+        rig.credits -= row.price;
+        rig.parts.push({ at: op.at, kind: op.kind, facing, wear: 0 });
+        this.newParts.set(op.at, row.price);
+        return null;
+      }
+      case 'unpart': {
+        const part = this.partAt(op.at);
+        if (!part) return refuse('NO_PART', 'There is no part on that joint.');
+        this.dropPart(part);
+        return null;
+      }
+      case 'mend': {
+        const beam = op.b === undefined ? undefined : this.beamAt(op.a, op.b);
+        const part = op.b === undefined ? this.partAt(op.a) : undefined;
+        const thing = beam ?? part;
+        if (!thing) return op.b === undefined ? refuse('NO_PART', 'There is no part on that joint.') : refuse('NO_BEAM', 'There is no beam there.');
+        if (thing.wear <= 0) return refuse('WHOLE', 'There is nothing to mend.');
+        const cost = mendPrice(beam ? beamPrice(beam.mat, beam.a, beam.b) : partPrice(part!.kind), thing.wear);
+        const short = this.money(cost);
+        if (short) return short;
+        rig.credits -= cost;
+        thing.wear = 0;
+        return null;
+      }
+      case 'mendCore': {
+        if (this.coreMended) return refuse('ONCE', 'The Core can be mended once per round.');
+        const cost = coreMendCost(rig);
+        if (cost <= 0) return refuse('WHOLE', 'The Core is whole.');
+        const short = this.money(cost);
+        if (short) return short;
+        rig.credits -= cost;
+        rig.core = Math.min(1, Math.round((rig.core + CORE_MEND_MAX / 100) * 1000) / 1000);
+        this.coreMended = true;
+        return null;
+      }
+    }
+  }
+}
+
+/** The rig after these changes, paid for. Refuses the first illegal one. The state is not changed. */
+export function applyBuild(state: MatchState, seat: number, ops: readonly BuildOp[]): Result<Rig> {
+  const rig = state.rigs[seat];
+  if (!rig) return refuse('NO_RIG', 'There is no such rig.');
+  if (!rig.alive || state.over) return refuse('OUT', 'This rig is out of the match.');
+  if (ops.length > BUILD_OPS_MAX) return refuse('PLAN_TOO_LONG', 'This plan has too many steps.');
+  const draft = new Draft(rig, state.round);
+  for (const op of ops) {
+    const no = draft.try(op);
+    if (no) return no;
+  }
+  return { ok: true, value: draft.rig };
+}
+
+/** Cost of one beam, or why it cannot be built. `rig` is the rig with the plan's changes so far. */
+export function canBeam(rig: Rig, round: number, a: JointKey, b: JointKey, mat: MaterialId): { ok: true; cost: number } | Refusal {
+  return new Draft(rig, round).judgeBeam(Math.min(a, b), Math.max(a, b), mat);
+}
+
+export interface ReachPoint {
+  key: JointKey;
+  cost: number;
+}
+
+/**
+ * For the build screen: every grid point that a beam of this material can reach from a joint, with its
+ * cost. Points that are only too dear are left out too. About a millisecond, for cable a few.
+ */
+export function beamTargets(rig: Rig, round: number, from: JointKey, mat: MaterialId): ReachPoint[] {
+  const draft = new Draft(rig, round);
+  const out: ReachPoint[] = [];
+  const steps = Math.floor(MATERIALS[materialIndex(mat)]!.reach / GRID);
+  const fx = jointX(from);
+  const fy = jointY(from);
+  for (let y = Math.max(-REACH_UP, fy - steps); y <= Math.min(REACH_DOWN, fy + steps); y++) {
+    for (let x = Math.max(-REACH_SIDE, fx - steps); x <= Math.min(REACH_SIDE, fx + steps); x++) {
+      const key = jointKey(x, y);
+      const j = draft.judgeBeam(Math.min(from, key), Math.max(from, key), mat);
+      if (j.ok) out.push({ key, cost: j.cost });
+    }
+  }
+  return out;
+}
+
+/** The steps that mend everything worn more than `least`, cheapest first, as far as the money goes. */
+export function mendOps(rig: Rig, least = 0): BuildOp[] {
+  const jobs: { cost: number; op: BuildOp }[] = [];
+  for (const b of rig.beams) if (b.wear > least) jobs.push({ cost: mendPrice(beamPrice(b.mat, b.a, b.b), b.wear), op: { t: 'mend', a: b.a, b: b.b } });
+  for (const p of rig.parts) if (p.wear > least) jobs.push({ cost: mendPrice(partPrice(p.kind), p.wear), op: { t: 'mend', a: p.at } });
+  const order = jobs.map((_, i) => i).sort((i, j) => jobs[i]!.cost - jobs[j]!.cost || i - j);
+  let left = rig.credits;
+  const out: BuildOp[] = [];
+  for (const i of order) {
+    if (jobs[i]!.cost > left) break;
+    left -= jobs[i]!.cost;
+    out.push(jobs[i]!.op);
+  }
+  return out;
+}
+
+/** The rig everybody starts with: wheels, a cannon, and a coat of plate all round the Core. */
+export function startingRig(seat: number, facing: number): Rig {
+  const rig: Rig = { seat, alive: true, x: 0, y: 0, core: 1, sealed: true, credits: 0, beams: [], parts: [], outRound: 0, damageDealt: 0 };
+  const beam = (ax: number, ay: number, bx: number, by: number, mat: MaterialId): void => {
+    const p = jointKey(ax, ay);
+    const q = jointKey(bx, by);
+    rig.beams.push({ a: Math.min(p, q), b: Math.max(p, q), mat, wear: 0 });
+  };
+  const H = CRADLE_HALF;
+  for (const s of [-1, 1]) {
+    // Wheel, shoulder and roof on each side, with plate on the outside.
+    beam(H * s, H, 4 * s, 3, 'steel');
+    beam(H * s, 0, 4 * s, 3, 'steel');
+    beam(H * s, 0, 4 * s, -1, 'steel');
+    beam(H * s, -H, 4 * s, -1, 'steel');
+    beam(4 * s, -1, 4 * s, 3, 'plate');
+    beam(H * s, -H, 2 * s, -4, 'steel');
+    beam(4 * s, -1, 2 * s, -4, 'plate');
+    beam(0, -H, 2 * s, -4, 'steel');
+    beam(2 * s, -4, 0, -5, 'plate');
+    rig.parts.push({ at: jointKey(4 * s, 3), kind: 'wheel', facing: 0, wear: 0 });
+  }
+  beam(0, -H, 0, -5, 'steel');
+  rig.parts.push({ at: jointKey(0, -5), kind: 'cannon', facing, wear: 0 });
+  return rig;
+}

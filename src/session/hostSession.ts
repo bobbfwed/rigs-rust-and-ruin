@@ -7,6 +7,7 @@ import type { MatchState, Plan } from '../sim/types';
 import { TICK_RATE } from '../sim/types';
 import type { BotLevel } from './botLevels';
 import { DEFAULT_BOT_LEVEL, articled, botLabel, isAutoBotName } from './botLevels';
+import { BetBook } from './bets';
 import { ChatRateLimit, appendChat, cleanChatName, cleanChatText, nextChatId, normalizeChat } from './chat';
 import { isMapId } from './maps';
 import { memoryPair } from './memoryConn';
@@ -135,6 +136,7 @@ export class HostSession {
    * reveal nothing but Seat.ready may tell anyone about them.
    */
   private readonly drafts = new Map<number, Draft>();
+  private readonly bets = new BetBook();
   /** The planning limit: its timer, the round it runs for, and whether it ran out with an awaited player away. */
   private planTimer: unknown = null;
   private planRound: number | null = null;
@@ -746,7 +748,10 @@ export class HostSession {
       this.removedSeats.delete(s.index);
       return openSeat(s.index, s.color);
     });
-    this.room = { ...this.room, phase: 'lobby', match: null, battle: null, deadline: null, seats };
+    const room = { ...this.room };
+    delete room.bets;
+    this.bets.clear();
+    this.room = { ...room, phase: 'lobby', match: null, battle: null, deadline: null, seats };
     for (const seat of held) this.armHold(seat);
     this.note(null, 'Back in the lobby for another match.');
     this.seatWaiting();
@@ -852,6 +857,8 @@ export class HostSession {
     this.battleTimerFor = null;
     this.own = null;
     this.reports.clear();
+    const bets = this.bets.settle(this.room);
+    if (bets.length) this.room = { ...this.room, bets };
     if (!after.over) { this.beginPlanning(after); return; }
     this.room = { ...this.room, phase: 'finished', match: after, battle: null, deadline: null, seats: this.room.seats.map(s => ({ ...s, ready: false })) };
     this.note(null, after.winner >= 0 ? `${this.seatName(after.winner)} wins the match.` : 'The match ends in a draw.');
@@ -918,6 +925,12 @@ export class HostSession {
         break;
     }
 
+    if (msg.t === 'bet') {
+      const no = this.bets.place(r, info.seat, msg.on, this.wake.now());
+      if (no) return err('BAD_BET', no);
+      if (msg.id !== undefined) this.send(conn, { t: 'ok', re: msg.id });
+      return null;
+    }
     if (!this.isHost(info)) return err('NOT_HOST', 'Only the host can do that.');
 
     switch (msg.t) {

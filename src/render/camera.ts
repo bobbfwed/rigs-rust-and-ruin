@@ -64,9 +64,14 @@ export class Camera {
     const hw = this.w / 2 / this.tk;
     const hh = this.h / 2 / this.tk;
     if (this.bx1 - this.bx0 < Infinity) {
-      this.tx = this.bx1 - this.bx0 <= 2 * hw ? (this.bx0 + this.bx1) / 2 : clamp(this.tx, this.bx0 + hw, this.bx1 - hw);
+      // What lies under a panel may be past the edge, so that all of the map can be seen between the panels.
+      const x0 = this.bx0 - this.padL / this.tk;
+      const x1 = this.bx1 + this.padR / this.tk;
+      const y0 = this.by0 - this.padT / this.tk;
+      const y1 = this.by1 + this.padB / this.tk;
+      this.tx = x1 - x0 <= 2 * hw ? (x0 + x1) / 2 : clamp(this.tx, x0 + hw, x1 - hw);
       // If the map is lower than the picture, its bottom edge sits at the bottom of the picture.
-      this.ty = this.by1 - this.by0 <= 2 * hh ? this.by1 - hh : clamp(this.ty, this.by0 + hh, this.by1 - hh);
+      this.ty = y1 - y0 <= 2 * hh ? y1 - hh : clamp(this.ty, y0 + hh, y1 - hh);
     }
   }
 

@@ -8,7 +8,7 @@ import { GRID, jointKey, jointX, jointY } from '../sim/types';
 import type { JointKey, MaterialId, PartId, Rig } from '../sim/types';
 import type { Ground } from './ground';
 import type { Lights } from './lights';
-import { FONT, MOON_X, MOON_Y, loadColor } from './palette';
+import { FONT, MOON_X, MOON_Y, SEAT_COLOR, loadColor } from './palette';
 import {
   P_FOOT, P_JOINT_TEAM, P_LANTERN, P_MOUNT, P_PART, P_WHEEL, P_WHEEL_LIGHT, R_GLOW, R_TUBE, THICK, detailFor,
 } from './rigArt';
@@ -136,7 +136,7 @@ export class BuildPainter {
 
   addLights(lights: Lights, view: BuildView): void {
     this.take(view.rig);
-    lights.add(view.rig.x, view.rig.y + 22, 110, 0.6, G_SEAT + (view.rig.seat & 7));
+    lights.add(view.rig.x, view.rig.y + 22, 110, 0.6, G_SEAT + (SEAT_COLOR[view.rig.seat & 7]!));
     if (this.lantern >= 0) lights.add(this.x[this.lantern]!, this.y[this.lantern]! + 10, 95, 0.8, G_LANTERN);
   }
 
@@ -147,7 +147,7 @@ export class BuildPainter {
     const k = K / ratio;
     const { rig } = view;
     const s = this.sprites;
-    const seat = rig.seat & 7;
+    const seat = SEAT_COLOR[rig.seat & 7]!;
     const art = this.rigs.sheet(detailFor(K));
     const world = (): void => g.setTransform(K, 0, 0, K, -left * K, -top * K);
     const { x, y } = this;

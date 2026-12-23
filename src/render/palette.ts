@@ -38,6 +38,11 @@ export const TEAM_LINE: readonly string[] = PLAYER_COLORS.map((c) =>
 export const TEAM_PALE: readonly string[] = PLAYER_COLORS.map((c) =>
   c.id === 'red' ? mix(c.hex, '#ffc890', 0.55) : c.id === 'pink' ? mix(c.hex, '#ffe0ff', 0.6) : mix(c.hex, '#ffffff', 0.6));
 export const SEATS = PLAYER_COLORS.length;
+/** Which of the colours each seat has: players choose them in the lobby. Set by `setSeatColors`. */
+export const SEAT_COLOR = Uint8Array.from({ length: 8 }, (_, i) => i);
+export function setSeatColors(list: readonly number[] | undefined): void {
+  for (let i = 0; i < 8; i++) SEAT_COLOR[i] = (list?.[i] ?? i) & 7;
+}
 
 /** Load of a beam as a share of its strength, cold to hot. */
 export const LOAD_STOPS: readonly (readonly [number, string])[] = [

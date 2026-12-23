@@ -12,14 +12,14 @@ import { CRADLE_BEAMS, F_CORE, F_DEAD, F_DEBRIS, F_FOOT, F_RUBBLE } from '../sim
 import type { World } from '../sim/physics';
 import { GRID, jointX, jointY } from '../sim/types';
 import type { Lights } from './lights';
-import { MOON_X, MOON_Y, OUTLINE, TEAM_LINE } from './palette';
+import { MOON_X, MOON_Y, OUTLINE, SEAT_COLOR, TEAM_LINE } from './palette';
 import {
   DETAIL, P_CORE, P_CORE_OUT, P_CRACK, P_CRACKED, P_FOOT, P_JOINT, P_JOINT_TEAM, P_LANTERN, P_MOUNT, P_PART, P_SEAL, P_SPLIT, P_STRAP, P_WHEEL,
   P_WHEEL_LIGHT, R_GLOW, R_HEAT, R_TUBE, R_WARM, RigSheet, STRIP, THICK, WIDE_CABLE, WIDE_DEBRIS, WIDE_HULL, WideSheet, detailFor, rowOf,
 } from './rigArt';
 import { G_EMBER, G_FIRE, G_HOT, G_LANTERN, G_SEAT, G_WHITE, S_CLOD, CLODS } from './sprites';
 import type { Sprites } from './sprites';
-import { TAU, clamp, hash01, mix, rgba } from './util';
+import { TAU, clamp, context, hash01, makeCanvas, mix, rgba } from './util';
 import type { Ctx } from './util';
 
 /** Thinnest beam on screen, in CSS pixels, without its outline. */
@@ -81,6 +81,9 @@ export interface Frame {
   ratio: number;
 }
 
+/** Seconds a rig takes to come out of the dark, or to go. */
+const FADE = 0.4;
+
 export class Rigs {
   /** Joint positions between the last tick and this one. */
   x = new Float32Array(512);
@@ -121,6 +124,13 @@ export class Rigs {
   private readonly hurt = new Float32Array(32);
   private readonly dark = new Float32Array(32);
   private clock = 0;
+  /** Rigs the player at this screen cannot see: not drawn, nor their lights and signs. By index in the world. */
+  readonly hidden = new Uint8Array(32);
+  /** How much of each rig shows, 0 to 1: it fades in and out. */
+  readonly shown = new Float32Array(32).fill(1);
+  /** 1 for the rigs that the drawing under way is about. */
+  private readonly mask = new Uint8Array(32).fill(1);
+  private veil: HTMLCanvasElement | null = null;
 
   constructor(sprites: Sprites, lights: Lights) {
     this.sprites = sprites;
@@ -139,6 +149,8 @@ export class Rigs {
 
   attach(w: World): void {
     this.world = w;
+    this.hidden.fill(0);
+    this.shown.fill(1);
     this.nb = w.nb;
     this.need(w.nj);
     this.guide.fill(-1);
@@ -295,9 +307,12 @@ export class Rigs {
       if (py > boxY1[r]!) boxY1[r] = py;
     }
     for (let r = 0; r < w.nr; r++) {
-      if (w.rigAlive[r] === 0) continue;
+      const to = this.hidden[r] !== 0 ? 0 : 1;
+      const step = dt / FADE;
+      this.shown[r] = to > this.shown[r]! ? Math.min(to, this.shown[r]! + step) : Math.max(to, this.shown[r]! - step);
+      if (w.rigAlive[r] === 0 || this.shown[r]! < 0.5) continue;
       const c = w.rigCore[r]!;
-      const seat = w.rigSeat[r]! & 7;
+      const seat = SEAT_COLOR[w.rigSeat[r]! & 7]!;
       if (close && this.dark[r]! <= 0) this.lights.add(x[c]!, y[c]! + 6, w.rigOut[r] !== 0 ? 70 : 84, 0.42, G_SEAT + seat);
       const l = this.lantern[r]!;
       if (close && l >= 0 && (jFlags[l]! & (F_DEAD | F_DEBRIS)) === 0 && this.dark[r]! <= 0) this.lights.add(x[l]!, y[l]! + 8, 62, 0.4, G_LANTERN);
@@ -307,6 +322,32 @@ export class Rigs {
 
   draw(g: Ctx, w: World, f: Frame): void {
     this.drawn = 0;
+    const { mask, shown } = this;
+    let most = 0;
+    for (let r = 0; r < w.nr; r++) {
+      mask[r] = shown[r]! >= 0.99 ? 1 : 0;
+      if (mask[r] === 0) most = Math.max(most, shown[r]!);
+    }
+    this.pass(g, w, f);
+    if (most > 0.01) {
+      // The ones that fade are drawn on a sheet of their own, and that is laid over the picture.
+      const { width, height } = g.canvas;
+      if (this.veil?.width !== width || this.veil.height !== height) this.veil = makeCanvas(width, height);
+      const veil = this.veil;
+      const v = context(veil);
+      v.setTransform(1, 0, 0, 1, 0, 0);
+      v.clearRect(0, 0, width, height);
+      for (let r = 0; r < w.nr; r++) mask[r] = shown[r]! < 0.99 && shown[r]! > 0.01 ? 1 : 0;
+      this.pass(v, w, f);
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.globalAlpha = most;
+      g.drawImage(veil, 0, 0);
+      g.globalAlpha = 1;
+    }
+    for (let r = 0; r < w.nr; r++) mask[r] = shown[r]! > 0.01 ? 1 : 0;
+  }
+
+  private pass(g: Ctx, w: World, f: Frame): void {
     const k = f.K / f.ratio;
     if (k < WIDE_BELOW) this.drawWide(g, w, f);
     else this.drawClose(g, w, f, k);
@@ -317,7 +358,7 @@ export class Rigs {
   /** True if a rig's joints (fallen ones too) may be in the picture. Uses the physics' own box. */
   private seen(w: World, r: number, f: Frame): boolean {
     const m = 60;
-    return !(w.rigX1[r]! + m < f.left || w.rigX0[r]! - m > f.right || w.rigY1[r]! + m < f.top || w.rigY0[r]! - m > f.bottom);
+    return this.mask[r] !== 0 && !(w.rigX1[r]! + m < f.left || w.rigX0[r]! - m > f.right || w.rigY1[r]! + m < f.top || w.rigY0[r]! - m > f.bottom);
   }
 
   private drawWide(g: Ctx, w: World, f: Frame): void {
@@ -334,7 +375,7 @@ export class Rigs {
       const rx = Math.max(30 / k, (this.boxX1[r]! - this.boxX0[r]!) * 0.85 + 16 / k);
       const ry = Math.max(30 / k, (this.boxY1[r]! - this.boxY0[r]!) * 0.8 + 16 / k);
       g.globalAlpha = this.dark[r]! > 0 ? 0.08 : 0.34;
-      s.draw(g, G_SEAT + (w.rigSeat[r]! & 7), (this.boxX0[r]! + this.boxX1[r]!) / 2, (this.boxY0[r]! + this.boxY1[r]!) / 2, rx, ry);
+      s.draw(g, G_SEAT + (SEAT_COLOR[w.rigSeat[r]! & 7]!), (this.boxX0[r]! + this.boxX1[r]!) / 2, (this.boxY0[r]! + this.boxY1[r]!) / 2, rx, ry);
     }
     g.globalCompositeOperation = 'source-over';
     g.globalAlpha = 1;
@@ -367,7 +408,7 @@ export class Rigs {
         const dy = y[c]! - ay;
         const len = Math.sqrt(dx * dx + dy * dy);
         if (len < 0.5) continue;
-        const seat = r < 0 ? 0 : w.rigSeat[r]! & 7;
+        const seat = r < 0 ? 0 : SEAT_COLOR[w.rigSeat[r]! & 7]!;
         const row = bMat[b] === MAT_CABLE ? WIDE_CABLE : debris ? WIDE_DEBRIS : WIDE_HULL + seat;
         const ux = dx / len;
         const uy = dy / len;
@@ -395,8 +436,8 @@ export class Rigs {
     for (let r = 0; r < w.nr; r++) {
       const x = this.x[w.rigCore[r]!]!;
       const y = this.y[w.rigCore[r]!]!;
-      if (w.rigAlive[r] === 0 || (x > x0 + 20 && x < x1 - 20)) continue;
-      const c = G_SEAT + (w.rigSeat[r]! & 7);
+      if (w.rigAlive[r] === 0 || this.shown[r]! < 0.5 || (x > x0 + 20 && x < x1 - 20)) continue;
+      const c = G_SEAT + (SEAT_COLOR[w.rigSeat[r]! & 7]!);
       const q = Math.max(60, (26 * ratio) / K);
       g.globalAlpha = 0.6 + 0.12 * Math.sin(this.clock * 5 + r);
       this.sprites.draw(g, c, x, y, q * 1.5, q * 1.5);
@@ -433,7 +474,7 @@ export class Rigs {
       g.strokeStyle = WIDE_DARK;
       g.lineWidth = 4.6 / k;
       g.stroke();
-      g.strokeStyle = INNER[w.rigSeat[r]! & 7]!;
+      g.strokeStyle = INNER[SEAT_COLOR[w.rigSeat[r]! & 7]!]!;
       g.lineWidth = 1.7 / k;
       g.stroke();
     }
@@ -500,7 +541,7 @@ export class Rigs {
           g.setTransform(ux * K, uy * K, -uy * K * flip, ux * K * flip, (ax - left) * K, (ay - top) * K);
           art.beam(g, R_WARM, 0, len, (t * fat) / 4);
         } else {
-          const seat = w.rigSeat[r]! & 7;
+          const seat = SEAT_COLOR[w.rigSeat[r]! & 7]!;
           const out = this.dark[r]! > 0;
           if (len < 8) continue;
           // Close up the materials speak, and the tubes draw back to a thin line.
@@ -598,7 +639,7 @@ export class Rigs {
     g.globalCompositeOperation = 'lighter';
     for (let r = 0; r < w.nr; r++) {
       const v = this.jet[r]!;
-      if (v <= 0 || w.rigOut[r] !== 0) continue;
+      if (v <= 0 || w.rigOut[r] !== 0 || this.mask[r] === 0) continue;
       const a = Math.min(1, v * 4);
       const flick = 0.85 + 0.3 * hash01(Math.floor(this.clock * 60), r);
       for (let j = w.rigJ0[r]!; j < w.rigJ1[r]!; j++) {
@@ -615,8 +656,9 @@ export class Rigs {
       const py = y[j]!;
       if (px < left - 50 || px > f.right + 50 || py < top - 50 || py > f.bottom + 50) continue;
       const r = jRig[j]!;
+      if (r >= 0 && this.mask[r] === 0) continue;
       const p = jPart[j]!;
-      const seat = r < 0 ? 0 : w.rigSeat[r]! & 7;
+      const seat = r < 0 ? 0 : SEAT_COLOR[w.rigSeat[r]! & 7]!;
       const live = r >= 0 && (fl & F_DEBRIS) === 0;
       const ex = (px - left) * K;
       const ey = (py - top) * K;
@@ -663,14 +705,14 @@ export class Rigs {
     g.globalCompositeOperation = 'lighter';
     for (let j = 0; j < w.nj; j++) {
       const r = jRig[j]!;
-      if (r < 0 || (jFlags[j]! & (F_DEAD | F_DEBRIS | F_CORE)) !== 0 || this.dark[r]! > 0) continue;
+      if (r < 0 || this.mask[r] === 0 || (jFlags[j]! & (F_DEAD | F_DEBRIS | F_CORE)) !== 0 || this.dark[r]! > 0) continue;
       const px = x[j]!;
       const py = y[j]!;
       if (px < left || px > f.right || py < top || py > f.bottom) continue;
       const gun = jPart[j]! >= 0;
       g.globalAlpha = gun ? 0.7 : 0.42;
       const q = gun ? 9 : 6.5;
-      flare.draw(g, G_SEAT + (w.rigSeat[r]! & 7), px, py, q, q);
+      flare.draw(g, G_SEAT + (SEAT_COLOR[w.rigSeat[r]! & 7]!), px, py, q, q);
     }
     g.globalAlpha = 1;
     g.globalCompositeOperation = 'source-over';
@@ -715,7 +757,7 @@ export class Rigs {
     const { K, left, top } = f;
     for (let r = 0; r < w.nr; r++) {
       const j = this.lantern[r]!;
-      if (j < 0 || (w.jFlags[j]! & (F_DEAD | F_DEBRIS)) !== 0) continue;
+      if (j < 0 || this.mask[r] === 0 || (w.jFlags[j]! & (F_DEAD | F_DEBRIS)) !== 0) continue;
       const x = this.x[j]!;
       const y = this.y[j]!;
       if (x < left - 40 || x > f.right + 40 || y < top - 40 || y > f.bottom + 40) continue;
@@ -738,12 +780,12 @@ export class Rigs {
   private cores(g: Ctx, w: World, f: Frame, art: RigSheet, big: number): void {
     const { K, left, top } = f;
     for (let r = 0; r < w.nr; r++) {
-      if (w.rigAlive[r] === 0) continue;
+      if (w.rigAlive[r] === 0 || this.mask[r] === 0) continue;
       const j = w.rigCore[r]!;
       const x = this.x[j]!;
       const y = this.y[j]!;
       if (x < left - 80 || x > f.right + 80 || y < top - 80 || y > f.bottom + 80) continue;
-      this.core(g, art, (x - left) * K, (y - top) * K, K * big, w.rigSeat[r]! & 7, w.rigHp[r]!, w.rigSealed[r] !== 0, w.rigOut[r] !== 0,
+      this.core(g, art, (x - left) * K, (y - top) * K, K * big, SEAT_COLOR[w.rigSeat[r]! & 7]!, w.rigHp[r]!, w.rigSealed[r] !== 0, w.rigOut[r] !== 0,
         w.rigOut[r] !== 0 ? this.coreTurn[r]! : this.turn[j]!, this.hurt[r]!, this.dark[r]! > 0, r);
     }
   }

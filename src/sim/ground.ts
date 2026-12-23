@@ -118,9 +118,9 @@ export function groundOf(state: { map: string; seed: number; carves: readonly Ca
 
 /** Hands in the ground at the end of a battle, which is what the next state's list of holes would build. */
 export function keepGround(state: { map: string; seed: number; carves: readonly Carve[] }, t: Terrain): void {
-  finishTerrain(t);
   const key = keyOf(state.map, state.seed, state.carves);
   if (kept.some((k) => k.key === key)) return;
+  finishTerrain(t);
   kept.push({ key, ground: t });
   if (kept.length > KEEP) kept.shift();
 }

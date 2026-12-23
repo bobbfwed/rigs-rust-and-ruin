@@ -64,8 +64,38 @@ export interface Rig {
   /** Round in which the rig was knocked out; 0 while it is in play. */
   outRound: number;
   damageDealt: number;
+  /** What came in after the last battle, for the summary. */
+  earned?: Earned;
+  /**
+   * It drove and got nowhere in the last battle, so the winch has pulled it a little way on; or it fell off
+   * the map in the first rounds and was hauled back up to where it began.
+   */
+  winched?: true;
   /** How the rig was knocked out, and by which seat (-1: by nobody else). Only once it is out. */
   out?: { how: 'shot' | 'crash' | 'ruin' | 'fall'; by: number };
+}
+
+/** Income after a battle, item by item. `balance` is the extra for the underdog, or the upkeep (below 0) of the heaviest. */
+export interface Earned {
+  base: number;
+  balance: number;
+  damage: number;
+  scrap: number;
+  crates: number;
+}
+
+/** Where a rig was last seen, and in which round. */
+export interface Known {
+  x: number;
+  y: number;
+  round: number;
+}
+
+/** A crate of salvage on the ground: whoever drives up to it first has the money. */
+export interface Crate {
+  x: number;
+  y: number;
+  worth: number;
 }
 
 /** One hole in the ground. The terrain is always "map + seed + this list", never a saved bitmap. */
@@ -113,6 +143,10 @@ export interface MatchState {
   rigs: Rig[];
   carves: Carve[];
   ruin: Ruin;
+  /** `known[viewer][seat]`: where that player last saw that rig. See sight.ts; missing: nobody has seen anybody. */
+  known?: (Known | null)[][];
+  /** What still lies about. */
+  crates?: Crate[];
 }
 
 export interface MatchSetup {
@@ -135,8 +169,16 @@ export type BuildOp =
 /** One bar on the timeline. `at` and `len` are in ticks from the start of the combat. */
 export type Order =
   | { t: 'drive'; at: number; len: number; dir: -1 | 1 }
-  /** `angle` in whole degrees (as `Part.facing`), `power` 1 to 100. */
-  | { t: 'hop'; at: number; angle: number; power: number }
+  /**
+   * `angle` in whole degrees (as `Part.facing`), `power` 1 to 100. `spin` -100 to 100 (none: 0): the jets
+   * push unevenly and turn the rig as it flies, clockwise above 0. Costs jump fuel, see fuel.ts.
+   */
+  | { t: 'hop'; at: number; angle: number; power: number; spin?: number }
+  /**
+   * Leans the rig, 1 clockwise, -1 counter-clockwise, also while it drives or flies: against a slope or hard
+   * braking, or to stand it up when it lies on its side. Costs jump fuel.
+   */
+  | { t: 'tilt'; at: number; len: number; dir: -1 | 1 }
   /** Digs the feet in: no driving, far less recoil and push. */
   | { t: 'brace'; at: number; len: number }
   /** `fuse`: ticks after the shot at which the shell splits (cluster) or goes off in the air. */

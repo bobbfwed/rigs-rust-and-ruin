@@ -6,7 +6,12 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { overflow-wrap: anywhere; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
+body { overflow-wrap: anywhere; -webkit-text-size-adjust: 100%; }
+/* A long press on a button must press it, not select its words; a double tap must not zoom. Text to copy
+   (the room code, chat messages) and input fields are the exceptions; touch.ts has the same list. */
+html { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+body { touch-action: manipulation; }
+input, textarea, .room-code, .chat-list { user-select: text; -webkit-user-select: text; -webkit-touch-callout: default; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; touch-action: manipulation; }
 button:disabled { cursor: default; }
 h1, h2, p, ul, dl, dd { margin: 0; padding: 0; }
@@ -241,5 +246,11 @@ h2 { margin-bottom: 8px; }
 /* The chat fills the lower part of a phone's screen: the notice stands above the text field, not on it. */
 body:has(.chat-panel.sheet:not([hidden])) .toast { top: calc(8px + env(safe-area-inset-top, 0px)); bottom: auto; }
 /* No bar at the bottom of the menu and game screens: the notices sit at the edge, clear of the buttons. */
-body[data-screen="game"]:not(:has(.chat-panel.sheet:not([hidden]))) .toast, body[data-screen="game"] .update-notice,
+body[data-screen="game"] .update-notice,
 body[data-screen="menu"] .toast, body[data-screen="menu"] .update-notice { bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
+
+/* --- volume and mute --- */
+.sound-row { display: flex; align-items: center; gap: 12px; }
+.sound-row .mute { width: 48px; min-width: 48px; min-height: 44px; padding: 0; justify-content: center; }
+.sound-row .btn-cool { background: var(--cool-back); box-shadow: inset 0 0 0 1px var(--cool); }
+.sound-row .level { flex: 1 1 auto; min-width: 0; height: 44px; margin: 0; background: none; accent-color: var(--cool); touch-action: none; cursor: pointer; }

@@ -87,9 +87,14 @@ export interface Room {
   deadline: number | null;
   /** A solo match stands still because its page was hidden while the planning time ran, until the player resumes it. */
   paused?: true;
+  /** What knocked-out players bet on, each round once it is over (bets.ts). Absent: no bets yet. */
+  bets?: Bet[];
   log: LogEntry[];              // capped at LOG_CAP
   chat: ChatEntry[];            // the last CHAT_CAP chat messages (chat.ts)
 }
+
+/** Knocked-out player `seat` thought, in `round`, that seat `on` would win the match. */
+export interface Bet { round: number; seat: number; on: number }
 
 /** One chat message, to everyone in the room. The host fills in everything but the text. */
 export interface ChatEntry {

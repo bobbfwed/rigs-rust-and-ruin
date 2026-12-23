@@ -4,6 +4,7 @@
 // Whether a MatchState makes sense as a game is the rules' business; here only its shape is checked.
 
 import type { MatchState, Plan } from '../sim/types';
+import { betsOf } from './bets';
 import { isBotLevel } from './botLevels';
 import { normalizeChat } from './chat';
 import type { BattleInfo, LogEntry, Room, RoomSettings, Seat, SeatColor } from './room';
@@ -110,6 +111,7 @@ export function acceptRoom(x: unknown): Room | null {
   return {
     v: 1, code: x.code, phase, hostSeat: x.hostSeat, gen: isInt(x.gen) && x.gen >= 0 ? x.gen : 0, seats, waiting, settings,
     match, battle, deadline: isNum(x.deadline) ? x.deadline : null,
-    ...(x.paused === true && phase === 'planning' ? { paused: true as const } : {}), log: logOf(x.log, n), chat: normalizeChat(x.chat, n),
+    ...(x.paused === true && phase === 'planning' ? { paused: true as const } : {}),
+    ...(phase !== 'lobby' && Array.isArray(x.bets) ? { bets: betsOf(x.bets, n) } : {}), log: logOf(x.log, n), chat: normalizeChat(x.chat, n),
   };
 }

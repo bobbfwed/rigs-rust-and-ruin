@@ -29,6 +29,7 @@ order. Read it first and update it first.
 | 2026-12-22 | The game's own words have a **dry, rusty humour**: short, deadpan, fine for any age ("Marrow's tower has reconsidered."). Buttons, prices and warnings stay plain and clear. |
 | 2026-12-22 | **Maps are much bigger** than in the first pictures, players move more, and there is a small amount of exploring before they find each other. |
 | 2026-12-22 | After trying the physics on a phone: it feels pretty good. **Hopping must be limited** (it was unlimited and far too strong); **rotation must be controllable** as well as direction; movement needs a stick; every weapon can be aimed. |
+| 2026-12-22 | **Tilt must be strong:** enough to lean one of the big rigs nearly all the way over. Its main use is against rolling down hills and stopping too quickly, and to get up after a fall. |
 | 2026-12-22 | First push as soon as there is something to see, so the owner can set up Pages. Later pushes wait for the owner. |
 
 ## 2. The game
@@ -184,3 +185,7 @@ Draw at the end: more Core left, then more rig left, then more damage dealt.
 ## 5. Open questions
 1. **Where does the aiming path start when a rig drives first and fires later?** Recommendation, and
    what is being built: from where the rig will be at that second, found by rehearsing its own plan.
+2. **How does a rig right itself?** The owner wants to try several ideas in play before settling: wheels,
+   tracks, the shape of the structure, weapons (recoil), jet add-ons, devices that stand a rig up. Not to be
+   built headlong. Recommendation: every rig has the built-in tilt for now; try small versions of a side
+   jet, a tracked drive and a push-off leg on the test page only, and let the owner choose after feeling them.

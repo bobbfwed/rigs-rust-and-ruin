@@ -35,6 +35,16 @@
   --ok: #86e6b0;
   --warn: #ffd36a;
   --bad: #ff9a92;
+  /* The game screen: prices, the kinds of orders, and the load on a beam from calm to snapping */
+  --price: #ffd9a0;
+  --k-move: #62c6d8;
+  --k-hop: #a5d977;
+  --k-brace: #b9a9e4;
+  --k-fire: #ffab62;
+  --k-guard: #79b8ff;
+  --k-core: #7f95ff;
+  --k-ink: #0a1020;
+  --load: linear-gradient(90deg, #2f8f9d, #7a78d6 34%, #d0559f 56%, #ff6a3c 78%, #ffe9a8);
   --radius: 9px;
   --font: Bahnschrift, "DIN Alternate", "Roboto Condensed", "Segoe UI", system-ui, -apple-system, sans-serif;
 }

@@ -70,8 +70,10 @@ export function patchRect(
 
 const ATOP = 'source-atop';
 
+const sameHole = (a: Carve, b: Carve): boolean => a.x === b.x && a.y === b.y && a.r === b.r && a.x2 === b.x2 && a.y2 === b.y2 && a.shape === b.shape;
+
 export class Ground {
-  readonly t: Terrain;
+  t: Terrain;
   readonly shelter: Shelter;
   /** Finer tiles kept in memory, about 1 MB each. */
   keep = 40;
@@ -81,6 +83,7 @@ export class Ground {
   worstPatchMs = 0;
 
   private readonly map: MapDef | null;
+  private readonly seed: number;
   private readonly tiles = new Map<number, Tile>();
   private readonly walls = new Map<number, HTMLCanvasElement | null>();
   private readonly free: Tile[] = [];
@@ -106,6 +109,7 @@ export class Ground {
   constructor(t: Terrain, map: MapDef | null, seed: number, holes: readonly Carve[]) {
     this.t = t;
     this.map = map;
+    this.seed = seed;
     this.shelter = new Shelter(t, map, seed, holes);
     this.holes.push(...holes);
     let widest = 0;
@@ -168,6 +172,44 @@ export class Ground {
   private wallsLeft = 1;
   /** For slow devices: holes show up to a few frames late, but cost less. */
   thrift = false;
+
+  /**
+   * Takes over another terrain of the same map: the next round's, or the copy a battle or a rehearsal
+   * digs in. Only what differs is drawn again. False if that cannot be done and a new Ground is needed.
+   */
+  renew(t: Terrain, map: MapDef | null, seed: number, holes: readonly Carve[]): boolean {
+    const old = this.t;
+    if (!map || map !== this.map || seed !== this.seed || t.w !== old.w || t.h !== old.h) return false;
+    let same = 0;
+    while (same < holes.length && same < this.holes.length && sameHole(holes[same]!, this.holes[same]!)) same++;
+    const gone = this.holes.slice(same);
+    // Ground that broke off took its back wall along; that is not undone here.
+    if (gone.some((c) => c.shape === 'fall')) return false;
+    const B = 64;
+    const bw = Math.ceil(t.w / B);
+    const differs = new Uint8Array(bw * Math.ceil(t.h / B));
+    if (t !== old) {
+      for (let i = 0; i < t.mat.length; i++) if (t.mat[i] !== old.mat[i] || t.den[i] !== old.den[i]) differs[Math.floor(Math.floor(i / t.w) / B) * bw + Math.floor((i % t.w) / B)] = 1;
+    }
+    this.t = t;
+    this.shelter.t = t;
+    this.holes.length = same;
+    this.holes.push(...holes.slice(same));
+    for (const c of holes.slice(same)) if (c.shape === 'fall') this.shelter.fell(c);
+    for (let i = 0; i < differs.length; i++) {
+      if (differs[i] === 0) continue;
+      const x = (i % bw) * B * CELL;
+      const y = Math.floor(i / bw) * B * CELL;
+      this.carved(x, y, x + B * CELL, y + B * CELL, undefined);
+    }
+    // The scorched rims of holes that came or went.
+    for (const c of [...gone, ...holes.slice(same)]) {
+      if (c.shape === 'fall') continue;
+      const r = c.r * 1.2 + 4;
+      this.carved(Math.min(c.x, c.x2) - r, Math.min(c.y, c.y2) - r, Math.max(c.x, c.x2) + r, Math.max(c.y, c.y2) + r, undefined);
+    }
+    return true;
+  }
 
   /** After many holes that nobody watched: takes in the whole grid, and makes everything again. */
   reread(holes: readonly Carve[]): void {

@@ -503,6 +503,8 @@ export class ClientSession {
   /** The host may set any player's seat; a player may only take their own seat back from the bot. */
   setAutopilot(seat: number, on: boolean): Promise<ActResult> { return this.command({ t: 'autopilot', seat, on }); }
   kick(seat: number): Promise<ActResult> { return this.command({ t: 'kick', seat }); }
+  /** A knocked-out player's bet on who wins the match. */
+  bet(on: number): Promise<ActResult> { return this.command({ t: 'bet', on }); }
   /** Host only: the level of the bot playing, or about to play, a seat. */
   setBotLevel(seat: number, botId: BotLevel): Promise<ActResult> { return this.command({ t: 'botLevel', seat, botId }); }
 

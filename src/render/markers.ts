@@ -5,7 +5,7 @@
 import { PLAYER_COLORS } from '../session/playerColors';
 import type { Emblem } from '../session/playerColors';
 import type { World } from '../sim/physics';
-import { FONT, SEATS, TEAM, TEAM_LINE } from './palette';
+import { FONT, SEATS, SEAT_COLOR, TEAM, TEAM_LINE } from './palette';
 import type { Frame, Rigs } from './rigs';
 import { context, makeCanvas, rgba, roundRect } from './util';
 import type { Ctx } from './util';
@@ -23,6 +23,7 @@ const SHAPES: Record<Emblem, string> = {
 };
 
 /** Draws a seat's emblem around a point; `size` is the side of its field. */
+/** `seat`: here the number of a player colour. */
 export function drawEmblem(g: Ctx, seat: number, x: number, y: number, size: number): void {
   const s = size / 24;
   g.save();
@@ -68,20 +69,21 @@ export class Markers {
     g.scale(q, q);
     g.translate(1, 1);
     const mine = seat === this.you;
+    const color = SEAT_COLOR[seat]!;
     roundRect(g, 0, 0, w, H, 6);
     g.fillStyle = mine ? 'rgba(18,28,54,.94)' : 'rgba(7,11,26,.84)';
     g.fill();
-    g.strokeStyle = mine ? TEAM_LINE[seat]! : rgba(TEAM_LINE[seat]!, 0.55);
+    g.strokeStyle = mine ? TEAM_LINE[color]! : rgba(TEAM_LINE[color]!, 0.55);
     g.lineWidth = mine ? 1.8 : 1.1;
     g.stroke();
     // The small tip points at the rig.
-    g.fillStyle = TEAM_LINE[seat]!;
+    g.fillStyle = TEAM_LINE[color]!;
     g.beginPath();
     g.moveTo(w / 2 - 4, H + 0.6);
     g.lineTo(w / 2 + 4, H + 0.6);
     g.lineTo(w / 2, H + 5.6);
     g.fill();
-    drawEmblem(g, seat, H / 2 + 0.5, H / 2, 14);
+    drawEmblem(g, color, H / 2 + 0.5, H / 2, 14);
     if (text) {
       g.font = font;
       g.textBaseline = 'middle';
@@ -109,7 +111,7 @@ export class Markers {
     const Hh = (f.bottom - f.top) * f.K;
     let n = 0;
     for (let r = 0; r < w.nr; r++) {
-      if (w.rigAlive[r] === 0 || !(rigs.boxX1[r]! >= rigs.boxX0[r]!)) continue;
+      if (w.rigAlive[r] === 0 || rigs.shown[r]! < 0.05 || !(rigs.boxX1[r]! >= rigs.boxX0[r]!)) continue;
       const seat = w.rigSeat[r]! & 7;
       const x = ((rigs.boxX0[r]! + rigs.boxX1[r]!) / 2 - f.left) * f.K;
       const y = (rigs.boxY0[r]! - 12 - f.top) * f.K - 9 * q;
@@ -126,7 +128,7 @@ export class Markers {
       this.shift[r] = now;
       this.placed[n * 4] = px; this.placed[n * 4 + 1] = py + to; this.placed[n * 4 + 2] = c.width; this.placed[n * 4 + 3] = h - 4 * q;
       n++;
-      g.globalAlpha = off ? alpha * 0.8 : alpha;
+      g.globalAlpha = (off ? alpha * 0.8 : alpha) * rigs.shown[r]!;
       g.drawImage(c, Math.round(px), Math.round(py + now));
     }
     g.globalAlpha = 1;

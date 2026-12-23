@@ -40,7 +40,7 @@
   background: var(--panel-solid); color: var(--text); border-radius: var(--radius);
   box-shadow: 0 0 0 1px var(--line), 0 18px 48px var(--shadow);
   font-size: 14.5px; line-height: 1.4;
-  user-select: text; -webkit-user-select: text; touch-action: pan-y; overscroll-behavior: contain;
+  touch-action: pan-y; overscroll-behavior: contain;
 }
 .chat-panel[hidden] { display: none; }
 .chat-panel.sheet { border-radius: 16px 16px 0 0; padding-bottom: env(safe-area-inset-bottom, 0px); }

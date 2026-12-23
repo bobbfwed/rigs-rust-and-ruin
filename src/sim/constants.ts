@@ -33,18 +33,32 @@ export const BRACE_PUSH = 0.35;
 
 // --- wheels, the cradle's own drive, hopping -----------------------------------------------
 export const WHEEL_R = 8;
-export const WHEEL_SPEED = 115;
+export const WHEEL_SPEED = 140;
 /** Pull of one wheel, as the mass it could lift straight up. */
 export const WHEEL_PULL = 120;
 export const WHEEL_GRIP = 1.4;
 /** The cradle's feet creep along even with no wheel left. */
 export const CRADLE_SPEED = 36;
 export const CRADLE_PULL = 60;
-/** Speed a full-power hop gives a light rig, and how many ticks the jets burn. */
+/** Speed a full-power hop gives a rig of HOP_FULL_MASS, and how many ticks the jets burn. */
 export const HOP_SPEED = 250;
 export const HOP_TICKS = 8;
 /** Rigs heavier than this hop lower: the jets have a fixed push. */
 export const HOP_FULL_MASS = 700;
+/** A full spin of a full hop turns a rig of up to HOP_SPIN_MASS this fast, in radians per second: about one turn in a hop. Heavier ones turn less. */
+export const HOP_SPIN = 5.4;
+export const HOP_SPIN_MASS = 300;
+// Leaning (the `tilt` order). Every cradle can do it for now. Strength, speed and fuel (FUEL_TILT_TICKS) are
+// separate numbers, so that other ways of righting a rig can take over a part of it later.
+/** Strength: how many times the weight of the rig, at a lever as long as its own size, whatever its size is. */
+export const TILT_STRENGTH = 2.6;
+/** How fast a rig turns at most, on the ground and in the air (radians per second). */
+export const TILT_RATE = 1.57;
+export const TILT_AIR_RATE = 1;
+/** Coming up from its side it slows down from TILT_FAR to TILT_NEAR degrees before upright, so that even a tower can be stopped there. */
+export const TILT_FAR = 50;
+export const TILT_NEAR = 15;
+export const TILT_NEAR_RATE = 0.25;
 /** Extra push of one thruster part at full power, as speed given to a mass of 100. */
 export const THRUSTER_PUSH = 260;
 
@@ -207,9 +221,9 @@ export interface ShellRow {
 }
 
 export const SHELLS: readonly ShellRow[] = [
-  { id: 'cannon', speed: 900, mass: 1.6, drop: 1, drift: 1, life: 600, hit: 50, pierce: 0, blastR: 34, blastHit: 34, blastPush: 5200, carve: 'blast', carveR: 18, carveLen: 0, chamberR: 0, split: 0, child: '', emp: false, recoil: 1 },
+  { id: 'cannon', speed: 840, mass: 1.6, drop: 1, drift: 1, life: 600, hit: 50, pierce: 0, blastR: 34, blastHit: 34, blastPush: 5200, carve: 'blast', carveR: 18, carveLen: 0, chamberR: 0, split: 0, child: '', emp: false, recoil: 1 },
   { id: 'pellet', speed: 1000, mass: 0.25, drop: 1, drift: 0.5, life: 34, hit: 15, pierce: 0, blastR: 0, blastHit: 0, blastPush: 0, carve: 'blast', carveR: 5, carveLen: 0, chamberR: 0, split: 0, child: '', emp: false, recoil: 1 },
-  { id: 'mortar', speed: 640, mass: 3, drop: 1, drift: 1.2, life: 900, hit: 30, pierce: 0, blastR: 60, blastHit: 52, blastPush: 9000, carve: 'scoop', carveR: 44, carveLen: 0, chamberR: 0, split: 0, child: '', emp: false, recoil: 0.8 },
+  { id: 'mortar', speed: 800, mass: 3, drop: 1, drift: 1.2, life: 900, hit: 30, pierce: 0, blastR: 60, blastHit: 52, blastPush: 9000, carve: 'scoop', carveR: 44, carveLen: 0, chamberR: 0, split: 0, child: '', emp: false, recoil: 0.8 },
   { id: 'drill', speed: 760, mass: 2.6, drop: 1, drift: 0.8, life: 900, hit: 40, pierce: 2, blastR: 46, blastHit: 58, blastPush: 7000, carve: 'bore', carveR: 7, carveLen: 70, chamberR: 26, split: 0, child: '', emp: false, recoil: 1 },
   { id: 'cluster', speed: 820, mass: 3, drop: 1, drift: 1, life: 900, hit: 30, pierce: 0, blastR: 30, blastHit: 20, blastPush: 3000, carve: 'blast', carveR: 14, carveLen: 0, chamberR: 0, split: 6, child: 'bomblet', emp: false, recoil: 1 },
   { id: 'bomblet', speed: 0, mass: 0.4, drop: 1, drift: 1.4, life: 600, hit: 12, pierce: 0, blastR: 24, blastHit: 22, blastPush: 2200, carve: 'blast', carveR: 11, carveLen: 0, chamberR: 0, split: 0, child: '', emp: false, recoil: 0 },
@@ -255,10 +269,31 @@ export const SUDDEN_ROUND = 10;
 export const LAST_ROUND = 15;
 /** The seal of the Core holds through this round. */
 export const SEALED_ROUNDS = 2;
+/** Whoever falls off the map while it holds is hauled back up, for this share of a whole Core. */
+export const HAUL_COST = 0.25;
 /** Strongest wind: this much, more every round, at most. */
 export const WIND_START = 12;
 export const WIND_STEP = 9;
 export const WIND_MAX = 110;
+
+// --- sight and salvage ------------------------------------------------------------------------
+/** How far a rig sees others from its Core, and how much further per unit that its top stands above it. */
+export const SIGHT = 1500;
+export const SIGHT_HEIGHT = 2;
+/** For this many ticks everybody sees a rig that has fired, hopped or been hit. */
+export const GLOW_TICKS = 90;
+/** Crates on the map: this many, and one more per player. What one is worth, and how near a Core has to come. */
+export const CRATES = 2;
+export const CRATE_WORTH = 120;
+export const CRATE_REACH = 70;
+
+// --- the winch: nobody is stuck for good --------------------------------------------------------
+/** A rig that drove for at least this many ticks and got less than WINCH_STUCK further that way is winched on. */
+export const WINCH_TICKS = 120;
+export const WINCH_STUCK = 80;
+/** How far the winch carries it at most the way it drove, and how far up. */
+export const WINCH_FAR = 420;
+export const WINCH_UP = 300;
 
 // --- building ---------------------------------------------------------------------------------
 /** How far a rig may reach from its Core, in grid points: to each side, up, and down. */
@@ -298,7 +333,14 @@ export const CARRY_ROUNDS = 2;
 export const ORDERS_MAX = 200;
 export const BUILD_OPS_MAX = 600;
 /** Ticks between two hops. */
-export const HOP_RELOAD = 150;
+export const HOP_RELOAD = 120;
+/** Jump fuel for one battle; every working thruster adds some. Nothing is carried over. */
+export const FUEL_TANK = 100;
+export const FUEL_THRUSTER = 50;
+/** A hop costs its power, but at least this much. */
+export const FUEL_HOP_MIN = 20;
+/** Leaning costs one unit for this many ticks. */
+export const FUEL_TILT_TICKS = 6;
 export const FUSE_MAX = 600;
 /** Shortest bar on the timeline, for driving, bracing and guarding. */
 export const BAR_MIN = 6;
@@ -327,7 +369,7 @@ export const SURGE_COST = 15;
 // --- ruin: what happens outside the safe area -------------------------------------------------
 /** Damage points per second in round 1, and how much more in every round after it. */
 export const RUIN_BEAM = 2;
-export const RUIN_BEAM_STEP = 1;
+export const RUIN_BEAM_STEP = 0.6;
 export const RUIN_CORE = 1.5;
 export const RUIN_CORE_STEP = 0.7;
 /** Deeper under water than this, the Core drowns this many times as fast. */

@@ -1,0 +1,34 @@
+// The simulation's public face. The session, the interface and the bots use only what is listed here
+// (drawing also reads the physics arrays of `Combat.world`, described at the top of physics.ts).
+
+// A match.
+export { createMatch, finishCombat, hashState, incomeForecast } from './match';
+export type { Income } from './match';
+export { fuelNow, startCombat, stepCombat, combatDone, standing } from './combat';
+export type { Combat, CombatOptions, Guard } from './combat';
+
+// Jump fuel.
+export { fuelCost, fuelLeft, fuelTank } from './fuel';
+
+// Who sees whom, in the dark.
+export { seesNow, sightRange, whereabouts } from './sight';
+export type { Whereabouts } from './sight';
+
+// Building.
+export { applyBuild, beamLength, beamLimit, beamPrice, beamTargets, canBeam, coreMendCost, Draft, insideReach, mendOps, partName, partPrice, rigWorth } from './build';
+export type { ReachPoint } from './build';
+export { cradleKeys, restLoads } from './physics';
+export type { RestResult } from './physics';
+
+// Plans.
+export { checkPlan, inArc, turnBetween, wholeAngle } from './plan';
+export type { PlanCheck } from './plan';
+export { aimPath, rehearse, shellPath, standUp, startRehearsal } from './rehearse';
+export type { Aim, Rehearsal, ShotPath } from './rehearse';
+
+// The map and the tables.
+export { groundOf } from './ground';
+export { GAME_MAPS, mapById } from './maps';
+export { safeArea } from './ruin';
+export * from './constants';
+export * from './types';

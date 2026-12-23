@@ -3,7 +3,7 @@
 
 import { G_COOL } from './sprites';
 import type { Sprites } from './sprites';
-import { Rand, clamp, context, disc, fbm, line, makeCanvas, ring, rgba } from './util';
+import { Rand, clamp, context, disc, fbm, line, makeCanvas, mix, ring, rgba } from './util';
 import type { Ctx } from './util';
 
 interface Layer {
@@ -18,6 +18,8 @@ interface Layer {
 
 /** Width of the layers, as a share of the picture's. */
 const WIDE = 1.36;
+/** The sky's colours in deep night, for the same heights as at dusk. */
+const DEEP: readonly string[] = ['#02040c', '#040a1c', '#07132c', '#0a1d3a', '#0f2a48', '#143450', '#183c56', '#1c435a', '#20495e', '#254f62'];
 
 export class Sky {
   private w = 0;
@@ -29,10 +31,16 @@ export class Sky {
   private cloudH = 0;
   private vignette: HTMLCanvasElement | null = null;
 
-  /** Draws the bitmaps again if the picture's size has changed. */
-  resize(w: number, h: number, ratio: number): void {
+  private night = 0;
+
+  /**
+   * Draws the bitmaps again if the picture's size or the time of night has changed. `night`: 0 is the last
+   * ember of sunset, 1 deep night: the glow is gone, the stars are out and the moon gives the light.
+   */
+  resize(w: number, h: number, ratio: number, night = 0): void {
     const res = Math.min(ratio, 1.5);
-    if (w === this.w && h === this.h && res === this.res) return;
+    if ((w === this.w && h === this.h && res === this.res && night === this.night) || w < 2) return;
+    this.night = night;
     this.w = w;
     this.h = h;
     this.res = res;
@@ -75,15 +83,17 @@ export class Sky {
       [0, '#040714'], [0.22, '#081230'], [0.45, '#0c2349'], [0.64, '#0f4163'], [0.79, '#1a6677'], [0.885, '#3a5a93'], [0.94, '#734c93'],
       [0.972, '#a94a72'], [0.992, '#e56b3c'], [1, '#ffb866'],
     ];
-    for (const [at, c] of stops) gr.addColorStop(at, c);
+    const n = this.night;
+    const dusk = Math.pow(1 - n, 1.4);
+    for (let i = 0; i < stops.length; i++) gr.addColorStop(stops[i]![0], mix(stops[i]![1], DEEP[i]!, Math.pow(n, 0.75)));
     g.fillStyle = gr;
     g.fillRect(0, 0, W, hy);
     const r = new Rand(11);
-    const stars = Math.round(W * 0.24);
+    const stars = Math.round(W * (0.24 + 0.2 * n));
     for (let i = 0; i < stars; i++) {
       const y = hy - 130 * sc - Math.pow(r.next(), 0.7) * (hy - 130 * sc);
       const x = r.next() * W;
-      const a = Math.pow(clamp((hy - y) / (640 * sc), 0, 1), 1.5) * (0.25 + r.next() * 0.75);
+      const a = Math.pow(clamp((hy - y) / ((640 - 330 * n) * sc), 0, 1), 1.5) * (0.25 + r.next() * 0.75) * (0.85 + 0.15 * n);
       const q = 0.35 + r.next() * r.next() * 1.1;
       g.fillStyle = `rgba(${Math.floor(205 + r.next() * 50)},${Math.floor(225 + r.next() * 30)},255,${a})`;
       disc(g, x, y, q);
@@ -108,14 +118,16 @@ export class Sky {
       g.fillRect(-rx, -rx, 2 * rx, 2 * rx);
       g.restore();
     };
-    glow('#b0406e', ex, hy, 760 * sc, 160 * sc, 0.36);
-    glow('#ff6a30', ex, hy, 520 * sc, 50 * sc, 0.62);
-    glow('#ffc27a', ex, hy, 260 * sc, 15 * sc, 0.75);
+    glow('#b0406e', ex, hy, 760 * sc, 160 * sc, 0.36 * dusk);
+    glow('#ff6a30', ex, hy, 520 * sc, 50 * sc, 0.62 * dusk);
+    glow('#ffc27a', ex, hy, 260 * sc, 15 * sc, 0.75 * dusk);
+    // Late at night the moon alone lightens the haze over the land.
+    if (n > 0.2) glow('#3f7f9c', W * 0.7, hy, 900 * sc, 130 * sc, 0.3 * n);
     // The moon.
     const mx = W * 0.7;
     const my = hy - 355 * sc;
     const mr = 29 * sc;
-    glow('#7cc4e0', mx, my, mr * 9, mr * 9, 0.22);
+    glow('#7cc4e0', mx, my, mr * (9 + 5 * n), mr * (9 + 5 * n), 0.22 + 0.12 * n);
     glow('#cfeeff', mx, my, mr * 2.6, mr * 2.6, 0.5);
     g.strokeStyle = 'rgba(170,220,240,.075)';
     g.lineWidth = 1.2;
@@ -144,6 +156,7 @@ export class Sky {
     gr.addColorStop(1, '#04060e');
     g.fillStyle = gr;
     g.fillRect(0, hy, W, h - hy);
+    g.globalAlpha = dusk;
     gr = g.createLinearGradient(ex - 800 * sc, 0, ex + 800 * sc, 0);
     gr.addColorStop(0, 'rgba(255,120,60,0)');
     gr.addColorStop(0.3, 'rgba(255,130,64,.75)');
@@ -152,6 +165,7 @@ export class Sky {
     gr.addColorStop(1, 'rgba(255,120,60,0)');
     g.fillStyle = gr;
     g.fillRect(0, hy - 1.6 * sc, W, 2.4 * sc);
+    g.globalAlpha = 1;
     return { canvas, h, hy, px: 0.05, py: 0.012 };
   }
 
@@ -176,7 +190,7 @@ export class Sky {
       const near = 1 - clamp(up / (170 * sc), 0, 1);
       for (const x of [at - W, at, at + W]) {
         if (x + w < 0 || x - w > W) continue;
-        g.fillStyle = `rgba(${Math.floor(8 + near * 30)},${Math.floor(14 + near * 6)},${Math.floor(40 + near * 20)},${0.5 + near * 0.25})`;
+        g.fillStyle = `rgba(${Math.floor(8 + near * 30 * (1 - this.night))},${Math.floor(14 + near * 6)},${Math.floor(40 + near * 20)},${0.5 + near * 0.25})`;
         g.beginPath();
         g.ellipse(x, y, w / 2, h, 0, 0, 6.2832);
         g.fill();
@@ -185,7 +199,7 @@ export class Sky {
         g.fill();
         g.lineWidth = 1.1 * sc;
         if (near > 0.05) {
-          g.strokeStyle = `rgba(255,160,96,${near * 0.5})`;
+          g.strokeStyle = `rgba(255,160,96,${near * 0.5 * (1 - this.night)})`;
           g.beginPath();
           g.ellipse(x, y, w / 2, h, 0, 0.25, 2.9);
           g.stroke();

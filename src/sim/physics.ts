@@ -72,10 +72,10 @@
 import {
   BEAM_HALF, BOUNCE, BRACE_GRIP, BRACE_PUSH, CORE_BOUNCE, CORE_HOPS, CORE_HOP_SPEED, CORE_MASS, CORE_R, CORE_TOUGH,
   CRACK_CAP, CRACK_RATE, DOME_HALF, DOME_R, DOME_SOAK, DROWN_DEPTH, DROWN_FACTOR, SHOCK_FREE, SHOCK_RECOVER, CRADLE_HALF, CRADLE_PULL, CRADLE_SPEED, FRICTION_GROUND, FRICTION_RIGS, GRAVITY, GROUND_MASS,
-  HOP_FULL_MASS, HOP_SPEED, HOP_TICKS, IMPACT_DAMAGE, IMPACT_SPEED, JOINT_MASS, JOINT_R, MATERIALS, MAT_CABLE,
+  HOP_FULL_MASS, HOP_SPEED, HOP_SPIN, HOP_SPIN_MASS, HOP_TICKS, IMPACT_DAMAGE, IMPACT_SPEED, JOINT_MASS, JOINT_R, MATERIALS, MAT_CABLE,
   MAT_CRADLE, MAT_REACTIVE, MAX_SPEED, PARTS, PART_THRUSTER, PART_WHEEL, SAMPLE_SPACING, SEAL_FACTOR, SHELLS,
   SLEEP_SPEED, SLEEP_TICKS, STRAIN_AT_BREAK, SUBSTEPS, THRUSTER_PUSH, WEAR_WEAKENS, WHEEL_GRIP, WHEEL_PULL, WHEEL_R,
-  WHEEL_SPEED, materialIndex, partIndex,
+  TILT_AIR_RATE, TILT_FAR, TILT_NEAR, TILT_NEAR_RATE, TILT_RATE, TILT_STRENGTH, WHEEL_SPEED, materialIndex, partIndex,
 } from './constants';
 import { atan2Deg, cosDeg, hash3, hashArray, hashHex, hashInt, makeHasher, makeRng, rngInt, sinDeg } from './fixed';
 import type { Rng } from './fixed';
@@ -117,11 +117,12 @@ export const CRADLE_BEAMS = 16;
  *   SPLIT       shell kind
  *   SHIELD      dome, points swallowed, points left (0: it has gone out); x, y on the shield
  *   FLAK        rig, gun x, gun y, shell kind; x, y where the shell was
+ *   CRATE       rig, worth; a crate picked up
  *   SURGE       rig, angle; an overcharged Core fires its beam (a shell of kind 'surge')
  */
 export const EV = {
   HIT: 1, EXPLOSION: 2, SNAP: 3, CARVE: 4, LANDING: 5, CORE_HIT: 6, CORE_OUT: 7, CORE_LOST: 8, PART_LOST: 9,
-  GROUND_FALL: 10, EMP: 11, SPLIT: 12, SHIELD: 13, FLAK: 14, SURGE: 15,
+  GROUND_FALL: 10, EMP: 11, SPLIT: 12, SHIELD: 13, FLAK: 14, SURGE: 15, CRATE: 16,
 } as const;
 export const EV_STRIDE = 8;
 const EV_MAX = 512;
@@ -261,6 +262,10 @@ export interface World {
   rigHopX: Float64Array; rigHopY: Float64Array;
   rigHopAngle: Int16Array;
   rigHopPower: Float64Array;
+  /** Turning that the jets add in each tick of a hop, radians per second; clockwise above 0. */
+  rigHopSpin: Float64Array;
+  /** Leaning: 1 clockwise, -1 counter-clockwise. */
+  rigTilting: Int8Array;
   rigFuel: Int32Array;
   rigDealt: Float64Array;
   rigLand: Int32Array;
@@ -408,7 +413,7 @@ export function createWorld(setup: WorldSetup): World {
     rigSealed: new Uint8Array(MAX_RIGS), rigOut: new Uint8Array(MAX_RIGS), rigAlive: new Uint8Array(MAX_RIGS),
     rigDrive: new Int8Array(MAX_RIGS), rigThrottle: new Float64Array(MAX_RIGS), rigBrace: new Uint8Array(MAX_RIGS),
     rigHop: new Int32Array(MAX_RIGS), rigHopX: new Float64Array(MAX_RIGS), rigHopY: new Float64Array(MAX_RIGS),
-    rigHopAngle: new Int16Array(MAX_RIGS), rigHopPower: new Float64Array(MAX_RIGS),
+    rigHopAngle: new Int16Array(MAX_RIGS), rigHopPower: new Float64Array(MAX_RIGS), rigHopSpin: new Float64Array(MAX_RIGS), rigTilting: new Int8Array(MAX_RIGS),
     rigFuel: new Int32Array(MAX_RIGS), rigDealt: new Float64Array(MAX_RIGS), rigLand: new Int32Array(MAX_RIGS),
     rigX0: new Float64Array(MAX_RIGS), rigY0: new Float64Array(MAX_RIGS), rigX1: new Float64Array(MAX_RIGS), rigY1: new Float64Array(MAX_RIGS),
     rigKeys: [],
@@ -577,7 +582,7 @@ export function addRig(w: World, rig: Rig): number {
   w.rigSealed[r] = rig.sealed ? 1 : 0;
   w.rigOut[r] = 0;
   w.rigAlive[r] = rig.alive && rig.core > 0 ? 1 : 0;
-  w.rigDrive[r] = 0; w.rigThrottle[r] = 0; w.rigBrace[r] = 0; w.rigHop[r] = 0; w.rigFuel[r] = CORE_HOPS; w.rigDealt[r] = 0; w.rigLand[r] = 0;
+  w.rigDrive[r] = 0; w.rigThrottle[r] = 0; w.rigBrace[r] = 0; w.rigHop[r] = 0; w.rigTilting[r] = 0; w.rigFuel[r] = CORE_HOPS; w.rigDealt[r] = 0; w.rigLand[r] = 0;
   w.topoDirty = true;
   return r;
 }
@@ -633,6 +638,18 @@ export function setControls(w: World, rig: number, drive: number, brace: boolean
   w.rigBrace[rig] = brace ? 1 : 0;
 }
 
+/** Leans a rig clockwise (1) or counter-clockwise (-1) until told otherwise (0), also while it drives or flies. See `lean`. */
+export function tilt(w: World, rig: number, dir: number): void {
+  w.rigTilting[rig] = dir > 0 ? 1 : dir < 0 ? -1 : 0;
+}
+
+/** Whether a rig touches the ground (or lies still on something). */
+export function grounded(w: World, rig: number): boolean {
+  if (w.topoDirty) rebuildBodies(w);
+  const root = w.jBody[w.rigCore[rig]!]!;
+  return w.bodyTouch[root] !== 0 || w.bodyAwake[root] === 0;
+}
+
 function wake(w: World, joint: number): void {
   const root = w.jBody[joint]!;
   w.bodyAwake[root] = 1;
@@ -642,9 +659,10 @@ function wake(w: World, joint: number): void {
 /**
  * Fires the jump jets. The cradle's own jets lift the whole rig evenly (so a hop does not tear a rig
  * apart) but have a fixed push, so heavy rigs hop lower. Thrusters push at their own joint, along
- * their own facing. A Core out of its cradle has CORE_HOPS hops.
+ * their own facing. A Core out of its cradle has CORE_HOPS hops. `spin` from -100 to 100: the jets push
+ * unevenly and turn the rig as it flies, clockwise above 0. (Fuel and footing are the rules' business.)
  */
-export function hop(w: World, rig: number, angle: number, power: number): boolean {
+export function hop(w: World, rig: number, angle: number, power: number, spin = 0): boolean {
   if (w.rigAlive[rig] === 0) return false;
   const p = Math.max(0, Math.min(100, power)) / 100;
   const core = w.rigCore[rig]!;
@@ -658,12 +676,15 @@ export function hop(w: World, rig: number, angle: number, power: number): boolea
   }
   if (w.rigHop[rig]! > 0) return false;
   const mass = rigMass(w, rig);
-  const dv = (HOP_SPEED * p * Math.min(1, HOP_FULL_MASS / mass)) / HOP_TICKS;
+  const lift = mass > HOP_FULL_MASS ? HOP_FULL_MASS / mass : 1;
+  const dv = (HOP_SPEED * p * lift) / HOP_TICKS;
   w.rigHop[rig] = HOP_TICKS;
   w.rigHopX[rig] = cosDeg(angle) * dv;
   w.rigHopY[rig] = -sinDeg(angle) * dv;
   w.rigHopAngle[rig] = Math.round(angle);
   w.rigHopPower[rig] = p;
+  const turn = mass > HOP_SPIN_MASS ? HOP_SPIN_MASS / mass : 1;
+  w.rigHopSpin[rig] = (HOP_SPIN * p * turn * Math.max(-100, Math.min(100, spin))) / 100 / HOP_TICKS;
   return true;
 }
 
@@ -1649,9 +1670,10 @@ function loadPass(w: World): void {
 function carve(w: World, shape: Carve['shape'], x: number, y: number, r: number, x2: number, y2: number): void {
   const t = w.terrain;
   if (t === null || r <= 0) return;
+  // (+ 0: rounding can give -0, which JSON does not keep, and then two browsers hold different states.)
   const c: Carve = {
-    shape, x: Math.round(x), y: Math.round(y), r,
-    x2: Math.round(x2), y2: Math.round(y2),
+    shape, x: Math.round(x) + 0, y: Math.round(y) + 0, r,
+    x2: Math.round(x2) + 0, y2: Math.round(y2) + 0,
     n: rngInt(w.rng) & 0xffff,
   };
   if (carveTerrain(t, c)) afterHole(w, t, c);
@@ -1664,7 +1686,7 @@ function carve(w: World, shape: Carve['shape'], x: number, y: number, r: number,
 export function breakAway(w: World, x: number, x2: number, n: number): void {
   const t = w.terrain;
   if (t === null) return;
-  const c: Carve = { shape: 'fall', x, y: 0, r: 0, x2: Math.round(x2), y2: t.h * CELL, n };
+  const c: Carve = { shape: 'fall', x, y: 0, r: 0, x2: Math.round(x2) + 0, y2: t.h * CELL, n };
   if (fallAway(t, c)) afterHole(w, t, c);
 }
 
@@ -2085,6 +2107,67 @@ function shellPass(w: World): void {
   while (w.ns > 0 && w.shLive[w.ns - 1] === 0) w.ns--;
 }
 
+/**
+ * Turns the whole piece that a Core belongs to about its centre of mass, without moving that: every joint
+ * gets the speed of a rigid turn, so it does not strain the rig. Turns up to `rate` (radians per second,
+ * clockwise above 0). Adds at most `push` in this tick and takes away at most `hold` if it turns faster.
+ * `bySize`: both are speeds at the distance from the centre that the mass has on average, so a big rig
+ * turns as readily for its size as a small one.
+ */
+function turn(w: World, rig: number, rate: number, push: number, hold: number, bySize: boolean): void {
+  const { jx, jy, jvx, jvy, jm, jw, jBody, jFlags } = w;
+  const root = jBody[w.rigCore[rig]!]!;
+  const j0 = w.rigJ0[rig]!;
+  const j1 = w.rigJ1[rig]!;
+  let m = 0, cx = 0, cy = 0, vx = 0, vy = 0;
+  for (let j = j0; j < j1; j++) {
+    if ((jFlags[j]! & F_DEAD) !== 0 || jBody[j] !== root) continue;
+    const k = jm[j]!;
+    m += k; cx += k * jx[j]!; cy += k * jy[j]!; vx += k * jvx[j]!; vy += k * jvy[j]!;
+  }
+  if (m <= 0) return;
+  cx /= m; cy /= m; vx /= m; vy /= m;
+  let spin = 0, inertia = 0;
+  for (let j = j0; j < j1; j++) {
+    if ((jFlags[j]! & F_DEAD) !== 0 || jBody[j] !== root) continue;
+    const rx = jx[j]! - cx;
+    const ry = jy[j]! - cy;
+    spin += jm[j]! * (rx * (jvy[j]! - vy) - ry * (jvx[j]! - vx));
+    inertia += jm[j]! * (rx * rx + ry * ry);
+  }
+  if (inertia < 1e-9) return;
+  spin /= inertia;
+  let add = rate > 0 ? rate - spin : spin - rate;
+  const most = (add > 0 ? push : hold) / (bySize ? Math.sqrt(inertia / m) : 1);
+  if (add > most) add = most;
+  else if (add < -most) add = -most;
+  if (add === 0) return;
+  if (rate < 0) add = -add;
+  for (let j = j0; j < j1; j++) {
+    if ((jFlags[j]! & F_DEAD) !== 0 || jBody[j] !== root || jw[j] === 0) continue;
+    jvx[j] = jvx[j]! - add * (jy[j]! - cy);
+    jvy[j] = jvy[j]! + add * (jx[j]! - cx);
+  }
+}
+
+/**
+ * Leans the whole rig over, or stands it up again: strong enough for the biggest, but never fast, so it
+ * neither throws a rig nor strains its beams. In the air it turns it a little slower.
+ */
+function lean(w: World, rig: number): void {
+  const dir = w.rigTilting[rig]!;
+  if (w.rigOut[rig] !== 0) return;
+  wake(w, w.rigCore[rig]!);
+  const push = GRAVITY * TILT_STRENGTH * DT;
+  if (w.bodyTouch[w.jBody[w.rigCore[rig]!]!] === 0) { turn(w, rig, dir * TILT_AIR_RATE, push, 0, true); return; }
+  // What is left to upright, if it is turning that way.
+  const left = rigTilt(w, rig) * dir;
+  const near = left > 0 && left < TILT_FAR;
+  let rate = TILT_RATE;
+  if (near) rate = left <= TILT_NEAR ? TILT_NEAR_RATE : TILT_NEAR_RATE + ((TILT_RATE - TILT_NEAR_RATE) * (left - TILT_NEAR)) / (TILT_FAR - TILT_NEAR);
+  turn(w, rig, dir * rate, push, near ? push : 0, true);
+}
+
 /** Jets, timers, and things that have fallen out of the world. */
 function controlPass(w: World): void {
   const { jvx, jvy, jFlags, jBody } = w;
@@ -2096,6 +2179,7 @@ function controlPass(w: World): void {
     if (throttle < want) throttle = throttle + THROTTLE_STEP > want ? want : throttle + THROTTLE_STEP;
     else if (throttle > want) throttle = throttle - THROTTLE_STEP < want ? want : throttle - THROTTLE_STEP;
     w.rigThrottle[r] = throttle;
+    if (w.rigTilting[r] !== 0 && w.rigAlive[r] !== 0) lean(w, r);
     if (w.rigHop[r]! <= 0) continue;
     w.rigHop[r] = w.rigHop[r]! - 1;
     if (w.rigAlive[r] === 0 || w.rigOut[r] !== 0) continue;
@@ -2104,6 +2188,8 @@ function controlPass(w: World): void {
     const root = jBody[w.rigCore[r]!]!;
     w.bodyAwake[root] = 1;
     w.bodyStill[root] = 0;
+    const spin = w.rigHopSpin[r]!;
+    if (spin !== 0) turn(w, r, spin > 0 ? 1e9 : -1e9, spin > 0 ? spin : -spin, 0, false);
     for (let j = w.rigJ0[r]!; j < w.rigJ1[r]!; j++) {
       if ((jFlags[j]! & F_DEAD) !== 0 || jBody[j] !== root || w.jw[j] === 0) continue;
       jvx[j] = jvx[j]! + hx;
@@ -2148,6 +2234,11 @@ function boundsPass(w: World): void {
 export function shootDown(w: World, shell: number, rig: number, x: number, y: number): void {
   emit(w, EV.FLAK, w.shX[shell]!, w.shY[shell]!, rig, x, y, w.shKind[shell]!, 0);
   w.shLive[shell] = 0;
+}
+
+/** Tells drawing and sound that a rig has picked up a crate. */
+export function noteCrate(w: World, rig: number, x: number, y: number, worth: number): void {
+  emit(w, EV.CRATE, x, y, rig, worth, 0, 0, 0);
 }
 
 /** Tells drawing and sound that an overcharged Core fires. */
@@ -2262,6 +2353,7 @@ export function hashWorld(w: World): string {
   hashArray(h, w.rigThrottle, w.nr * 8);
   hashArray(h, w.rigHop, w.nr * 4);
   hashArray(h, w.rigFuel, w.nr * 4);
+  hashArray(h, w.rigTilting, w.nr);
   hashArray(h, w.rigSealed, w.nr);
   hashArray(h, w.rigOut, w.nr);
   hashArray(h, w.rigAlive, w.nr);

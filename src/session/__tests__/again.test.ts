@@ -23,7 +23,7 @@ describe('play again', () => {
   it('keeps seats, colours, settings, bots and chat; nobody is ready; the next match starts afresh', async () => {
     const t = await table(3, { planMs: 45_000, playerCount: 3 }, { start: false });
     must(await t.p[1]!.client.setColor('violet'));
-    must(await t.me.configure({ map: 'flood', playerCount: 4 }));
+    must(await t.me.configure({ map: 'quarry', playerCount: 4 }));
     must(await t.me.setSeat(3, 'bot', 'hard'));
     must(await t.p[0]!.client.sendChat('good luck') === 'sent' ? { ok: true } : { ok: false, error: { code: 'x', message: 'chat' } });
     await allReady(everyone(t));
@@ -45,7 +45,7 @@ describe('play again', () => {
     await allReady(everyone(t));
     must(await t.me.start());
     await settle();
-    expect(t.host.room).toMatchObject({ phase: 'planning', match: { round: 1, map: 'flood' } });
+    expect(t.host.room).toMatchObject({ phase: 'planning', match: { round: 1, map: 'quarry' } });
     expect(everyone(t).every(c => c.draft === null)).toBe(true); // no plan of the last match is left
     await playOut(t);
   });

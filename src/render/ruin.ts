@@ -371,7 +371,8 @@ export class RuinPainter {
   // --- the next safe area ---------------------------------------------------------------------------------
 
   /** A dashed line with arrows toward where it will be safe. `label` is optional text beside it. */
-  drawNext(g: Ctx, f: Frame, ruin: Ruin, label: string): void {
+  /** `clear`: CSS pixels at the top that panels cover; the label stays below them. */
+  drawNext(g: Ctx, f: Frame, ruin: Ruin, label: string, clear = 0): void {
     const { K, left, top, right, bottom, ratio } = f;
     const n = ruin.next;
     const side = (x: number, dir: number): void => {
@@ -397,7 +398,7 @@ export class RuinPainter {
         g.lineTo(px + dir * (2 + slide), y + 5);
         g.fill();
       }
-      if (label) this.label(g, label, px + dir * 9, h * 0.115, dir);
+      if (label) this.label(g, label, px + dir * 9, Math.max(h * 0.115, clear + 16), dir);
     };
     if (ruin.kind === 'flood') {
       if (n.floor < ruin.floor - 1 && n.floor > top && n.floor < bottom) {

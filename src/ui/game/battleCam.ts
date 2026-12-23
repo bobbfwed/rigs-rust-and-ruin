@@ -1,0 +1,83 @@
+// The camera of a battle and of a rehearsal. "Me": the player's own rig, and as much of what happens near
+// it as fits; also where the player's own shells go. "Action": wherever something flies or has just gone
+// off. A tapped player is followed; a hand on the view stops all of it.
+
+import type { Camera } from '../../render/index';
+import { EV, EV_STRIDE } from '../../sim/physics';
+import type { World } from '../../sim/physics';
+
+export type Follow = 'me' | 'action' | 'free' | number;
+
+/** How long a place stays interesting, in ticks. */
+const MEMORY = 110;
+/** How far around the own rig, or around the action, other things count, in units. */
+const WIDE = 1500, HIGH = 950, OWN = 2600;
+
+export class BattleCam {
+  follow: Follow = 'me';
+  private spots: { x: number; y: number; r: number; until: number }[] = [];
+  private anchor: { x: number; y: number; until: number } | null = null;
+
+  constructor(private readonly cam: Camera, private readonly small: () => boolean) {}
+
+  begin(playing: boolean): void { this.follow = playing ? 'me' : 'action'; this.spots = []; this.anchor = null; }
+
+  /** After every tick. */
+  take(w: World): void {
+    for (let n = 0; n < w.nev; n++) {
+      const o = n * EV_STRIDE, k = w.events[o]!;
+      if (k === EV.EXPLOSION || k === EV.CORE_LOST || k === EV.CORE_OUT) this.spots.push({ x: w.events[o + 1]!, y: w.events[o + 2]!, r: k === EV.EXPLOSION ? 90 : 200, until: w.tick + MEMORY * (k === EV.EXPLOSION ? 1 : 2) });
+    }
+    if (this.spots.length && this.spots[0]!.until < w.tick) this.spots = this.spots.filter(s => s.until >= w.tick);
+  }
+
+  /** `mine`, `followed`: indexes of rigs in the world, or -1. `sees`: whether the player sees a rig now. */
+  update(w: World, mine: number, followed: number, sees: (rig: number) => boolean): void {
+    if (this.follow === 'free') return;
+    const alive = (i: number): boolean => i >= 0 && w.rigAlive[i] !== 0;
+    if (typeof this.follow === 'number' && (!alive(followed) || !sees(followed))) this.follow = alive(mine) ? 'me' : 'action';
+    if (this.follow === 'me' && !alive(mine)) this.follow = 'action';
+    const c = this.cam;
+    const at = (i: number): [number, number] => [w.jx[w.rigCore[i]!]!, w.jy[w.rigCore[i]!]!];
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const put = (x: number, y: number, r: number): void => { x0 = Math.min(x0, x - r); y0 = Math.min(y0, y - r); x1 = Math.max(x1, x + r); y1 = Math.max(y1, y + r); };
+
+    if (this.follow === 'action') this.goToAction(w, sees, put, at, alive);
+    else {
+      const who = typeof this.follow === 'number' ? followed : mine;
+      const [cx, cy] = at(who);
+      put(cx, cy, 170);
+      const nearby = (x: number, y: number, wide: number): boolean => Math.abs(x - cx) < wide && Math.abs(y - cy) < (wide * HIGH) / WIDE;
+      for (let i = 0; i < w.ns; i++) if (w.shLive[i] !== 0 && w.shY[i]! > -500 && nearby(w.shX[i]!, w.shY[i]!, w.shOwner[i] === who ? OWN : WIDE * 0.7)) put(w.shX[i]!, w.shY[i]!, 60);
+      for (const s of this.spots) if (nearby(s.x, s.y, WIDE)) put(s.x, s.y, s.r);
+      for (let i = 0; i < w.nr; i++) if (i !== who && alive(i) && sees(i)) { const [x, y] = at(i); if (nearby(x, y, WIDE * 0.8)) put(x, y, 110); }
+    }
+    if (!(x1 > x0)) return;
+    // Only move when something is about to leave the picture, or there is far too much around it.
+    const need = Math.max((x1 - x0) / (c.w - c.padL - c.padR), (y1 - y0) / (c.h - c.padT - c.padB));
+    const l = c.tx - (c.w / 2 - c.padL) / c.tk, r = c.tx + (c.w / 2 - c.padR) / c.tk;
+    const t = c.ty - (c.h / 2 - c.padT) / c.tk, b = c.ty + (c.h / 2 - c.padB) / c.tk;
+    if (x0 >= l && x1 <= r && y0 >= t && y1 <= b && need * c.tk > 0.4) return;
+    c.fitBox(x0, y0, x1, y1, 50, this.small() ? 1.3 : 2);
+  }
+
+  /** The things nearest to where the action is, and it stays there for a while before it goes elsewhere. */
+  private goToAction(w: World, sees: (rig: number) => boolean, put: (x: number, y: number, r: number) => void, at: (i: number) => [number, number], alive: (i: number) => boolean): void {
+    const things: { x: number; y: number; r: number }[] = this.spots.map(s => ({ x: s.x, y: s.y, r: s.r }));
+    for (let i = 0; i < w.ns; i++) if (w.shLive[i] !== 0 && w.shY[i]! > -500) things.push({ x: w.shX[i]!, y: w.shY[i]!, r: 60 });
+    const a = this.anchor;
+    const near = (x: number, y: number, p: { x: number; y: number }): boolean => Math.abs(x - p.x) < WIDE && Math.abs(y - p.y) < HIGH;
+    if (things.length && (!a || (w.tick > a.until && !things.some(q => near(q.x, q.y, a))))) { const q = things[things.length - 1]!; this.anchor = { x: q.x, y: q.y, until: w.tick + 90 }; }
+    if (!this.anchor) {
+      // Nothing yet: the nearest rig one can see.
+      let best = Infinity;
+      for (let i = 0; i < w.nr; i++) if (alive(i) && sees(i)) { const [x, y] = at(i), d = Math.hypot(x - this.cam.tx, y - this.cam.ty); if (d < best) { best = d; this.anchor = { x, y, until: 0 }; } }
+    }
+    const p = this.anchor;
+    if (!p) return;
+    let sx = 0, sy = 0, n = 0;
+    for (const q of things) if (near(q.x, q.y, p)) { put(q.x, q.y, q.r); sx += q.x; sy += q.y; n++; }
+    for (let i = 0; i < w.nr; i++) if (alive(i) && sees(i)) { const [x, y] = at(i); if (near(x, y, p)) put(x, y, 110); }
+    if (n) { p.x += (sx / n - p.x) * 0.02; p.y += (sy / n - p.y) * 0.02; }
+  }
+}

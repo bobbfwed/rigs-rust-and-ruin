@@ -105,8 +105,13 @@ describe('the back wall', () => {
     const map = mapById('terraces');
     const t = buildTerrain(map, 5, []);
     const s = new Shelter(t, map, 5);
-    expect(wall(s, 700, 1170)).toBe(true);
-    const holes = [blast(700, 905, 40), blast(700, 960, 40), blast(1750, 770, 58), blast(700, 1040, 44)];
+    // Some place inside a cave, wherever the map has its caves now: 60 units of it to either side.
+    let x = 0, y = 0;
+    for (let cy = 100; cy < map.h - 100 && x === 0; cy += 50) {
+      for (let cx = 100; cx < map.w - 100 && x === 0; cx += 20) if (wall(s, cx, cy) && wall(s, cx - 60, cy) && wall(s, cx + 60, cy)) { x = cx; y = cy; }
+    }
+    expect(x).toBeGreaterThan(0);
+    const holes = [blast(x, y - 120, 40), blast(x, y - 65, 40), blast(x + 300, y, 58), blast(x, y + 60, 44)];
     // A hole may find its ground already fallen; then nothing changes.
     for (const c of holes) if (carveTerrain(t, c)) s.update(t.rx0 / 2, t.ry0 / 2, t.rx1 / 2, t.ry1 / 2);
     const again = new Shelter(buildTerrain(map, 5, holes), map, 5);

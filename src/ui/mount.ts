@@ -12,8 +12,10 @@ import { intervalWhile } from './intervalWhile';
 import { lobbyView } from './lobbyView';
 import type { View } from './menuView';
 import { menuView } from './menuView';
+import { noLongPressMenu } from './touch';
 
 export function mountApp(root: HTMLElement, ctrl: AppController, version: string): void {
+  noLongPressMenu(root.ownerDocument);
   const screenHost = h('div', { class: 'screen-host' });
   const toast = h('div', { class: 'toast', attrs: { role: 'status', 'aria-live': 'polite' }, hidden: true });
   const overlay = h('div', { class: 'overlay-host' });

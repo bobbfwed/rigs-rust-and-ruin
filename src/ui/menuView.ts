@@ -4,6 +4,7 @@
 import type { AppController } from '../app/controller';
 import { h } from './dom';
 import { icon, mark } from './icons';
+import { soundRow } from './soundRow';
 import { messageStrip } from './common';
 import { versionTag } from './version';
 
@@ -65,6 +66,7 @@ export function menuView(ctrl: AppController, version: string): View {
         h('span', { class: 'label', text: 'Join with a room code' }),
         h('div', { class: 'join' }, h('label', { class: 'code' }, boxes, codeInput), joinBtn)),
       install,
+      soundRow(),
       h('p', { class: 'foot' }, h('a', { text: 'Network check', attrs: { href: './net-check.html' } }))));
 
   let lastInstall = '';

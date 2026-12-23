@@ -1,0 +1,169 @@
+// Helper for scripts that use the running game the way a player does: headless Edge over its debugging
+// port, with real mouse or touch input. Used by tools/controls.mjs and tools/playmatch.mjs.
+//   const t = await openPage({ url, touch, width, height, dpr });  ...  await t.close();
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const EDGE = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
+
+/** `count` tabs of one browser, each with its own input and list of page errors. */
+export async function openPages({ urls, touch = false, width = 1600, height = 900, dpr = touch ? 2 : 1, gpu = process.argv.includes('--gpu') }) {
+  const port = 9300 + Math.floor(Math.random() * 1500);
+  const profile = mkdtempSync(join(tmpdir(), 'edge-play-'));
+  const browser = spawn(EDGE, ['--headless=new', ...(gpu ? ['--ignore-gpu-blocklist', '--enable-gpu'] : ['--disable-gpu']), '--no-first-run', '--mute-audio', '--hide-scrollbars',
+    '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
+    `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, `--window-size=${width},${height}`, 'about:blank'], { stdio: 'ignore' });
+  const api = async (path, method = 'GET') => (await fetch(`http://127.0.0.1:${port}${path}`, { method })).json();
+  const close = async () => { for (const p of pages) p.ws.close(); browser.kill(); await sleep(400); try { rmSync(profile, { recursive: true, force: true }); } catch { /* the browser lets go of it later */ } };
+  const pages = [];
+  try {
+    let first = null;
+    for (let i = 0; i < 80 && !first; i++) { try { first = (await api('/json/list')).find((t) => t.type === 'page'); } catch { /* not up yet */ } if (!first) await sleep(250); }
+    if (!first) throw new Error('Edge did not start');
+    for (let i = 0; i < urls.length; i++) {
+      // Every further page in a window of its own: a tab in the background draws nothing.
+      const target = i === 0 ? first : await newWindow(api);
+      pages.push(await attach(target.webSocketDebuggerUrl, { url: urls[i], touch, width, height, dpr }));
+    }
+  } catch (e) { await close(); throw e; }
+  return { pages, close };
+}
+
+async function newWindow(api) {
+  const ws = new WebSocket((await api('/json/version')).webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
+  const id = await new Promise((resolve) => {
+    ws.onmessage = (m) => { const g = JSON.parse(m.data); if (g.id === 1) resolve(g.result.targetId); };
+    ws.send(JSON.stringify({ id: 1, method: 'Target.createTarget', params: { url: 'about:blank', newWindow: true } }));
+  });
+  ws.close();
+  return (await api('/json/list')).find((t) => t.id === id);
+}
+
+export async function openPage(o) {
+  const { pages, close } = await openPages({ ...o, urls: [o.url] });
+  return Object.assign(pages[0], { close });
+}
+
+async function attach(address, { url, touch, width, height, dpr }) {
+  const ws = new WebSocket(address);
+  await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
+  let nextId = 1;
+  const waiting = new Map();
+  const errors = [];
+  ws.onmessage = (m) => {
+    const g = JSON.parse(m.data);
+    if (g.id) { waiting.get(g.id)?.(g); waiting.delete(g.id); }
+    if (g.method === 'Runtime.exceptionThrown') errors.push(g.params.exceptionDetails.exception?.description || g.params.exceptionDetails.text);
+    if (g.method === 'Runtime.consoleAPICalled' && g.params.type === 'error') errors.push(g.params.args.map((a) => a.value ?? a.description).join(' '));
+  };
+  const send = (method, params = {}) => new Promise((resolve) => { const id = nextId++; waiting.set(id, resolve); ws.send(JSON.stringify({ id, method, params })); });
+  await send('Page.enable');
+  await send('Runtime.enable');
+  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: dpr, mobile: touch, ...(touch ? { screenOrientation: { type: 'landscapePrimary', angle: 90 } } : {}) });
+  await send('Emulation.setFocusEmulationEnabled', { enabled: true });
+  if (touch) await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  await send('Page.navigate', { url });
+
+  let p = [0, 0];
+  const touchTo = (type, points) => send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+  const mouse = (type, x, y, more = {}) => send('Input.dispatchMouseEvent', { type, x, y, ...more });
+  const t = {
+    ws, send, errors, touch, width, height,
+    async ev(js) {
+      const r = await send('Runtime.evaluate', { expression: js, returnByValue: true, awaitPromise: true });
+      if (r.result?.exceptionDetails) throw new Error(`${r.result.exceptionDetails.exception?.description} in ${js.slice(0, 120)}`);
+      return r.result?.result?.value;
+    },
+    /** Wait until an expression is true; false after `ms`. */
+    async until(js, ms = 8000) { const end = Date.now() + ms; while (Date.now() < end) { if (await t.ev(js)) return true; await sleep(100); } return false; },
+    async down(x, y, button = 'left') { p = [x, y]; if (touch) await touchTo('touchStart', [p]); else { await mouse('mouseMoved', x, y); await mouse('mousePressed', x, y, { button, clickCount: 1 }); } },
+    async move(x, y, steps = 8) {
+      const [a, b] = p;
+      for (let i = 1; i <= steps; i++) { const q = [a + ((x - a) * i) / steps, b + ((y - b) * i) / steps]; if (touch) await touchTo('touchMove', [q]); else await mouse('mouseMoved', q[0], q[1], { button: 'left', buttons: 1 }); await sleep(16); }
+      p = [x, y];
+    },
+    async up(button = 'left') { if (touch) await touchTo('touchEnd', []); else await mouse('mouseReleased', p[0], p[1], { button, clickCount: 1 }); await sleep(60); },
+    async tap(x, y, button = 'left') { await t.down(x, y, button); await sleep(45); await t.up(button); await sleep(260); },
+    async drag(a, b, hold = 60) { await t.down(...a); await t.move(...b); await sleep(hold); await t.up(); await sleep(260); },
+    async pinch([x, y], from, to) {
+      const at = (d) => [[x - d, y], [x + d, y]];
+      await touchTo('touchStart', at(from));
+      for (let i = 1; i <= 10; i++) { await touchTo('touchMove', at(from + ((to - from) * i) / 10)); await sleep(16); }
+      await touchTo('touchEnd', []); await sleep(200);
+    },
+    async wheel(x, y, dy) { await mouse('mouseWheel', x, y, { deltaX: 0, deltaY: dy }); await sleep(200); },
+    async key(key, { ctrl = false, shift = false } = {}) {
+      const code = key === ' ' ? 'Space' : /^[a-z]$/i.test(key) ? `Key${key.toUpperCase()}` : /^\d$/.test(key) ? `Digit${key}` : key;
+      const vk = { ' ': 32, Delete: 46, Escape: 27, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 }[key] ?? key.toUpperCase().charCodeAt(0);
+      const e = { key, code, windowsVirtualKeyCode: vk, modifiers: (ctrl ? 2 : 0) | (shift ? 8 : 0) };
+      await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...e }); await send('Input.dispatchKeyEvent', { type: 'keyUp', ...e }); await sleep(150);
+    },
+    /** Middle of the first element on show that a tap there would really reach; null if none. */
+    async at(selector) {
+      return t.ev(`(()=>{for(const e of document.querySelectorAll(${JSON.stringify(selector)})){e.scrollIntoView?.({block:'nearest',inline:'nearest'});const r=e.getBoundingClientRect();const x=r.x+r.width/2,y=r.y+r.height/2;if(!r.width||!r.height)continue;const o=document.elementFromPoint(x,y);if(o&&(e.contains(o)||o.contains(e)&&e.classList.contains('bar')))return [x,y]}return null})()`);
+    },
+    /** Tap an element; throws if it is not there or covered. */
+    async press(selector, button) { const q = await t.at(selector); if (!q) throw new Error(`cannot reach ${selector}`); await t.tap(q[0], q[1], button); return q; },
+    async picture(file) { const r = await send('Page.captureScreenshot', { format: 'png' }); writeFileSync(file, Buffer.from(r.result.data, 'base64')); },
+  };
+  return t;
+}
+
+/** Type a name into the menu's name field. */
+export async function enterName(t, name) {
+  // (The menu may be drawn anew while the page is still starting.)
+  for (let i = 0; i < 5 && await t.ev('__app.state.name') !== name; i++) {
+    await t.ev('{const i=document.querySelector("input");i.value="";}');
+    await t.press('input');
+    await t.send('Input.insertText', { text: name });
+    await sleep(200);
+  }
+}
+
+/**
+ * Holds a finger on every button and on the picture for longer than a phone needs to call it a long press.
+ * Returns what went wrong: words selected, or the browser's own menu coming up. Nothing gets pressed.
+ * (This desktop browser selects nothing by a long press whatever the styles say, so it is also asked what
+ * "select everything" takes, whether each place refuses the menu, and whether a double tap could zoom.)
+ */
+export async function longPresses(t) {
+  await t.ev(`window.__menus=0;window.__menuSeen||=(addEventListener('contextmenu',e=>{setTimeout(()=>{if(!e.defaultPrevented)window.__menus++})},true),true)`);
+  const spots = await t.ev(`[...document.querySelectorAll('button,canvas.world,.tl-track,.pill,h1,h2')].flatMap(e=>{const r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2,o=document.elementFromPoint(x,y);return r.width&&o&&(e.contains(o)||e.tagName==='CANVAS')?[[x,y,(e.dataset.do||e.getAttribute('aria-label')||e.textContent||e.className).trim().slice(0,30)]]:[]})`);
+  const bad = [];
+  for (const [x, y, name] of spots) {
+    await t.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    await sleep(620);
+    const s = await t.ev('getSelection().toString()+(window.__menus?"[menu]":"")');
+    await t.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+    if (s) { bad.push(`${name}: ${s.slice(0, 30)}`); await t.ev('getSelection().removeAllRanges();window.__menus=0'); }
+  }
+  bad.push(...await t.ev(`(()=>{const bad=[];
+    getSelection().selectAllChildren(document.body);
+    const got=getSelection().toString().replace(/\\s+/g,' ').trim();getSelection().removeAllRanges();
+    const may=[...document.querySelectorAll('.room-code,.chat-list')].map(e=>e.innerText.replace(/\\s+/g,' ').trim()).filter(Boolean);
+    let rest=got;for(const m of may)rest=rest.replace(m,'');if(rest.trim())bad.push('can be selected: '+rest.trim().slice(0,80));
+    for(const e of document.querySelectorAll('button,canvas')){if(!e.offsetWidth)continue;const ev=new MouseEvent('contextmenu',{bubbles:true,cancelable:true});e.dispatchEvent(ev);if(!ev.defaultPrevented)bad.push('menu on '+(e.dataset.do||e.className));
+      let zoom=true;for(let p=e;p;p=p.parentElement)if(getComputedStyle(p).touchAction!=='auto')zoom=false;if(zoom)bad.push('double tap zooms on '+(e.dataset.do||e.className))}
+    return bad})()`));
+  return { tried: spots.length, bad };
+}
+
+/** From the menu into a solo match with settings of our own, by the page's own controls. */
+export async function startSolo(t, settings = {}, { hints = false } = {}) {
+  if (!await t.until('!!window.__app && !!document.querySelector("[data-menu=solo]")', 30000)) throw new Error('the menu did not come');
+  if (!hints) await t.ev('localStorage.setItem("rrr.hints","1")');
+  await enterName(t, 'Wren');
+  await t.press('[data-menu="solo"]');
+  if (!await t.until('__app.screen==="lobby" && __app.room.seats.some(s=>s.kind==="bot")', 15000)) throw new Error('no lobby');
+  if (Object.keys(settings).length) await t.ev(`__app.configure(${JSON.stringify(settings)})`);
+  await sleep(300);
+  await t.ev('[...document.querySelectorAll("button")].find(b=>b.textContent.trim()==="Start").scrollIntoView()');
+  const q = await t.ev('(()=>{const r=[...document.querySelectorAll("button")].find(b=>b.textContent.trim()==="Start").getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()');
+  await t.tap(q[0], q[1]);
+  if (!await t.until('!!window.__game?.ed', 20000)) throw new Error('no game screen');
+  await sleep(900);
+}

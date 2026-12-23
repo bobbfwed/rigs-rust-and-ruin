@@ -577,6 +577,26 @@ export class AppController {
     return this.command(seat === null ? null : this.client?.setAutopilot(seat, false));
   }
 
+  /** A knocked-out player's bet on who wins the match; the page remembers it until the round is over. */
+  async bet(on: number): Promise<boolean> {
+    const room = this.room;
+    if (!await this.command(this.client?.bet(on)) || !room?.match) return false;
+    this.betOn = { code: room.code, seed: room.match.seed, on };
+    this.emit();
+    return true;
+  }
+
+  private betOn: { code: string; seed: number; on: number } | null = null;
+
+  /** The seat this player has bet on, or null. */
+  get myBet(): number | null {
+    const room = this.room, seat = this.mySeat;
+    if (!room?.match || seat === null) return null;
+    const b = this.betOn;
+    const on = b && b.code === room.code && b.seed === room.match.seed ? b.on : room.bets?.filter(x => x.seat === seat).at(-1)?.on;
+    return on !== undefined && room.match.rigs[on]?.alive ? on : null;
+  }
+
   async configure(patch: Partial<RoomSettings>): Promise<boolean> {
     const ok = await this.command(this.client?.configure(patch));
     if (ok && this.state.solo) await this.fillSolo();
