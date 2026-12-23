@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+  <meta name="theme-color" content="#0c0a2a" />
+  <meta name="color-scheme" content="dark" />
+  <title>Physics sandbox · Rigs, Rust, and Ruin</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #0c0a2a; color: #ffe0a0;
+                 font: 14px/1.3 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; display: block; }
+    #bar { position: fixed; left: 0; right: 0; top: 0; display: flex; flex-wrap: wrap; gap: 6px; padding: 6px;
+           background: rgba(12, 10, 42, 0.82); align-items: center; z-index: 2; }
+    #pad { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 6px; padding: 6px; justify-content: center;
+           background: rgba(12, 10, 42, 0.6); z-index: 2; }
+    button, select { min-height: 44px; min-width: 44px; padding: 0 10px; border-radius: 8px; border: 1px solid rgba(255, 224, 160, 0.3);
+                     background: #211d4f; color: #ffe0a0; font: inherit; }
+    button.on { background: #ffb45e; color: #1a1036; }
+    label { display: flex; align-items: center; gap: 4px; }
+    input[type=range] { width: 110px; height: 44px; }
+    #hud { position: fixed; left: 8px; top: 112px; z-index: 1; white-space: pre; color: #cdbb9b; pointer-events: none;
+           font: 12px/1.35 ui-monospace, Consolas, monospace; text-shadow: 0 1px 2px #000; }
+  </style>
+</head>
+<body>
+  <canvas id="view"></canvas>
+  <div id="bar">
+    <label>Rig <select id="rig"></select></label>
+    <label>Map <select id="map"></select></label>
+    <button id="reset">Reset</button>
+    <button id="pause">Pause</button>
+    <button id="step">Step</button>
+    <button id="loads" class="on">Load colours</button>
+    <label>Click <select id="tool"></select></label>
+    <label>Power <input id="power" type="range" min="10" max="100" value="80" /></label>
+    <label>Steer <select id="who"></select></label>
+    <button id="follow" class="on">Follow</button>
+  </div>
+  <div id="pad">
+    <button id="left">&#9664; Drive</button>
+    <button id="right">Drive &#9654;</button>
+    <button id="hop">Hop</button>
+    <button id="brace">Brace</button>
+    <button id="fire">Fire</button>
+    <button id="eject">Eject</button>
+    <button id="zin">+</button>
+    <button id="zout">&minus;</button>
+  </div>
+  <div id="hud"></div>
+  <script type="module" src="./src/app/sandbox.ts"></script>
+</body>
+</html>

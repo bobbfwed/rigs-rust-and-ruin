@@ -1,0 +1,2198 @@
+// The physics of a battle: rigs of beams and joints, the ground, shells and explosions.
+// Deterministic: only + - * / and Math.sqrt, a fixed step, fixed orders of work.
+//
+// ---------------------------------------------------------------------------------------------
+// INTERFACE (everything else in this file is internal)
+//
+//   createWorld({ map, seed, carves, wind })   a world on a map with all holes made so far
+//   createWorld({ floorY })                    a world with only a flat floor (tests, build screen)
+//   addRig(world, rig) -> rig index            joints and beams from a `Rig` of types.ts
+//   setControls(world, rig, drive, brace)      drive -1 / 0 / 1 and brace, kept until changed
+//   hop(world, rig, angle, power)              jump jets; angle in whole degrees (0 right, 90 up)
+//   eject(world, rig, angle)                   throws the Core out of its cradle
+//   fire(world, rig, jointKey, angle, power, fuse) -> shell index or -1
+//   launch(world, shellKind, x, y, vx, vy, owner, fuse)   a shell from anywhere
+//   explodeAt(world, x, y, shellKind, owner)   the blast and hole of a shell, without the shell
+//   step(world)                                one tick (1 / TICK_RATE seconds)
+//   hashWorld(world) -> string                 a hash of everything; equal in every browser
+//   restLoads(rig) -> { load, moved, stable }  settles one rig alone on a flat floor and returns the
+//                                              load of each of rig.beams (1 to 3 milliseconds)
+//   rigOutcome(world, index, rig)              what is left of a rig, in the form of types.ts
+//   cradleKeys(), jointOf, rigMass             the cradle's eight grid points; small look-ups
+//   addLooseJoint, addLooseBeam, pinJoint      bare trusses for tests and tools
+//
+// A rig's Core stands at grid point (0, 0). Around it the physics builds the cradle: eight joints at
+// (+-2, +-2), (0, +-2), (+-2, 0) with eight beams around and eight spokes to the Core (material row
+// MAT_CRADLE, not in rig.beams). Beams of the rig may start from those eight points, not from the
+// Core itself. Fewer than two spokes left: the Core is out, and everything else of the rig is debris.
+//
+// Read-only arrays for drawing (never write to them). `n*` is how many entries are in use.
+//   joints (nj):  jx, jy now; jpx, jpy at the previous tick; jr radius; jFlags (F_* bits);
+//                 jRig owner (-1 for stones of fallen ground); jPart (row of PARTS or -1), jPartFacing
+//   beams (nb):   bA, bB joint indices; bMat (row of MATERIALS); bWear 0..1; bBroken;
+//                 bLoad = load / strength, smoothed: above 0 pulled, below 0 squeezed, 1 = breaking;
+//                 bRig owner. A beam is debris if its joints carry F_DEBRIS.
+//   shells (ns):  shLive, shX, shY, shPX, shPY, shKind (row of SHELLS), shOwner
+//   rigs (nr):    rigCore (joint index of the Core), rigHp 0..1, rigSealed, rigOut (Core out of the
+//                 cradle), rigAlive, rigDealt, and rigB0 + CRADLE_BEAMS = index of rig.beams[0]
+//   events of the last tick (and of anything done since the tick before it): nev entries of
+//                 EV_STRIDE numbers in `events`, see EV below.
+//   newCarves: holes made since the world was created, to append to MatchState.carves.
+//
+// ---------------------------------------------------------------------------------------------
+// HOW IT WORKS
+// Joints are point masses and beams are springs between them, as stiff as their material. Each tick
+// is cut into SUBSTEPS small steps. In a small step every joint first moves freely under gravity;
+// then each beam in turn pulls or pushes its two joints back toward its length (the stiffer the
+// beam and the lighter the joint, the more); then ground and rig-to-rig contacts push joints out and
+// apply friction; and the speed of each joint is taken from how far it really moved. The sum of
+// what a beam had to correct during a tick IS the force it carries: at rest it equals the load from
+// statics. That force over the beam's strength is the load shown to the player. Joints are hinges,
+// so only triangles hold a shape. The method cannot blow up: a correction never moves a joint
+// further than the error it removes.
+//
+// Round that core:
+// - A beam stretches 0.8% at its breaking load and is rigid beyond twice that: never a rubber band.
+// - A beam over its strength first uses up a shock allowance (so a landing or a kick of recoil is
+//   ridden out), then gathers wear tick by tick, loses strength as it wears, and snaps.
+// - Once per tick every piece loses 3% of whatever its joints do beyond moving as one rigid thing
+//   (flexing, swinging), and a piece standing on the ground a little of its rocking. Both only
+//   take energy out; flying and tumbling as a whole are untouched.
+// - A piece that has not moved for three quarters of a second sleeps until something disturbs it.
+// - Wheels touch the ground through a soft tyre, so all of them carry weight and keep their grip.
+// - Shells are swept along their whole path of a tick, against beams as the beams moved.
+
+import {
+  BEAM_HALF, BOUNCE, BRACE_GRIP, BRACE_PUSH, CORE_BOUNCE, CORE_HOPS, CORE_HOP_SPEED, CORE_MASS, CORE_R, CORE_TOUGH,
+  CRACK_CAP, CRACK_RATE, SHOCK_FREE, SHOCK_RECOVER, CRADLE_HALF, CRADLE_PULL, CRADLE_SPEED, FRICTION_GROUND, FRICTION_RIGS, GRAVITY, GROUND_MASS,
+  HOP_FULL_MASS, HOP_SPEED, HOP_TICKS, IMPACT_DAMAGE, IMPACT_SPEED, JOINT_MASS, JOINT_R, MATERIALS, MAT_CABLE,
+  MAT_CRADLE, MAT_REACTIVE, MAX_SPEED, PARTS, PART_THRUSTER, PART_WHEEL, SAMPLE_SPACING, SEAL_FACTOR, SHELLS,
+  SLEEP_SPEED, SLEEP_TICKS, STRAIN_AT_BREAK, SUBSTEPS, THRUSTER_PUSH, WEAR_WEAKENS, WHEEL_GRIP, WHEEL_PULL, WHEEL_R,
+  WHEEL_SPEED, materialIndex, partIndex,
+} from './constants';
+import { cosDeg, hash3, hashArray, hashHex, hashInt, makeHasher, makeRng, rngInt, sinDeg } from './fixed';
+import type { Rng } from './fixed';
+import { mapById } from './maps';
+import { buildTerrain, carveTerrain, density, groundGap, rayGround } from './terrain';
+import type { MapDef, Terrain } from './terrain';
+import { CELL, GRID, TICK_RATE, jointKey, jointX, jointY } from './types';
+import type { Beam, Carve, JointKey, Part, Rig } from './types';
+
+// Bits of jFlags.
+export const F_CORE = 1;
+export const F_WHEEL = 2;
+/** A foot of the cradle: creeps along when the rig drives. */
+export const F_FOOT = 4;
+/** No longer connected to its Core. */
+export const F_DEBRIS = 8;
+/** Gone: not simulated, not drawn. */
+export const F_DEAD = 16;
+/** A stone from ground that came loose. */
+export const F_RUBBLE = 32;
+
+/** Beams of the cradle come first in every rig: 8 around, 8 spokes to the Core. */
+export const CRADLE_BEAMS = 16;
+
+/**
+ * Events of a tick, each EV_STRIDE numbers: kind, x, y, then five values:
+ *   HIT         rig, beam (-1: none), damage as wear, attacker rig, 0 shell / 1 collision
+ *   EXPLOSION   radius, shell kind, owner
+ *   SNAP        rig, beam, cause (0 load, 1 shell, 2 blast, 3 collision), material
+ *   CARVE       x0, y0, x1, y1 of the changed rectangle, index in newCarves
+ *   LANDING     rig, speed
+ *   CORE_HIT    rig, damage (share of a whole Core), what is left, attacker rig
+ *   CORE_OUT    rig
+ *   CORE_LOST   rig, cause (0 destroyed, 1 fell out of the world)
+ *   PART_LOST   rig, joint, part kind
+ *   GROUND_FALL cells that crumbled
+ *   EMP         radius, owner
+ *   SPLIT       shell kind
+ */
+export const EV = {
+  HIT: 1, EXPLOSION: 2, SNAP: 3, CARVE: 4, LANDING: 5, CORE_HIT: 6, CORE_OUT: 7, CORE_LOST: 8, PART_LOST: 9,
+  GROUND_FALL: 10, EMP: 11, SPLIT: 12,
+} as const;
+export const EV_STRIDE = 8;
+const EV_MAX = 512;
+
+const DT = 1 / TICK_RATE;
+const H = DT / SUBSTEPS;
+const INV_H = 1 / H;
+const MAX_RIGS = 32;
+const MAX_SHELLS = 256;
+const MAX_PAIRS = 8192;
+/** The ground never pushes a joint further than this in one small step, so nothing pops out fast. */
+const GROUND_PUSH = 0.6;
+const PAIR_PUSH = 0.25;
+const PAIR_SAMPLE_MIN = 36;
+const LAND_SPEED = 110;
+const RUBBLE_R = 3.5;
+const RUBBLE_LIFE = 420;
+/** Share of a joint's motion against its rig as a whole (flexing, swinging) that is lost each tick. */
+const INNER_FRICTION = 0.03;
+/** How much of full throttle the engine gains or loses per tick. */
+const THROTTLE_STEP = 0.05;
+/** How far a tyre gives before the wheel is hard on the ground, and how soft it is over that distance. */
+const TYRE_GIVE = 3;
+const TYRE_SOFT = 40;
+/** Turning (radians per second) that a piece standing on the ground loses each tick. */
+const SPIN_GRIND = 0.0025;
+
+export interface WorldSetup {
+  map?: MapDef | string;
+  seed?: number;
+  carves?: readonly Carve[];
+  wind?: number;
+  /** A flat floor at this height, instead of or as well as a map. */
+  floorY?: number;
+  /** Ground that is already built (it will be changed by holes). */
+  terrain?: Terrain;
+}
+
+export interface World {
+  terrain: Terrain | null;
+  floorY: number;
+  /** Below this height everything is lost. */
+  killY: number;
+  wind: number;
+  tick: number;
+  rng: Rng;
+  /** Build screen test: no breaking, no sleeping, extra damping. */
+  calm: boolean;
+  calmPeak: number;
+
+  nj: number;
+  jx: Float64Array; jy: Float64Array;
+  jpx: Float64Array; jpy: Float64Array;
+  jsx: Float64Array; jsy: Float64Array;
+  jvx: Float64Array; jvy: Float64Array;
+  /** 1 / mass; 0 for a joint that is pinned in place. */
+  jw: Float64Array;
+  jm: Float64Array;
+  jr: Float32Array;
+  jFlags: Uint8Array;
+  jRig: Int16Array;
+  jKey: Int32Array;
+  jPart: Int8Array;
+  jPartWear: Float32Array;
+  jPartFacing: Int16Array;
+  jLife: Int32Array;
+  /** The connected piece a joint belongs to: index of its lowest joint. */
+  jBody: Int32Array;
+
+  // Per connected piece, at the index of its lowest joint.
+  bodyX0: Float64Array; bodyY0: Float64Array; bodyX1: Float64Array; bodyY1: Float64Array;
+  bodySpeed: Float64Array;
+  bodyMass: Float64Array;
+  // Centre, its speed and the turning rate of each piece, for the inner friction.
+  bodyCx: Float64Array; bodyCy: Float64Array; bodyVx: Float64Array; bodyVy: Float64Array; bodySpin: Float64Array; bodyInertia: Float64Array;
+  bodyAwake: Uint8Array;
+  bodyStill: Int32Array;
+  bodyHot: Uint8Array;
+  /** 1 if the piece touched the ground in this tick. */
+  bodyTouch: Uint8Array;
+  /** The furthest any of its joints moved over the last whole tick, as a speed. */
+  bodyMoved: Float64Array;
+  roots: Int32Array;
+  nroot: number;
+  // Scratch for working out which pieces changed when beams broke.
+  wasBody: Int32Array;
+  wasSize: Int32Array;
+  nowSize: Int32Array;
+
+  nb: number;
+  bA: Int32Array; bB: Int32Array;
+  bLen: Float64Array;
+  bMat: Uint8Array;
+  bWear: Float32Array;
+  bLoad: Float32Array;
+  bFast: Float32Array;
+  /** Overload a beam has taken lately; it only starts to crack once this passes SHOCK_FREE. */
+  bShock: Float32Array;
+  /** Load of the last tick, not smoothed. */
+  bRaw: Float32Array;
+  bLam: Float64Array;
+  bAlpha: Float64Array;
+  /** Stretch beyond which a beam gives no further: it is rigid from there on. */
+  bGive: Float64Array;
+  bPull: Float64Array;
+  bSqueeze: Float64Array;
+  bBroken: Uint8Array;
+  /** 1: a spoke of the cradle. 2: reactive plate that has swallowed its explosion. */
+  bFlags: Uint8Array;
+  bRig: Int16Array;
+
+  // Extra contact points along beams.
+  ns2: number;
+  sBeam: Int32Array;
+  sT: Float32Array;
+
+  nr: number;
+  rigSeat: Int16Array;
+  rigJ0: Int32Array; rigJ1: Int32Array;
+  rigB0: Int32Array; rigB1: Int32Array;
+  rigCore: Int32Array;
+  rigHp: Float64Array;
+  rigSealed: Uint8Array;
+  rigOut: Uint8Array;
+  rigAlive: Uint8Array;
+  rigDrive: Int8Array;
+  /** Where the engine is between full back (-1) and full ahead (1): it follows rigDrive smoothly. */
+  rigThrottle: Float64Array;
+  rigBrace: Uint8Array;
+  rigHop: Int32Array;
+  rigHopX: Float64Array; rigHopY: Float64Array;
+  rigHopAngle: Int16Array;
+  rigHopPower: Float64Array;
+  rigFuel: Int32Array;
+  rigDealt: Float64Array;
+  rigLand: Int32Array;
+  rigX0: Float64Array; rigY0: Float64Array; rigX1: Float64Array; rigY1: Float64Array;
+  rigKeys: Map<number, number>[];
+  rigUserBeams: Int32Array;
+
+  ns: number;
+  shLive: Uint8Array;
+  shKind: Uint8Array;
+  shOwner: Int16Array;
+  shX: Float64Array; shY: Float64Array;
+  shPX: Float64Array; shPY: Float64Array;
+  shVX: Float64Array; shVY: Float64Array;
+  shLife: Int32Array;
+  shFuse: Int32Array;
+  shPierce: Int8Array;
+  shPow: Float64Array;
+  /** 1: has left its own rig. 2: has cut its slot. */
+  shState: Uint8Array;
+  shId: Int32Array;
+  shSerial: number;
+
+  events: Float64Array;
+  nev: number;
+  /** True once a tick's events are complete: the next event starts a new list. */
+  evDone: boolean;
+  newCarves: Carve[];
+
+  topoDirty: boolean;
+  // Work lists, rebuilt every tick.
+  actJ: Int32Array; nActJ: number;
+  actB: Int32Array; nActB: number;
+  gj: Int32Array; nGJ: number;
+  gs: Int32Array; nGS: number;
+  cDepth: Float64Array; cNx: Float64Array; cNy: Float64Array; cVn: Float64Array;
+  pairP: Int32Array; pairB: Int32Array; pairSide: Int8Array; pairHit: Uint8Array; nPair: number;
+  cellStart: Int32Array; cellFill: Int32Array; cellItems: Int32Array;
+  cand: Int32Array; candX: Float64Array; candY: Float64Array; candD: Float64Array;
+}
+
+type Arr = Float64Array | Float32Array | Int32Array | Int16Array | Int8Array | Uint8Array;
+
+function grown<T extends Arr>(a: T, n: number): T {
+  if (a.length >= n) return a;
+  const b = new (a.constructor as new (len: number) => T)(Math.max(n, a.length * 2));
+  (b as unknown as Uint8Array).set(a as unknown as Uint8Array);
+  return b;
+}
+
+function needJoints(w: World, n: number): void {
+  if (w.jx.length >= n) return;
+  w.jx = grown(w.jx, n); w.jy = grown(w.jy, n);
+  w.jpx = grown(w.jpx, n); w.jpy = grown(w.jpy, n);
+  w.jsx = grown(w.jsx, n); w.jsy = grown(w.jsy, n);
+  w.jvx = grown(w.jvx, n); w.jvy = grown(w.jvy, n);
+  w.jw = grown(w.jw, n); w.jm = grown(w.jm, n); w.jr = grown(w.jr, n);
+  w.jFlags = grown(w.jFlags, n); w.jRig = grown(w.jRig, n); w.jKey = grown(w.jKey, n);
+  w.jPart = grown(w.jPart, n); w.jPartWear = grown(w.jPartWear, n); w.jPartFacing = grown(w.jPartFacing, n);
+  w.jLife = grown(w.jLife, n); w.jBody = grown(w.jBody, n);
+  w.bodyX0 = grown(w.bodyX0, n); w.bodyY0 = grown(w.bodyY0, n); w.bodyX1 = grown(w.bodyX1, n); w.bodyY1 = grown(w.bodyY1, n);
+  w.bodySpeed = grown(w.bodySpeed, n); w.bodyMass = grown(w.bodyMass, n);
+  w.bodyCx = grown(w.bodyCx, n); w.bodyCy = grown(w.bodyCy, n); w.bodyVx = grown(w.bodyVx, n); w.bodyVy = grown(w.bodyVy, n);
+  w.bodySpin = grown(w.bodySpin, n); w.bodyInertia = grown(w.bodyInertia, n);
+  w.bodyAwake = grown(w.bodyAwake, n); w.bodyStill = grown(w.bodyStill, n); w.bodyHot = grown(w.bodyHot, n);
+  w.bodyTouch = grown(w.bodyTouch, n); w.bodyMoved = grown(w.bodyMoved, n);
+  w.roots = grown(w.roots, n);
+  w.wasBody = grown(w.wasBody, n); w.wasSize = grown(w.wasSize, n); w.nowSize = grown(w.nowSize, n);
+  w.actJ = grown(w.actJ, n); w.gj = grown(w.gj, n);
+  w.cDepth = grown(w.cDepth, n); w.cNx = grown(w.cNx, n); w.cNy = grown(w.cNy, n); w.cVn = grown(w.cVn, n);
+}
+
+function needBeams(w: World, n: number): void {
+  if (w.bA.length >= n) return;
+  w.bA = grown(w.bA, n); w.bB = grown(w.bB, n); w.bLen = grown(w.bLen, n); w.bMat = grown(w.bMat, n);
+  w.bWear = grown(w.bWear, n); w.bLoad = grown(w.bLoad, n); w.bFast = grown(w.bFast, n); w.bShock = grown(w.bShock, n); w.bRaw = grown(w.bRaw, n);
+  w.bLam = grown(w.bLam, n); w.bAlpha = grown(w.bAlpha, n); w.bGive = grown(w.bGive, n); w.bPull = grown(w.bPull, n); w.bSqueeze = grown(w.bSqueeze, n);
+  w.bBroken = grown(w.bBroken, n); w.bFlags = grown(w.bFlags, n); w.bRig = grown(w.bRig, n);
+  w.actB = grown(w.actB, n);
+}
+
+function needSamples(w: World, n: number): void {
+  if (w.sBeam.length >= n) return;
+  w.sBeam = grown(w.sBeam, n); w.sT = grown(w.sT, n); w.gs = grown(w.gs, n);
+}
+
+export function createWorld(setup: WorldSetup): World {
+  const seed = setup.seed ?? 1;
+  let terrain: Terrain | null = setup.terrain ?? null;
+  if (!terrain && setup.map !== undefined) {
+    const map = typeof setup.map === 'string' ? mapById(setup.map) : setup.map;
+    terrain = buildTerrain(map, seed, setup.carves ?? []);
+  }
+  const floorY = setup.floorY ?? Infinity;
+  const J = 256;
+  const B = 512;
+  return {
+    terrain, floorY,
+    killY: terrain ? terrain.h * CELL + 60 : floorY + 2000,
+    wind: setup.wind ?? 0,
+    tick: 0,
+    rng: makeRng(seed ^ 0x51ed270b),
+    calm: false,
+    calmPeak: 0,
+    nj: 0,
+    jx: new Float64Array(J), jy: new Float64Array(J), jpx: new Float64Array(J), jpy: new Float64Array(J),
+    jsx: new Float64Array(J), jsy: new Float64Array(J), jvx: new Float64Array(J), jvy: new Float64Array(J),
+    jw: new Float64Array(J), jm: new Float64Array(J), jr: new Float32Array(J),
+    jFlags: new Uint8Array(J), jRig: new Int16Array(J), jKey: new Int32Array(J),
+    jPart: new Int8Array(J), jPartWear: new Float32Array(J), jPartFacing: new Int16Array(J),
+    jLife: new Int32Array(J), jBody: new Int32Array(J),
+    bodyX0: new Float64Array(J), bodyY0: new Float64Array(J), bodyX1: new Float64Array(J), bodyY1: new Float64Array(J),
+    bodySpeed: new Float64Array(J), bodyMass: new Float64Array(J),
+    bodyCx: new Float64Array(J), bodyCy: new Float64Array(J), bodyVx: new Float64Array(J), bodyVy: new Float64Array(J),
+    bodySpin: new Float64Array(J), bodyInertia: new Float64Array(J),
+    bodyAwake: new Uint8Array(J), bodyStill: new Int32Array(J), bodyHot: new Uint8Array(J),
+    bodyTouch: new Uint8Array(J), bodyMoved: new Float64Array(J),
+    roots: new Int32Array(J), nroot: 0,
+    wasBody: new Int32Array(J), wasSize: new Int32Array(J), nowSize: new Int32Array(J),
+    nb: 0,
+    bA: new Int32Array(B), bB: new Int32Array(B), bLen: new Float64Array(B), bMat: new Uint8Array(B),
+    bWear: new Float32Array(B), bLoad: new Float32Array(B), bFast: new Float32Array(B), bShock: new Float32Array(B), bRaw: new Float32Array(B),
+    bLam: new Float64Array(B), bAlpha: new Float64Array(B), bGive: new Float64Array(B), bPull: new Float64Array(B), bSqueeze: new Float64Array(B),
+    bBroken: new Uint8Array(B), bFlags: new Uint8Array(B), bRig: new Int16Array(B),
+    ns2: 0, sBeam: new Int32Array(B), sT: new Float32Array(B),
+    nr: 0,
+    rigSeat: new Int16Array(MAX_RIGS),
+    rigJ0: new Int32Array(MAX_RIGS), rigJ1: new Int32Array(MAX_RIGS), rigB0: new Int32Array(MAX_RIGS), rigB1: new Int32Array(MAX_RIGS),
+    rigCore: new Int32Array(MAX_RIGS), rigHp: new Float64Array(MAX_RIGS),
+    rigSealed: new Uint8Array(MAX_RIGS), rigOut: new Uint8Array(MAX_RIGS), rigAlive: new Uint8Array(MAX_RIGS),
+    rigDrive: new Int8Array(MAX_RIGS), rigThrottle: new Float64Array(MAX_RIGS), rigBrace: new Uint8Array(MAX_RIGS),
+    rigHop: new Int32Array(MAX_RIGS), rigHopX: new Float64Array(MAX_RIGS), rigHopY: new Float64Array(MAX_RIGS),
+    rigHopAngle: new Int16Array(MAX_RIGS), rigHopPower: new Float64Array(MAX_RIGS),
+    rigFuel: new Int32Array(MAX_RIGS), rigDealt: new Float64Array(MAX_RIGS), rigLand: new Int32Array(MAX_RIGS),
+    rigX0: new Float64Array(MAX_RIGS), rigY0: new Float64Array(MAX_RIGS), rigX1: new Float64Array(MAX_RIGS), rigY1: new Float64Array(MAX_RIGS),
+    rigKeys: [],
+    rigUserBeams: new Int32Array(MAX_RIGS),
+    ns: 0,
+    shLive: new Uint8Array(MAX_SHELLS), shKind: new Uint8Array(MAX_SHELLS), shOwner: new Int16Array(MAX_SHELLS),
+    shX: new Float64Array(MAX_SHELLS), shY: new Float64Array(MAX_SHELLS), shPX: new Float64Array(MAX_SHELLS), shPY: new Float64Array(MAX_SHELLS),
+    shVX: new Float64Array(MAX_SHELLS), shVY: new Float64Array(MAX_SHELLS),
+    shLife: new Int32Array(MAX_SHELLS), shFuse: new Int32Array(MAX_SHELLS), shPierce: new Int8Array(MAX_SHELLS),
+    shPow: new Float64Array(MAX_SHELLS), shState: new Uint8Array(MAX_SHELLS), shId: new Int32Array(MAX_SHELLS), shSerial: 0,
+    events: new Float64Array(EV_MAX * EV_STRIDE), nev: 0, evDone: false,
+    newCarves: [],
+    topoDirty: false,
+    actJ: new Int32Array(J), nActJ: 0, actB: new Int32Array(B), nActB: 0,
+    gj: new Int32Array(J), nGJ: 0, gs: new Int32Array(B), nGS: 0,
+    cDepth: new Float64Array(J), cNx: new Float64Array(J), cNy: new Float64Array(J), cVn: new Float64Array(J),
+    pairP: new Int32Array(MAX_PAIRS), pairB: new Int32Array(MAX_PAIRS), pairSide: new Int8Array(MAX_PAIRS), pairHit: new Uint8Array(MAX_PAIRS), nPair: 0,
+    cellStart: new Int32Array(4098), cellFill: new Int32Array(4098), cellItems: new Int32Array(4096),
+    cand: new Int32Array(192), candX: new Float64Array(192), candY: new Float64Array(192), candD: new Float64Array(192),
+  };
+}
+
+function emit(w: World, kind: number, x: number, y: number, a: number, b: number, c: number, d: number, e: number): void {
+  // What happens between two ticks (a shot fired, a Core thrown out) is reported with the tick that follows.
+  if (w.evDone) {
+    w.evDone = false;
+    w.nev = 0;
+  }
+  if (w.nev >= EV_MAX) return;
+  const o = w.nev * EV_STRIDE;
+  const ev = w.events;
+  ev[o] = kind; ev[o + 1] = x; ev[o + 2] = y; ev[o + 3] = a; ev[o + 4] = b; ev[o + 5] = c; ev[o + 6] = d; ev[o + 7] = e;
+  w.nev++;
+}
+
+function newJoint(w: World, rig: number, key: number, x: number, y: number): number {
+  needJoints(w, w.nj + 1);
+  const j = w.nj++;
+  w.jx[j] = x; w.jy[j] = y; w.jpx[j] = x; w.jpy[j] = y; w.jsx[j] = x; w.jsy[j] = y;
+  w.jvx[j] = 0; w.jvy[j] = 0;
+  w.jm[j] = JOINT_MASS; w.jw[j] = 1 / JOINT_MASS; w.jr[j] = JOINT_R;
+  w.jFlags[j] = 0; w.jRig[j] = rig; w.jKey[j] = key;
+  w.jPart[j] = -1; w.jPartWear[j] = 0; w.jPartFacing[j] = 0; w.jLife[j] = 0;
+  w.jBody[j] = j; w.bodyAwake[j] = 1; w.bodyStill[j] = 0;
+  return j;
+}
+
+function newBeam(w: World, rig: number, a: number, b: number, mat: number, len: number, wear: number, flags: number): number {
+  needBeams(w, w.nb + 1);
+  const i = w.nb++;
+  const row = MATERIALS[mat]!;
+  w.bA[i] = a; w.bB[i] = b; w.bLen[i] = len; w.bMat[i] = mat;
+  w.bWear[i] = wear; w.bLoad[i] = 0; w.bFast[i] = 0; w.bShock[i] = 0; w.bRaw[i] = 0; w.bLam[i] = 0;
+  w.bPull[i] = row.pull * GRAVITY;
+  w.bSqueeze[i] = row.squeeze * GRAVITY;
+  // Stretch = STRAIN_AT_BREAK of its length at the breaking load; stored ready for the small step.
+  const strong = Math.max(row.pull, row.squeeze) * GRAVITY;
+  w.bAlpha[i] = (STRAIN_AT_BREAK * len) / strong / (H * H);
+  w.bGive[i] = 2 * STRAIN_AT_BREAK * len;
+  const dead = wear >= 1 || len <= 0 || a === b;
+  w.bBroken[i] = dead ? 1 : 0;
+  w.bFlags[i] = flags; w.bRig[i] = rig;
+  if (!dead) {
+    const half = (len * row.mass) / 2;
+    w.jm[a] = w.jm[a]! + half;
+    w.jm[b] = w.jm[b]! + half;
+    const n = Math.floor(len / SAMPLE_SPACING);
+    needSamples(w, w.ns2 + n);
+    for (let k = 1; k <= n; k++) {
+      w.sBeam[w.ns2] = i;
+      w.sT[w.ns2] = k / (n + 1);
+      w.ns2++;
+    }
+  }
+  return i;
+}
+
+// The cradle: eight joints around the Core, clockwise from the top left.
+const RING_X = [-1, 0, 1, 1, 1, 0, -1, -1];
+const RING_Y = [-1, -1, -1, 0, 1, 1, 1, 0];
+
+/** Grid points of the cradle that beams may start from (besides the Core itself, which they may not). */
+export function cradleKeys(): JointKey[] {
+  const out: JointKey[] = [];
+  for (let i = 0; i < 8; i++) out.push(jointKey(RING_X[i]! * CRADLE_HALF, RING_Y[i]! * CRADLE_HALF));
+  return out;
+}
+
+/**
+ * Adds a rig. Its Core stands at (rig.x, rig.y); the cradle is built around it. Joints are made in
+ * the order they first appear in rig.beams and rig.parts, so the same rig gives the same world.
+ */
+export function addRig(w: World, rig: Rig): number {
+  const r = w.nr++;
+  const keys = new Map<number, number>();
+  w.rigKeys[r] = keys;
+  const j0 = w.nj;
+  const b0 = w.nb;
+  const joint = (key: number): number => {
+    let j = keys.get(key);
+    if (j === undefined) {
+      // Nothing is built perfectly: a hair off the grid, so a column with no bracing does not balance for ever.
+      const ox = (hash3(key, rig.seat, 11) / 4294967296 - 0.5) * 0.04;
+      const oy = (hash3(key, rig.seat, 12) / 4294967296 - 0.5) * 0.04;
+      j = newJoint(w, r, key, rig.x + jointX(key) * GRID + ox, rig.y + jointY(key) * GRID + oy);
+      keys.set(key, j);
+    }
+    return j;
+  };
+  const span = (ka: number, kb: number): number => {
+    const dx = (jointX(ka) - jointX(kb)) * GRID;
+    const dy = (jointY(ka) - jointY(kb)) * GRID;
+    return Math.sqrt(dx * dx + dy * dy);
+  };
+  const coreKey = jointKey(0, 0);
+  const core = joint(coreKey);
+  w.jFlags[core] = F_CORE;
+  w.jr[core] = CORE_R;
+  w.jm[core] = w.jm[core]! + CORE_MASS;
+  const ring = cradleKeys();
+  for (let i = 0; i < 8; i++) {
+    const j = joint(ring[i]!);
+    if (RING_Y[i] === 1) w.jFlags[j] = F_FOOT;
+  }
+  for (let i = 0; i < 8; i++) {
+    const ka = ring[i]!;
+    const kb = ring[(i + 1) % 8]!;
+    newBeam(w, r, joint(ka), joint(kb), MAT_CRADLE, span(ka, kb), 0, 0);
+  }
+  for (let i = 0; i < 8; i++) newBeam(w, r, core, joint(ring[i]!), MAT_CRADLE, span(coreKey, ring[i]!), 0, 1);
+  for (const beam of rig.beams) {
+    newBeam(w, r, joint(beam.a), joint(beam.b), materialIndex(beam.mat), span(beam.a, beam.b), beam.wear, 0);
+  }
+  for (const part of rig.parts) {
+    const j = joint(part.at);
+    const kind = partIndex(part.kind);
+    w.jPart[j] = kind;
+    w.jPartWear[j] = part.wear;
+    w.jPartFacing[j] = part.facing;
+    w.jm[j] = w.jm[j]! + PARTS[kind]!.mass;
+    if (kind === PART_WHEEL) {
+      w.jFlags[j] = w.jFlags[j]! | F_WHEEL;
+      w.jr[j] = WHEEL_R;
+    }
+  }
+  // Its box is known at once, so a shell or a blast finds the rig even before the first tick.
+  w.rigX0[r] = Infinity; w.rigY0[r] = Infinity; w.rigX1[r] = -Infinity; w.rigY1[r] = -Infinity;
+  for (let j = j0; j < w.nj; j++) {
+    w.jw[j] = 1 / w.jm[j]!;
+    const rad = w.jr[j]!;
+    if (w.jx[j]! - rad < w.rigX0[r]!) w.rigX0[r] = w.jx[j]! - rad;
+    if (w.jx[j]! + rad > w.rigX1[r]!) w.rigX1[r] = w.jx[j]! + rad;
+    if (w.jy[j]! - rad < w.rigY0[r]!) w.rigY0[r] = w.jy[j]! - rad;
+    if (w.jy[j]! + rad > w.rigY1[r]!) w.rigY1[r] = w.jy[j]! + rad;
+  }
+  w.rigSeat[r] = rig.seat;
+  w.rigJ0[r] = j0; w.rigJ1[r] = w.nj; w.rigB0[r] = b0; w.rigB1[r] = w.nb;
+  w.rigUserBeams[r] = rig.beams.length;
+  w.rigCore[r] = core;
+  w.rigHp[r] = rig.core;
+  w.rigSealed[r] = rig.sealed ? 1 : 0;
+  w.rigOut[r] = 0;
+  w.rigAlive[r] = rig.alive && rig.core > 0 ? 1 : 0;
+  w.rigDrive[r] = 0; w.rigThrottle[r] = 0; w.rigBrace[r] = 0; w.rigHop[r] = 0; w.rigFuel[r] = CORE_HOPS; w.rigDealt[r] = 0; w.rigLand[r] = 0;
+  w.topoDirty = true;
+  return r;
+}
+
+/**
+ * A joint and a beam that belong to no rig: for tests of simple trusses and for tools. Shells and
+ * explosions pass them by. `mat` is a row of MATERIALS.
+ */
+export function addLooseJoint(w: World, x: number, y: number, extraMass = 0): number {
+  const j = newJoint(w, -1, -1, x, y);
+  w.jm[j] = JOINT_MASS + extraMass;
+  w.jw[j] = 1 / w.jm[j]!;
+  w.topoDirty = true;
+  return j;
+}
+
+export function addLooseBeam(w: World, a: number, b: number, mat: number): number {
+  const dx = w.jx[a]! - w.jx[b]!;
+  const dy = w.jy[a]! - w.jy[b]!;
+  const pinnedA = w.jw[a] === 0;
+  const pinnedB = w.jw[b] === 0;
+  const i = newBeam(w, -1, a, b, mat, Math.sqrt(dx * dx + dy * dy), 0, 0);
+  w.jw[a] = pinnedA ? 0 : 1 / w.jm[a]!;
+  w.jw[b] = pinnedB ? 0 : 1 / w.jm[b]!;
+  w.topoDirty = true;
+  return i;
+}
+
+/** Holds a joint in place for good (tests of simple trusses). */
+export function pinJoint(w: World, j: number): void {
+  w.jw[j] = 0;
+  w.jvx[j] = 0;
+  w.jvy[j] = 0;
+}
+
+/** Index of the joint of a rig at a grid point, or -1. */
+export function jointOf(w: World, rig: number, key: JointKey): number {
+  const j = w.rigKeys[rig]?.get(key);
+  return j === undefined ? -1 : j;
+}
+
+/** Mass of everything still connected to the rig's Core. */
+export function rigMass(w: World, rig: number): number {
+  if (w.topoDirty) rebuildBodies(w);
+  const root = w.jBody[w.rigCore[rig]!]!;
+  let m = 0;
+  for (let j = w.rigJ0[rig]!; j < w.rigJ1[rig]!; j++) if ((w.jFlags[j]! & F_DEAD) === 0 && w.jBody[j] === root) m += w.jm[j]!;
+  return m;
+}
+
+export function setControls(w: World, rig: number, drive: number, brace: boolean): void {
+  w.rigDrive[rig] = drive > 0 ? 1 : drive < 0 ? -1 : 0;
+  w.rigBrace[rig] = brace ? 1 : 0;
+}
+
+function wake(w: World, joint: number): void {
+  const root = w.jBody[joint]!;
+  w.bodyAwake[root] = 1;
+  w.bodyStill[root] = 0;
+}
+
+/**
+ * Fires the jump jets. The cradle's own jets lift the whole rig evenly (so a hop does not tear a rig
+ * apart) but have a fixed push, so heavy rigs hop lower. Thrusters push at their own joint, along
+ * their own facing. A Core out of its cradle has CORE_HOPS hops.
+ */
+export function hop(w: World, rig: number, angle: number, power: number): boolean {
+  if (w.rigAlive[rig] === 0) return false;
+  const p = Math.max(0, Math.min(100, power)) / 100;
+  const core = w.rigCore[rig]!;
+  wake(w, core);
+  if (w.rigOut[rig] !== 0) {
+    if (w.rigFuel[rig]! <= 0) return false;
+    w.rigFuel[rig] = w.rigFuel[rig]! - 1;
+    w.jvx[core] = w.jvx[core]! + cosDeg(angle) * CORE_HOP_SPEED * p;
+    w.jvy[core] = w.jvy[core]! - sinDeg(angle) * CORE_HOP_SPEED * p;
+    return true;
+  }
+  if (w.rigHop[rig]! > 0) return false;
+  const mass = rigMass(w, rig);
+  const dv = (HOP_SPEED * p * Math.min(1, HOP_FULL_MASS / mass)) / HOP_TICKS;
+  w.rigHop[rig] = HOP_TICKS;
+  w.rigHopX[rig] = cosDeg(angle) * dv;
+  w.rigHopY[rig] = -sinDeg(angle) * dv;
+  w.rigHopAngle[rig] = Math.round(angle);
+  w.rigHopPower[rig] = p;
+  return true;
+}
+
+/** Throws the Core out of its cradle. Everything else of the rig is then debris. */
+export function eject(w: World, rig: number, angle: number): boolean {
+  if (w.rigAlive[rig] === 0 || w.rigOut[rig] !== 0) return false;
+  const b0 = w.rigB0[rig]!;
+  for (let b = b0 + 8; b < b0 + CRADLE_BEAMS; b++) w.bBroken[b] = 1;
+  const core = w.rigCore[rig]!;
+  w.jvx[core] = w.jvx[core]! + cosDeg(angle) * 260;
+  w.jvy[core] = w.jvy[core]! - sinDeg(angle) * 260;
+  w.topoDirty = true;
+  rebuildBodies(w);
+  return true;
+}
+
+function freeShell(w: World): number {
+  for (let i = 0; i < w.ns; i++) if (w.shLive[i] === 0) return i;
+  if (w.ns >= MAX_SHELLS) return -1;
+  return w.ns++;
+}
+
+/** A shell from anywhere. `fuse` in ticks; 0 for none. Returns its index, or -1 if there are too many. */
+export function launch(w: World, kind: number, x: number, y: number, vx: number, vy: number, owner: number, fuse: number): number {
+  const i = freeShell(w);
+  if (i < 0) return -1;
+  const row = SHELLS[kind]!;
+  w.shLive[i] = 1; w.shKind[i] = kind; w.shOwner[i] = owner;
+  w.shX[i] = x; w.shY[i] = y; w.shPX[i] = x; w.shPY[i] = y; w.shVX[i] = vx; w.shVY[i] = vy;
+  w.shLife[i] = row.life; w.shFuse[i] = fuse; w.shPierce[i] = row.pierce; w.shPow[i] = 1;
+  w.shState[i] = owner < 0 ? 1 : 0;
+  w.shId[i] = w.shSerial++;
+  return i;
+}
+
+/**
+ * Fires the weapon on a joint of a rig. `angle` in whole degrees (0 right, 90 up), `power` 1 to 100,
+ * `fuse` in ticks for shells that split. The gun kicks back. Returns the (first) shell, or -1.
+ */
+export function fire(w: World, rig: number, key: JointKey, angle: number, power: number, fuse = 0): number {
+  if (w.rigAlive[rig] === 0 || w.rigOut[rig] !== 0) return -1;
+  const j = jointOf(w, rig, key);
+  if (j < 0 || (w.jFlags[j]! & (F_DEAD | F_DEBRIS)) !== 0 || w.jPart[j]! < 0) return -1;
+  const part = PARTS[w.jPart[j]!]!;
+  if (part.shell === undefined) return -1;
+  let kind = 0;
+  for (let i = 0; i < SHELLS.length; i++) if (SHELLS[i]!.id === part.shell) kind = i;
+  const row = SHELLS[kind]!;
+  const p = Math.max(1, Math.min(100, power)) / 100;
+  const speed = row.speed * p;
+  // The scattergun: several pellets in a fan.
+  const count = row.id === 'pellet' ? 7 : 1;
+  let first = -1;
+  for (let k = 0; k < count; k++) {
+    const a = Math.round(angle) + (count > 1 ? (k - (count - 1) / 2) * 3 : 0);
+    const dx = cosDeg(a);
+    const dy = -sinDeg(a);
+    const s = count > 1 ? speed * (0.9 + 0.2 * ((hash3(w.shSerial, k, 5) % 100) / 100)) : speed;
+    const i = launch(w, kind, w.jx[j]! + dx * (part.r + 3), w.jy[j]! + dy * (part.r + 3), dx * s, dy * s, rig, fuse);
+    if (first < 0) first = i;
+  }
+  const kick = (row.mass * count * speed * row.recoil * (w.rigBrace[rig] !== 0 ? BRACE_PUSH : 1)) / w.jm[j]!;
+  w.jvx[j] = w.jvx[j]! - cosDeg(angle) * kick;
+  w.jvy[j] = w.jvy[j]! + sinDeg(angle) * kick;
+  wake(w, j);
+  return first;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Connected pieces
+
+function breakBeam(w: World, b: number, cause: number): void {
+  if (w.bBroken[b] !== 0) return;
+  w.bBroken[b] = 1;
+  w.bLoad[b] = 0;
+  w.topoDirty = true;
+  const a = w.bA[b]!;
+  const c = w.bB[b]!;
+  if (cause >= 0) emit(w, EV.SNAP, (w.jx[a]! + w.jx[c]!) / 2, (w.jy[a]! + w.jy[c]!) / 2, w.bRig[b]!, b, cause, w.bMat[b]!, 0);
+}
+
+function findRoot(parent: Int32Array, j: number): number {
+  let r = j;
+  while (parent[r] !== r) r = parent[r]!;
+  while (parent[j] !== r) {
+    const next = parent[j]!;
+    parent[j] = r;
+    j = next;
+  }
+  return r;
+}
+
+/** Works out which joints hang together, what is debris, and whether a Core has come out. */
+function rebuildBodies(w: World): void {
+  const parent = w.jBody;
+  const { bA, bB, bBroken, jFlags, wasBody, wasSize, nowSize } = w;
+  for (let j = 0; j < w.nj; j++) {
+    wasBody[j] = parent[j]!;
+    wasSize[j] = 0;
+    nowSize[j] = 0;
+  }
+  for (let j = 0; j < w.nj; j++) if ((jFlags[j]! & F_DEAD) === 0) wasSize[wasBody[j]!] = wasSize[wasBody[j]!]! + 1;
+  for (let again = true; again;) {
+    again = false;
+    for (let j = 0; j < w.nj; j++) parent[j] = j;
+    for (let b = 0; b < w.nb; b++) {
+      if (bBroken[b] !== 0) continue;
+      const ra = findRoot(parent, bA[b]!);
+      const rb = findRoot(parent, bB[b]!);
+      if (ra < rb) parent[rb] = ra;
+      else if (rb < ra) parent[ra] = rb;
+    }
+    for (let j = 0; j < w.nj; j++) parent[j] = findRoot(parent, j);
+    for (let r = 0; r < w.nr; r++) {
+      if (w.rigOut[r] !== 0) continue;
+      const b0 = w.rigB0[r]!;
+      let spokes = 0;
+      for (let b = b0 + 8; b < b0 + CRADLE_BEAMS; b++) if (bBroken[b] === 0) spokes++;
+      // A Core held by a single spoke is as good as out.
+      if (spokes < 2 || w.rigAlive[r] === 0) {
+        for (let b = b0 + 8; b < b0 + CRADLE_BEAMS; b++) bBroken[b] = 1;
+        w.rigOut[r] = 1;
+        w.rigSealed[r] = 0;
+        const core = w.rigCore[r]!;
+        if (w.rigAlive[r] !== 0) emit(w, EV.CORE_OUT, w.jx[core]!, w.jy[core]!, r, 0, 0, 0, 0);
+        again = true;
+      }
+    }
+  }
+  // A joint with no beam left is just a bolt: it vanishes. Stones and Cores are joints on their own and stay.
+  const deg = w.actJ;
+  for (let j = 0; j < w.nj; j++) deg[j] = 0;
+  for (let b = 0; b < w.nb; b++) {
+    if (bBroken[b] !== 0) continue;
+    deg[bA[b]!] = 1;
+    deg[bB[b]!] = 1;
+  }
+  for (let r = 0; r < w.nr; r++) {
+    const core = w.rigCore[r]!;
+    const root = parent[core]!;
+    for (let j = w.rigJ0[r]!; j < w.rigJ1[r]!; j++) {
+      let f = jFlags[j]!;
+      if ((f & F_DEAD) !== 0) continue;
+      if (j === core) {
+        if (w.rigAlive[r] === 0) f |= F_DEAD;
+      } else {
+        if (parent[j] !== root || w.rigAlive[r] === 0) f |= F_DEBRIS;
+        if (deg[j] === 0) f |= F_DEAD;
+      }
+      jFlags[j] = f;
+    }
+  }
+  // A piece that is exactly what it was keeps sleeping (or keeps counting toward sleep); every piece
+  // that lost or gained something is wide awake.
+  for (let j = 0; j < w.nj; j++) if ((jFlags[j]! & F_DEAD) === 0) nowSize[parent[j]!] = nowSize[parent[j]!]! + 1;
+  for (let j = 0; j < w.nj; j++) {
+    if (parent[j] !== j || (wasBody[j] === j && wasSize[j] === nowSize[j])) continue;
+    w.bodyAwake[j] = 1;
+    w.bodyStill[j] = 0;
+  }
+  w.topoDirty = false;
+}
+
+/** Boxes, speeds and masses of the pieces; puts quiet pieces to sleep and wakes those that are disturbed. */
+function bodyPass(w: World): void {
+  const { jx, jy, jpx, jpy, jvx, jvy, jr, jFlags, jBody, bodyX0, bodyY0, bodyX1, bodyY1, bodySpeed, bodyMass, bodyAwake, bodyStill, bodyHot, bodyMoved, roots } = w;
+  const nj = w.nj;
+  let nroot = 0;
+  for (let r = 0; r < w.nr; r++) {
+    w.rigX0[r] = Infinity; w.rigY0[r] = Infinity; w.rigX1[r] = -Infinity; w.rigY1[r] = -Infinity;
+  }
+  for (let j = 0; j < nj; j++) {
+    if ((jFlags[j]! & F_DEAD) !== 0) continue;
+    const root = jBody[j]!;
+    if (root === j) {
+      bodyX0[j] = Infinity; bodyY0[j] = Infinity; bodyX1[j] = -Infinity; bodyY1[j] = -Infinity;
+      bodySpeed[j] = 0; bodyMass[j] = 0; bodyHot[j] = 0; bodyMoved[j] = 0; w.bodyTouch[j] = 0;
+      roots[nroot++] = j;
+    }
+    const x = jx[j]!;
+    const y = jy[j]!;
+    // How far it got in the last whole tick; and from here on this is "the previous tick" for drawing.
+    const mx = x - jpx[j]!;
+    const my = y - jpy[j]!;
+    if (mx * mx + my * my > bodyMoved[root]!) bodyMoved[root] = mx * mx + my * my;
+    jpx[j] = x;
+    jpy[j] = y;
+    const rad = jr[j]!;
+    if (x - rad < bodyX0[root]!) bodyX0[root] = x - rad;
+    if (x + rad > bodyX1[root]!) bodyX1[root] = x + rad;
+    if (y - rad < bodyY0[root]!) bodyY0[root] = y - rad;
+    if (y + rad > bodyY1[root]!) bodyY1[root] = y + rad;
+    const v2 = jvx[j]! * jvx[j]! + jvy[j]! * jvy[j]!;
+    if (v2 > bodySpeed[root]!) bodySpeed[root] = v2;
+    bodyMass[root] = bodyMass[root]! + w.jm[j]!;
+    const rig = w.jRig[j]!;
+    if (rig >= 0) {
+      if (x - rad < w.rigX0[rig]!) w.rigX0[rig] = x - rad;
+      if (x + rad > w.rigX1[rig]!) w.rigX1[rig] = x + rad;
+      if (y - rad < w.rigY0[rig]!) w.rigY0[rig] = y - rad;
+      if (y + rad > w.rigY1[rig]!) w.rigY1[rig] = y + rad;
+    }
+  }
+  w.nroot = nroot;
+  let slept = false;
+  for (let i = 0; i < nroot; i++) {
+    const root = roots[i]!;
+    // Stillness is judged by what a whole tick moved, not by the speed of the last small step: a
+    // joint that trembles by a thousandth of a unit between small steps is at rest.
+    const moved = Math.sqrt(bodyMoved[root]!) * TICK_RATE;
+    const speed = Math.sqrt(bodySpeed[root]!);
+    bodySpeed[root] = speed > moved ? speed : moved;
+    bodyMoved[root] = moved;
+    if (bodyAwake[root] === 0) continue;
+    if (moved < SLEEP_SPEED && !w.calm) bodyStill[root] = bodyStill[root]! + 1;
+    else bodyStill[root] = 0;
+    if (bodyStill[root]! > SLEEP_TICKS && !w.calm) {
+      bodyAwake[root] = 0;
+      slept = true;
+    }
+  }
+  // A rig that is driving or hopping stays awake.
+  for (let r = 0; r < w.nr; r++) {
+    if (w.rigAlive[r] !== 0 && (w.rigDrive[r] !== 0 || w.rigThrottle[r] !== 0 || w.rigHop[r]! > 0)) wake(w, w.rigCore[r]!);
+  }
+  // Pieces whose boxes overlap may touch: they are "hot". A moving piece wakes a sleeping one it reaches.
+  if (nroot <= 200) {
+    for (let i = 0; i < nroot; i++) {
+      const a = roots[i]!;
+      const ax0 = bodyX0[a]!, ay0 = bodyY0[a]!, ax1 = bodyX1[a]!, ay1 = bodyY1[a]!;
+      const aw = bodyAwake[a]!;
+      const am = 4 + bodySpeed[a]! * DT;
+      for (let k = i + 1; k < nroot; k++) {
+        const b = roots[k]!;
+        const bw = bodyAwake[b]!;
+        if (aw === 0 && bw === 0) continue;
+        const m = am + bodySpeed[b]! * DT;
+        if (ax0 - m > bodyX1[b]! || ax1 + m < bodyX0[b]! || ay0 - m > bodyY1[b]! || ay1 + m < bodyY0[b]!) continue;
+        bodyHot[a] = 1;
+        bodyHot[b] = 1;
+        if (aw === 0 && bodyStill[b] === 0) { bodyAwake[a] = 1; bodyStill[a] = 0; }
+        if (bw === 0 && bodyStill[a] === 0 && aw !== 0) { bodyAwake[b] = 1; bodyStill[b] = 0; }
+      }
+    }
+  } else {
+    for (let i = 0; i < nroot; i++) bodyHot[roots[i]!] = 1;
+  }
+  if (slept) {
+    for (let j = 0; j < nj; j++) {
+      if (bodyAwake[jBody[j]!] === 0) { jvx[j] = 0; jvy[j] = 0; }
+    }
+  }
+}
+
+/** Lists of what moves this tick, and of what is near enough to the ground to need testing. */
+function workLists(w: World): void {
+  const { jFlags, jBody, bodyAwake, jw, jx, jy, jr } = w;
+  const t = w.terrain;
+  const floorY = w.floorY;
+  // How far anything that may get knocked about can travel in this tick.
+  let fastest = 0;
+  for (let i = 0; i < w.nroot; i++) {
+    const root = w.roots[i]!;
+    if (w.bodyHot[root] !== 0 && w.bodySpeed[root]! > fastest) fastest = w.bodySpeed[root]!;
+  }
+  const { bodySpeed, bodyHot } = w;
+  let n = 0;
+  let g = 0;
+  for (let j = 0; j < w.nj; j++) {
+    const body = jBody[j]!;
+    if ((jFlags[j]! & F_DEAD) !== 0 || jw[j] === 0 || bodyAwake[body] === 0) continue;
+    w.actJ[n++] = j;
+    const x = jx[j]!;
+    const y = jy[j]!;
+    // Only what could reach the ground within this tick is tested against it in the small steps.
+    const reach = jr[j]! + 10 + (bodyHot[body] !== 0 ? fastest : bodySpeed[body]!) * DT * 1.5;
+    if (y + reach > floorY || (t !== null && groundGap(t, x, y) < reach)) w.gj[g++] = j;
+  }
+  w.nActJ = n;
+  w.nGJ = g;
+  n = 0;
+  const { bA, bB, bBroken } = w;
+  for (let b = 0; b < w.nb; b++) {
+    if (bBroken[b] === 0 && bodyAwake[jBody[bA[b]!]!] !== 0) w.actB[n++] = b;
+  }
+  w.nActB = n;
+  g = 0;
+  for (let s = 0; s < w.ns2; s++) {
+    const b = w.sBeam[s]!;
+    if (bBroken[b] !== 0) continue;
+    const a = bA[b]!;
+    if (bodyAwake[jBody[a]!] === 0) continue;
+    const c = bB[b]!;
+    const f = w.sT[s]!;
+    const x = jx[a]! + (jx[c]! - jx[a]!) * f;
+    const y = jy[a]! + (jy[c]! - jy[a]!) * f;
+    const body = jBody[a]!;
+    const reach = 10 + (bodyHot[body] !== 0 ? fastest : bodySpeed[body]!) * DT * 1.5;
+    if (y + reach > floorY || (t !== null && groundGap(t, x, y) < reach)) w.gs[g++] = s;
+  }
+  w.nGS = g;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Rig against rig: every joint and every extra point of a beam, against the beams of other pieces.
+
+function addPair(w: World, id: number, px: number, py: number, rad: number, body: number, b: number): void {
+  const a = w.bA[b]!;
+  const other = w.jBody[a]!;
+  if (other === body) return;
+  if (w.bodyAwake[body] === 0 && w.bodyAwake[other] === 0) return;
+  // A Core that has left its cradle passes through the wreck of its own rig, or it would sit caged in it.
+  if (id >= 0 && (w.jFlags[id]! & F_CORE) !== 0 && w.bRig[b] === w.jRig[id]) return;
+  if (w.nPair >= MAX_PAIRS) return;
+  const c = w.bB[b]!;
+  const ax = w.jx[a]!;
+  const ay = w.jy[a]!;
+  const ex = w.jx[c]! - ax;
+  const ey = w.jy[c]! - ay;
+  const l2 = ex * ex + ey * ey;
+  let f = l2 > 0 ? ((px - ax) * ex + (py - ay) * ey) / l2 : 0;
+  if (f < 0) f = 0;
+  else if (f > 1) f = 1;
+  const dx = px - (ax + ex * f);
+  const dy = py - (ay + ey * f);
+  const reach = rad + BEAM_HALF + 3 + (w.bodySpeed[body]! + w.bodySpeed[other]!) * DT;
+  if (dx * dx + dy * dy > reach * reach) return;
+  const k = w.nPair++;
+  w.pairP[k] = id;
+  w.pairB[k] = b;
+  w.pairSide[k] = ex * (py - ay) - ey * (px - ax) >= 0 ? 1 : -1;
+  w.pairHit[k] = 0;
+}
+
+function pairPass(w: World): void {
+  w.nPair = 0;
+  const { roots, bodyHot, bodyX0, bodyY0, bodyX1, bodyY1, bodySpeed, jBody, jFlags, jx, jy, bA, bB, bBroken } = w;
+  let gx0 = Infinity, gy0 = Infinity, gx1 = -Infinity, gy1 = -Infinity, fastest = 0;
+  for (let i = 0; i < w.nroot; i++) {
+    const r = roots[i]!;
+    if (bodyHot[r] === 0) continue;
+    if (bodyX0[r]! < gx0) gx0 = bodyX0[r]!;
+    if (bodyY0[r]! < gy0) gy0 = bodyY0[r]!;
+    if (bodyX1[r]! > gx1) gx1 = bodyX1[r]!;
+    if (bodyY1[r]! > gy1) gy1 = bodyY1[r]!;
+    if (bodySpeed[r]! > fastest) fastest = bodySpeed[r]!;
+  }
+  if (!(gx1 >= gx0)) return;
+  const pad = 20 + Math.min(60, 2 * fastest * DT);
+  gx0 -= pad; gy0 -= pad; gx1 += pad; gy1 += pad;
+  let cell = 48;
+  let cols = Math.floor((gx1 - gx0) / cell) + 1;
+  let rows = Math.floor((gy1 - gy0) / cell) + 1;
+  while (cols * rows > 4096) {
+    cell *= 2;
+    cols = Math.floor((gx1 - gx0) / cell) + 1;
+    rows = Math.floor((gy1 - gy0) / cell) + 1;
+  }
+  const ncell = cols * rows;
+  const start = w.cellStart;
+  const fill = w.cellFill;
+  for (let i = 0; i <= ncell; i++) start[i] = 0;
+  // Count, then place: each beam goes into every cell its padded box touches.
+  for (let pass = 0; pass < 2; pass++) {
+    if (pass === 1) {
+      let sum = 0;
+      for (let i = 0; i < ncell; i++) {
+        const c = start[i]!;
+        start[i] = sum;
+        fill[i] = sum;
+        sum += c;
+      }
+      start[ncell] = sum;
+      if (w.cellItems.length < sum) w.cellItems = new Int32Array(sum * 2);
+    }
+    const items = w.cellItems;
+    for (let b = 0; b < w.nb; b++) {
+      if (bBroken[b] !== 0) continue;
+      const a = bA[b]!;
+      if (bodyHot[jBody[a]!] === 0) continue;
+      const c = bB[b]!;
+      const ax = jx[a]!, ay = jy[a]!, bx = jx[c]!, by = jy[c]!;
+      const cx0 = Math.floor(((ax < bx ? ax : bx) - pad - gx0) / cell);
+      const cx1 = Math.floor(((ax > bx ? ax : bx) + pad - gx0) / cell);
+      const cy0 = Math.floor(((ay < by ? ay : by) - pad - gy0) / cell);
+      const cy1 = Math.floor(((ay > by ? ay : by) + pad - gy0) / cell);
+      for (let cy = cy0 < 0 ? 0 : cy0; cy <= cy1 && cy < rows; cy++) {
+        for (let cx = cx0 < 0 ? 0 : cx0; cx <= cx1 && cx < cols; cx++) {
+          const ci = cy * cols + cx;
+          if (pass === 0) start[ci] = start[ci]! + 1;
+          else { items[fill[ci]!] = b; fill[ci] = fill[ci]! + 1; }
+        }
+      }
+    }
+  }
+  const items = w.cellItems;
+  for (let j = 0; j < w.nj; j++) {
+    if ((jFlags[j]! & F_DEAD) !== 0) continue;
+    const body = jBody[j]!;
+    if (bodyHot[body] === 0) continue;
+    const x = jx[j]!;
+    const y = jy[j]!;
+    const ci = Math.floor((y - gy0) / cell) * cols + Math.floor((x - gx0) / cell);
+    for (let k = start[ci]!; k < start[ci + 1]!; k++) addPair(w, j, x, y, w.jr[j]!, body, items[k]!);
+  }
+  // Between rigs, the points along a beam matter only on long beams: on a short one the two joints
+  // at its ends are near enough to stop anything from slipping through.
+  const { bLen } = w;
+  for (let s = 0; s < w.ns2; s++) {
+    const b = w.sBeam[s]!;
+    if (bBroken[b] !== 0 || bLen[b]! < PAIR_SAMPLE_MIN) continue;
+    const a = bA[b]!;
+    const body = jBody[a]!;
+    if (bodyHot[body] === 0) continue;
+    const c = bB[b]!;
+    const f = w.sT[s]!;
+    const x = jx[a]! + (jx[c]! - jx[a]!) * f;
+    const y = jy[a]! + (jy[c]! - jy[a]!) * f;
+    const ci = Math.floor((y - gy0) / cell) * cols + Math.floor((x - gx0) / cell);
+    for (let k = start[ci]!; k < start[ci + 1]!; k++) addPair(w, -1 - s, x, y, BEAM_HALF, body, items[k]!);
+  }
+}
+
+function damageCore(w: World, rig: number, damage: number, attacker: number, x: number, y: number): void {
+  if (w.rigAlive[rig] === 0 || damage <= 0) return;
+  const share = (damage * (w.rigSealed[rig] !== 0 ? SEAL_FACTOR : 1)) / CORE_TOUGH;
+  w.rigHp[rig] = w.rigHp[rig]! - share;
+  if (attacker >= 0 && attacker !== rig) w.rigDealt[attacker] = w.rigDealt[attacker]! + share * CORE_TOUGH;
+  emit(w, EV.CORE_HIT, x, y, rig, share, Math.max(0, w.rigHp[rig]!), attacker, 0);
+  if (w.rigHp[rig]! <= 0) loseCore(w, rig, 0);
+}
+
+function loseCore(w: World, rig: number, cause: number): void {
+  if (w.rigAlive[rig] === 0) return;
+  w.rigAlive[rig] = 0;
+  w.rigHp[rig] = 0;
+  const core = w.rigCore[rig]!;
+  emit(w, EV.CORE_LOST, w.jx[core]!, w.jy[core]!, rig, cause, 0, 0, 0);
+  w.topoDirty = true;
+}
+
+function damageBeam(w: World, b: number, damage: number, attacker: number, cause: number, x: number, y: number): void {
+  if (w.bBroken[b] !== 0 || damage <= 0) return;
+  const add = damage / MATERIALS[w.bMat[b]!]!.tough;
+  w.bWear[b] = w.bWear[b]! + add;
+  // A weakened beam may no longer hold what it held: its rig has to be looked at again.
+  wake(w, w.bA[b]!);
+  const rig = w.bRig[b]!;
+  if (attacker >= 0 && attacker !== rig) w.rigDealt[attacker] = w.rigDealt[attacker]! + damage;
+  if (cause !== 2) emit(w, EV.HIT, x, y, rig, b, add, attacker, cause === 3 ? 1 : 0);
+  if (w.bWear[b]! >= 1) {
+    w.bWear[b] = 1;
+    breakBeam(w, b, cause);
+  }
+}
+
+function damagePart(w: World, j: number, damage: number): void {
+  const kind = w.jPart[j]!;
+  if (kind < 0 || damage <= 0) return;
+  w.jPartWear[j] = w.jPartWear[j]! + damage / PARTS[kind]!.tough;
+  if (w.jPartWear[j]! >= 1) {
+    emit(w, EV.PART_LOST, w.jx[j]!, w.jy[j]!, w.jRig[j]!, j, kind, 0, 0);
+    w.jPart[j] = -1;
+    if ((w.jFlags[j]! & F_WHEEL) !== 0) {
+      w.jFlags[j] = w.jFlags[j]! & ~F_WHEEL;
+      w.jr[j] = JOINT_R;
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The small step
+
+let hitNx = 0;
+let hitNy = 0;
+
+/** How deep a circle is in the ground: above 0 with the way out in hitNx, hitNy; -1 if buried; 0 if clear. */
+function probeGround(w: World, x: number, y: number, r: number): number {
+  let best = 0;
+  if (y + r > w.floorY) {
+    best = y + r - w.floorY;
+    hitNx = 0;
+    hitNy = -1;
+  }
+  const t = w.terrain;
+  if (t === null) return best;
+  if (r > 4) {
+    // A wheel or a Core: find where its rim is deepest, in two looks.
+    let bv = 0, bgx = 0, bgy = 0;
+    for (let k = 0; k < 8; k++) {
+      const v = density(t, x + r * RIM_X[k]!, y + r * RIM_Y[k]!);
+      if (v > bv) { bv = v; bgx = t.gx; bgy = t.gy; }
+    }
+    if (bv <= 0) return best;
+    let g = Math.sqrt(bgx * bgx + bgy * bgy);
+    if (g < 0.1) return density(t, x, y) > 20 ? -1 : best;
+    // The rim point that reaches furthest into the ground.
+    const v = density(t, x + (bgx / g) * r, y + (bgy / g) * r);
+    if (v <= 0) return best;
+    g = Math.sqrt(t.gx * t.gx + t.gy * t.gy);
+    if (g < 0.1) return density(t, x, y) > 20 ? -1 : best;
+    const d = (v - 12.5) / (g < 1.2 ? 1.2 : g);
+    if (d > best) { best = d; hitNx = -t.gx / g; hitNy = -t.gy / g; }
+    return best;
+  }
+  const v = density(t, x, y);
+  if (v <= 0) return best;
+  const g2 = t.gx * t.gx + t.gy * t.gy;
+  if (g2 < 0.01) return v > 20 ? -1 : best;
+  const g = Math.sqrt(g2);
+  const d = (v - 12.5) / (g < 1.2 ? 1.2 : g) + r;
+  if (d > best) { best = d; hitNx = -t.gx / g; hitNy = -t.gy / g; }
+  return best;
+}
+const D = 0.7071067811865476;
+const RIM_X = [0, D, 1, D, 0, -D, -1, -D];
+const RIM_Y = [1, D, 0, -D, -1, -D, 0, D];
+
+function impact(w: World, k: number, impulse: number, x: number, y: number): void {
+  const b = w.pairB[k]!;
+  const id = w.pairP[k]!;
+  const damage = impulse * IMPACT_DAMAGE;
+  const rigB = w.bRig[b]!;
+  let rigP: number;
+  if (id >= 0) {
+    rigP = w.jRig[id]!;
+    if ((w.jFlags[id]! & F_CORE) !== 0 && rigP >= 0) damageCore(w, rigP, damage, rigB, x, y);
+    damagePart(w, id, damage);
+  } else {
+    const b1 = w.sBeam[-1 - id]!;
+    rigP = w.bRig[b1]!;
+    damageBeam(w, b1, damage, rigB, 3, x, y);
+  }
+  damageBeam(w, b, damage, rigP, 3, x, y);
+}
+
+function substep(w: World, flip: boolean): void {
+  const { jx, jy, jsx, jsy, jvx, jvy, jw, jr, jFlags, jRig, bA, bB, bLen, bMat, bLam, bAlpha, bGive, bBroken, jBody, bodyAwake, bodyTouch } = w;
+  const actJ = w.actJ;
+  const nActJ = w.nActJ;
+  const gh = GRAVITY * H;
+  const max2 = MAX_SPEED * MAX_SPEED;
+  for (let k = 0; k < nActJ; k++) {
+    const j = actJ[k]!;
+    let vx = jvx[j]!;
+    let vy = jvy[j]! + gh;
+    const s2 = vx * vx + vy * vy;
+    if (s2 > max2) {
+      const s = MAX_SPEED / Math.sqrt(s2);
+      vx *= s;
+      vy *= s;
+    }
+    jvx[j] = vx;
+    jvy[j] = vy;
+    const x = jx[j]!;
+    const y = jy[j]!;
+    jsx[j] = x;
+    jsy[j] = y;
+    jx[j] = x + vx * H;
+    jy[j] = y + vy * H;
+  }
+
+  // Beams. The order turns round every small step, so corrections travel both ways through a rig.
+  const actB = w.actB;
+  const nActB = w.nActB;
+  for (let k = 0; k < nActB; k++) {
+    const b = actB[flip ? nActB - 1 - k : k]!;
+    if (bBroken[b] !== 0) continue;
+    const a = bA[b]!;
+    const c = bB[b]!;
+    const dx = jx[c]! - jx[a]!;
+    const dy = jy[c]! - jy[a]!;
+    const len = Math.sqrt(dx * dx + dy * dy);
+    const err = len - bLen[b]!;
+    // A cable goes slack instead of pushing.
+    if ((err < 0 && bMat[b] === MAT_CABLE) || len < 1e-9) continue;
+    const wa = jw[a]!;
+    const wc = jw[c]!;
+    // Springy up to twice the stretch at its breaking load, rigid beyond: a beam about to snap is
+    // not a rubber band, and a hard landing cannot push a joint through to the wrong side.
+    const give = bGive[b]!;
+    let dl: number;
+    if (err > give) dl = -give / (wa + wc + bAlpha[b]!) - (err - give) / (wa + wc);
+    else if (err < -give) dl = give / (wa + wc + bAlpha[b]!) - (err + give) / (wa + wc);
+    else dl = -err / (wa + wc + bAlpha[b]!);
+    const s = dl / len;
+    jx[a] = jx[a]! - wa * s * dx;
+    jy[a] = jy[a]! - wa * s * dy;
+    jx[c] = jx[c]! + wc * s * dx;
+    jy[c] = jy[c]! + wc * s * dy;
+    bLam[b] = bLam[b]! + dl;
+  }
+
+  // Joints against the ground.
+  const { gj, cDepth, cNx, cNy, cVn } = w;
+  const nGJ = w.nGJ;
+  const t = w.terrain;
+  for (let k = 0; k < nGJ; k++) {
+    const j = gj[k]!;
+    cDepth[k] = 0;
+    let x = jx[j]!;
+    let y = jy[j]!;
+    const rad = jr[j]!;
+    let depth = probeGround(w, x, y, rad);
+    if (depth === 0) continue;
+    if (depth < 0) {
+      // Buried (thrown in by a blast, or ground changed around it): back to where it was, else slowly up.
+      x = jsx[j]!;
+      y = jsy[j]!;
+      if (t !== null && density(t, x, y) > 20) y -= 0.5;
+      jx[j] = x;
+      jy[j] = y;
+      cDepth[k] = 1e-9;
+      cNx[k] = 0;
+      cNy[k] = -1;
+      cVn[k] = 0;
+      continue;
+    }
+    const nx = hitNx;
+    const ny = hitNy;
+    const f = jFlags[j]!;
+    if ((f & F_WHEEL) !== 0) {
+      // A wheel has a tyre: the first units of sinking in are taken up softly, like a spring. All
+      // wheels of a rig then stay on the ground and share its weight, instead of taking turns.
+      const soft = depth < TYRE_GIVE ? depth : TYRE_GIVE;
+      depth = (soft * jw[j]!) / (jw[j]! + TYRE_SOFT) + (depth - soft);
+    }
+    if (depth > GROUND_PUSH) depth = GROUND_PUSH;
+    x += nx * depth;
+    y += ny * depth;
+    // Friction works along the ground, on how far the joint slid in this small step.
+    const tx = -ny;
+    const ty = nx;
+    const slide = (x - jsx[j]!) * tx + (y - jsy[j]!) * ty;
+    const rig = jRig[j]!;
+    let fix: number;
+    const mine = rig >= 0 && (f & F_DEBRIS) === 0;
+    const braced = mine && w.rigBrace[rig] !== 0;
+    const drive = mine && !braced ? w.rigThrottle[rig]! : 0;
+    if ((f & F_WHEEL) !== 0 && drive !== 0) {
+      // A driven wheel wants to move along the ground at its own speed, as hard as grip and engine allow.
+      let lim = WHEEL_GRIP * depth;
+      const engine = WHEEL_PULL * GRAVITY * jw[j]! * H * H;
+      if (engine < lim) lim = engine;
+      fix = drive * WHEEL_SPEED * H - slide;
+      if (fix > lim) fix = lim;
+      else if (fix < -lim) fix = -lim;
+    } else if ((f & (F_FOOT | F_CORE)) !== 0 && drive !== 0 && (f & F_WHEEL) === 0) {
+      let lim = FRICTION_GROUND * depth;
+      const engine = CRADLE_PULL * GRAVITY * jw[j]! * H * H;
+      if (engine < lim) lim = engine;
+      fix = drive * CRADLE_SPEED * H - slide;
+      if (fix > lim) fix = lim;
+      else if (fix < -lim) fix = -lim;
+    } else {
+      // A free Core rolls; everything else grips.
+      let mu = (f & F_WHEEL) !== 0 ? WHEEL_GRIP : (f & F_CORE) !== 0 && mine && w.rigOut[rig] !== 0 ? 0.04 : FRICTION_GROUND;
+      if (braced) mu *= BRACE_GRIP;
+      const lim = mu * depth;
+      fix = -slide;
+      if (fix > lim) fix = lim;
+      else if (fix < -lim) fix = -lim;
+    }
+    jx[j] = x + tx * fix;
+    jy[j] = y + ty * fix;
+    bodyTouch[jBody[j]!] = 1;
+    cDepth[k] = depth;
+    cNx[k] = nx;
+    cNy[k] = ny;
+    cVn[k] = jvx[j]! * nx + jvy[j]! * ny;
+  }
+
+  // Points along beams against the ground.
+  const { gs, sBeam, sT } = w;
+  const nGS = w.nGS;
+  for (let k = 0; k < nGS; k++) {
+    const s = gs[k]!;
+    const b = sBeam[s]!;
+    if (bBroken[b] !== 0) continue;
+    const a = bA[b]!;
+    const c = bB[b]!;
+    const f = sT[s]!;
+    const g = 1 - f;
+    const x = jx[a]! * g + jx[c]! * f;
+    const y = jy[a]! * g + jy[c]! * f;
+    let depth = probeGround(w, x, y, BEAM_HALF);
+    if (depth <= 0) continue;
+    if (depth > GROUND_PUSH) depth = GROUND_PUSH;
+    const nx = hitNx;
+    const ny = hitNy;
+    const wa = jw[a]! * g;
+    const wc = jw[c]! * f;
+    const den = wa * g + wc * f;
+    if (den <= 0) continue;
+    const tx = -ny;
+    const ty = nx;
+    const slide = ((jx[a]! - jsx[a]!) * g + (jx[c]! - jsx[c]!) * f + nx * depth) * tx + ((jy[a]! - jsy[a]!) * g + (jy[c]! - jsy[c]!) * f + ny * depth) * ty;
+    const rig = jRig[a]!;
+    const mu = rig >= 0 && w.rigBrace[rig] !== 0 ? FRICTION_GROUND * BRACE_GRIP : FRICTION_GROUND;
+    let fix = -slide;
+    const lim = mu * depth;
+    if (fix > lim) fix = lim;
+    else if (fix < -lim) fix = -lim;
+    const mx = (nx * depth + tx * fix) / den;
+    const my = (ny * depth + ty * fix) / den;
+    bodyTouch[jBody[a]!] = 1;
+    jx[a] = jx[a]! + mx * wa;
+    jy[a] = jy[a]! + my * wa;
+    jx[c] = jx[c]! + mx * wc;
+    jy[c] = jy[c]! + my * wc;
+  }
+
+  // Rig against rig.
+  const { pairP, pairB, pairSide, pairHit } = w;
+  const nPair = w.nPair;
+  for (let k = 0; k < nPair; k++) {
+    const b = pairB[k]!;
+    if (bBroken[b] !== 0) continue;
+    const id = pairP[k]!;
+    const a2 = bA[b]!;
+    const c2 = bB[b]!;
+    let px: number, py: number, wp: number, rad: number, a1 = -1, c1 = -1, f1 = 0;
+    if (id >= 0) {
+      if ((jFlags[id]! & F_DEAD) !== 0) continue;
+      px = jx[id]!;
+      py = jy[id]!;
+      wp = jw[id]!;
+      rad = jr[id]!;
+      a1 = id;
+    } else {
+      const s = -1 - id;
+      const b1 = sBeam[s]!;
+      if (bBroken[b1] !== 0) continue;
+      a1 = bA[b1]!;
+      c1 = bB[b1]!;
+      f1 = sT[s]!;
+      px = jx[a1]! * (1 - f1) + jx[c1]! * f1;
+      py = jy[a1]! * (1 - f1) + jy[c1]! * f1;
+      wp = jw[a1]! * (1 - f1) * (1 - f1) + jw[c1]! * f1 * f1;
+      rad = BEAM_HALF;
+    }
+    const ax = jx[a2]!;
+    const ay = jy[a2]!;
+    const ex = jx[c2]! - ax;
+    const ey = jy[c2]! - ay;
+    const l2 = ex * ex + ey * ey;
+    if (l2 < 1e-12) continue;
+    let f2 = ((px - ax) * ex + (py - ay) * ey) / l2;
+    if (f2 < 0) f2 = 0;
+    else if (f2 > 1) f2 = 1;
+    let dx = px - (ax + ex * f2);
+    let dy = py - (ay + ey * f2);
+    const d2 = dx * dx + dy * dy;
+    const reach = rad + BEAM_HALF;
+    // A point that has got to the far side of a beam within this tick is pushed back the way it came.
+    const side = pairSide[k]!;
+    const crossed = f2 > 0 && f2 < 1 && (ex * (py - ay) - ey * (px - ax)) * side < 0;
+    if (!crossed && d2 >= reach * reach) continue;
+    const dist = Math.sqrt(d2);
+    let over: number;
+    if (dist > 1e-9 && !crossed) {
+      dx /= dist;
+      dy /= dist;
+      over = reach - dist;
+    } else {
+      const l = Math.sqrt(l2);
+      dx = (-ey / l) * side;
+      dy = (ex / l) * side;
+      over = reach + dist;
+    }
+    const g2 = 1 - f2;
+    const wq = jw[a2]! * g2 * g2 + jw[c2]! * f2 * f2;
+    const wsum = wp + wq;
+    if (wsum <= 0) continue;
+    const bodyP = jBody[a1]!;
+    const bodyQ = jBody[a2]!;
+    if (bodyAwake[bodyP] === 0) { bodyAwake[bodyP] = 1; w.bodyStill[bodyP] = 0; }
+    if (bodyAwake[bodyQ] === 0) { bodyAwake[bodyQ] = 1; w.bodyStill[bodyQ] = 0; }
+    if (pairHit[k] === 0) {
+      let vx: number, vy: number;
+      if (c1 < 0) { vx = jvx[a1]!; vy = jvy[a1]!; } else { vx = jvx[a1]! * (1 - f1) + jvx[c1]! * f1; vy = jvy[a1]! * (1 - f1) + jvy[c1]! * f1; }
+      vx -= jvx[a2]! * g2 + jvx[c2]! * f2;
+      vy -= jvy[a2]! * g2 + jvy[c2]! * f2;
+      const closing = -(vx * dx + vy * dy);
+      if (closing > IMPACT_SPEED) {
+        pairHit[k] = 1;
+        impact(w, k, closing / wsum, px, py);
+        if (bBroken[b] !== 0) continue;
+      }
+    }
+    if (over > PAIR_PUSH) over = PAIR_PUSH;
+    // Friction between the two, from how far they slid past each other in this small step.
+    const tx = -dy;
+    const ty = dx;
+    let sx: number, sy: number;
+    if (c1 < 0) { sx = jx[a1]! - jsx[a1]!; sy = jy[a1]! - jsy[a1]!; } else { sx = (jx[a1]! - jsx[a1]!) * (1 - f1) + (jx[c1]! - jsx[c1]!) * f1; sy = (jy[a1]! - jsy[a1]!) * (1 - f1) + (jy[c1]! - jsy[c1]!) * f1; }
+    sx -= (jx[a2]! - jsx[a2]!) * g2 + (jx[c2]! - jsx[c2]!) * f2;
+    sy -= (jy[a2]! - jsy[a2]!) * g2 + (jy[c2]! - jsy[c2]!) * f2;
+    let fix = -(sx * tx + sy * ty);
+    const lim = FRICTION_RIGS * over;
+    if (fix > lim) fix = lim;
+    else if (fix < -lim) fix = -lim;
+    const mx = (dx * over + tx * fix) / wsum;
+    const my = (dy * over + ty * fix) / wsum;
+    if (c1 < 0) {
+      jx[a1] = jx[a1]! + mx * wp;
+      jy[a1] = jy[a1]! + my * wp;
+    } else {
+      const wa = jw[a1]! * (1 - f1);
+      const wc = jw[c1]! * f1;
+      jx[a1] = jx[a1]! + mx * wa;
+      jy[a1] = jy[a1]! + my * wa;
+      jx[c1] = jx[c1]! + mx * wc;
+      jy[c1] = jy[c1]! + my * wc;
+    }
+    const wa2 = jw[a2]! * g2;
+    const wc2 = jw[c2]! * f2;
+    jx[a2] = jx[a2]! - mx * wa2;
+    jy[a2] = jy[a2]! - my * wa2;
+    jx[c2] = jx[c2]! - mx * wc2;
+    jy[c2] = jy[c2]! - my * wc2;
+  }
+
+  // Speed is what really happened.
+  for (let k = 0; k < nActJ; k++) {
+    const j = actJ[k]!;
+    jvx[j] = (jx[j]! - jsx[j]!) * INV_H;
+    jvy[j] = (jy[j]! - jsy[j]!) * INV_H;
+  }
+  // The ground only stops things (and gives a little bounce back): it never throws them out faster.
+  for (let k = 0; k < nGJ; k++) {
+    const depth = cDepth[k]!;
+    if (depth === 0) continue;
+    const j = gj[k]!;
+    const nx = cNx[k]!;
+    const ny = cNy[k]!;
+    const before = cVn[k]!;
+    const f = jFlags[j]!;
+    const rig = jRig[j]!;
+    let target = 0;
+    if (before < -40) {
+      const bounce = (f & F_CORE) !== 0 && rig >= 0 && w.rigOut[rig] !== 0 ? CORE_BOUNCE : BOUNCE;
+      target = -before * bounce;
+      if (before < -LAND_SPEED && rig >= 0 && (f & F_DEBRIS) === 0 && w.rigLand[rig] === 0) {
+        w.rigLand[rig] = 20;
+        emit(w, EV.LANDING, jx[j]!, jy[j]!, rig, -before, 0, 0, 0);
+      }
+    }
+    const vn = jvx[j]! * nx + jvy[j]! * ny;
+    if (vn > target) {
+      let to = vn - depth * INV_H;
+      if (to < target) to = target;
+      jvx[j] = jvx[j]! + nx * (to - vn);
+      jvy[j] = jvy[j]! + ny * (to - vn);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Inner friction. Real joints and beams are not perfect: without this a jolted bridge would bounce
+// for twenty seconds and a collapsed rig would go on swinging for minutes. Each piece is compared
+// with itself moving as one rigid thing (same centre, same speed, same turning); whatever its
+// joints do beyond that - flexing, swinging, flapping - loses a small share every tick. A rig that
+// flies or tumbles as a whole is not slowed at all, and nothing can gain energy from it.
+
+function frictionPass(w: World): void {
+  const { roots, jx, jy, jvx, jvy, jm, jw, jBody, jFlags, bodyAwake, bodyMass, bodyCx, bodyCy, bodyVx, bodyVy, bodySpin, bodyInertia } = w;
+  for (let i = 0; i < w.nroot; i++) {
+    const r = roots[i]!;
+    bodyCx[r] = 0; bodyCy[r] = 0; bodyVx[r] = 0; bodyVy[r] = 0; bodySpin[r] = 0; bodyInertia[r] = 0;
+  }
+  const nj = w.nj;
+  for (let j = 0; j < nj; j++) {
+    if ((jFlags[j]! & F_DEAD) !== 0) continue;
+    const r = jBody[j]!;
+    if (bodyAwake[r] === 0) continue;
+    const m = jm[j]!;
+    bodyCx[r] = bodyCx[r]! + m * jx[j]!;
+    bodyCy[r] = bodyCy[r]! + m * jy[j]!;
+    bodyVx[r] = bodyVx[r]! + m * jvx[j]!;
+    bodyVy[r] = bodyVy[r]! + m * jvy[j]!;
+  }
+  for (let i = 0; i < w.nroot; i++) {
+    const r = roots[i]!;
+    const m = bodyMass[r]!;
+    if (m <= 0) continue;
+    bodyCx[r] = bodyCx[r]! / m; bodyCy[r] = bodyCy[r]! / m; bodyVx[r] = bodyVx[r]! / m; bodyVy[r] = bodyVy[r]! / m;
+  }
+  for (let j = 0; j < nj; j++) {
+    if ((jFlags[j]! & F_DEAD) !== 0) continue;
+    const r = jBody[j]!;
+    if (bodyAwake[r] === 0) continue;
+    const m = jm[j]!;
+    const rx = jx[j]! - bodyCx[r]!;
+    const ry = jy[j]! - bodyCy[r]!;
+    bodySpin[r] = bodySpin[r]! + m * (rx * (jvy[j]! - bodyVy[r]!) - ry * (jvx[j]! - bodyVx[r]!));
+    bodyInertia[r] = bodyInertia[r]! + m * (rx * rx + ry * ry);
+  }
+  // A piece that stands on the ground also loses a fixed bit of its turning every tick (its feet
+  // grind): this stops a tall rig from rocking to and fro for half a minute, and hardly slows one
+  // that topples. Kept in bodyInertia from here on.
+  for (let i = 0; i < w.nroot; i++) {
+    const r = roots[i]!;
+    const spin = bodyInertia[r]! > 1e-9 ? bodySpin[r]! / bodyInertia[r]! : 0;
+    let grind = 0;
+    if (w.bodyTouch[r] !== 0 && spin !== 0) {
+      grind = spin > 0 ? -SPIN_GRIND : SPIN_GRIND;
+      if (grind * grind > spin * spin) grind = -spin;
+    }
+    bodySpin[r] = spin;
+    bodyInertia[r] = grind;
+  }
+  for (let j = 0; j < nj; j++) {
+    if ((jFlags[j]! & F_DEAD) !== 0 || jw[j] === 0) continue;
+    const r = jBody[j]!;
+    if (bodyAwake[r] === 0) continue;
+    const rx = jx[j]! - bodyCx[r]!;
+    const ry = jy[j]! - bodyCy[r]!;
+    const spin = bodySpin[r]!;
+    const grind = bodyInertia[r]!;
+    // Its speed beyond that of the piece as a whole.
+    const ux = jvx[j]! - (bodyVx[r]! - spin * ry);
+    const uy = jvy[j]! - (bodyVy[r]! + spin * rx);
+    jvx[j] = jvx[j]! - INNER_FRICTION * ux - grind * ry;
+    jvy[j] = jvy[j]! - INNER_FRICTION * uy + grind * rx;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Loads and breaking
+
+function loadPass(w: World): void {
+  const { actB, bLam, bPull, bSqueeze, bWear, bLoad, bFast, bRaw, bBroken, bShock } = w;
+  const scale = -1 / (SUBSTEPS * H * H);
+  for (let k = 0; k < w.nActB; k++) {
+    const b = actB[k]!;
+    if (bBroken[b] !== 0) continue;
+    const force = bLam[b]! * scale;
+    bLam[b] = 0;
+    const weak = 1 - WEAR_WEAKENS * bWear[b]!;
+    const strength = (force >= 0 ? bPull[b]! : bSqueeze[b]!) * weak;
+    const ratio = strength > 0 ? force / strength : 0;
+    bRaw[b] = ratio;
+    const fast = bFast[b]! + (ratio - bFast[b]!) * 0.5;
+    bFast[b] = fast;
+    bLoad[b] = bLoad[b]! + (ratio - bLoad[b]!) * 0.2;
+    if (w.calm) continue;
+    let over = (fast < 0 ? -fast : fast) - 1;
+    if (over > 0) {
+      // A rig with a beam over its limit is not at rest, however still it stands.
+      w.bodyStill[w.jBody[w.bA[b]!]!] = 0;
+      if (over > CRACK_CAP) over = CRACK_CAP;
+      // A beam rides out a short knock (a landing, a kick of recoil): only overload that lasts, or
+      // is very large, starts to crack it.
+      const shock = bShock[b]! + over;
+      bShock[b] = shock;
+      if (shock > SHOCK_FREE) {
+        const wear = bWear[b]! + over * CRACK_RATE;
+        bWear[b] = wear;
+        if (wear >= 1) {
+          bWear[b] = 1;
+          breakBeam(w, b, 0);
+        }
+      }
+    } else if (bShock[b]! > 0) {
+      bShock[b] = bShock[b]! > SHOCK_RECOVER ? bShock[b]! - SHOCK_RECOVER : 0;
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Holes, explosions, shells
+
+function carve(w: World, shape: Carve['shape'], x: number, y: number, r: number, x2: number, y2: number): void {
+  const t = w.terrain;
+  if (t === null || r <= 0) return;
+  const c: Carve = {
+    shape, x: Math.round(x), y: Math.round(y), r,
+    x2: Math.round(x2), y2: Math.round(y2),
+    n: rngInt(w.rng) & 0xffff,
+  };
+  if (!carveTerrain(t, c)) return;
+  w.newCarves.push(c);
+  emit(w, EV.CARVE, c.x, c.y, t.rx0, t.ry0, t.rx1, t.ry1, w.newCarves.length - 1);
+  // Whatever stood there has lost its footing.
+  for (let i = 0; i < w.nroot; i++) {
+    const root = w.roots[i]!;
+    if (w.bodyX0[root]! - 12 > t.rx1 || w.bodyX1[root]! + 12 < t.rx0 || w.bodyY0[root]! - 12 > t.ry1 || w.bodyY1[root]! + 12 < t.ry0) continue;
+    w.bodyAwake[root] = 1;
+    w.bodyStill[root] = 0;
+  }
+  if (t.fallCount > 0) {
+    emit(w, EV.GROUND_FALL, t.fallX[0]!, t.fallY[0]!, t.fallCells, 0, 0, 0, 0);
+    let mass = (t.fallCells * CELL * CELL * GROUND_MASS) / t.fallCount;
+    if (mass > 60) mass = 60;
+    for (let k = 0; k < t.fallCount; k++) {
+      let j = -1;
+      for (let i = 0; i < w.nj; i++) {
+        if ((w.jFlags[i]! & (F_RUBBLE | F_DEAD)) === (F_RUBBLE | F_DEAD)) { j = i; break; }
+      }
+      if (j < 0) j = newJoint(w, -1, -1, 0, 0);
+      const fx = t.fallX[k]!;
+      const fy = t.fallY[k]!;
+      w.jx[j] = fx; w.jy[j] = fy; w.jpx[j] = fx; w.jpy[j] = fy; w.jsx[j] = fx; w.jsy[j] = fy;
+      w.jvx[j] = 0; w.jvy[j] = 0;
+      w.jm[j] = mass; w.jw[j] = 1 / mass; w.jr[j] = RUBBLE_R;
+      w.jFlags[j] = F_RUBBLE; w.jRig[j] = -1; w.jLife[j] = RUBBLE_LIFE;
+      w.jBody[j] = j; w.bodyAwake[j] = 1; w.bodyStill[j] = 0;
+    }
+  }
+}
+
+function crosses(ax: number, ay: number, bx: number, by: number, cx: number, cy: number, dx: number, dy: number): boolean {
+  const rx = bx - ax;
+  const ry = by - ay;
+  const sx = dx - cx;
+  const sy = dy - cy;
+  const den = rx * sy - ry * sx;
+  if (den === 0) return false;
+  const u = ((cx - ax) * sy - (cy - ay) * sx) / den;
+  const v = ((cx - ax) * ry - (cy - ay) * rx) / den;
+  return u > 0.02 && u < 0.98 && v >= 0 && v <= 1;
+}
+
+/** Share of a blast that gets from its centre to a point, past the beams in between. */
+function shielded(w: World, nc: number, x: number, y: number, tx: number, ty: number, skipBeam: number, skipJoint: number): number {
+  let through = 1;
+  const { cand, bA, bB, bMat, bFlags, bBroken, jx, jy } = w;
+  for (let i = 0; i < nc; i++) {
+    const b = cand[i]!;
+    if (b === skipBeam || bBroken[b] !== 0) continue;
+    const a = bA[b]!;
+    const c = bB[b]!;
+    if (a === skipJoint || c === skipJoint) continue;
+    if (!crosses(x, y, tx, ty, jx[a]!, jy[a]!, jx[c]!, jy[c]!)) continue;
+    const mat = bMat[b]!;
+    if (mat === MAT_REACTIVE && (bFlags[b]! & 2) === 0) {
+      // Reactive plate swallows one explosion whole. It is marked as used up when the blast is over.
+      bFlags[b] = bFlags[b]! | 4;
+      return 0;
+    }
+    through *= 1 - MATERIALS[mat]!.shield;
+    if (through < 0.02) return 0;
+  }
+  return through;
+}
+
+function explosion(w: World, x: number, y: number, radius: number, damage: number, push: number, owner: number, kind: number): void {
+  emit(w, EV.EXPLOSION, x, y, radius, kind, owner, 0, 0);
+  if (radius <= 0) return;
+  const { cand, candX, candY, candD, bA, bB, bBroken, jx, jy } = w;
+  const r2 = radius * radius;
+  let nc = 0;
+  for (let r = 0; r < w.nr && nc < cand.length; r++) {
+    if (x + radius < w.rigX0[r]! || x - radius > w.rigX1[r]! || y + radius < w.rigY0[r]! || y - radius > w.rigY1[r]!) continue;
+    for (let b = w.rigB0[r]!; b < w.rigB1[r]! && nc < cand.length; b++) {
+      if (bBroken[b] !== 0) continue;
+      const a = bA[b]!;
+      const c = bB[b]!;
+      const ax = jx[a]!;
+      const ay = jy[a]!;
+      const ex = jx[c]! - ax;
+      const ey = jy[c]! - ay;
+      const l2 = ex * ex + ey * ey;
+      let f = l2 > 0 ? ((x - ax) * ex + (y - ay) * ey) / l2 : 0;
+      if (f < 0) f = 0;
+      else if (f > 1) f = 1;
+      const qx = ax + ex * f;
+      const qy = ay + ey * f;
+      const d2 = (qx - x) * (qx - x) + (qy - y) * (qy - y);
+      if (d2 >= r2) continue;
+      cand[nc] = b; candX[nc] = qx; candY[nc] = qy; candD[nc] = Math.sqrt(d2);
+      nc++;
+    }
+  }
+  for (let r = 0; r < w.nr; r++) {
+    if (x + radius < w.rigX0[r]! || x - radius > w.rigX1[r]! || y + radius < w.rigY0[r]! || y - radius > w.rigY1[r]!) continue;
+    const braced = w.rigBrace[r] !== 0 ? BRACE_PUSH : 1;
+    for (let j = w.rigJ0[r]!; j < w.rigJ1[r]!; j++) {
+      const f = w.jFlags[j]!;
+      if ((f & F_DEAD) !== 0) continue;
+      const dx = jx[j]! - x;
+      const dy = jy[j]! - y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 >= r2) continue;
+      const d = Math.sqrt(d2);
+      const through = shielded(w, nc, x, y, jx[j]!, jy[j]!, -1, j) * (1 - d / radius);
+      if (through <= 0) continue;
+      if (push > 0 && w.jw[j]! > 0) {
+        let dv = (push * through * ((f & F_DEBRIS) !== 0 ? 1 : braced)) / (w.jm[j]! + 8);
+        if (dv > 700) dv = 700;
+        const inv = d > 1e-6 ? 1 / d : 0;
+        w.jvx[j] = w.jvx[j]! + dx * inv * dv;
+        w.jvy[j] = w.jvy[j]! + (d > 1e-6 ? dy * inv : -1) * dv;
+        wake(w, j);
+      }
+      if ((f & F_CORE) !== 0) damageCore(w, r, damage * through, owner, jx[j]!, jy[j]!);
+      else if ((f & F_DEBRIS) === 0) damagePart(w, j, damage * through);
+    }
+  }
+  for (let i = 0; i < nc; i++) {
+    const b = cand[i]!;
+    const through = shielded(w, nc, x, y, candX[i]!, candY[i]!, b, -1) * (1 - candD[i]! / radius);
+    if (through > 0) damageBeam(w, b, damage * through * MATERIALS[w.bMat[b]!]!.blast, owner, 2, candX[i]!, candY[i]!);
+  }
+  for (let i = 0; i < nc; i++) {
+    const b = cand[i]!;
+    if ((w.bFlags[b]! & 4) !== 0) w.bFlags[b] = (w.bFlags[b]! & ~4) | 2;
+  }
+  // Stones of fallen ground are thrown about too.
+  if (push > 0) {
+    for (let j = 0; j < w.nj; j++) {
+      if ((w.jFlags[j]! & (F_RUBBLE | F_DEAD)) !== F_RUBBLE) continue;
+      const dx = jx[j]! - x;
+      const dy = jy[j]! - y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 >= r2 || d2 < 1e-9) continue;
+      const d = Math.sqrt(d2);
+      const dv = Math.min(700, (push * (1 - d / radius)) / (w.jm[j]! + 8));
+      w.jvx[j] = w.jvx[j]! + (dx / d) * dv;
+      w.jvy[j] = w.jvy[j]! + (dy / d) * dv;
+      wake(w, j);
+    }
+  }
+}
+
+/** What a shell does where it goes off: blast, hole, pulse. */
+function detonate(w: World, kind: number, x: number, y: number, owner: number): void {
+  const row = SHELLS[kind]!;
+  if (row.emp) emit(w, EV.EMP, x, y, row.blastR, owner, 0, 0, 0);
+  else explosion(w, x, y, row.blastR, row.blastHit, row.blastPush, owner, kind);
+  if (row.carve === 'blast' || row.carve === 'scoop') carve(w, row.carve, x, y, row.carveR, x, y);
+  else if (row.carve === 'bore') carve(w, 'blast', x, y, row.chamberR, x, y);
+}
+
+/** The blast and the hole of a shell of this kind, at a point. */
+export function explodeAt(w: World, x: number, y: number, kind: number, owner: number): void {
+  if (w.topoDirty) rebuildBodies(w);
+  detonate(w, kind, x, y, owner);
+  if (w.topoDirty) rebuildBodies(w);
+}
+
+// What the path of a shell meets first.
+let metAt = 0;
+let metWhat = 0;
+let metIndex = 0;
+
+function segCircle(x0: number, y0: number, x1: number, y1: number, cx: number, cy: number, r: number): number {
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const fx = x0 - cx;
+  const fy = y0 - cy;
+  const a = dx * dx + dy * dy;
+  const c = fx * fx + fy * fy - r * r;
+  if (c <= 0) return 0;
+  if (a <= 0) return -1;
+  const b = fx * dx + fy * dy;
+  const disc = b * b - a * c;
+  if (disc < 0) return -1;
+  const u = (-b - Math.sqrt(disc)) / a;
+  return u >= 0 && u <= 1 ? u : -1;
+}
+
+function meet(w: World, i: number, x0: number, y0: number, x1: number, y1: number): boolean {
+  metAt = 2;
+  metWhat = 0;
+  const t = w.terrain;
+  if (t !== null) {
+    const u = rayGround(t, x0, y0, x1, y1);
+    if (u >= 0) { metAt = u; metWhat = 1; }
+  }
+  if (y1 > w.floorY && y1 > y0) {
+    const u = y0 >= w.floorY ? 0 : (w.floorY - y0) / (y1 - y0);
+    if (u < metAt) { metAt = u; metWhat = 1; }
+  }
+  const sx0 = x0 < x1 ? x0 : x1;
+  const sx1 = x0 < x1 ? x1 : x0;
+  const sy0 = y0 < y1 ? y0 : y1;
+  const sy1 = y0 < y1 ? y1 : y0;
+  const owner = w.shOwner[i]!;
+  const { bA, bB, bBroken, bMat, jx, jy, jpx, jpy } = w;
+  for (let r = 0; r < w.nr; r++) {
+    const outside = sx1 < w.rigX0[r]! - 40 || sx0 > w.rigX1[r]! + 40 || sy1 < w.rigY0[r]! - 40 || sy0 > w.rigY1[r]! + 40;
+    if (r === owner && (w.shState[i]! & 1) === 0) {
+      // A shell does not hit the rig that fired it until it has been clear of it once.
+      if (outside) w.shState[i] = w.shState[i]! | 1;
+      continue;
+    }
+    if (outside) continue;
+    for (let b = w.rigB0[r]!; b < w.rigB1[r]!; b++) {
+      if (bBroken[b] !== 0) continue;
+      const a = bA[b]!;
+      const c = bB[b]!;
+      const ax = jx[a]!, ay = jy[a]!, bx = jx[c]!, by = jy[c]!;
+      // The beam moved during the tick too: look at the path as the beam saw it.
+      const mx = (ax - jpx[a]! + bx - jpx[c]!) / 2;
+      const my = (ay - jpy[a]! + by - jpy[c]!) / 2;
+      const px = x0 + mx;
+      const py = y0 + my;
+      const rx = x1 - px;
+      const ry = y1 - py;
+      const ex = bx - ax;
+      const ey = by - ay;
+      const den = rx * ey - ry * ex;
+      if (den === 0) continue;
+      const u = ((ax - px) * ey - (ay - py) * ex) / den;
+      if (u < 0 || u > 1 || u >= metAt) continue;
+      const v = ((ax - px) * ry - (ay - py) * rx) / den;
+      if (v < 0 || v > 1) continue;
+      // Thin things are missed now and then: by a fixed draw for this shell and this beam.
+      const thick = MATERIALS[bMat[b]!]!.thick;
+      if (thick < 1 && hash3(w.shId[i]!, b, 31) % 1000 >= thick * 1000) continue;
+      metAt = u; metWhat = 2; metIndex = b;
+    }
+    for (let j = w.rigJ0[r]!; j < w.rigJ1[r]!; j++) {
+      const f = w.jFlags[j]!;
+      if ((f & F_DEAD) !== 0) continue;
+      const isCore = (f & F_CORE) !== 0;
+      if (!isCore && (w.jPart[j]! < 0 || (f & F_DEBRIS) !== 0)) continue;
+      const rad = isCore ? CORE_R : PARTS[w.jPart[j]!]!.r;
+      const u = segCircle(x0, y0, x1, y1, jx[j]!, jy[j]!, rad);
+      if (u >= 0 && u < metAt) { metAt = u; metWhat = isCore ? 3 : 4; metIndex = j; }
+    }
+  }
+  return metWhat !== 0;
+}
+
+function shellPass(w: World): void {
+  const t = w.terrain;
+  for (let i = 0; i < w.ns; i++) {
+    if (w.shLive[i] === 0) continue;
+    const kind = w.shKind[i]!;
+    const row = SHELLS[kind]!;
+    const owner = w.shOwner[i]!;
+    let vx = w.shVX[i]! + w.wind * row.drift * DT;
+    let vy = w.shVY[i]! + GRAVITY * row.drop * DT;
+    w.shVX[i] = vx;
+    w.shVY[i] = vy;
+    let x0 = w.shX[i]!;
+    let y0 = w.shY[i]!;
+    const x1 = x0 + vx * DT;
+    const y1 = y0 + vy * DT;
+    w.shPX[i] = x0;
+    w.shPY[i] = y0;
+    w.shLife[i] = w.shLife[i]! - 1;
+    if (w.shLife[i]! <= 0) { w.shLife[i] = 0; w.shLive[i] = 0; continue; }
+    if (w.shFuse[i]! > 0) {
+      w.shFuse[i] = w.shFuse[i]! - 1;
+      if (w.shFuse[i] === 0) {
+        w.shLive[i] = 0;
+        if (row.split > 0) {
+          emit(w, EV.SPLIT, x0, y0, kind, 0, 0, 0, 0);
+          let child = 0;
+          for (let k = 0; k < SHELLS.length; k++) if (SHELLS[k]!.id === row.child) child = k;
+          const speed = Math.sqrt(vx * vx + vy * vy);
+          const nx = speed > 0 ? -vy / speed : 0;
+          const ny = speed > 0 ? vx / speed : 1;
+          for (let k = 0; k < row.split; k++) {
+            const off = (k - (row.split - 1) / 2) * 0.07 * speed;
+            const c = launch(w, child, x0, y0, vx + nx * off, vy + ny * off, owner, 0);
+            if (c >= 0) w.shState[c] = w.shState[i]!;
+          }
+        } else {
+          detonate(w, kind, x0, y0, owner);
+        }
+        continue;
+      }
+    }
+    let alive = true;
+    for (let guard = 0; guard < 8 && alive; guard++) {
+      if (!meet(w, i, x0, y0, x1, y1)) break;
+      const hx = x0 + (x1 - x0) * metAt;
+      const hy = y0 + (y1 - y0) * metAt;
+      const speed = Math.sqrt(vx * vx + vy * vy);
+      const ux = speed > 0 ? vx / speed : 0;
+      const uy = speed > 0 ? vy / speed : 1;
+      if (metWhat === 1) {
+        if (row.carve === 'bore' && t !== null) {
+          // Bores on in a straight line, until its length is used up or it comes out into the open.
+          let len = 8;
+          while (len < row.carveLen && density(t, hx + ux * (len + 4), hy + uy * (len + 4)) > 12.5) len += 4;
+          carve(w, 'bore', hx - ux * 4, hy - uy * 4, row.carveR, hx + ux * len, hy + uy * len);
+          detonate(w, kind, hx + ux * len, hy + uy * len, owner);
+          alive = false;
+        } else if (row.carve === 'slot' && (w.shState[i]! & 2) === 0) {
+          carve(w, 'slot', hx - ux * 6, hy - uy * 6, row.carveR, hx + ux * row.carveLen, hy + uy * row.carveLen);
+          w.shState[i] = w.shState[i]! | 2;
+          x0 = hx;
+          y0 = hy;
+        } else {
+          detonate(w, kind, hx - ux * 2, hy - uy * 2, owner);
+          alive = false;
+        }
+      } else if (metWhat === 2) {
+        const b = metIndex;
+        damageBeam(w, b, row.hit * w.shPow[i]!, owner, 1, hx, hy);
+        // The shell shoves what it hits.
+        const a = w.bA[b]!;
+        const c = w.bB[b]!;
+        const shove = (row.mass * speed * 0.5) / (w.jm[a]! + w.jm[c]!);
+        w.jvx[a] = w.jvx[a]! + ux * shove; w.jvy[a] = w.jvy[a]! + uy * shove;
+        w.jvx[c] = w.jvx[c]! + ux * shove; w.jvy[c] = w.jvy[c]! + uy * shove;
+        wake(w, a);
+        if (w.shPierce[i]! > 0) {
+          w.shPierce[i] = w.shPierce[i]! - 1;
+          w.shPow[i] = w.shPow[i]! * 0.75;
+          x0 = hx + ux * 0.5;
+          y0 = hy + uy * 0.5;
+          // The beam just hit is out of the way now, or the shell is past it.
+          if (w.bBroken[b] === 0) { x0 = hx + ux * 4; y0 = hy + uy * 4; }
+          if ((x1 - x0) * ux + (y1 - y0) * uy <= 0) break;
+        } else {
+          detonate(w, kind, hx, hy, owner);
+          alive = false;
+        }
+      } else {
+        const j = metIndex;
+        const rig = w.jRig[j]!;
+        if (metWhat === 3) damageCore(w, rig, row.hit * w.shPow[i]!, owner, hx, hy);
+        else damagePart(w, j, row.hit * w.shPow[i]!);
+        w.jvx[j] = w.jvx[j]! + (ux * row.mass * speed * 0.5) / w.jm[j]!;
+        w.jvy[j] = w.jvy[j]! + (uy * row.mass * speed * 0.5) / w.jm[j]!;
+        wake(w, j);
+        detonate(w, kind, hx, hy, owner);
+        alive = false;
+      }
+    }
+    if (!alive) { w.shLive[i] = 0; w.shX[i] = x0; w.shY[i] = y0; continue; }
+    w.shX[i] = x1;
+    w.shY[i] = y1;
+    const edge = t !== null ? t.w * CELL + 400 : Infinity;
+    if (y1 > w.killY || (t !== null && x1 < -400) || x1 > edge) w.shLive[i] = 0;
+  }
+  while (w.ns > 0 && w.shLive[w.ns - 1] === 0) w.ns--;
+}
+
+/** Jets, timers, and things that have fallen out of the world. */
+function controlPass(w: World): void {
+  const { jvx, jvy, jFlags, jBody } = w;
+  for (let r = 0; r < w.nr; r++) {
+    if (w.rigLand[r]! > 0) w.rigLand[r] = w.rigLand[r]! - 1;
+    // The engine takes a third of a second to come up to speed: a rig that leaps off the line flips over.
+    const want = w.rigAlive[r] !== 0 && w.rigBrace[r] === 0 ? w.rigDrive[r]! : 0;
+    let throttle = w.rigThrottle[r]!;
+    if (throttle < want) throttle = throttle + THROTTLE_STEP > want ? want : throttle + THROTTLE_STEP;
+    else if (throttle > want) throttle = throttle - THROTTLE_STEP < want ? want : throttle - THROTTLE_STEP;
+    w.rigThrottle[r] = throttle;
+    if (w.rigHop[r]! <= 0) continue;
+    w.rigHop[r] = w.rigHop[r]! - 1;
+    if (w.rigAlive[r] === 0 || w.rigOut[r] !== 0) continue;
+    const hx = w.rigHopX[r]!;
+    const hy = w.rigHopY[r]!;
+    const root = jBody[w.rigCore[r]!]!;
+    w.bodyAwake[root] = 1;
+    w.bodyStill[root] = 0;
+    for (let j = w.rigJ0[r]!; j < w.rigJ1[r]!; j++) {
+      if ((jFlags[j]! & F_DEAD) !== 0 || jBody[j] !== root || w.jw[j] === 0) continue;
+      jvx[j] = jvx[j]! + hx;
+      jvy[j] = jvy[j]! + hy;
+      if (w.jPart[j] === PART_THRUSTER) {
+        const facing = w.jPartFacing[j]!;
+        const along = cosDeg(w.rigHopAngle[r]! - facing);
+        if (along > 0) {
+          const dv = (THRUSTER_PUSH * 100 * w.rigHopPower[r]! * along) / HOP_TICKS / w.jm[j]!;
+          jvx[j] = jvx[j]! + cosDeg(facing) * dv;
+          jvy[j] = jvy[j]! - sinDeg(facing) * dv;
+        }
+      }
+    }
+  }
+}
+
+function boundsPass(w: World): void {
+  const { jFlags, jy, jRig } = w;
+  let lost = false;
+  for (let j = 0; j < w.nj; j++) {
+    const f = jFlags[j]!;
+    if ((f & F_DEAD) !== 0) continue;
+    if ((f & F_RUBBLE) !== 0) {
+      w.jLife[j] = w.jLife[j]! - 1;
+      if (w.jLife[j]! <= 0 || w.bodyAwake[j] === 0 || jy[j]! > w.killY) jFlags[j] = f | F_DEAD;
+      continue;
+    }
+    if (jy[j]! <= w.killY) continue;
+    if ((f & F_CORE) !== 0) loseCore(w, jRig[j]!, 1);
+    jFlags[j] = f | F_DEAD;
+    lost = true;
+  }
+  if (lost) {
+    for (let b = 0; b < w.nb; b++) {
+      if (w.bBroken[b] === 0 && ((jFlags[w.bA[b]!]! | jFlags[w.bB[b]!]!) & F_DEAD) !== 0) breakBeam(w, b, -1);
+    }
+  }
+}
+
+/** One tick. */
+export function step(w: World): void {
+  w.tick++;
+  if (w.evDone) w.nev = 0;
+  w.evDone = false;
+  if (w.topoDirty) rebuildBodies(w);
+  controlPass(w);
+  bodyPass(w);
+  workLists(w);
+  pairPass(w);
+  for (let s = 0; s < SUBSTEPS; s++) substep(w, false);
+  if (w.calm) {
+    // Settling for the build screen: whenever the motion has passed its peak, stop everything dead.
+    // A structure swings through its resting shape at its fastest, so this finds that shape in a
+    // few swings, whether the structure is stiff or soft.
+    let moving = 0;
+    for (let k = 0; k < w.nActJ; k++) {
+      const j = w.actJ[k]!;
+      moving += w.jm[j]! * (w.jvx[j]! * w.jvx[j]! + w.jvy[j]! * w.jvy[j]!);
+    }
+    if (moving < w.calmPeak) {
+      for (let k = 0; k < w.nActJ; k++) {
+        const j = w.actJ[k]!;
+        w.jvx[j] = 0;
+        w.jvy[j] = 0;
+      }
+      moving = 0;
+    }
+    w.calmPeak = moving;
+  }
+  frictionPass(w);
+  loadPass(w);
+  shellPass(w);
+  boundsPass(w);
+  if (w.topoDirty) rebuildBodies(w);
+  w.evDone = true;
+}
+
+/** A hash of the whole state. Two browsers that ran the same battle get the same string. */
+export function hashWorld(w: World): string {
+  const h = makeHasher();
+  hashInt(h, w.tick);
+  hashInt(h, w.nj);
+  hashInt(h, w.nb);
+  hashInt(h, w.ns);
+  hashInt(h, w.rng.s);
+  hashInt(h, w.newCarves.length);
+  hashArray(h, w.jx, w.nj * 8);
+  hashArray(h, w.jy, w.nj * 8);
+  hashArray(h, w.jvx, w.nj * 8);
+  hashArray(h, w.jvy, w.nj * 8);
+  hashArray(h, w.jFlags, w.nj);
+  hashArray(h, w.jPartWear, w.nj * 4);
+  hashArray(h, w.bWear, w.nb * 4);
+  hashArray(h, w.bLoad, w.nb * 4);
+  hashArray(h, w.bShock, w.nb * 4);
+  hashArray(h, w.bBroken, w.nb);
+  hashArray(h, w.bFlags, w.nb);
+  hashArray(h, w.rigHp, w.nr * 8);
+  hashArray(h, w.rigDealt, w.nr * 8);
+  hashArray(h, w.rigThrottle, w.nr * 8);
+  hashArray(h, w.rigHop, w.nr * 4);
+  hashArray(h, w.rigFuel, w.nr * 4);
+  hashArray(h, w.rigSealed, w.nr);
+  hashArray(h, w.rigOut, w.nr);
+  hashArray(h, w.rigAlive, w.nr);
+  hashArray(h, w.shLive, w.ns);
+  hashArray(h, w.shX, w.ns * 8);
+  hashArray(h, w.shY, w.ns * 8);
+  hashArray(h, w.shVX, w.ns * 8);
+  hashArray(h, w.shVY, w.ns * 8);
+  if (w.terrain) hashArray(h, w.terrain.mat, w.terrain.mat.length);
+  return hashHex(h);
+}
+
+export interface RigOutcome {
+  /** Where the Core is now. */
+  x: number;
+  y: number;
+  core: number;
+  sealed: boolean;
+  alive: boolean;
+  /** The Core left its cradle: nothing of the rig is kept. */
+  coreOut: boolean;
+  /** Beams and parts still connected to the Core, with their wear. */
+  beams: Beam[];
+  parts: Part[];
+  /** Damage points done to others. */
+  dealt: number;
+}
+
+/** What is left of a rig, for the clean-up after a battle. `rig` is the Rig it was added from. */
+export function rigOutcome(w: World, index: number, rig: Rig): RigOutcome {
+  if (w.topoDirty) rebuildBodies(w);
+  const core = w.rigCore[index]!;
+  const out: RigOutcome = {
+    x: w.jx[core]!, y: w.jy[core]!,
+    core: Math.max(0, w.rigHp[index]!),
+    sealed: w.rigSealed[index] !== 0,
+    alive: w.rigAlive[index] !== 0,
+    coreOut: w.rigOut[index] !== 0,
+    beams: [], parts: [],
+    dealt: w.rigDealt[index]!,
+  };
+  if (out.coreOut || !out.alive) return out;
+  const b0 = w.rigB0[index]! + CRADLE_BEAMS;
+  for (let i = 0; i < rig.beams.length; i++) {
+    const b = b0 + i;
+    if (w.bBroken[b] !== 0 || (w.jFlags[w.bA[b]!]! & (F_DEBRIS | F_DEAD)) !== 0) continue;
+    const src = rig.beams[i]!;
+    out.beams.push({ a: src.a, b: src.b, mat: src.mat, wear: Math.round(w.bWear[b]! * 1000) / 1000 });
+  }
+  for (const part of rig.parts) {
+    const j = jointOf(w, index, part.at);
+    if (j < 0 || w.jPart[j]! < 0 || (w.jFlags[j]! & (F_DEBRIS | F_DEAD)) !== 0) continue;
+    out.parts.push({ at: part.at, kind: part.kind, facing: part.facing, wear: Math.round(w.jPartWear[j]! * 1000) / 1000 });
+  }
+  return out;
+}
+
+export interface RestResult {
+  /** For each of rig.beams: load / strength under the rig's own weight. Above 0 pulled, below 0 squeezed. */
+  load: Float32Array;
+  /** How far the worst joint moved while settling, in units. */
+  moved: number;
+  /** False if the rig did not come to rest: it folds, tips over, or is too limp to judge. */
+  stable: boolean;
+}
+
+const REST_MAX_TICKS = 90;
+/** A rig whose worst joint has moved this far while settling is taken to be folding up. */
+const REST_FOLDED = 14;
+
+/**
+ * Stands one rig alone on a flat floor, lets it settle and returns the load of every beam. For the
+ * load colours of the build screen: cheap enough to call after every change (a stiff rig settles in
+ * about twenty ticks; a soft or a folding one is cut off).
+ */
+export function restLoads(rig: Rig): RestResult {
+  const w = createWorld({ floorY: 0 });
+  w.calm = true;
+  const r = addRig(w, { ...rig, x: 0, y: 0, alive: true, core: rig.core > 0 ? rig.core : 1 });
+  let low = -Infinity;
+  for (let j = 0; j < w.nj; j++) if (w.jy[j]! + w.jr[j]! > low) low = w.jy[j]! + w.jr[j]!;
+  w.floorY = low;
+  w.killY = low + 2000;
+  const n = rig.beams.length;
+  const load = new Float32Array(n);
+  const last = new Float32Array(n);
+  const b0 = w.rigB0[r]! + CRADLE_BEAMS;
+  const x0 = w.jx.slice(0, w.nj);
+  const y0 = w.jy.slice(0, w.nj);
+  let moved = 0;
+  let quiet = 0;
+  for (let tick = 0; tick < REST_MAX_TICKS && quiet < 3 && moved < REST_FOLDED; tick++) {
+    for (let i = 0; i < n; i++) last[i] = w.bRaw[b0 + i]!;
+    step(w);
+    let speed = 0;
+    moved = 0;
+    for (let j = 0; j < w.nj; j++) {
+      const dx = w.jx[j]! - x0[j]!;
+      const dy = w.jy[j]! - y0[j]!;
+      if (dx * dx + dy * dy > moved) moved = dx * dx + dy * dy;
+      const sx = w.jx[j]! - w.jpx[j]!;
+      const sy = w.jy[j]! - w.jpy[j]!;
+      if (sx * sx + sy * sy > speed) speed = sx * sx + sy * sy;
+    }
+    moved = Math.sqrt(moved);
+    // Still: nothing moved more than a hundredth of a unit in this tick.
+    quiet = tick >= 5 && speed < 0.0001 ? quiet + 1 : 0;
+  }
+  for (let i = 0; i < n; i++) load[i] = (last[i]! + w.bRaw[b0 + i]!) / 2;
+  return { load, moved, stable: quiet >= 3 };
+}
