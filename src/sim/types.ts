@@ -1,0 +1,161 @@
+// The contract between the simulation and everything that uses it (interface, network, bots, drawing).
+// Everything in here is plain JSON: it is sent between browsers, saved, and hashed.
+//
+// Axes: x to the right, y DOWN (the same as the canvas). Lengths are world units; time is ticks.
+
+/** Simulation ticks per second of combat. */
+export const TICK_RATE = 60;
+/** Distance between two neighbouring points of a rig's build grid, in world units. */
+export const GRID = 10;
+/** Side of one terrain cell, in world units. */
+export const CELL = 2;
+export const MAX_SEATS = 8;
+
+/** What a beam is made of. Every structural thing in a rig is a beam between two joints. */
+export type MaterialId = 'timber' | 'steel' | 'stone' | 'cable' | 'plate' | 'reactive';
+
+/** Things bolted onto a joint. The tables with their numbers are in `constants.ts`. */
+export type PartId =
+  // getting around
+  | 'wheel' | 'thruster'
+  // weapons
+  | 'cannon' | 'scatter' | 'mortar' | 'drill' | 'railgun' | 'cluster' | 'howitzer' | 'emp'
+  // defence
+  | 'flak' | 'dome' | 'repair';
+
+/**
+ * A joint's place on the build grid, relative to the Core's centre, as one number (see `jointKey`).
+ * A joint has no other identity: two beams that end at the same grid point share the joint.
+ */
+export type JointKey = number;
+
+/** One beam. There is at most one beam between two joints; `a < b` always. */
+export interface Beam {
+  a: JointKey;
+  b: JointKey;
+  mat: MaterialId;
+  /** Damage carried over from earlier rounds: 0 is new, 1 is destroyed. */
+  wear: number;
+}
+
+/** One part. There is at most one part on a joint. */
+export interface Part {
+  at: JointKey;
+  kind: PartId;
+  /** Direction the part points when at rest, in whole degrees: 0 right, 90 up, 180 left, 270 down. */
+  facing: number;
+  wear: number;
+}
+
+/** A rig as it stands between rounds. During combat the physics has its own form of it. */
+export interface Rig {
+  seat: number;
+  alive: boolean;
+  /** Where the Core's centre stands in the world. */
+  x: number;
+  y: number;
+  /** 0 (destroyed) to 1. */
+  core: number;
+  /** The Core's factory seal: while it holds, the Core takes much less damage (first rounds only). */
+  sealed: boolean;
+  credits: number;
+  beams: Beam[];
+  parts: Part[];
+  /** Round in which the rig was knocked out; 0 while it is in play. */
+  outRound: number;
+  damageDealt: number;
+}
+
+/** One hole in the ground. The terrain is always "map + seed + this list", never a saved bitmap. */
+export interface Carve {
+  /** `blast` round crater, `bore` narrow shaft along an angle, `scoop` wide and shallow, `slot` thin line. */
+  shape: 'blast' | 'bore' | 'scoop' | 'slot';
+  x: number;
+  y: number;
+  r: number;
+  /** For `bore` and `slot`: the far end. Otherwise equal to x and y. */
+  x2: number;
+  y2: number;
+  /** Seed of the ragged edge. */
+  n: number;
+}
+
+/** How a map shrinks. `none` maps start to shrink only in sudden death. */
+export type RuinKind = 'none' | 'storm' | 'crumble' | 'flood';
+
+export interface Ruin {
+  kind: RuinKind;
+  /** The safe area now, in world units. */
+  left: number;
+  right: number;
+  /** Everything below this height is under the flood (or out of the world). */
+  floor: number;
+  /** The safe area at the end of the coming combat, shown to the players while they plan. */
+  next: { left: number; right: number; floor: number };
+}
+
+export interface MatchState {
+  v: 1;
+  map: string;
+  seed: number;
+  /** The coming (or current) round, from 1. */
+  round: number;
+  over: boolean;
+  /** Seat of the winner once `over`; -1 for a draw. */
+  winner: number;
+  /** Wind during the coming combat, shown to everyone while planning. Positive blows right. */
+  wind: number;
+  rigs: Rig[];
+  carves: Carve[];
+  ruin: Ruin;
+}
+
+export interface MatchSetup {
+  map: string;
+  seed: number;
+  seats: number;
+  startCredits?: number;
+}
+
+/** One change to a rig in the planning phase. A plan holds them in order; undo drops the last one. */
+export type BuildOp =
+  | { t: 'beam'; a: JointKey; b: JointKey; mat: MaterialId }
+  | { t: 'cut'; a: JointKey; b: JointKey }
+  | { t: 'part'; at: JointKey; kind: PartId; facing: number }
+  | { t: 'unpart'; at: JointKey }
+  /** Mend one beam (`b` given) or one part. */
+  | { t: 'mend'; a: JointKey; b?: JointKey }
+  | { t: 'mendCore' };
+
+/** One bar on the timeline. `at` and `len` are in ticks from the start of the combat. */
+export type Order =
+  | { t: 'drive'; at: number; len: number; dir: -1 | 1 }
+  /** `angle` in whole degrees (as `Part.facing`), `power` 1 to 100. */
+  | { t: 'hop'; at: number; angle: number; power: number }
+  /** Digs the feet in: no driving, far less recoil and push. */
+  | { t: 'brace'; at: number; len: number }
+  | { t: 'fire'; at: number; part: JointKey; angle: number; power: number }
+  /** Switches a dome or a flak gun on for a while. */
+  | { t: 'guard'; at: number; len: number; part: JointKey }
+  | { t: 'overcharge'; at: number; angle: number }
+  | { t: 'eject'; at: number; angle: number };
+
+/** Everything one player decides in one round. Kept secret by the host until all plans are in. */
+export interface Plan {
+  build: BuildOp[];
+  orders: Order[];
+}
+
+export type Refusal = { ok: false; code: string; message: string };
+export type Result<T> = { ok: true; value: T } | Refusal;
+
+/** Grid point to key and back. The grid reaches 128 points to each side of the Core. */
+export function jointKey(gx: number, gy: number): JointKey {
+  return (gy + 128) * 256 + (gx + 128);
+}
+export function jointX(key: JointKey): number {
+  return (key % 256) - 128;
+}
+export function jointY(key: JointKey): number {
+  return Math.floor(key / 256) - 128;
+}

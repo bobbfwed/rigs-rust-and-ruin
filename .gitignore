@@ -1,0 +1,14 @@
+# Look mockups, sketches, throwaway screenshots. Kept on the owner's machine only.
+/explore/
+
+# Working files of the coding assistant (briefs, reports, worktrees, local settings).
+/.claude/
+
+node_modules/
+dist/
+*.tsbuildinfo
+/tools/out/
+/.playwright-mcp/
+*.log
+.DS_Store
+Thumbs.db

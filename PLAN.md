@@ -1,0 +1,169 @@
+# Plan
+
+This file holds the decisions, the design as it now stands, the open questions and the build
+order. Read it first and update it first.
+
+- **Decisions** are the owner's and stay fixed until he changes them.
+- **Design** is the maintainer's reading of the owner's specification
+  (`rigs_rust_and_ruin_game_design_spec.md`), changed where a decision or the freer building asks
+  for it. Every number is a starting value, to be tuned in play and in bot matches.
+- **Open questions** each carry a recommendation, and work goes on with that until answered.
+
+## 1. Decisions
+
+| Date | Decision |
+|---|---|
+| 2026-12-22 | The specification is a general guide, not a set of hard rules. |
+| 2026-12-22 | Build it like the owner's other recent games: static files on GitHub Pages, and the same lobby, chat and handling of dropped players wherever possible. Same licence. |
+| 2026-12-22 | The look starts from "silhouettes at dusk"; the final look may differ. The owner chooses from mockups. |
+| 2026-12-22 | Building is joint-and-beam engineering and extremely flexible. A player builds more and more every round. |
+| 2026-12-22 | Nobody can win in the first couple of rounds without a massive mistake by the others. |
+| 2026-12-22 | On some maps the playable area shrinks from round to round and forces the players together in the middle. |
+| 2026-12-22 | Maps have several levels, and the ground can be destroyed, in different ways by different weapons. |
+
+## 2. The game
+
+### 2.1 A match
+2 to 8 seats, people or bots. A round has two parts:
+
+1. **Planning.** Everyone builds and plans in secret at the same time. "Ready" ends it early.
+   Wind and the next safe area are shown to all.
+2. **Combat, 20 seconds.** All plans run at once. Nobody steers. It ends early when nothing is
+   moving and no order is left.
+
+Then the crews clean up. What is no longer connected to a Core is lost (its owner gets a little
+salvage money). Each rig is **jacked upright** where its Core came to rest, in the shape it was
+designed in, minus whatever broke. This one rule keeps building on the grid easy after a crash,
+means a rig is never upside down or stuck in a hole, and keeps the saved state small. Damage stays
+until it is mended.
+
+Aim: 5 to 8 rounds, 10 to 20 minutes.
+
+### 2.2 Building
+- A rig is **beams between joints**, on a fine grid (10 units; the Core's cradle is 40 wide). A
+  beam goes from a joint to any grid point within the material's reach, at any angle.
+- Structure and armour are the same thing, so nothing limits the shape: a beam holds, protects and
+  weighs something. What it does best depends on the material:
+
+| Material | Reach | Character |
+|---|---|---|
+| Timber | medium | Light, cheap, weak. Splinters. |
+| Steel | long | Strong both ways, heavy, dearer. |
+| Stone | short | Very strong when squeezed, weak when pulled. Heavy, cheap, shatters under explosives. |
+| Cable | very long | Holds only when pulled. Almost no weight, hard to hit. |
+| Plate | short | Armour: soaks up hits, poor as structure. |
+| Reactive plate | short | Swallows one explosion, then it is spent. |
+
+- Joints turn freely, so squares fold and triangles hold. Overloaded beams creak, crack and snap,
+  and what they carried comes down.
+- **Load colours** while building, from a live test under the rig's own weight. **Rehearse** runs
+  the player's own plan alone on the real ground, so they see recoil shake a tower down before it
+  matters. It leaves out everybody else, which is where the surprises come from.
+- Parts bolt onto joints: wheels, thrusters, weapons, defences. The Core's cradle has a weak drive
+  and jump jets of its own, so a rig that lost everything can still move.
+- Every player starts with the same small working rig and the money to change it.
+
+### 2.3 Weapons and what they do to the ground
+
+| Weapon | From round | In the air | To the ground |
+|---|---|---|---|
+| Cannon | 1 | Arc, medium | Round crater |
+| Scattergun | 1 | Short cone of pellets | Pits and scuffs |
+| Mortar | 2 | High arc, over walls | Wide crater; brings down thin bridges |
+| Drill shell | 3 | Arc, then bores in and goes off deep | Narrow shaft and a chamber: undermines whatever stands above |
+| Cluster shell | 3 | Splits above the target | A row of small craters |
+| EMP shell | 3 | Arc | None; switches off defences and weapons for some seconds |
+| Railgun | 4 | Straight line, enormous recoil | Thin slot straight through a ridge |
+| Howitzer | 5 | Very far, inaccurate | Huge crater |
+
+Defence: flak gun (shoots down shells), dome (shield toward one side), repair bay (mends beams
+nearby between rounds).
+
+### 2.4 Maps
+Tall and in **several levels**: ground at the bottom, ledges, caves, overhangs, floating slabs,
+natural and riveted bridges between them. Rigs start on different levels. All of it can be
+destroyed, except a few anchored bits that keep a map playable. What is cut loose from everything
+falls. Falling off the bottom, or into deep water, destroys the Core.
+
+Each map says how it shrinks:
+
+- **Storm:** a wall of rust closes in from both sides. Beams outside it corrode, then the Core does.
+- **Crumble:** the outer ground breaks off and falls, round after round.
+- **Flood:** the water rises and drives everyone to the upper levels in the middle.
+- **None:** a large open map; the storm comes only in sudden death (round 10).
+
+The next safe area is drawn during planning, so being caught is a mistake and not bad luck. A
+nice side effect: with 8 players the middle gets crossfire from both sides, while the edges get
+the ruin first.
+
+The sun sinks as the match goes on: round 1 is golden, the last rounds are fought by the light of
+muzzle flashes and fires.
+
+### 2.5 Money: more every round
+- Income **rises every round** (start 600, then 300, 380, 460 ... in round 2, 3, 4 ...), so rigs
+  grow. Extra for damage done, a little salvage for own losses.
+- Rubber band, gentler than in the specification: an upkeep share for the heaviest rigs and up to
+  +35% for a player with almost nothing left. It may slow a leader's growth, never reverse it.
+- Unspent money carries over up to two rounds' income.
+
+### 2.6 No early knock-outs
+Four things together:
+1. Rigs start far apart and usually on different levels.
+2. Heavy weapons only appear from round 3 on.
+3. The Core leaves the factory **sealed**: through rounds 1 and 2 it takes a quarter of the damage.
+   The seal breaks if the Core is torn out of its cradle.
+4. The starting rig already protects its Core properly.
+
+What still kills early is a massive mistake: driving into the abyss, or stripping the Core bare in
+front of three cannons.
+
+**Measured target:** in 500 matches of competent bots, fewer than 3% have a knock-out in round 1
+or 2, and the median match lasts 5 to 8 rounds.
+
+### 2.7 The Core
+When its cradle breaks it rolls free, tough no longer, with a little jump fuel. It can be ejected
+on purpose. A bare Core that survives the round gets the full rubber-band money and a new cradle.
+Overcharge (a one-off beam from the Core itself) is powerful and damages the Core.
+
+Draw at the end: more Core left, then more rig left, then more damage dealt.
+
+## 3. How it is built
+`docs/architecture.md` has the contract; `src/sim/types.ts` the data.
+
+- **Only plans travel.** Clients send a plan to the host. When all are in, the host sends all of
+  them to everyone, and each browser runs the same simulation. Afterwards the results are compared
+  by a hash; a browser that differs takes the host's state.
+- **Physics of our own:** joints are point masses, beams are stiff links solved in many small steps
+  per tick. This gives the load on each beam, which is what building is about, and it is exact on
+  every browser. A physics library would give neither.
+- **Ground:** a grid of 2-unit cells, rebuilt from map, seed and the list of holes.
+- **Dropped players:** as in the owner's last game. Their seat is held, a bot takes over after a
+  grace time, they can come back at any moment (the battle is caught up at high speed), and if the
+  host vanishes another player's browser takes over the room.
+
+## 4. Build order
+
+| # | Milestone | Done when |
+|---|---|---|
+| 0 | Repository, licence, plan, build and publishing set-up | Checks pass. **Done 2026-12-22.** |
+| 1 | Look: mockups for the owner to choose from | The owner has chosen |
+| 2 | Physics core: beams, breaking, ground, holes, contact, hashing | Tests; 8 large rigs in real time on a phone; same hash in different engines |
+| 3 | Sandbox: build, rehearse and shoot at a dummy, rough drawing | **The owner has built something and enjoyed breaking it.** First check of the idea |
+| 4 | Online: lobby, chat, dropped players, host hand-over | Tests over the in-memory link; two real devices play a round |
+| 5 | The rules: rounds, money, all weapons, first three maps, shrinking | A whole match runs without the page |
+| 6 | Bots and bulk matches | Targets of 2.6 measured and met |
+| 7 | The chosen look, planning screen, timeline, on desktop and phone | Every control checked with mouse and touch |
+| 8 | **0.1.0, first playable:** solo against bots and online | The owner plays it with friends |
+| 9 | Sound, more maps, balance, install and offline play | |
+
+2 and 4 do not depend on each other and run at the same time.
+
+## 5. Open questions
+1. **Look and planning screen:** choose from the mockups in `explore/gallery.html`.
+2. **Planning time.** The specification says 30 to 60 seconds. With free building that grows every
+   round this looks short. Recommendation: 90 seconds, 3 minutes in round 1, the host can choose
+   45 seconds to 5 minutes or no limit, and "Ready" always ends it early.
+3. **How much of a shot's path does aiming show?** Recommendation: the whole path in the current
+   wind and ground. The targets move, so that is not a sure hit.
+4. **After being knocked out:** watch only, or something small to do? Recommendation: watch and
+   chat in 0.1, think again after playing.
