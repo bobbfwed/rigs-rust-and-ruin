@@ -27,6 +27,7 @@ order. Read it first and update it first.
 | 2026-12-22 | A knocked-out player watches, chats, and **bets on the winner** each round for bragging points. Bets have no effect on the match. |
 | 2026-12-22 | **It gets darker each round,** from the last ember of sunset in round 1 to deep night, with moonlight so rigs stay visible. |
 | 2026-12-22 | The game's own words have a **dry, rusty humour**: short, deadpan, fine for any age ("Marrow's tower has reconsidered."). Buttons, prices and warnings stay plain and clear. |
+| 2026-12-22 | **Maps are much bigger** than in the first pictures, players move more, and there is a small amount of exploring before they find each other. |
 | 2026-12-22 | First push as soon as there is something to see, so the owner can set up Pages. Later pushes wait for the owner. |
 
 ## 2. The game
@@ -92,6 +93,11 @@ Tall and in **several levels**: ground at the bottom, ledges, caves, overhangs, 
 natural and riveted bridges between them. Rigs start on different levels. All of it can be
 destroyed, except a few anchored bits that keep a map playable. What is cut loose from everything
 falls. Falling off the bottom, or into deep water, destroys the Core.
+
+Maps are much larger than the screen (about 12000 x 2800 units for 8 players, 5000 wide for 2; a wheeled
+rig drives about 1800 units in one combat). It is dark: everyone sees the ground, but another rig only
+within sight range (about 1500 units) or when it gives itself away by firing, hopping or being hit.
+Otherwise a marker shows where it was last seen. In sudden death everyone sees everyone.
 
 Each map says how it shrinks:
 

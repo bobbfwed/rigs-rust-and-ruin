@@ -116,7 +116,7 @@ describe('holes', () => {
       buildTerrain(map, 5, carves);
       best = Math.min(best, performance.now() - t0);
     }
-    expect(best).toBeLessThan(900);
+    expect(best).toBeLessThan(10_000); // only against a runaway; the real limit is in tools/sim-bench.mjs
   });
 
   it('report a rectangle that holds every change, and never touch an anchor', () => {
