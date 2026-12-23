@@ -151,10 +151,15 @@ class TabConn implements Conn {
     this.post({ k: 'msg', from: this.me, to: this.other, d: JSON.parse(text) as unknown });
   }
 
-  close(): void {
-    if (!this.isOpen) return;
+  close(): void { this.endQuietly()?.(); }
+
+  /** Say bye and close, but leave telling the owner to the returned function (null: closed already). */
+  endQuietly(): (() => void) | null {
+    if (!this.isOpen) return null;
     this.post({ k: 'bye', from: this.me, to: this.other });
-    this.shut();
+    this.isOpen = false;
+    this.queue = [];
+    return () => { this.onShut(); this.onclose?.(); };
   }
 
   receive(d: unknown): void {
@@ -232,7 +237,10 @@ class LocalTransport implements Transport {
         state = 'closed';
         if (beatTimer !== null) clearInterval(beatTimer);
         offHide();
-        for (const c of [...conns.values()]) c.close();
+        // All links end before the host session hears of any: otherwise it would tell the players still
+        // linked that the others left, and each of them would think it is the next host.
+        const tell = [...conns.values()].map(c => c.endQuietly());
+        for (const fn of tell) fn?.();
         ch.close();
         unlock(); // the code is free for the next host (a guest taking over, this tab after a reload)
       };

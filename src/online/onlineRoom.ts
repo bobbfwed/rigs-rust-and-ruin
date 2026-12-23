@@ -56,6 +56,14 @@ const FRESH_CODE_TRIES = 6;
  * apps) keeps trying to reach it this long before anyone takes over: the host is probably coming back.
  */
 export const HIDDEN_HOST_WAIT_MS = 60_000;
+/**
+ * A host whose page said goodbye (it is closing) is probably gone: the others wait only this long,
+ * counted from the goodbye. Phones say the same for a page they put to sleep, so not zero.
+ */
+export const LEAVING_HOST_WAIT_MS = 8_000;
+/** After a goodbye, a link that has heard anything this recently still works: the page lives on after all. */
+const LEAVING_ALIVE_MS = 5_000;
+const LEAVING_LOOK_AGAIN_MS = 2_000;
 /** A hidden page waiting to rejoin tries again after this pause, doubling up to HIDDEN_RETRY_MAX_MS. */
 export const HIDDEN_RETRY_FIRST_MS = 2_000;
 export const HIDDEN_RETRY_MAX_MS = 30_000;
@@ -153,6 +161,10 @@ export class OnlineRoom {
   private guard: HostGuard | null = null;
   /** This page is hidden (another app or tab, the screen off): it never starts a take-over then. */
   private hidden = false;
+  /** This page said goodbye (pagehide) and has not been shown since. */
+  private leaving = false;
+  /** Runs from the host's goodbye until its link is given up (watchGoodbye). */
+  private goodbyeTimer: unknown = null;
   /** Times this page was hidden or shown (a rejoin try that saw one proves nothing about the host). */
   private visibilityChanges = 0;
   private readonly offClient: () => void;
@@ -208,7 +220,7 @@ export class OnlineRoom {
       activity: () => guard.activity(),
     });
     this.offGuard = (): void => { offPresence(); offEvents(); };
-    session.setHidden(this.hidden);
+    session.setHidden(this.hidden, this.leaving);
     guard.visibility(!this.hidden);
     session.enableLease(); // (sends the presence picture to the guard)
     // Its own registration of the room code just now is proof (no check at once, which would free
@@ -351,12 +363,26 @@ export class OnlineRoom {
     if (this.left) return;
     if (hidden !== this.hidden) this.visibilityChanges++;
     this.hidden = hidden;
+    // (A page that closes is hidden after its goodbye: that takes nothing back.)
+    if (!hidden) this.leaving = false;
     if (!hidden) this.endHiddenWait?.();
     if (this.role === 'host') {
-      this.hostSession?.setHidden(hidden);
+      this.hostSession?.setHidden(hidden, this.leaving);
       // Shown again: the guard may check the room code (wakeHold.ts HostGuard).
       this.guard?.visibility(!hidden);
     } else if (!hidden && this.status === 'online') this.client.probe();
+  }
+
+  /**
+   * This page is being closed, or a phone puts it to sleep (the browser says the same for both). A host
+   * says goodbye, so the others take over within seconds. `leaving` false: it came back but is still
+   * hidden; shown again (setPageHidden) ends it too.
+   */
+  setPageLeaving(leaving: boolean): void {
+    if (this.left || leaving === this.leaving) return;
+    this.leaving = leaving;
+    if (leaving && !this.hidden) this.setPageHidden(true);
+    else this.hostSession?.setHidden(this.hidden, leaving);
   }
 
   /**
@@ -420,7 +446,39 @@ export class OnlineRoom {
       this.epoch++;
       this.status = 'closed';
     }
+    this.watchGoodbye();
     this.emit();
+  }
+
+  /**
+   * The host's page said goodbye. A closed page's link can look open for long after (heartbeat.ts), so
+   * it is given up LEAVING_HOST_WAIT_MS after the goodbye, unless the host said it is back meanwhile or
+   * its page is heard running on.
+   */
+  private watchGoodbye(): void {
+    const at = this.role === 'client' && this.status === 'online' ? this.client.hostLeavingAt : null;
+    if (at === null) {
+      if (this.goodbyeTimer !== null) { this.s.sched.clearTimeout(this.goodbyeTimer); this.timers.delete(this.goodbyeTimer); }
+      this.goodbyeTimer = null;
+      return;
+    }
+    if (this.goodbyeTimer !== null) return;
+    const look = (): void => {
+      this.goodbyeTimer = null;
+      const said = this.client.hostLeavingAt;
+      if (this.left || this.role !== 'client' || this.status !== 'online' || said === null) return;
+      if (said > at) { this.watchGoodbye(); return; } // another goodbye since
+      if ((this.conn?.silentMs?.() ?? Infinity) < LEAVING_ALIVE_MS) { this.goodbyeTimer = this.after(LEAVING_LOOK_AGAIN_MS, look); return; }
+      this.dropLink();
+    };
+    this.goodbyeTimer = this.after(Math.max(0, at + LEAVING_HOST_WAIT_MS - this.s.sched.now()), look);
+  }
+
+  /** Give up a link that nobody answers on; the ordinary reconnect (and, if need be, the hand-over) follows. */
+  private dropLink(): void {
+    const old = this.conn;
+    this.conn = null;
+    if (old?.open) old.close(); else void this.recover(++this.epoch);
   }
 
   private onHostLost(): void {
@@ -449,11 +507,8 @@ export class OnlineRoom {
     if (this.stale(epoch)) { conn?.close(); return; }
     this.quiet = false;
     if (!conn) {
-      // Nobody answers on that code: the host is gone, not only this link. Drop the old link; the
-      // ordinary reconnect (and, if need be, the hand-over) takes it from here.
-      const old = this.conn;
-      this.conn = null;
-      if (old?.open) old.close(); else void this.recover(++this.epoch);
+      // Nobody answers on that code: the host is gone, not only this link.
+      this.dropLink();
       return;
     }
     this.conn = conn;
@@ -498,10 +553,13 @@ export class OnlineRoom {
     let fair = first.fair;
 
     // The host last said its page is hidden (its phone locked or switched apps): it is probably
-    // coming back. Keep trying to reach it for HIDDEN_HOST_WAIT_MS before anyone takes over.
+    // coming back. Keep trying to reach it for HIDDEN_HOST_WAIT_MS before anyone takes over. If it
+    // said goodbye it is probably gone: LEAVING_HOST_WAIT_MS from then.
     if (this.client.hostHidden) {
-      while (this.s.sched.now() - lostAt < HIDDEN_HOST_WAIT_MS) {
-        await this.wait(this.s.retryMs);
+      const bye = this.client.hostLeavingAt;
+      const until = bye === null ? lostAt + HIDDEN_HOST_WAIT_MS : bye + LEAVING_HOST_WAIT_MS;
+      for (let left = until - this.s.sched.now(); left > 0; left = until - this.s.sched.now()) {
+        await this.wait(Math.min(left, this.s.retryMs));
         if (this.stale(epoch)) return;
         const r = await this.tryJoinWatched();
         if (this.stale(epoch)) { r.conn?.close(); return; }

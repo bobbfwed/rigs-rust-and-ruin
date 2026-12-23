@@ -58,6 +58,7 @@ export interface ChatDockOptions {
 }
 
 const SLOT_CLASS = 'chat-slot';
+const HOME_CLASS = 'chat-home';
 const NOTE_MS = 3500;
 /** How long a line of the feed takes to fade out (chat.css .chat-feed-line.leaving). */
 const FADE_MS = 600;
@@ -74,10 +75,22 @@ export function chatSlot(where: string, wide = false): HTMLElement {
   return h('span', { class: `${SLOT_CLASS}${wide ? ' wide' : ''}`, attrs: { 'data-keep': `chat-${where}`, 'data-chat-slot': where } });
 }
 
+/**
+ * The place a view keeps for the open chat panel on wide screens (app.css shows it only there). While it
+ * is shown the panel stands in it, always open, and the chat button is away.
+ */
+export function chatHome(): HTMLElement {
+  return h('div', { class: HOME_CLASS, attrs: { 'data-keep': 'chat-home' } });
+}
+
 export function createChatDock(root: HTMLElement, src: ChatSource, opts: ChatDockOptions = {}): ChatDock {
   const unread = new ChatUnread();
   const feed = new ChatFeed(opts.feedMs ?? FEED_MS);
   let open = false;
+  /** The panel stands in the screen's own place for it (chatHome). */
+  let docked = false;
+  /** Whether the panel was open before it was docked. */
+  let openBefore = false;
   let muted = chatMuted();
   feed.setMuted(muted);
   let lastCode: string | null = null;
@@ -194,8 +207,7 @@ export function createChatDock(root: HTMLElement, src: ChatSource, opts: ChatDoc
   }
 
   function setOpen(next: boolean): void {
-    if (next && !src.chatAvailable) return;
-    if (open === next) return;
+    if ((next && !src.chatAvailable) || (!next && docked) || open === next) return;
     open = next;
     panel.hidden = !open;
     button.classList.toggle('open', open);
@@ -210,7 +222,7 @@ export function createChatDock(root: HTMLElement, src: ChatSource, opts: ChatDoc
       requestAnimationFrame(() => { if (open) toBottom(); });
       markRead();
       // A phone keyboard opens only when the player taps the field; elsewhere it is ready to type in.
-      if (!coarsePointer()) input.focus({ preventScroll: true });
+      if (!coarsePointer() && !docked) input.focus({ preventScroll: true });
     } else if (panel.contains(document.activeElement)) {
       button.focus({ preventScroll: true });
     }
@@ -401,6 +413,7 @@ export function createChatDock(root: HTMLElement, src: ChatSource, opts: ChatDoc
     const room = src.room;
     root.hidden = !available;
     if (!available || !room) {
+      placeHome();
       if (open) setOpen(false);
       if (!available) {
         unread.reset(); lastCode = null; shown = []; list.replaceChildren(); empty.hidden = false;
@@ -433,6 +446,7 @@ export function createChatDock(root: HTMLElement, src: ChatSource, opts: ChatDoc
     refreshInput();
     refreshButton();
     const moved = placeButton();
+    placeHome();
     // Messages from others that just arrived become lines of the feed (none while open or muted).
     if (fresh.length > 0 && !open && !muted) {
       feed.arrive(fresh, now(), feedMax());
@@ -483,7 +497,33 @@ export function createChatDock(root: HTMLElement, src: ChatSource, opts: ChatDoc
     if (stay) list.scrollTop = list.scrollHeight;
   }
 
+  /** The panel into the screen's own place for it while that is shown, else back to its layer. */
+  function placeHome(): void {
+    const homes = src.chatAvailable ? [...document.querySelectorAll<HTMLElement>(`.${HOME_CLASS}`)] : [];
+    const home = homes.reverse().find(el => el.isConnected && el.offsetWidth > 0) ?? null;
+    if (home) {
+      if (panel.parentElement === home) return;
+      const stay = !open || atBottom();
+      if (!docked) openBefore = open;
+      docked = true;
+      home.appendChild(panel);
+      panel.classList.add('docked');
+      panel.classList.remove('sheet', 'full');
+      panel.removeAttribute('style');
+      button.hidden = true;
+      setOpen(true);
+      if (stay) toBottom();
+    } else if (docked) {
+      docked = false;
+      root.appendChild(panel);
+      panel.classList.remove('docked');
+      button.hidden = false;
+      if (!openBefore) setOpen(false); else placePanel();
+    }
+  }
+
   function sizePanel(): void {
+    if (docked) return;
     const vp = viewport();
     const s = panel.style;
     if (phoneLayout()) {
@@ -604,7 +644,7 @@ export function createChatDock(root: HTMLElement, src: ChatSource, opts: ChatDoc
     if (muted) emptyFeed();
     refreshButton();
   });
-  window.addEventListener('resize', () => { placeButton(); placePanel(); if (feedShowing()) syncFeed(); });
+  window.addEventListener('resize', () => { placeButton(); placeHome(); placePanel(); if (feedShowing()) syncFeed(); });
   window.visualViewport?.addEventListener('resize', () => placePanel());
   window.visualViewport?.addEventListener('scroll', () => placePanel());
   // The game redraws on its own clock; when a redraw took the button's slot away or made a new one,

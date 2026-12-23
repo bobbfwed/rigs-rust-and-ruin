@@ -45,7 +45,7 @@ describe('chat words', () => {
   });
 
   it('the lines on the main screen read over the picture: light text on a see-through dark backing', () => {
-    expect(hexAlpha('#090720', 0.66)).toBe('rgba(9, 7, 32, 0.66)');
+    expect(hexAlpha('#050a18', 0.66)).toBe('rgba(5, 10, 24, 0.66)');
     expect(FEED_BACK.alpha).toBeLessThan(0.8); // the picture shows through
     // Over the brightest piece (white), the backing still keeps the text readable...
     expect(contrast(FEED_INK, over(FEED_BACK.color, FEED_BACK.alpha, '#ffffff'))).toBeGreaterThanOrEqual(4.5);
@@ -53,7 +53,7 @@ describe('chat words', () => {
     const room: Room = newLobbyRoom('ROOMA', 'Ann');
     for (const [i, color] of SEAT_COLORS.entries()) {
       const c = senderColor({ ...room, seats: room.seats.map(s => (s.index === 0 ? { ...s, color } : s)) }, e(i, 0, 0))!;
-      expect(contrast(c, over(FEED_BACK.color, FEED_BACK.alpha, '#0c0a2a')), color).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(c, over(FEED_BACK.color, FEED_BACK.alpha, '#040714')), color).toBeGreaterThanOrEqual(4.5);
       expect(contrast(c, over(FEED_BACK.color, FEED_BACK.alpha, '#808080')), color).toBeGreaterThanOrEqual(3);
     }
     expect(feedBack(true)).toBe(hexAlpha(FEED_BACK.color, FEED_BACK.alpha));
@@ -92,7 +92,7 @@ describe('chat words', () => {
     const room: Room = newLobbyRoom('ROOMA', 'Ann');
     for (const [i, color] of SEAT_COLORS.entries()) {
       const c = senderColor({ ...room, seats: room.seats.map(s => (s.index === 0 ? { ...s, color } : s)) }, e(i, 0, 0))!;
-      expect(contrast(c, '#17143c'), color).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(c, '#101b38'), color).toBeGreaterThanOrEqual(4.5);
     }
     expect(senderColor(room, e(1, null, 0))).toBeNull();
   });

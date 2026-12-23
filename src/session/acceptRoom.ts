@@ -109,6 +109,7 @@ export function acceptRoom(x: unknown): Room | null {
     .map(w => ({ id: w.id as string, name: clipName(w.name, 'Guest') }));
   return {
     v: 1, code: x.code, phase, hostSeat: x.hostSeat, gen: isInt(x.gen) && x.gen >= 0 ? x.gen : 0, seats, waiting, settings,
-    match, battle, deadline: isNum(x.deadline) ? x.deadline : null, log: logOf(x.log, n), chat: normalizeChat(x.chat, n),
+    match, battle, deadline: isNum(x.deadline) ? x.deadline : null,
+    ...(x.paused === true && phase === 'planning' ? { paused: true as const } : {}), log: logOf(x.log, n), chat: normalizeChat(x.chat, n),
   };
 }

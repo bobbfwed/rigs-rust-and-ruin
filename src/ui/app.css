@@ -1,14 +1,18 @@
 /* The interface: menu, lobby, stand-in game screen, dialogs. Phone held sideways first; wider screens
    get more room. Colours only through the variables in src/app/style.css. */
 
+/* The sky behind everything: one still picture, no filter and no movement, so it costs no battery. */
+.sky { position: fixed; inset: 0; z-index: -1; background: var(--night) url('./sky.svg') 50% 100% / cover no-repeat; }
+
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { overflow-wrap: anywhere; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; touch-action: manipulation; }
 button:disabled { cursor: default; }
 h1, h2, p, ul, dl, dd { margin: 0; padding: 0; }
-a { color: var(--warm); }
-:focus-visible { outline: 2px solid var(--warm); outline-offset: 2px; }
+ol { margin: 0; padding: 0; list-style: none; }
+a { color: var(--cool); }
+:focus-visible { outline: 2px solid var(--cool); outline-offset: 2px; }
 .ic svg, .emblem svg, .mark svg { display: block; width: 100%; height: 100%; }
 .ic { display: inline-block; flex: none; width: 20px; height: 20px; }
 .emblem { display: inline-block; flex: none; width: 28px; height: 28px; }
@@ -18,43 +22,49 @@ a { color: var(--warm); }
   min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; gap: 10px;
   padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
 }
-.panel { background: var(--panel); border-radius: var(--radius); box-shadow: inset 0 0 0 1px var(--line); padding: 12px; }
-h2 { font-size: 15px; color: var(--text-2); margin-bottom: 8px; }
+.panel { background: var(--panel); border-radius: var(--radius); box-shadow: inset 0 0 0 1px var(--line), inset 0 1px 0 1px var(--line-hi); padding: 12px; }
+h2, .label { font-size: 13px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-2); }
+h2 { margin-bottom: 8px; }
 .hint, .foot { font-size: 14px; color: var(--text-2); }
 .bad { color: var(--bad); }
-.label { font-size: 14px; color: var(--text-2); }
 
 /* ---- buttons ---- */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px;
-  border-radius: 10px; font-weight: 700; white-space: nowrap;
+  border-radius: 8px; font-weight: 700; letter-spacing: 0.02em; white-space: nowrap;
 }
-.btn-warm { background: var(--warm); color: var(--ink); }
+.btn-warm { background: var(--warm-face); color: var(--ink); box-shadow: 0 0 18px var(--warm-glow); }
 .btn-quiet { background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--line); }
 .btn-danger { background: var(--bad); color: var(--ink); }
 .btn-xl { min-height: 48px; min-width: 120px; padding: 0 22px; font-size: 17px; }
 .btn:disabled, .stepbtn:disabled { opacity: 0.45; }
 .btn.busy, .on.busy { opacity: 0.7; }
 @media (hover: hover) {
-  .btn-warm:hover:enabled { background: var(--warm-hi); }
+  .btn-warm:hover:enabled { background: var(--warm-face-hi); }
   .btn-quiet:hover:enabled, .stepbtn:hover:enabled { background: var(--panel-3); }
 }
 .x { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 10px; color: var(--text-2); }
 .x .ic { width: 16px; height: 16px; }
 .seg { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .seg button { min-height: 44px; min-width: 44px; padding: 0 11px; border-radius: 9px; background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--line); font-weight: 600; font-size: 15px; }
-.seg button.on { background: var(--warm); color: var(--ink); box-shadow: none; }
+.seg button.on { background: var(--cool-back); box-shadow: inset 0 0 0 2px var(--cool); }
+.map-sketch { display: none; }
+.map-sketch svg { display: block; width: 100%; height: auto; }
 .stepper { display: inline-flex; align-items: center; gap: 8px; }
 .stepbtn { width: 44px; height: 44px; border-radius: 10px; background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--line); font-size: 22px; font-weight: 700; }
 .val { min-width: 6em; text-align: center; font-variant-numeric: tabular-nums; }
 
 /* ---- top bar, banner, messages ---- */
-.topbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 10px; min-height: 48px; background: var(--night); }
+.topbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 10px; min-height: 48px; }
+/* The bars that stay while the page scrolls: a nearly solid strip from edge to edge. */
+.topbar::before, .footer::before { content: ""; position: absolute; z-index: -1; inset: -8px -40px 0; background: var(--bar); border-bottom: 1px solid var(--line); }
+.footer::before { inset: 0 -40px calc(-1 * max(8px, env(safe-area-inset-bottom))); border-bottom: 0; border-top: 1px solid var(--line); }
+.screen { overflow-x: clip; }
 .topbar-title { display: flex; align-items: center; gap: 12px; flex: 1 1 auto; min-width: 0; font-weight: 700; }
 .codeblock { display: inline-flex; align-items: baseline; gap: 8px; white-space: nowrap; }
-.room-code { font-size: 24px; letter-spacing: 0.12em; color: var(--warm); }
+.room-code { font-size: 24px; letter-spacing: 0.12em; color: var(--text); }
 .phase { font-size: 18px; }
-.clock { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--warm); }
+.clock { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .clock.low { color: var(--bad); }
 .conn { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--text-2); }
 .conn.ok .ic { color: var(--ok); }
@@ -69,16 +79,18 @@ h2 { font-size: 15px; color: var(--text-2); margin-bottom: 8px; }
 .banner-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .error { box-shadow: inset 0 0 0 2px var(--bad); }
 .error > span, .install > span { flex: 1 1 200px; }
-.spinner { flex: none; width: 18px; height: 18px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--warm); animation: turn 0.9s linear infinite; }
+.spinner { flex: none; width: 18px; height: 18px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--cool); animation: turn 0.9s linear infinite; }
 @keyframes turn { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
 
 /* ---- menu ---- */
 .menu { align-items: center; justify-content: center; gap: 20px; }
+.menu .menu-box { padding: 16px; border-radius: 12px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line), inset 0 1px 0 1px var(--line-hi), 0 16px 48px var(--shadow); }
+.menu-title { text-shadow: 0 1px 12px var(--night); }
 .menu-title { text-align: center; }
-.menu-title h1 { font-size: 30px; line-height: 1.15; margin-top: 6px; }
+.menu-title h1 { font-size: 36px; line-height: 1.1; letter-spacing: 0.02em; margin-top: 6px; }
 .big-mark { width: 84px; height: 84px; }
-.version-tag { font-size: 14px; color: var(--text-2); margin-top: 4px; }
+.version-tag { font-size: 14px; margin-top: 4px; }
 .menu-box { width: min(440px, 100%); display: flex; flex-direction: column; gap: 14px; }
 .field { display: flex; flex-direction: column; gap: 4px; }
 .name-input { height: 46px; padding: 0 12px; border-radius: 10px; border: 0; background: var(--well); color: var(--text); font: inherit; font-size: 17px; box-shadow: inset 0 0 0 1px var(--line); min-width: 0; width: 100%; }
@@ -90,7 +102,7 @@ h2 { font-size: 15px; color: var(--text-2); margin-bottom: 8px; }
 .join { display: flex; gap: 10px; }
 .code { position: relative; display: flex; gap: 6px; flex: 1 1 auto; }
 .code .box { flex: 1 1 0; height: 46px; display: grid; place-items: center; border-radius: 9px; background: var(--well); box-shadow: inset 0 0 0 1px var(--line); font-size: 22px; font-weight: 700; }
-.code .box.cur { box-shadow: inset 0 0 0 2px var(--warm); }
+.code .box.cur { box-shadow: inset 0 0 0 2px var(--cool); }
 .code-input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px; }
 .foot a { display: inline-flex; align-items: center; min-height: 44px; }
 /* A phone held sideways: the title beside the form. */
@@ -98,7 +110,7 @@ h2 { font-size: 15px; color: var(--text-2); margin-bottom: 8px; }
   .menu { flex-direction: row; gap: 36px; }
   .menu-title { flex: 0 1 290px; }
   .menu-title h1 { font-size: 26px; }
-  .menu-box { gap: 8px; width: 440px; }
+  .menu .menu-box { gap: 8px; width: 460px; padding: 10px 14px; }
   .btn.big { min-height: 58px; }
   .foot { margin-top: -4px; }
 }
@@ -115,7 +127,7 @@ h2 { font-size: 15px; color: var(--text-2); margin-bottom: 8px; }
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 10px; min-height: 56px; border-radius: 10px;
   background: var(--panel-2); border-left: 4px solid var(--seat);
 }
-.seatcard.mine { box-shadow: inset 0 0 0 1px var(--warm); }
+.seatcard.mine { box-shadow: inset 0 0 0 1px var(--cool); }
 .seatcard.open { background: none; box-shadow: inset 0 0 0 1px var(--line); }
 .players .seatcard.out .nm, .players .seatcard.out .emblem { opacity: 0.55; }
 .who { flex: 1 1 110px; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
@@ -138,9 +150,31 @@ h2 { font-size: 15px; color: var(--text-2); margin-bottom: 8px; }
 .kv { display: flex; justify-content: space-between; gap: 12px; }
 .kv dt { color: var(--text-2); }
 .kv dd { text-align: right; font-weight: 600; }
-.footer { position: sticky; bottom: 0; z-index: 20; display: flex; align-items: center; gap: 12px; padding: 6px 0; background: var(--night); }
+.footer { position: sticky; bottom: 0; z-index: 20; display: flex; align-items: center; gap: 12px; padding: 6px 0; }
 .footer .status { flex: 1 1 auto; min-width: 0; font-size: 15px; }
 .footer-btns { display: flex; gap: 8px; flex: none; }
+
+/* A wide screen: seats, settings and the open chat beside each other, down to the bottom bar. */
+.chat-home { display: none; }
+@media (min-width: 1180px) and (min-height: 620px) {
+  .screen { padding-left: max(24px, env(safe-area-inset-left)); padding-right: max(24px, env(safe-area-inset-right)); }
+  .lobby-grid { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 14px; align-items: stretch; }
+  .lobby-grid.with-chat { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.1fr) minmax(320px, 0.8fr); }
+  .lobby-grid > .panel { padding: 16px; }
+  .chat-home { display: block; position: relative; min-height: 440px; }
+  .seats-panel { display: flex; flex-direction: column; }
+  .seats-panel .seats { flex: 1 1 auto; grid-template-columns: 1fr; align-content: stretch; max-height: calc(var(--seats) * 100px); }
+  .seatcard { padding: 6px 14px; }
+  .seatcard .emblem { width: 34px; height: 34px; }
+  .swatch .emblem { width: 24px; height: 24px; }
+  .settings { gap: 18px; }
+  .settings-summary { gap: 16px; font-size: 17px; }
+  .map-sketch { display: block; }
+  .seg.pictures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; width: 100%; }
+  .seg.pictures button { display: flex; flex-direction: column; gap: 6px; padding: 8px 8px 10px; }
+  .settings-summary .map-sketch { max-width: 380px; }
+}
+@media (min-width: 1180px) and (min-height: 860px) { .seg.pictures { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* ---- stand-in game screen ---- */
 .core { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.2; font-variant-numeric: tabular-nums; }
@@ -152,15 +186,34 @@ h2 { font-size: 15px; color: var(--text-2); margin-bottom: 8px; }
 .plan .val { min-width: 3.2em; }
 .wait-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
 
+/* A paused solo match: the bar with Leave stays above the veil. */
+.veil.pause-veil { z-index: 15; }
+.pause-box { width: min(420px, 100%); padding: 20px; background: var(--panel-solid); display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
+
+/* ---- end of the match ---- */
+.over-wrap { flex: 1 1 auto; display: grid; place-items: center; }
+.over { width: min(760px, 100%); padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+.over-head { display: flex; align-items: center; justify-content: center; gap: 14px; }
+.over-emblem { width: 52px; height: 52px; }
+.over-title { font-size: 26px; font-weight: 700; line-height: 1.2; }
+.standings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 6px 10px; }
+.standings li { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 12px; border-radius: 8px; background: var(--panel-2); border-left: 4px solid var(--seat); }
+.standings li.mine { box-shadow: inset 0 0 0 1px var(--cool); }
+.standings .nm { flex: 1 1 auto; min-width: 0; }
+.standings .place { width: 1.4em; text-align: right; font-weight: 700; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.over-foot { display: flex; align-items: center; justify-content: flex-end; gap: 12px; flex-wrap: wrap; }
+.over-foot .hint { flex: 1 1 240px; }
+@media (max-height: 500px) { .over { padding: 10px 12px; gap: 8px; } .over-title { font-size: 21px; } .over-emblem { width: 36px; height: 36px; } }
+
 /* ---- notice, dialogs ---- */
 .toast {
   position: fixed; left: 50%; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 55;
   max-width: min(560px, calc(100vw - 24px)); width: max-content; padding: 10px 16px; border-radius: 10px;
-  background: var(--text); color: var(--ink); font-weight: 600; font-size: 15px; box-shadow: 0 8px 24px var(--shadow); pointer-events: none;
+  background: var(--panel-solid); font-weight: 600; font-size: 15px; box-shadow: 0 8px 24px var(--shadow), inset 0 0 0 1px var(--cool); pointer-events: none;
 }
 .veil { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 16px; background: var(--veil); }
 .confirm-veil { z-index: 70; }
-.confirm-box, .linkbox { width: min(420px, 100%); padding: 18px; }
+.confirm-box, .linkbox { width: min(420px, 100%); padding: 18px; background: var(--panel-solid); box-shadow: inset 0 0 0 1px var(--line), 0 18px 48px var(--shadow); }
 .confirm-text { font-size: 17px; margin-bottom: 16px; }
 .confirm-btns { display: flex; justify-content: flex-end; gap: 10px; }
 .linkbox { display: flex; flex-direction: column; gap: 10px; }
@@ -168,7 +221,7 @@ h2 { font-size: 15px; color: var(--text-2); margin-bottom: 8px; }
 .linkbox-text { width: 100%; border: 0; border-radius: 10px; padding: 10px; background: var(--well); color: var(--text); font: 15px/1.4 ui-monospace, Consolas, monospace; resize: vertical; }
 .update-notice {
   position: fixed; right: 12px; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); z-index: 58; display: flex; align-items: center; gap: 10px;
-  padding: 6px 6px 6px 14px; border-radius: 12px; background: var(--panel-3); box-shadow: 0 8px 24px var(--shadow), inset 0 0 0 1px var(--line);
+  padding: 6px 6px 6px 14px; border-radius: 12px; background: var(--panel-solid); box-shadow: 0 8px 24px var(--shadow), inset 0 0 0 1px var(--line);
 }
 
 /* ---- narrow or low screens ---- */
@@ -184,7 +237,9 @@ h2 { font-size: 15px; color: var(--text-2); margin-bottom: 8px; }
   .footer-btns { width: 100%; }
   .footer-btns .btn { flex: 1; }
 }
-.update-button { min-height: 44px; padding: 0 16px; border-radius: 10px; background: var(--warm); color: var(--ink); font-weight: 700; }
+.update-button { min-height: 44px; padding: 0 16px; border-radius: 8px; background: var(--cool-back); box-shadow: inset 0 0 0 1px var(--cool); font-weight: 700; }
+/* The chat fills the lower part of a phone's screen: the notice stands above the text field, not on it. */
+body:has(.chat-panel.sheet:not([hidden])) .toast { top: calc(8px + env(safe-area-inset-top, 0px)); bottom: auto; }
 /* No bar at the bottom of the menu and game screens: the notices sit at the edge, clear of the buttons. */
-body[data-screen="game"] .toast, body[data-screen="game"] .update-notice,
+body[data-screen="game"]:not(:has(.chat-panel.sheet:not([hidden]))) .toast, body[data-screen="game"] .update-notice,
 body[data-screen="menu"] .toast, body[data-screen="menu"] .update-notice { bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }

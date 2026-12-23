@@ -92,6 +92,20 @@ describe('same-browser transport (BroadcastChannel)', () => {
     await hostRoom(code);
   });
 
+  it('ends every link before telling the host of any, so nobody hears that the others left', async () => {
+    const code = makeRoomCode();
+    const { handle, conns } = await hostRoom(code);
+    const guests = [await localTransport(fast).join(code), await localTransport(fast).join(code)];
+    await until(() => conns.length === 2);
+    const heard: unknown[] = [];
+    let ended = 0;
+    for (const g of guests) { g.onmessage = (m): void => { heard.push(m); }; g.onclose = (): void => { ended++; }; }
+    for (const c of conns) c.onclose = (): void => { for (const other of conns) other.send('somebody left'); };
+    handle.close();
+    await until(() => ended === 2);
+    expect(heard).toEqual([]);
+  });
+
   it('notices a host that vanished without a word (heartbeat)', async () => {
     const code = makeRoomCode();
     const ch = new BroadcastChannel(`rrr-${code}`);

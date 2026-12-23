@@ -1,26 +1,43 @@
-/* The page itself and every colour of the interface, in one place. The player colours are in
-   src/session/playerColors.ts (the interface sets them as --seat). */
+/* The page itself and every colour of the interface, in one place: the "Blue hour" look. Dark
+   see-through blue panels with thin cool lines; amber (--warm) only for the one main action of a
+   screen. The player colours are in src/session/playerColors.ts (the interface sets them as --seat). */
 
 :root {
   color-scheme: dark;
-  --night: #0c0a2a;
-  --panel: #17143c;
-  --panel-2: #211d4f;
-  --panel-3: #2d2866;
-  --well: #090720;
-  --line: rgba(255, 224, 160, 0.16);
-  --text: #ffe0a0;
-  --text-2: #cdbb9b;
-  --text-3: #a899a0;
-  --warm: #ffb45e;
-  --warm-hi: #ffc987;
-  --ink: #1a1036;
-  --ok: #7fe3a4;
-  --warn: #ffcf6b;
-  --bad: #ff9d8f;
-  --veil: rgba(4, 3, 18, 0.72);
+  /* Surfaces */
+  --night: #040714;
+  --panel-top: rgba(16, 27, 56, 0.86);
+  --panel-low: rgba(7, 11, 26, 0.9);
+  --panel: linear-gradient(180deg, var(--panel-top), var(--panel-low));
+  --panel-solid: #0d1730;
+  --bar: rgba(6, 11, 27, 0.98);
+  --panel-2: rgba(38, 62, 104, 0.42);
+  --panel-3: rgba(64, 104, 150, 0.5);
+  --well: rgba(3, 6, 17, 0.72);
+  --line: rgba(140, 200, 225, 0.22);
+  --line-hi: rgba(175, 225, 245, 0.16);
+  --veil: rgba(3, 6, 18, 0.72);
   --shadow: rgba(0, 0, 0, 0.45);
-  --radius: 12px;
+  /* Text */
+  --text: #dcebf7;
+  --text-2: #a3b8cf;
+  --text-3: #8ea6c2;
+  /* Chosen, focused, linked */
+  --cool: #7fd0e2;
+  --cool-back: rgba(70, 160, 185, 0.3);
+  /* The main action */
+  --warm: #ffb45e;
+  --warm-face: linear-gradient(180deg, #ffd28c, #ff9d3f);
+  --warm-face-hi: linear-gradient(180deg, #ffdfa9, #ffae5a);
+  --warm-glow: rgba(255, 157, 63, 0.28);
+  --ink: #241203;
+  /* Meaning */
+  --ok: #86e6b0;
+  --warn: #ffd36a;
+  --bad: #ff9a92;
+  --radius: 9px;
+  --font: Bahnschrift, "DIN Alternate", "Roboto Condensed", "Segoe UI", system-ui, -apple-system, sans-serif;
 }
 
-html, body { margin: 0; min-height: 100%; background: var(--night); color: var(--text); font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+html { background: var(--night); }
+html, body { margin: 0; min-height: 100%; color: var(--text); font: 16px/1.4 var(--font); }

@@ -77,6 +77,6 @@ export function messageStrip(ctrl: AppController): HTMLElement | null {
   return h('div', { class: 'error', attrs: { role: 'alert' } },
     h('span', { text: s.error }),
     // The host runs another version: the way out is a fresh copy of the page.
-    s.errorReload ? h('button', { class: 'btn btn-warm', attrs: { 'data-error-action': 'reload' }, onclick: () => window.location.reload() }, 'Refresh') : null,
+    s.errorReload ? h('button', { class: 'btn btn-quiet', attrs: { 'data-error-action': 'reload' }, onclick: () => window.location.reload() }, 'Refresh') : null,
     h('button', { class: 'x', attrs: { 'aria-label': 'Dismiss' }, onclick: () => ctrl.dismissError() }, icon('cross')));
 }

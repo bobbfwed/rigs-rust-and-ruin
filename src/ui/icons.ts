@@ -60,5 +60,5 @@ export function emblem(color: SeatColor, cls = 'emblem'): HTMLElement {
 
 /** The game's mark, as in public/icons/icon.svg: a truss triangle with a glowing dot. */
 export function mark(cls: string): HTMLElement {
-  return made('span', cls, svg('<g fill="none" stroke="#ffe0a0" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"><path d="M32 8 58 54H6z"/><path d="M19 31h26L32 54z"/></g><circle cx="32" cy="39" r="9" fill="#ffb45e" opacity=".35"/><circle cx="32" cy="39" r="5" fill="#ffb45e"/>', '0 0 64 64'));
+  return made('span', cls, svg('<g fill="none" stroke="#dcebf7" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"><path d="M32 8 58 54H6z"/><path d="M19 31h26L32 54z"/></g><circle cx="32" cy="39" r="9" fill="#ffb45e" opacity=".35"/><circle cx="32" cy="39" r="5" fill="#ffb45e"/>', '0 0 64 64'));
 }

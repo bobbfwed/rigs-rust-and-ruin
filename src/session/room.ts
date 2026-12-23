@@ -85,6 +85,8 @@ export interface Room {
   battle: BattleInfo | null;
   /** Host clock (ms): planning ends, or the battle stops waiting for the last reports. Null: no limit runs. */
   deadline: number | null;
+  /** A solo match stands still because its page was hidden while the planning time ran, until the player resumes it. */
+  paused?: true;
   log: LogEntry[];              // capped at LOG_CAP
   chat: ChatEntry[];            // the last CHAT_CAP chat messages (chat.ts)
 }
@@ -183,6 +185,14 @@ export function battleWaitsFor(room: Room): number[] {
   if (room.phase !== 'battle' || !room.battle) return [];
   const done = room.battle.done;
   return room.seats.filter(s => s.kind === 'human' && s.connected && !done.includes(s.index)).map(s => s.index);
+}
+
+/** The room without its pause. */
+export function withoutPause(room: Room): Room {
+  if (!room.paused) return room;
+  const rest = { ...room };
+  delete rest.paused;
+  return rest;
 }
 
 /** The host is the only person at the table (the other seats are bots or open). */

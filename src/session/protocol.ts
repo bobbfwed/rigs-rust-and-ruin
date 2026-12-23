@@ -19,6 +19,8 @@ export type SessionErrorCode =
   | 'NOT_HOST'        // a host-only command from someone else
   | 'NOT_IN_LOBBY'    // a lobby command after the match started
   | 'NOT_PLANNING'    // a plan, or ready, outside the lobby and the planning phase
+  | 'NOT_FINISHED'    // back to the lobby while the match is not over
+  | 'PAUSED'          // ready while a solo match is paused
   | 'STALE_ROUND'     // a plan for a round that is over
   | 'NO_PLAN'         // ready without a plan
   | 'NO_SEAT'         // the sender has no seat (a waiting visitor)
@@ -67,6 +69,8 @@ export type ClientMsg =
   | { t: 'cfg'; settings: Partial<RoomSettings>; id?: string }
   | { t: 'setSeat'; index: number; kind: 'bot' | 'open'; botId?: BotLevel; id?: string }
   | { t: 'start'; id?: string }
+  // After a finished match: everyone still there goes back to the lobby of this room.
+  | { t: 'again'; id?: string }
   | { t: 'assign'; waitingId: string; seat: number; id?: string }
   | { t: 'botLevel'; seat: number; botId: BotLevel; id?: string }
   | { t: 'kick'; seat: number; id?: string };
@@ -93,7 +97,9 @@ export type HostMsg =
   | { t: 'closed'; why: ClosedWhy; app?: string }
   // The host's page was hidden (true: a phone locked or switched apps) or shown again (false).
   // Players who lose the host after "hidden" wait longer before anyone takes over (onlineRoom.ts).
-  | { t: 'hostAway'; hidden: boolean }
+  // `leaving`: the page is being closed, or a phone puts it to sleep: it is probably gone, and the
+  // others wait only a few seconds.
+  | { t: 'hostAway'; hidden: boolean; leaving?: true }
   // This browser's result of `battle` differed from the host's: the host's state after it.
   | { t: 'fix'; battle: string; state: MatchState };
 
@@ -125,7 +131,7 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
       return ok(shortStr(raw.battle) && (raw.hash === null || shortStr(raw.hash)) && isInt(raw.ticks) && raw.ticks >= 0);
     case 'color':
       return ok(SEAT_COLORS.includes(raw.color as SeatColor));
-    case 'sync': case 'start': case 'bye':
+    case 'sync': case 'start': case 'again': case 'bye':
       return raw as ClientMsg;
     case 'chat':
       return ok(typeof raw.text === 'string' && raw.text.length <= CHAT_RAW_MAX);
@@ -162,7 +168,7 @@ export function parseHostMsg(raw: unknown): HostMsg | null {
     case 'closed':
       return ok(CLOSED_WHY.includes(raw.why as ClosedWhy) && (raw.app === undefined || (typeof raw.app === 'string' && raw.app.length <= 64)));
     case 'hostAway':
-      return ok(typeof raw.hidden === 'boolean');
+      return ok(typeof raw.hidden === 'boolean' && (raw.leaving === undefined || raw.leaving === true));
     case 'fix':
       return ok(shortStr(raw.battle) && isObj(raw.state));
     default:

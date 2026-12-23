@@ -1,18 +1,19 @@
 // The player colours: the one place they are defined. Seat order is colour order. Each colour also
 // has an emblem (a plain shape drawn next to it), so nobody has to tell players apart by colour alone.
 //
-// The shades were chosen by calculation: all are light enough for the dark dusk picture, and every
-// pair stays clearly apart also for red-, green- and blue-blind eyes (playerColors.test.ts checks it).
+// The shades follow the chosen look ("Blue hour"), moved by calculation only as far as needed: all are
+// light enough for the night picture, and every pair stays clearly apart also for red-, green- and
+// blue-blind eyes (playerColors.test.ts checks it).
 
 export const PLAYER_COLORS = [
-  { id: 'blue', name: 'Blue', hex: '#2680c8', emblem: 'square' },
-  { id: 'red', name: 'Red', hex: '#e8430b', emblem: 'triangle' },
-  { id: 'yellow', name: 'Yellow', hex: '#f4cd25', emblem: 'circle' },
-  { id: 'green', name: 'Green', hex: '#1bd96b', emblem: 'diamond' },
-  { id: 'sky', name: 'Sky', hex: '#add0ff', emblem: 'ring' },
-  { id: 'pink', name: 'Pink', hex: '#e8859e', emblem: 'cross' },
-  { id: 'white', name: 'White', hex: '#fffed7', emblem: 'star' },
-  { id: 'violet', name: 'Violet', hex: '#8a57ff', emblem: 'bars' },
+  { id: 'blue', name: 'Blue', hex: '#0d77f7', emblem: 'square' },
+  { id: 'red', name: 'Red', hex: '#dd043d', emblem: 'triangle' },
+  { id: 'yellow', name: 'Yellow', hex: '#fec727', emblem: 'circle' },
+  { id: 'green', name: 'Green', hex: '#82d868', emblem: 'diamond' },
+  { id: 'sky', name: 'Cyan', hex: '#38f6f3', emblem: 'ring' },
+  { id: 'pink', name: 'Pink', hex: '#df34a9', emblem: 'cross' },
+  { id: 'white', name: 'White', hex: '#fff6cf', emblem: 'star' },
+  { id: 'violet', name: 'Violet', hex: '#d095ff', emblem: 'bars' },
 ] as const;
 
 export type PlayerColor = typeof PLAYER_COLORS[number]['id'];

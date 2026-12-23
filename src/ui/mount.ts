@@ -20,7 +20,9 @@ export function mountApp(root: HTMLElement, ctrl: AppController, version: string
   // The chat's panel and feed are never rebuilt with the views (a redraw would lose the text being
   // written, the focus and the phone keyboard); the dock updates them in place.
   const chatRoot = h('div', { class: 'chat-root', id: 'chat-root' });
-  root.replaceChildren(screenHost, toast, chatRoot, overlay);
+  // The night sky behind every screen: one still picture (sky.svg), drawn once by the browser.
+  const sky = h('div', { class: 'sky', attrs: { 'aria-hidden': 'true' } });
+  root.replaceChildren(sky, screenHost, toast, chatRoot, overlay);
   const chat = createChatDock(chatRoot, ctrl);
 
   let screen: Screen | null = null;
@@ -45,7 +47,8 @@ export function mountApp(root: HTMLElement, ctrl: AppController, version: string
     refreshConfirm();
     chat.update();
     const { notice, linkBox } = ctrl.state;
-    toast.hidden = !notice;
+    // (The end of the match says who won in large letters already.)
+    toast.hidden = !notice || (ctrl.room?.phase === 'finished' && notice === ctrl.room.log.at(-1)?.text);
     toast.textContent = notice ?? '';
     if (linkBox !== lastBox) {
       lastBox = linkBox;

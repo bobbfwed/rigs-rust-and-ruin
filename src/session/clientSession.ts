@@ -78,7 +78,8 @@ export type DraftState = 'none' | 'sending' | 'kept' | 'refused';
 /** The end of a battle in this browser; `state` and `hash` are null when it could not run it. */
 export interface BattleReport { battle: string; hash: string | null; ticks: number; state: MatchState | null }
 
-interface OwnPlan extends OwnDraft { seat: number; ready: boolean }
+/** `match`: the seed of the match it is for (a room can play several). */
+interface OwnPlan extends OwnDraft { seat: number; ready: boolean; match: number }
 
 export class ClientSession {
   status: 'connecting' | 'joined' | 'closed' = 'connecting';
@@ -93,6 +94,11 @@ export class ClientSession {
   hostApp: string | null = null;
   /** The host said its page is hidden (a phone locked or switched apps), and has not said it is back. */
   hostHidden = false;
+  /**
+   * When (this device's clock) the host's page said goodbye: it is closing, or a phone puts it to sleep.
+   * Null while it has not, or once it said it is back.
+   */
+  hostLeavingAt: number | null = null;
   /** This browser's last battle ended differently from the host's: the host's state after it. */
   fixed: { battle: string; state: MatchState } | null = null;
   /** This page's id, new on every page load: lets the host tell two pages of one device apart. */
@@ -342,13 +348,14 @@ export class ClientSession {
 
   private currentPlan(): OwnPlan | null {
     const m = this.mine;
-    return m && this.room?.match?.round === m.round && this.seat === m.seat ? m : null;
+    const now = this.room?.match;
+    return m && now?.round === m.round && now.seed === m.match && this.seat === m.seat ? m : null;
   }
 
   /** The plan changed: keep it here and send it to the host, at most once per DRAFT_INTERVAL_MS. */
   setDraft(plan: Plan): boolean {
     if (!this.mayPlan) return false;
-    this.mine = { round: this.room!.match!.round, seat: this.seat!, plan: copy(plan), ready: this.currentPlan()?.ready ?? false };
+    this.mine = { match: this.room!.match!.seed, round: this.room!.match!.round, seat: this.seat!, plan: copy(plan), ready: this.currentPlan()?.ready ?? false };
     this.draftState = 'sending';
     this.draftError = null;
     this.planDraft();
@@ -404,7 +411,7 @@ export class ClientSession {
       return this.command({ t: 'ready', ready: false, round });
     }
     if (!this.mayPlan) return this.command({ t: 'ready', ready: true, round }); // the host says why not
-    const mine: OwnPlan = { round, seat: this.seat!, plan: copy(plan ?? this.draft ?? { build: [], orders: [] }), ready: true };
+    const mine: OwnPlan = { match: r.match.seed, round, seat: this.seat!, plan: copy(plan ?? this.draft ?? { build: [], orders: [] }), ready: true };
     this.mine = mine;
     this.stopDraftTimer();
     this.lastDraftAt = this.sched.now();
@@ -490,6 +497,8 @@ export class ClientSession {
     return this.command(botId === undefined ? { t: 'setSeat', index, kind } : { t: 'setSeat', index, kind, botId });
   }
   start(): Promise<ActResult> { return this.command({ t: 'start' }); }
+  /** Host only, after a finished match: back to the lobby of this room. */
+  again(): Promise<ActResult> { return this.command({ t: 'again' }); }
   assign(waitingId: string, seat: number): Promise<ActResult> { return this.command({ t: 'assign', waitingId, seat }); }
   /** The host may set any player's seat; a player may only take their own seat back from the bot. */
   setAutopilot(seat: number, on: boolean): Promise<ActResult> { return this.command({ t: 'autopilot', seat, on }); }
@@ -551,6 +560,7 @@ export class ClientSession {
         break;
       case 'hostAway':
         this.hostHidden = msg.hidden;
+        this.hostLeavingAt = msg.leaving ? this.hostLeavingAt ?? this.sched.now() : null;
         break;
       case 'fix':
         if (!this.room || !isMatchState(msg.state, this.room.seats.length)) return;
@@ -576,6 +586,7 @@ export class ClientSession {
     this.status = 'joined';
     this.welcomed = true;
     this.hostHidden = msg.hostHidden === true;
+    this.hostLeavingAt = null;
     // After joining again quietly: the old link goes now (the host has already replaced it), and
     // what never got an answer is sent again when it only sets a value; anything else fails.
     if (this.abandoned) { const old = this.abandoned; this.abandoned = null; if (old.open) old.close(); }
@@ -592,7 +603,7 @@ export class ClientSession {
     // A page that was reloaded gets its player's plan back from the host.
     const d = msg.draft;
     if (d && !this.currentPlan() && this.seat !== null && d.round === room.match?.round && isPlanShape(d.plan)) {
-      this.mine = { round: d.round, plan: d.plan, seat: this.seat, ready: room.seats[this.seat]!.ready };
+      this.mine = { match: room.match.seed, round: d.round, plan: d.plan, seat: this.seat, ready: room.seats[this.seat]!.ready };
       this.draftState = 'kept';
       this.draftError = null;
     } else this.resendOwn();

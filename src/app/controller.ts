@@ -167,7 +167,7 @@ export function connectionBanner(online: OnlineRoom, appVersion = 'dev'): Banner
       return online.client.sending ? { kind: 'sending', text: SENDING_TEXT, actions: [] } : null;
     case 'reconnecting': {
       if (online.quiet) return { kind: 'reconnecting', text: NOT_CONNECTED_TEXT, actions: [] };
-      if (online.client.hostHidden) return { kind: 'reconnecting', text: HOST_HIDDEN_TEXT, actions: [] };
+      if (online.client.hostHidden && online.client.hostLeavingAt === null) return { kind: 'reconnecting', text: HOST_HIDDEN_TEXT, actions: [] };
       const next = room ? chooseSuccessor(room) : null;
       const name = next !== null ? room?.seats[next]?.name : undefined;
       const who = next !== null && next === online.client.seat ? 'you will take over as host' : name ? `${name} will take over` : 'another player will take over';
@@ -250,6 +250,8 @@ export class AppController {
   /** The newest log line this page has shown (or found when it joined): newer ones become notices. */
   private lastLog = 0;
   private lastFixed: string | null = null;
+  /** The page is hidden now (another app or tab, the screen off). */
+  private hidden = false;
 
   constructor(deps: AppDeps) {
     this.deps = deps;
@@ -398,6 +400,8 @@ export class AppController {
     if (connection !== this.state.connection) this.state = { ...this.state, connection };
     if (o?.client.takeRejoinedFresh()) this.notify(REJOINED_FRESH_TEXT);
     this.showNews(o?.client.room ?? null);
+    // (The planning time may begin while the page is hidden: a battle ended meanwhile.)
+    if (this.hidden) this.pauseSolo();
     this.emit();
   }
 
@@ -564,6 +568,9 @@ export class AppController {
     if (!room || !s || !botRoleOf(room, s) || seatBotLevel(s) === level) return Promise.resolve(false);
     return this.command(this.client?.setBotLevel(seat, level));
   }
+  /** After a finished match: the host takes everyone still there back to the lobby of this room. */
+  playAgain(): Promise<boolean> { return this.command(this.client?.again()); }
+
   /** Take a seat back from the host's stand-in bot. */
   takeSeatBack(): Promise<boolean> {
     const seat = this.mySeat;
@@ -615,8 +622,37 @@ export class AppController {
 
   /** The page was hidden or shown again (main.ts): see OnlineRoom.setPageHidden. */
   pageVisibility(hidden: boolean): void {
+    this.hidden = hidden;
     if (!this.state.solo) this.state.online?.setPageHidden(hidden);
+    else if (hidden) this.pauseSolo();
   }
+
+  /**
+   * The browser says the page is going away (`pagehide`), or is back after that (`pageshow`): see
+   * OnlineRoom.setPageLeaving.
+   */
+  pageLeaving(leaving: boolean): void {
+    if (leaving) this.hidden = true;
+    if (!this.state.solo) this.state.online?.setPageLeaving(leaving);
+    else if (leaving) this.pauseSolo();
+  }
+
+  // ── Pausing a solo match ─────────────────────────────────────────────────────────
+
+  /**
+   * A solo match whose planning time runs stands still while its page is hidden, so the time cannot run
+   * out unseen. It stays paused when the player comes back, until they press Resume. A match with other
+   * people goes on.
+   */
+  private pauseSolo(): void {
+    if (this.state.solo) this.state.online?.hostSession?.setPaused(true);
+  }
+
+  /** The solo match on screen is paused. */
+  get paused(): boolean { return this.state.solo && this.room?.paused === true; }
+
+  /** Play on after a pause: the planning time starts again in full. */
+  resume(): void { this.state.online?.hostSession?.setPaused(false); }
 
   /** The browser came back online or its network changed (main.ts): a host checks its room code. */
   networkChanged(): void { this.state.online?.networkChanged(); }
@@ -628,5 +664,5 @@ export class AppController {
   }
 
   /** A match is on screen and running: the screen should stay on (see wakeLock.ts). */
-  get wantsScreenOn(): boolean { return inMatch(this.room); }
+  get wantsScreenOn(): boolean { return inMatch(this.room) && !this.paused; }
 }

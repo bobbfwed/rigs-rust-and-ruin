@@ -56,4 +56,11 @@ in-memory link.
 7. If the host disappears, the connected player in the lowest seat takes over the same room code from
    its copy of the room. While planning, every client sends its own plan again, and at least 30 seconds
    remain. In a battle everyone already has all plans, and the results are reported to the new host.
-   A host whose page was hidden (a locked phone, or a tab that is closing) is waited for 60 seconds first.
+   A host whose page was hidden (a locked phone, another app in front) is waited for 60 seconds first.
+   A page that says goodbye (`pagehide`: it is closing, or a phone puts it to sleep) is probably gone: the
+   others wait 8 seconds. A host that is back within that time carries on; one that is back later joins
+   as a player.
+8. After the last round the host can press Play again: everyone still there goes back to the lobby of the
+   same room, with seats, colours, settings, bots and chat kept and nobody ready.
+9. A solo match with a time limit pauses when its page is hidden while planning. Resume starts the
+   planning time again in full. Matches with other people never pause.

@@ -9,11 +9,13 @@ import {
 import { MAPS } from '../session/maps';
 import type { Room, Seat } from '../session/room';
 import { MAX_PLAYERS, MIN_PLAYERS, PLAN_TIMES, planTimeOf } from '../session/room';
+import { chatHome } from './chat/chatDock';
 import { connectionBanner, messageStrip, topBar } from './common';
 import { askConfirm } from './confirmDialog';
 import type { Child } from './dom';
 import { actionButton, append, h, morph } from './dom';
 import { COLORS, COLOR_NAME, emblem, icon } from './icons';
+import { mapSketch } from './mapSketch';
 import type { View } from './menuView';
 import { choices, levelPicker } from './seatParts';
 
@@ -38,12 +40,14 @@ function render(ctrl: AppController, room: Room): Child[] {
     topBar(ctrl, ctrl.state.solo ? 'Solo' : codeBlock(ctrl, room)),
     connectionBanner(ctrl),
     messageStrip(ctrl),
-    h('div', { class: `lobby-grid${out ? ' is-out' : ''}`, attrs: out ? { inert: '' } : {} },
-      h('section', { class: 'panel' },
+    h('div', { class: `lobby-grid${ctrl.chatAvailable ? ' with-chat' : ''}${out ? ' is-out' : ''}`, attrs: out ? { inert: '' } : {} },
+      h('section', { class: 'panel seats-panel' },
         h('h2', { text: 'Seats' }),
-        h('div', { class: 'seats' }, room.seats.map(s => seatCard(ctrl, room, s, info.isHost))),
+        h('div', { class: 'seats', style: `--seats:${room.seats.length}` }, room.seats.map(s => seatCard(ctrl, room, s, info.isHost))),
         room.waiting.length > 0 ? h('p', { class: 'hint', text: `Waiting for a seat: ${room.waiting.map(w => w.name).join(', ')}` }) : null),
-      h('section', { class: 'panel' }, h('h2', { text: 'Settings' }), settings(ctrl, room, info.isHost))),
+      h('section', { class: 'panel' }, h('h2', { text: 'Settings' }), settings(ctrl, room, info.isHost)),
+      // On a wide screen the chat stands open here (chat/chatDock.ts moves it in).
+      ctrl.chatAvailable ? chatHome() : null),
     footer(ctrl, room, info),
   ];
 }
@@ -52,7 +56,7 @@ function codeBlock(ctrl: AppController, room: Room): Child {
   const code = ctrl.state.online?.code ?? room.code;
   return [
     h('span', { class: 'codeblock', attrs: { 'aria-label': `Room code ${code.split('').join(' ')}` } }, h('span', { class: 'label', text: 'Room code' }), h('b', { class: 'room-code', text: code })),
-    actionButton([icon('link'), 'Copy invite link'], 'btn btn-warm', () => ctrl.copyInvite()),
+    actionButton([icon('link'), 'Copy invite link'], 'btn btn-quiet', () => ctrl.copyInvite()),
   ];
 }
 
@@ -107,7 +111,7 @@ function removeButton(ctrl: AppController, s: Seat): HTMLElement {
 function settings(ctrl: AppController, room: Room, isHost: boolean): HTMLElement {
   const st = room.settings;
   if (!isHost) {
-    return h('dl', { class: 'settings-summary' }, lobbySettingLines(st).map(l => h('div', { class: 'kv' }, h('dt', { text: l.name }), h('dd', { text: l.value }))),
+    return h('dl', { class: 'settings-summary' }, mapSketch(st.map), lobbySettingLines(st).map(l => h('div', { class: 'kv' }, h('dt', { text: l.name }), h('dd', { text: l.value }))),
       h('p', { class: 'hint', text: 'The host chooses the settings.' }));
   }
   const set = (name: string, note: string, ...controls: Child[]): HTMLElement =>
@@ -121,7 +125,7 @@ function settings(ctrl: AppController, room: Room, isHost: boolean): HTMLElement
   };
   return h('div', { class: 'settings' },
     set('Players', 'People and bots', choices('Players', counts, st.playerCount, v => ctrl.configure({ playerCount: v }))),
-    set('Map', MAPS.find(m => m.id === st.map)?.note ?? '', choices('Map', MAPS.map(m => ({ v: m.id, label: m.name })), st.map, v => ctrl.configure({ map: v }))),
+    set('Map', MAPS.find(m => m.id === st.map)?.note ?? '', choices('Map', MAPS.map(m => ({ v: m.id, label: m.name, picture: mapSketch(m.id) })), st.map, v => ctrl.configure({ map: v }))),
     set('Planning time', st.planMs > 0 ? `Round 1: ${durationWords(planTimeOf(st, 1))}` : 'Each round waits until everyone is ready',
       choices('Planning time', PLAN_TIMES.map(v => ({ v, label: planTimeWords(v) })), st.planMs, v => ctrl.configure({ planMs: v }))),
     ctrl.state.solo ? null : set('If a player drops', st.awayPolicy === 'bot' ? 'Until they are back' : 'The match stands still until they are back',

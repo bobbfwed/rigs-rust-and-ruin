@@ -15,7 +15,7 @@ import { PROTOCOL, parseClientMsg } from './protocol';
 import type { ChatEntry, Room, RoomSettings, Seat } from './room';
 import {
   AWAY_GRACE_RANGE, MAX_PLAYERS, MIN_PLAYERS, NAME_MAX, PLAN_TIMES, appendLog, battleWaitsFor, botRoleOf, cleanName, clipName, inMatch,
-  isHumanControlled, newLobbyRoom, onlyHostPlays, openSeat, planTimeOf, planningWaitsFor, sameName, seatBotLevel, stillIn,
+  isHumanControlled, newLobbyRoom, onlyHostPlays, openSeat, planTimeOf, planningWaitsFor, sameName, seatBotLevel, stillIn, withoutPause,
 } from './room';
 import type { BattleResult, GameRules } from './rules';
 import { MAX_BATTLE_TICKS, runBattle } from './rules';
@@ -176,6 +176,8 @@ export class HostSession {
   private readonly versionListeners = new Set<(r: { name: string; app: string | null }) => void>();
   /** Whether the host's page is hidden, as last told to the players (setHidden). */
   private hidden = false;
+  /** With hidden: the page said goodbye (it is closing, or a phone puts it to sleep). */
+  private leaving = false;
   /** See `isolated`. */
   private presence: Presence = { isolated: false, others: false, someoneAway: false };
   private readonly presenceListeners = new Set<(p: Presence) => void>();
@@ -236,7 +238,7 @@ export class HostSession {
       return { ...s, ready, connected: false, awaySince: s.connected ? away : (s.awaySince ?? away) };
     });
     this.room = {
-      ...base, code: opts.code, seats, hostSeat, waiting: [], deadline: null, chat: normalizeChat(base.chat, base.seats.length),
+      ...withoutPause(base), code: opts.code, seats, hostSeat, waiting: [], deadline: null, chat: normalizeChat(base.chat, base.seats.length),
       battle: base.battle ? { ...base.battle, at: now, done: [] } : null,
       // Every take-over starts a new host generation, so rooms of the old host and of the new one can
       // be told apart.
@@ -349,14 +351,33 @@ export class HostSession {
 
   /**
    * The host's page was hidden (a phone locked or switched apps) or shown again: the players are
-   * told, so that if they lose the host they wait longer for it before anyone takes over.
+   * told, so that if they lose the host they wait longer for it before anyone takes over. `leaving`:
+   * the page says goodbye; it is probably gone, and they wait only a few seconds.
    */
-  setHidden(hidden: boolean): void {
-    if (this.disposed || hidden === this.hidden) return;
+  setHidden(hidden: boolean, leaving = false): void {
+    if (this.disposed || (hidden === this.hidden && leaving === this.leaving)) return;
     this.hidden = hidden;
+    this.leaving = leaving;
     for (const [conn, info] of this.conns) {
-      if (info.token !== null && !this.localConns.has(conn)) this.send(conn, { t: 'hostAway', hidden });
+      if (info.token !== null && !this.localConns.has(conn)) this.send(conn, { t: 'hostAway', hidden, ...(leaving ? { leaving: true as const } : {}) });
     }
+  }
+
+  /**
+   * Pause or resume a solo match. A call of the host's own page, never a message: only a match whose one
+   * person is the host may stand still, and only while its planning time runs (nothing else is lost by
+   * waiting). Resumed, the planning time starts again in full. True when it changed something.
+   */
+  setPaused(on: boolean): boolean {
+    const r = this.room;
+    if (this.disposed || on === (r.paused === true)) return false;
+    if (on && (r.phase !== 'planning' || r.deadline === null || !onlyHostPlays(r))) return false;
+    this.guard(() => {
+      this.clearPlanTimer();
+      this.room = on ? { ...r, paused: true, deadline: null } : withoutPause(r);
+      this.afterChange();
+    });
+    return true;
   }
 
   /**
@@ -652,6 +673,7 @@ export class HostSession {
     if (r.phase === 'planning' && r.match) {
       if (msg.round !== r.match.round) return err('STALE_ROUND', 'That was for another round.');
       if (!stillIn(r, seat.index)) return err('NOT_PLANNING', 'Your rig is out of the match.');
+      if (r.paused) return err('PAUSED', 'The match is paused. Press Resume to play on.');
       if (msg.ready) {
         if (msg.plan) {
           const refusal = this.takeDraft(conn, info, msg.round, msg.plan);
@@ -697,6 +719,37 @@ export class HostSession {
     this.room = {
       ...this.room, phase: 'planning', match, battle: null, deadline: null, seats: this.room.seats.map(s => (s.ready ? { ...s, ready: false } : s)),
     };
+  }
+
+  /**
+   * After a finished match: the lobby of the same room again. Everyone still there keeps seat, colour
+   * and name, as do the bots; nobody is ready. A player whose link closed moments ago has their seat
+   * held as in any lobby; the seat of anyone gone longer, or removed, opens.
+   */
+  private backToLobby(): void {
+    const now = this.wake.now();
+    for (const seat of [...this.awayTimers.keys()]) this.clearAway(seat);
+    this.clearPlanTimer();
+    this.drafts.clear();
+    this.reports.clear();
+    this.own = null;
+    const held: number[] = [];
+    const seats = this.room.seats.map((s): Seat => {
+      if (s.kind !== 'human') return { ...s, ready: false };
+      const back: Seat = { ...s, ready: false, autopilot: false, botId: null, awaySince: null };
+      if (s.connected || s.index === this.room.hostSeat) return back;
+      if (!s.autopilot && !this.removedSeats.has(s.index) && s.awaySince !== null && now - s.awaySince < LOBBY_HOLD_MS) {
+        held.push(s.index);
+        return back;
+      }
+      this.forgetSeatTokens(s.index);
+      this.removedSeats.delete(s.index);
+      return openSeat(s.index, s.color);
+    });
+    this.room = { ...this.room, phase: 'lobby', match: null, battle: null, deadline: null, seats };
+    for (const seat of held) this.armHold(seat);
+    this.note(null, 'Back in the lobby for another match.');
+    this.seatWaiting();
   }
 
   /**
@@ -812,7 +865,7 @@ export class HostSession {
     // (At most: a battle ends, the next round is planned by bots alone, its battle begins.)
     for (let i = 0; i < 2; i++) {
       const r = this.room;
-      if (!r.seats.some(s => s.kind === 'human' && s.connected)) return;
+      if (r.paused || !r.seats.some(s => s.kind === 'human' && s.connected)) return;
       const due = r.phase === 'planning' ? planningWaitsFor(r).length === 0 : r.phase === 'battle' && battleWaitsFor(r).length === 0;
       if (!due || !this.mayMoveOn()) return;
       if (r.phase === 'planning') this.reveal(); else this.endBattle();
@@ -922,6 +975,12 @@ export class HostSession {
         if (!onlyHostPlays(r) && r.seats.some(s => s.kind === 'human' && !s.ready)) return err('NOT_READY', 'Every player must be ready.');
         this.beginPlanning(this.rules.createMatch({ map: r.settings.map, seed: this.randomSeed() >>> 0, seats: r.settings.playerCount }));
         this.note(null, 'The match begins.');
+        return done();
+      }
+
+      case 'again': {
+        if (r.phase !== 'finished') return err('NOT_FINISHED', 'The match is not over yet.');
+        this.backToLobby();
         return done();
       }
 
@@ -1237,6 +1296,7 @@ export class HostSession {
 
   private updateTimers(): void {
     const r = this.room;
+    if (r.paused) return;
     if (r.phase === 'planning' && r.match) {
       const again = this.planWaitsForAway && !this.awaitedAway(); // the last missing player is back
       if (this.planRound === r.match.round && !again) return;

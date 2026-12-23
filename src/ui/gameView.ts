@@ -10,7 +10,7 @@ import type { Order, Plan } from '../sim/types';
 import { connectionBanner, messageStrip, topBar } from './common';
 import type { Child } from './dom';
 import { actionButton, append, h, morph } from './dom';
-import { phaseLine, phaseTitle, seatLine, stateLines } from './gameText';
+import { afterMatchLine, phaseLine, phaseTitle, seatLine, standings, stateLines } from './gameText';
 import { COLORS, emblem, icon } from './icons';
 import type { View } from './menuView';
 import { removePlayerButton } from './removePlayer';
@@ -30,6 +30,9 @@ export function gameView(ctrl: AppController): View {
 
 function render(ctrl: AppController, room: Room): Child[] {
   const out = ctrl.state.online?.status === 'closed';
+  if (room.phase === 'finished') {
+    return [topBar(ctrl, h('b', { class: 'phase', text: phaseTitle(room) })), connectionBanner(ctrl), messageStrip(ctrl), matchOver(ctrl, room, out)];
+  }
   return [
     topBar(ctrl, [h('b', { class: 'phase', text: phaseTitle(room) }), clock(ctrl, room)]),
     connectionBanner(ctrl),
@@ -42,7 +45,42 @@ function render(ctrl: AppController, room: Room): Child[] {
         h('p', { class: 'phase-line', attrs: { 'aria-live': 'polite' }, text: phaseLine(room, ctrl.mySeat, !!ctrl.state.online?.runner.running) }),
         h('ul', { class: 'state-lines' }, stateLines(room).map(t => h('li', { text: t }))),
         controls(ctrl, room))),
+    ctrl.paused ? pausePanel(ctrl) : null,
   ];
+}
+
+/** A paused solo match: Resume over the dimmed screen (the top bar with Leave stays above it). */
+function pausePanel(ctrl: AppController): HTMLElement {
+  return h('div', { class: 'veil pause-veil' }, h('div', { class: 'panel pause-box', attrs: { role: 'dialog', 'aria-label': 'Match paused' } },
+    h('h2', { text: 'Match paused' }),
+    h('p', { text: 'The page was hidden while your planning time was running. Resume starts the time again in full.' }),
+    h('button', { class: 'btn btn-warm btn-xl', attrs: { 'data-game': 'resume' }, onclick: () => ctrl.resume() }, icon('play'), 'Resume')));
+}
+
+/** The end of the match: who won, how everyone finished, and the way to another match. */
+function matchOver(ctrl: AppController, room: Room, out: boolean): HTMLElement {
+  const m = room.match;
+  const winner = m && m.winner >= 0 ? room.seats[m.winner] : undefined;
+  return h('div', { class: `over-wrap${out ? ' is-out' : ''}`, attrs: out ? { inert: '' } : {} }, h('section', { class: 'panel over' },
+    h('div', { class: 'over-head', style: winner ? `--seat:${COLORS[winner.color]}` : '' },
+      winner ? emblem(winner.color, 'emblem over-emblem') : null,
+      h('p', { class: 'over-title', attrs: { 'aria-live': 'polite' }, text: phaseLine(room, ctrl.mySeat, false) })),
+    h('ol', { class: 'standings' }, standings(room).map((s, i) => {
+      const rig = m?.rigs[s.index];
+      return h('li', { class: s.index === ctrl.mySeat ? 'mine' : '', style: `--seat:${COLORS[s.color]}` },
+        h('span', { class: 'place', text: String(i + 1) }), emblem(s.color), h('b', { class: 'nm', text: s.name }),
+        h('span', { class: 'meta', text: s === winner ? 'Winner' : rig?.alive ? 'Still standing' : `Out in round ${rig?.outRound ?? 0}` }));
+    })),
+    h('div', { class: 'over-foot' },
+      h('p', { class: 'hint', text: afterMatchLine(room, ctrl.isHost, ctrl.state.solo) }),
+      saveRecord(ctrl),
+      ctrl.isHost ? actionButton([icon('play'), 'Play again'], 'btn btn-warm btn-xl', () => ctrl.playAgain()) : null)));
+}
+
+/** The host may save what is needed to repeat a battle that ended differently in another browser. */
+function saveRecord(ctrl: AppController): HTMLElement | null {
+  return ctrl.divergenceCount > 0
+    ? h('button', { class: 'btn btn-quiet', onclick: () => ctrl.saveDivergence() }, icon('download'), 'Save the record of a differing battle') : null;
 }
 
 function clock(ctrl: AppController, room: Room): HTMLElement {
@@ -52,7 +90,7 @@ function clock(ctrl: AppController, room: Room): HTMLElement {
   }
   const left = ctrl.msLeft(room.deadline);
   const low = left !== null && left <= 10_000;
-  return h('span', { class: `clock${low ? ' low' : ''}`, attrs: { role: 'timer' }, text: left === null ? (room.phase === 'planning' ? 'No limit' : '') : clockText(left) });
+  return h('span', { class: `clock${low ? ' low' : ''}`, attrs: { role: 'timer' }, text: ctrl.paused ? 'Paused' : left === null ? (room.phase === 'planning' ? 'No limit' : '') : clockText(left) });
 }
 
 function playerRow(ctrl: AppController, room: Room, s: Seat): HTMLElement {
@@ -86,8 +124,7 @@ function controls(ctrl: AppController, room: Room): Child {
   const online = ctrl.state.online;
   const me = ctrl.mySeat === null ? undefined : room.seats[ctrl.mySeat];
   if (!online) return null;
-  const records = ctrl.divergenceCount > 0
-    ? h('button', { class: 'btn btn-quiet', onclick: () => ctrl.saveDivergence() }, icon('download'), 'Save the record of a differing battle') : null;
+  const records = saveRecord(ctrl);
   if (room.phase === 'battle') {
     return h('div', { class: 'plan' }, online.runner.running ? h('button', { class: 'btn btn-quiet btn-xl', attrs: { 'data-game': 'skip' }, onclick: () => ctrl.skipBattle() }, icon('skip'), 'Skip') : null, records);
   }

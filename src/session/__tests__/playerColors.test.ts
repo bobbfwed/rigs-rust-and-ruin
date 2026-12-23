@@ -44,7 +44,7 @@ describe('player colours', () => {
   }
 
   it('stand out from the night background (contrast 3 to 1 or more)', () => {
-    const night = luminance(linear('#0c0a2a'));
+    const night = luminance(linear('#0b1022'));
     for (const c of PLAYER_COLOR_IDS) expect((luminance(linear(PLAYER_COLOR_HEX[c])) + 0.05) / (night + 0.05), c).toBeGreaterThan(3);
   });
 });

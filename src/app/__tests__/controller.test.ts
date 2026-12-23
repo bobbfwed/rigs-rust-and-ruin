@@ -165,9 +165,92 @@ describe('solo', () => {
     expect(a.ctrl.screen).toBe('menu');
     await until(w, () => !w.hub.isTaken(code));
   });
+
+  /** A solo match with a time limit, in its first planning. */
+  async function timed(): Promise<{ w: ReturnType<typeof world>; a: ReturnType<typeof device> }> {
+    const w = world();
+    const a = device(w, { name: 'Ann' });
+    await run(w, a.ctrl.solo());
+    await run(w, a.ctrl.configure({ planMs: 90_000 }));
+    await run(w, a.ctrl.start());
+    await until(w, () => a.ctrl.screen === 'game');
+    return { w, a };
+  }
+
+  it('pauses when the page is hidden while planning time runs, and goes on with the full time on Resume', async () => {
+    const { w, a } = await timed();
+    const full = a.ctrl.msLeft(a.ctrl.room!.deadline)!;
+    /** Let the virtual time run on. */
+    const pass = (ms: number): Promise<void> => { const at = w.clock.now(); return until(w, () => w.clock.now() - at >= ms); };
+    await pass(20_000);
+    a.ctrl.pageVisibility(true);
+    await until(w, () => a.ctrl.paused);
+    expect(a.ctrl.wantsScreenOn).toBe(false);
+    w.clock.t += 10 * 60_000; // (no timer runs: the match stands still)
+    a.ctrl.pageVisibility(false);
+    expect(a.ctrl).toMatchObject({ paused: true });
+    expect(a.ctrl.room).toMatchObject({ phase: 'planning', deadline: null });
+    expect(round(a)).toBe(1);
+    a.ctrl.resume();
+    await until(w, () => !a.ctrl.paused);
+    expect(a.ctrl.msLeft(a.ctrl.room!.deadline)).toBeGreaterThanOrEqual(full - 1000);
+  });
+
+  it('pauses for a page put to sleep too, and when planning begins while the page is hidden', async () => {
+    const first = await timed();
+    first.a.ctrl.pageLeaving(true);
+    await until(first.w, () => first.a.ctrl.paused);
+    const { w, a } = await timed();
+    await run(w, a.ctrl.setReady(true, planOf(1)));
+    await until(w, () => a.ctrl.room!.phase === 'battle');
+    a.ctrl.pageVisibility(true);
+    expect(a.ctrl.paused).toBe(false); // the battle itself needs no player
+    await until(w, () => round(a) === 2 && a.ctrl.paused);
+  });
+
+  it('does not pause without a time limit, nor a match with other people', async () => {
+    const w = world();
+    const s = device(w, { name: 'Ann' });
+    await run(w, s.ctrl.solo());
+    await run(w, s.ctrl.start());
+    await until(w, () => s.ctrl.screen === 'game');
+    s.ctrl.pageVisibility(true);
+    expect(s.ctrl.paused).toBe(false);
+    const w2 = world();
+    const a = device(w2, { name: 'Ann' }), b = device(w2, { name: 'Bea' });
+    await run(w2, a.ctrl.host());
+    await run(w2, a.ctrl.configure({ playerCount: 2, planMs: 90_000 }));
+    await run(w2, b.ctrl.join(codeOf(a)));
+    for (const d of [a, b]) await run(w2, d.ctrl.setReady(true));
+    await run(w2, a.ctrl.start());
+    await until(w2, () => b.ctrl.screen === 'game');
+    a.ctrl.pageVisibility(true);
+    expect(a.ctrl.room!.paused).toBeUndefined();
+    expect(a.ctrl.room!.deadline).not.toBeNull();
+  });
 });
 
 describe('in a room', () => {
+  it('Play again brings both back to the lobby; only the host may', async () => {
+    const w = world();
+    const a = device(w, { name: 'Ann' }), b = device(w, { name: 'Bea' });
+    await match(w, a, b);
+    b.ctrl.sendChat('Good luck');
+    const over = (): boolean => a.ctrl.room!.phase === 'finished' && b.ctrl.room!.phase === 'finished';
+    for (let r = 1; r < 60; r++) {
+      await until(w, () => over() || [a, b].every(d => round(d) === r && d.ctrl.room!.phase === 'planning'));
+      if (over()) break;
+      for (const d of [a, b]) await run(w, d.ctrl.setReady(true, planOf(r)));
+    }
+    expect(await run(w, b.ctrl.playAgain())).toBe(false);
+    expect(await run(w, a.ctrl.playAgain())).toBe(true);
+    await until(w, () => b.ctrl.screen === 'lobby');
+    expect(a.ctrl.screen).toBe('lobby');
+    expect(b.ctrl.room!.seats.map(s => [s.name, s.ready])).toEqual([['Ann', false], ['Bea', false]]);
+    expect(b.ctrl.room!.chat).toHaveLength(1);
+    expect(b.ctrl.mySeat).toBe(1);
+  });
+
   it('a refused command shows its message', async () => {
     const w = world();
     const a = device(w, { name: 'Ann' }), b = device(w, { name: 'Bea' });

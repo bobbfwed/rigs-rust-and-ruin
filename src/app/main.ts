@@ -73,6 +73,14 @@ if (root) mountApp(root, ctrl, __APP_VERSION__);
 // A host tells the players its page is hidden (they wait longer for it before anyone takes over); a
 // player's page shown again checks that its link still answers.
 document.addEventListener('visibilitychange', () => ctrl.pageVisibility(document.visibilityState === 'hidden'));
+// The page is being closed, or a phone puts it to sleep (the browser says the same for both): a host says
+// goodbye, and the others take over within seconds unless it is back before that. This listener comes
+// before the one of the same-browser link (net/local.ts), which closes its links on the same event.
+window.addEventListener('pagehide', () => ctrl.pageLeaving(true));
+window.addEventListener('pageshow', () => {
+  ctrl.pageLeaving(false);
+  ctrl.pageVisibility(document.visibilityState === 'hidden');
+});
 // A network risk: back online, or another kind of network (where the browser tells). A host checks that
 // it still holds its room code. (Phones report 'change' for every new speed estimate; those do not count.)
 window.addEventListener('online', () => ctrl.networkChanged());

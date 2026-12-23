@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { fakeRules } from '../../session/fakeRules';
 import type { Room } from '../../session/room';
 import { newLobbyRoom } from '../../session/room';
-import { phaseLine, phaseTitle, seatLine, stateLines } from '../gameText';
+import { afterMatchLine, phaseLine, phaseTitle, seatLine, standings, stateLines } from '../gameText';
 
 function room(patch: Partial<Room> = {}): Room {
   const r = newLobbyRoom('ROOMA', 'Ann');
@@ -29,5 +29,18 @@ describe('the stand-in game screen', () => {
     const m = room().match!;
     expect(phaseLine(room({ phase: 'finished', match: { ...m, winner: 1 } }), 0, false)).toBe('Bea wins the match.');
     expect(phaseLine(room({ phase: 'finished', match: { ...m, winner: 0 } }), 0, false)).toBe('You win the match.');
+  });
+  it('orders the seats at the end: the winner, then who lasted longest, a tie by damage', () => {
+    const m = room().match!;
+    const rigs = m.rigs.map((r, i) => ({ ...r, alive: i === 2, outRound: [4, 5, null, 4][i]!, damageDealt: [10, 0, 0, 30][i]! }));
+    const r = room({ phase: 'finished', match: { ...m, winner: 2, rigs } as Room['match'] });
+    expect(standings(r).map(s => s.index)).toEqual([2, 1, 3, 0]);
+    expect(standings({ ...r, match: null })).toEqual([]);
+  });
+  it('says who may start another match', () => {
+    const r = room({ phase: 'finished' });
+    expect(afterMatchLine(r, true)).toMatch(/everyone who is still here/);
+    expect(afterMatchLine(r, false)).toBe('Waiting for Ann to go back to the lobby for another match.');
+    expect(afterMatchLine(r, true, true)).toMatch(/same bots/);
   });
 });

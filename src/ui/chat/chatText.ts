@@ -34,8 +34,8 @@ export const feedLabel = 'New chat messages';
  * The look of a line of the feed over the game's picture: light text on a soft dark backing that lets
  * the picture show through (chat.css reads these as --feed-ink and --feed-back).
  */
-export const FEED_INK = '#fff3d6';
-export const FEED_BACK = { color: '#090720', alpha: 0.66 } as const;
+export const FEED_INK = '#eaf4fc';
+export const FEED_BACK = { color: '#050a18', alpha: 0.66 } as const;
 /**
  * The backing on screens without a picture (such as the lobby): the same colour, nearly
  * opaque, so the seat cards and other text under a line do not show through it.

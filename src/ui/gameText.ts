@@ -43,6 +43,21 @@ export function seatLine(room: Room, s: Seat, mySeat: number | null): string {
   return out.join(' · ');
 }
 
+/** The seats in the order they finished: the winner, then whoever lasted longest (a tie by the damage they did). */
+export function standings(room: Room): Seat[] {
+  const m = room.match;
+  if (!m) return [];
+  const rank = (s: Seat): number => (s.index === m.winner ? Infinity : m.rigs[s.index]?.alive ? 1e6 : m.rigs[s.index]?.outRound ?? 0);
+  return [...room.seats].sort((a, b) => (rank(a) === rank(b) ? (m.rigs[b.index]?.damageDealt ?? 0) - (m.rigs[a.index]?.damageDealt ?? 0) || a.index - b.index : rank(b) > rank(a) ? 1 : -1));
+}
+
+/** What the end of the match says under the winner: who may start another. */
+export function afterMatchLine(room: Room, isHost: boolean, solo = false): string {
+  if (solo) return 'Play again takes you back to the lobby, with the same bots and settings.';
+  if (isHost) return 'Play again takes everyone who is still here back to the lobby.';
+  return `Waiting for ${room.seats[room.hostSeat]?.name ?? 'the host'} to go back to the lobby for another match.`;
+}
+
 /** The state in numbers (the stand-in for the picture). */
 export function stateLines(room: Room): string[] {
   const m = room.match;

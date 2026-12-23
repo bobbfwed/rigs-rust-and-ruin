@@ -9,9 +9,9 @@ import type { Child } from './dom';
 import { actionButton, h } from './dom';
 
 /** A row of choices of which one is on. */
-export function choices<T extends string | number>(name: string, items: readonly { v: T; label: string }[], cur: T, set: (v: T) => unknown): HTMLElement {
-  return h('span', { class: 'seg', attrs: { role: 'group', 'aria-label': name } }, items.map((it): Child => {
-    const b = actionButton(it.label, it.v === cur ? 'on' : '', () => (it.v === cur ? undefined : set(it.v)));
+export function choices<T extends string | number>(name: string, items: readonly { v: T; label: string; picture?: HTMLElement | null }[], cur: T, set: (v: T) => unknown): HTMLElement {
+  return h('span', { class: `seg${items.some(it => it.picture) ? ' pictures' : ''}`, attrs: { role: 'group', 'aria-label': name } }, items.map((it): Child => {
+    const b = actionButton(it.picture ? [it.picture, it.label] : it.label, it.v === cur ? 'on' : '', () => (it.v === cur ? undefined : set(it.v)));
     b.setAttribute('aria-pressed', String(it.v === cur));
     return b;
   }));
