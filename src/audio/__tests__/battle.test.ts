@@ -32,7 +32,7 @@ function run(w: World, ticks: number, o: { before?: (i: number) => void; ruin?: 
     o.before?.(i);
     step(w);
     n.tick = i;
-    s.take(w, o.from ?? ear, o.ruin ?? null, o.unseen ?? null);
+    s.take(w, o.from ?? ear, o.ruin ?? null, o.unseen ? { hidden: o.unseen, spot: (): boolean => true, from: (): { dir: 1; up: 0; far: 1 } => ({ dir: 1, up: 0, far: 1 }) } : null);
   }
   return n;
 }

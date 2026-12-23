@@ -3,8 +3,8 @@
 
 import type { Camera } from '../../render/index';
 import { drawEmblem } from '../../render/index';
-import type { Crate, Heard, Ruin } from '../../sim/index';
-import { CELL } from '../../sim/index';
+import type { Combat, Crate, Heard, Ruin } from '../../sim/index';
+import { CELL, seesNow } from '../../sim/index';
 import type { World } from '../../sim/physics';
 import { solidAt } from '../../sim/terrain';
 import { h } from '../dom';
@@ -12,6 +12,19 @@ import type { Pointers } from './pointer';
 
 export interface Spot { x: number; y: number; color: number; me: boolean; /** False: only a last known place. */ now: boolean }
 export interface MiniView { world: World; cam: Camera; ruin: Ruin; spots: readonly Spot[]; crates: readonly Crate[]; /** Nobody is known: the middle is marked as the way to go. */ middle?: boolean; /** Noises from beyond sight, for marks at the sides. */ heard?: readonly Heard[]; pad: { l: number; t: number; r: number; b: number } }
+
+/** The rigs on the overview during a battle: where they are if they can be seen, else where they were last seen. */
+export function spotsOf(c: Combat, me: number, color: (seat: number) => number): Spot[] {
+  const w = c.world, spots: Spot[] = [];
+  for (let i = 0; i < w.nr; i++) {
+    if (w.rigAlive[i] === 0) continue;
+    const seat = w.rigSeat[i]!, core = w.rigCore[i]!;
+    if (seesNow(c, me, seat)) { spots.push({ x: w.jx[core]!, y: w.jy[core]!, color: color(seat), me: seat === me, now: true }); continue; }
+    const k = c.known[me]?.[seat];
+    if (k) spots.push({ x: k.x, y: k.y, color: color(seat), me: false, now: false });
+  }
+  return spots;
+}
 
 /** Point of the map under a point of the strip, clamped to the map. */
 export function toMap(px: number, py: number, w: number, hh: number, W: number, H: number): { x: number; y: number } {

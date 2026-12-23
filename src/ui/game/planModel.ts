@@ -1,7 +1,7 @@
 // The plan being made: what is built and ordered, with undo and redo. It decides nothing about the
 // game: every change goes through the rules, and a change they refuse leaves the plan as it was.
 
-import { applyBuild, checkPlan } from '../../sim/index';
+import { applyBuild, checkPlan, partIndex, PARTS } from '../../sim/index';
 import type { BuildOp, MatchState, Order, Plan, Refusal, Result, Rig } from '../../sim/index';
 
 /** An order with a name of its own, so that it stays the same one while it is moved about. */
@@ -34,7 +34,13 @@ export class PlanModel {
     const rig = applyBuild(state, seat, build);
     if (!rig.ok) return;
     this.rig = rig.value;
-    this.now = { build, items: whole.ok ? whole.value.orders.map(o => this.item(o)) : [] };
+    // (A plan with orders that do not fit any more keeps those that do.)
+    this.now = { build, items: whole.ok ? whole.value.orders.map(o => this.item(o)) : checkPlan(state, seat, { build, orders: [] }).ok && Array.isArray(draft.orders) ? this.readable(build, rig.value, draft.orders) : [] };
+  }
+
+  private readable(build: readonly BuildOp[], rig: Rig, orders: readonly Order[]): OrderItem[] {
+    const one = orders.flatMap((o) => { const r = checkPlan(this.state, this.seat, { build, orders: [o] }); return r.ok ? r.value.orders : []; });
+    return this.fit(build, rig, one.map(o => this.item(o))).items;
   }
 
   get build(): readonly BuildOp[] { return this.now.build; }
@@ -58,17 +64,50 @@ export class PlanModel {
     return r.ok ? { ok: true, cost: this.rig.credits - r.value.credits, rig: r.value } : r;
   }
 
-  /** Builds. Orders for parts that are gone go too; `dropped` says how many. */
-  change(...ops: BuildOp[]): { ok: true; dropped: number } | Refusal {
+  /**
+   * The orders that are still possible with this building. What a changed rig cannot do any more goes: orders for
+   * parts that are gone or have become something else; hops and tilts, the latest first, until the jump fuel is
+   * enough; then whatever else the rules refuse. A plan without orders is always possible, so this always ends.
+   */
+  private fit(build: readonly BuildOp[], rig: Rig, items: readonly OrderItem[]): { items: OrderItem[]; fuel: Order[] } {
+    const legal = (list: readonly OrderItem[]): ReturnType<typeof checkPlan> => checkPlan(this.state, this.seat, { build, orders: list.map(i => i.o) });
+    let left = items.filter(({ o }) => {
+      if (o.t !== 'fire' && o.t !== 'guard') return true;
+      const kind = rig.parts.find(p => p.at === o.part)?.kind;
+      return kind !== undefined && (o.t === 'fire' ? PARTS[partIndex(kind)]!.shell !== undefined : kind === 'flak' || kind === 'dome');
+    });
+    const fuel: Order[] = [];
+    for (;;) {
+      const r = legal(left);
+      if (r.ok) return { items: left, fuel };
+      const last = r.code === 'FUEL' ? left.filter(i => i.o.t === 'hop' || i.o.t === 'tilt').sort((a, b) => b.o.at - a.o.at)[0] : undefined;
+      if (!last) break;
+      left = left.filter(i => i !== last);
+      fuel.push(last.o);
+    }
+    // (Another weapon in the same place loads for longer, for example.) By time, whatever still goes with what is before it.
+    const kept: OrderItem[] = [];
+    for (const i of [...left].sort((a, b) => a.o.at - b.o.at)) if (legal([...kept, i]).ok) kept.push(i);
+    return { items: left.filter(i => kept.includes(i)), fuel };
+  }
+
+  /**
+   * Builds. Orders that the rig cannot carry out any more go too: `dropped` says how many, and `fuel` which of them
+   * only because there is not enough jump fuel now, the latest first.
+   */
+  change(...ops: BuildOp[]): { ok: true; dropped: number; fuel: readonly Order[] } | Refusal {
     const build = [...this.now.build, ...ops];
     const r = applyBuild(this.state, this.seat, build);
     if (!r.ok) return r;
-    const items = this.now.items.filter(i => !('part' in i.o) || r.value.parts.some(p => p.at === (i.o as { part: number }).part));
+    // (Too many steps, for example: refused here, not only when the plan is handed in.)
+    const alone = checkPlan(this.state, this.seat, { build, orders: [] });
+    if (!alone.ok) return alone;
+    const { items, fuel } = this.fit(build, r.value, this.now.items);
     const dropped = this.now.items.length - items.length;
     this.push({ build, items }, null);
     this.rig = r.value;
     this.built++;
-    return { ok: true, dropped };
+    return { ok: true, dropped, fuel };
   }
 
   /**
@@ -101,7 +140,12 @@ export class PlanModel {
     return this.setItems(this.now.items.map(i => (i.id === id ? { id, o } : i)), tag);
   }
 
-  remove(id: number): void { this.setItems(this.now.items.filter(i => i.id !== id)); }
+  /** Always possible. */
+  remove(id: number): void {
+    const items = this.now.items.filter(i => i.id !== id);
+    if (items.length === this.now.items.length || this.setItems(items).ok) return;
+    this.push({ build: this.now.build, items: this.fit(this.now.build, this.rig, items).items }, null);
+  }
 
   /** Orders from another round: those that still fit this rig, one by one. Returns how many were taken. */
   takeOrders(orders: readonly Order[]): number {

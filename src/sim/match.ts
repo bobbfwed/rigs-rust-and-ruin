@@ -4,7 +4,7 @@ import { rigWorth, startingRig } from './build';
 import { crumbleTo } from './combat';
 import type { Combat } from './combat';
 import {
-  CARRY_ROUNDS, CRATES, CRATE_WORTH, DAMAGE_PAY, DAMAGE_PAY_MAX, HAUL_COST, INCOME_START, INCOME_STEP, LAST_ROUND, REACTIVE_SPENT, REPAIR_R, REPAIR_WEAR, SALVAGE,
+  CARRY_ROUNDS, CRATES, CRATE_WORTH, DAMAGE_PAY, DAMAGE_PAY_MAX, EXTRA_ROUNDS, HAUL_COST, INCOME_START, INCOME_STEP, LAST_ROUND, REACTIVE_SPENT, REPAIR_R, REPAIR_WEAR, SALVAGE,
   SEALED_ROUNDS, START_CREDITS, UNDERDOG, UPKEEP, WINCH_FAR, WINCH_STUCK, WINCH_TICKS, WINCH_UP, WIND_MAX, WIND_START, WIND_STEP,
 } from './constants';
 import { hash3, hashArray, hashHex, hashInt, makeHasher, makeRng, rngRange } from './fixed';
@@ -103,6 +103,11 @@ function settleCrates(next: MatchState, crates: readonly Crate[]): Crate[] {
   return out;
 }
 
+/** How much of its savings a rig keeps after a round. Extra money of a poor start does not count toward the limit until the end of round 3. */
+function carryOf(rig: Rig, round: number, base: number): number {
+  return CARRY_ROUNDS * base + (round <= EXTRA_ROUNDS ? rig.extra ?? 0 : 0);
+}
+
 export interface Income {
   /** Everybody gets this after the round. */
   base: number;
@@ -124,7 +129,7 @@ export function incomeForecast(state: MatchState, seat: number): Income {
   let balance = 0;
   if (share < 1) balance = Math.round(base * UNDERDOG * Math.min(1, (1 - share) / 0.8));
   else if (share > 1.15) balance = whole(-base * UPKEEP * Math.min(1, (share - 1.15) / 1));
-  return { base, balance, carry: CARRY_ROUNDS * base };
+  return { base, balance, carry: carryOf(mine, state.round, base) };
 }
 
 const HOW = { [LOST.SHOT]: 'shot', [LOST.CRASH]: 'crash', [LOST.RUIN]: 'ruin', [LOST.FALL]: 'fall' } as const;
@@ -189,7 +194,7 @@ export function finishCombat(c: Combat): MatchState {
         // Nobody is out this early for one wrong turn: back up it goes, as it was built.
         Object.assign(rig, { x: built.x, y: built.y, core: milli(built.core - HAUL_COST), sealed: round + 1 <= SEALED_ROUNDS, winched: true });
         // What it earned before it fell is its own.
-        pay(rig, built.credits, base, o.dealt, 0, c.found[seat]!);
+        pay(rig, built.credits, carryOf(built, round, base), base, o.dealt, 0, c.found[seat]!);
         return rig;
       }
       const by = w.rigLostBy[r]!;
@@ -203,7 +208,7 @@ export function finishCombat(c: Combat): MatchState {
     rig.parts = o.parts;
     // Scrap for what was lost, pay for damage done, and only so much of the savings is kept.
     const lost = Math.max(0, rigWorth({ ...rig, beams: built.beams, parts: built.parts }) - rigWorth(rig));
-    pay(rig, built.credits, base, o.dealt, whole(lost * SALVAGE), c.found[seat]!);
+    pay(rig, built.credits, carryOf(built, round, base), base, o.dealt, whole(lost * SALVAGE), c.found[seat]!);
     repairBays(rig);
     return rig;
   });
@@ -225,10 +230,10 @@ export function finishCombat(c: Combat): MatchState {
 }
 
 /** What a rig gets after a battle, and what it keeps of its savings. */
-function pay(rig: Rig, saved: number, base: number, dealt: number, scrap: number, crates: number): void {
+function pay(rig: Rig, saved: number, carry: number, base: number, dealt: number, scrap: number, crates: number): void {
   const damage = whole(Math.min(DAMAGE_PAY_MAX * base, DAMAGE_PAY * dealt));
   rig.earned = { base, balance: 0, damage, scrap, crates };
-  rig.credits = Math.min(saved, CARRY_ROUNDS * base) + base + damage + scrap + crates;
+  rig.credits = Math.min(saved, carry) + base + damage + scrap + crates;
 }
 
 function knockOut(rig: Rig, round: number, how: NonNullable<Rig['out']>['how'], by: number): void {

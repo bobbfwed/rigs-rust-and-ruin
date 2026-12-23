@@ -28,6 +28,7 @@ import type { HintId } from './hints';
 import { worldX, worldY } from './hit';
 import { drawCrates, drawLastSeen } from './marks';
 import { MiniMap } from './miniMap';
+import { spotsOf } from './miniMap';
 import type { Spot } from './miniMap';
 import { playerRow, playerStrip, saveRecord, waitingRows } from './people';
 import { Picture } from './picture';
@@ -40,6 +41,7 @@ import type { Drag, Press } from './pointer';
 import type { Box } from './labels';
 import { ShotLog, shotTitle } from './shotLog';
 import type { ShotReport } from './shotLog';
+import { pauseAfter, sendsNow } from './sending';
 import { heardText, incomeText, listOf, outText, summarize } from './report';
 import type { SeatReport } from './report';
 import { sound } from './sound';
@@ -144,6 +146,7 @@ export class GameScreen {
     });
     this.dock = new Dock(this.ptr, () => this.changed(), () => this.small(), () => this.shift);
     this.cam = new BattleCam(this.pic.r.camera, () => this.small());
+    this.cam.eyes = this.pic.r.eyes;
     this.hints = new Hints(id => this.hintAt(id));
     this.mini = new MiniMap(this.ptr, (x, y) => { this.moved(); const c = this.pic.r.camera; c.lookAt(x + (c.padR - c.padL) / 2 / c.tk, y + (c.padB - c.padT) / 2 / c.tk); }, () => this.small());
     const turn = h('div', { class: 'turn' }, h('p', { text: 'Turn your phone sideways to play.' }));
@@ -204,6 +207,8 @@ export class GameScreen {
     const online = this.ctrl.state.online;
     if (!room?.match || !online) return;
     this.dirty = true;
+    // Somebody with a rig in play sees every battle as it happens (the runner sees to its own speed).
+    if (this.ctrl.mySeat !== null && stillIn(room, this.ctrl.mySeat)) this.rush = false;
     if (this.runner !== online.runner) {
       if (this.runner) this.runner.onTick = null;
       this.runner = online.runner;
@@ -252,7 +257,7 @@ export class GameScreen {
     }
     this.planKey = key;
     this.onOver = null;
-    if (state.round === 1) { this.rush = false; this.runner?.setRate(1); if (this.summary?.after.seed !== state.seed) this.summary = null; }
+    if (state.round === 1) { this.rush = false; if (this.summary?.after.seed !== state.seed) this.summary = null; }
     this.stopRehearsal(false);
     this.ptr.cancel();
     const b = this.battle;
@@ -341,6 +346,7 @@ export class GameScreen {
     this.planKey = '';
     this.sceneKey = '';
     this.pic.loadFight(c, room.match!, this.who());
+    this.pic.r.look(c, this.ctrl.mySeat ?? -1, true);
     this.look0();
     this.cam.begin(this.ctrl.mySeat !== null && (c.rigOf[this.ctrl.mySeat] ?? -1) >= 0);
     this.told = c.lostAt.map(() => 0);
@@ -375,9 +381,10 @@ export class GameScreen {
   private send(now = false): void {
     const m = this.ed?.model;
     if (!m || m.version === this.sentVersion || !this.ctrl.room || !this.ctrl.state.online?.client.mayPlan) return;
-    if (!now && (this.ptr.drag || performance.now() < this.sendAt)) return;
+    const left = this.ctrl.msLeft(this.ctrl.room.deadline), at = performance.now();
+    if (!now && !sendsNow({ left, drag: this.ptr.drag !== null, now: at, notBefore: this.sendAt })) return;
     this.sentVersion = m.version;
-    this.sendAt = performance.now() + 250;
+    this.sendAt = at + pauseAfter(left);
     this.ctrl.setDraft(m.plan());
   }
 
@@ -457,12 +464,14 @@ export class GameScreen {
 
   private show(c: Combat, rehearsal: boolean): void {
     const w = c.world;
-    const hidden = this.pic.r.rigs.hidden;
+    // First of all what may be seen after this tick; everything below asks for it. (A rehearsal has nothing to hide.)
+    if (!rehearsal) this.pic.r.look(c, this.ctrl.mySeat ?? -1);
+    const hidden = this.pic.r.eyes.hidden;
     // Guns turn a moment before they fire.
     for (const run of c.runs) for (let i = run.next; i < run.orders.length && run.orders[i]!.at <= c.tick + 30; i++) { const o = run.orders[i]!; if (o.t !== 'fire' || o.at !== c.tick + 30) continue; const r = c.rigOf[run.seat]!; this.pic.r.aimGun(r, o.part, o.angle, 0.7); if (rehearsal || !hidden[r]) sound.aim(w, r, o.part); }
     if (this.pic.world === w) this.pic.r.tick(w);
     this.cam.take(w);
-    sound.onEvents(w, this.pic.r.camera, c.ruin, rehearsal ? null : hidden);
+    sound.onEvents(w, this.pic.r.camera, c.ruin, rehearsal ? null : this.pic.r.eyes);
     this.tell(c, rehearsal);
   }
 
@@ -495,8 +504,8 @@ export class GameScreen {
     if (late) return; // catching up: the picture waits
     if (this.missed) { this.missed = false; this.pic.r.catchUp(c.world); }
     const seat = this.ctrl.mySeat ?? -1;
-    const w = c.world, hidden = this.pic.r.rigs.hidden;
-    for (let i = 0; i < w.nr; i++) hidden[i] = seesNow(c, seat, w.rigSeat[i]!) ? 0 : 1;
+    this.pic.r.look(c, seat);
+    const w = c.world, hidden = this.pic.r.eyes.hidden;
     if (!this.ptr.drag) this.cam.update(w, c.rigOf[seat] ?? -1, typeof this.cam.follow === 'number' ? c.rigOf[this.cam.follow] ?? -1 : -1, i => hidden[i] === 0);
     this.pic.drawFight(c, live ? Math.min(1, run.behind) : 1, dt, nextText(c.before.ruin));
     drawCrates(this.pic.overlay(), this.pic.r.camera, c.crates, this.lastFrame / 1000);
@@ -582,18 +591,9 @@ export class GameScreen {
   /** The overview, for a battle or (null) while planning. */
   private drawMini(c: Combat | null): void {
     if (!this.mini.open || this.mini.el.hidden || !this.pic.world) return;
-    const spots: Spot[] = [];
     const me = this.ctrl.mySeat ?? -1;
-    if (c) {
-      const w = c.world;
-      for (let i = 0; i < w.nr; i++) {
-        if (w.rigAlive[i] === 0) continue;
-        const seat = w.rigSeat[i]!, core = w.rigCore[i]!;
-        if (seesNow(c, me, seat)) { spots.push({ x: w.jx[core]!, y: w.jy[core]!, color: this.colorOf(seat), me: seat === me, now: true }); continue; }
-        const k = c.known[me]?.[seat];
-        if (k) spots.push({ x: k.x, y: k.y, color: this.colorOf(seat), me: false, now: false });
-      }
-    } else {
+    const spots: Spot[] = c ? spotsOf(c, me, s => this.colorOf(s)) : [];
+    if (!c) {
       for (const k of this.found) spots.push({ x: k.x, y: k.y, color: this.colorOf(k.seat), me: false, now: k.now });
       if (this.ed) spots.push({ x: this.ed.rig.x, y: this.ed.rig.y, color: this.colorOf(me), me: true, now: true });
     }

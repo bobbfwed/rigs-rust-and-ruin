@@ -142,7 +142,7 @@ Four things together:
 What still kills early is a massive mistake: driving into the abyss, or stripping the Core bare in
 front of three cannons.
 
-5. A single hit takes at most a quarter of a Core, and a Core that has lost 65% in one battle (35% in
+5. A single hit takes at most about a quarter of a Core, and a Core that has lost 65% in one battle (35% in
    round 3) is sealed for the rest of it. A healthy Core rarely dies in one round.
 
 **Measured target:** in 500 matches of competent bots, fewer than 3% have a knock-out in round 1
@@ -187,16 +187,19 @@ Draw at the end: more Core left, then more rig left, then more damage dealt.
 2 and 4 do not depend on each other and run at the same time.
 
 ### Balance as measured on 2026-12-23 (144 matches of Medium bots; `tools/match.mjs`)
-- Knocked out in rounds 1 and 2: in 0.7% of matches. Median length: The Shelf 7, Quarry 7, Terraces 8, Long Gorge 8 rounds
-  (9 on the last two with 8 players).
+- Knocked out in rounds 1 and 2: in 0.7% of matches (one, by 14 to 17 hits from close by). Median length 8 rounds;
+  with 8 players Terraces 8, Long Gorge 8, Quarry 7, The Shelf 7.
 - Knocked out by a shot: 59%, the rest by the ruin and falls. The cannon deals 33% of all damage.
-- A Core above 80% that is gone in the same round: 18% of knock-outs (49% at first).
-- Exploring: 2 players see each other first in round 2 or 3 in 87% of matches; with 4 players one knows 1, 2, 2 others
+- A Core above 80% that is gone in the same round: 12% of knock-outs (49% at first).
+- Exploring: 2 players see each other first in round 2 or 3 in 85% of matches; with 4 players one knows 1, 2, 2 others
   after rounds 1, 2, 4; with 8 players 2 after round 1.
-- Wins by start in 160 matches of 8: 19 19 25 16 26 14 26 15. Poorer starts get up to 550 extra money, shown to all.
+- Wins by start, 80 matches of 8 on each map (a fair share is 10): Quarry 7 4 23 2 23 7 6 7, The Shelf 3 4 10 11 16 5 28 3,
+  Long Gorge 5 24 5 10 12 5 6 13, Terraces 21 5 6 6 8 7 21 6. Poorer starts get extra money, shown to all; it does
+  not count toward the savings limit until the end of round 3.
 - Hard beats Medium 80 to 40, Medium beats Easy 93 to 27 (measured before the exploring).
 - Beams per rig in rounds 1 to 8: 26, 33, 41, 45, 55, 61, 70, 85 (the same).
-- Known weak points: on the Quarry alone three of the eight starts never won; its outer roads are 260 to 280 high.
+- Known weak points: some starts still win two to three times their share (The Shelf 7, Long Gorge 2, Quarry 3 and 5);
+  the Quarry's hall start has no clear road out.
 
 ## 5. Open questions
 1. **Where does the aiming path start when a rig drives first and fires later?** Recommendation, and

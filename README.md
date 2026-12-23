@@ -37,6 +37,7 @@ The design and the build order are in [PLAN.md](PLAN.md).
 
 ## Release history
 
+- **0.1.04** (23 December 2026): those who hide stay hidden; several faults in planning and hosting fixed; fairer starts.
 - **0.1.03** (23 December 2026): you have to look for the others; clearer aiming on a phone and clearer warnings.
 - **0.1.02** (23 December 2026): three ways to get back on your feet, to try on the test page.
 - **0.1.01** (23 December 2026): help with aiming, warnings about the storm, rigs that can stay upright, and much better bots.

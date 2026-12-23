@@ -58,11 +58,15 @@ export function mountApp(root: HTMLElement, ctrl: AppController, version: string
     }
   };
 
-  // A redraw between press and release would swallow the click, so wait for the release.
+  // A redraw between press and release would swallow the click, so wait for the release. But not when the match
+  // goes on: somebody still dragging when the time runs out must see the battle begin.
   let pressed = false;
   let deferred = false;
+  let phase = '';
   const schedule = (): void => {
-    if (pressed) { deferred = true; return; }
+    const room = ctrl.room, now = `${ctrl.screen}:${room?.phase ?? ''}:${room?.match?.round ?? 0}:${ctrl.state.online?.runner.id ?? ''}`;
+    if (pressed && now === phase) { deferred = true; return; }
+    phase = now;
     if (!frame) frame = requestAnimationFrame(draw);
   };
   document.addEventListener('pointerdown', () => { pressed = true; }, true);

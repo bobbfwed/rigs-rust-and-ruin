@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { jointKey } from '../../../sim/index';
-import type { MatchState, Order } from '../../../sim/index';
+import { MATERIALS, PARTS, checkPlan, createMatch, fuelLeft, jointKey } from '../../../sim/index';
+import type { BuildOp, MatchState, Order } from '../../../sim/index';
+import { fuelLost } from '../timelineMath';
 import { PlanModel } from '../planModel';
 import { testMatch } from './helpers';
 
@@ -124,4 +125,73 @@ describe('the plan while it is made', () => {
     const junk = { build: [{ t: 'beam', a: 1, b: 99999, mat: 'cheese' }], orders: [] } as never;
     expect(new PlanModel(testMatch(), 0, junk).empty).toBe(true);
   });
+});
+
+describe('a plan the rules always take', () => {
+  const rich = (): MatchState => { const s = createMatch({ map: 'terraces', seed: 5, seats: 2, startCredits: 5000 }); return s; };
+  const jet = (x: number): BuildOp => ({ t: 'part', at: jointKey(x, -2), kind: 'thruster', facing: 90 });
+
+  it('gives up the latest hops when a thruster is sold, says which, and can still be changed', () => {
+    const s = rich(), m = fresh(s);
+    expect(m.change(jet(-2), jet(2)).ok).toBe(true);
+    for (let i = 0; i < 4; i++) expect(m.add({ t: 'hop', at: i * 200, angle: 90, power: 50 }).ok).toBe(true);
+    const r = m.change({ t: 'unpart', at: jointKey(-2, -2) }, { t: 'unpart', at: jointKey(2, -2) });
+    expect(r).toMatchObject({ ok: true });
+    expect(r.ok && r.fuel.map(o => o.at)).toEqual([600, 400]);
+    expect(fuelLost(r.ok ? r.fuel : [])).toBe('Too little jump fuel now: the hop at 6.7 s and the hop at 10.0 s are gone');
+    expect(m.items.map(i => i.o.at)).toEqual([0, 200]);
+    expect(checkPlan(s, 0, m.plan()).ok).toBe(true);
+    m.remove(m.items[0]!.id);
+    expect(m.items.length).toBe(1);
+    // One step back brings all of it back, and a page opened again has the same plan.
+    m.undo(); m.undo();
+    expect(m.items.length).toBe(4);
+    expect(new PlanModel(s, 0, m.plan()).items.length).toBe(4);
+  });
+
+  it('whatever is done to it, a few thousand times', () => {
+    let seed = 7;
+    const rnd = (n: number): number => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 8) % n; };
+    const pick = <T>(l: readonly T[]): T => l[rnd(l.length)]!;
+    let done = 0, dropped = 0;
+    for (let game = 0; game < 12; game++) {
+      const s = createMatch({ map: 'terraces', seed: 5 + game, seats: 2, startCredits: 6000 });
+      s.round = 8;
+      let m = fresh(s);
+      for (let step = 0; step < 300; step++) {
+        const joints = [...new Set(m.rig.beams.flatMap(b => [b.a, b.b]))], part = m.rig.parts.length ? pick(m.rig.parts) : null, some = m.items.length ? pick(m.items) : null;
+        const at = rnd(200) * 6, len = 6 + rnd(60) * 6, angle = rnd(360), power = 1 + rnd(100);
+        const order = (): Order => pick<Order>([
+          { t: 'drive', at, len, dir: rnd(2) ? 1 : -1 }, { t: 'brace', at, len }, { t: 'hop', at, angle, power }, { t: 'hop', at, angle, power }, { t: 'tilt', at, len, to: rnd(181) - 90 },
+          { t: 'fire', at, part: part?.at ?? 0, angle, power }, { t: 'fire', at, part: part?.at ?? 0, angle, power }, { t: 'guard', at, len, part: part?.at ?? 0 }, { t: 'overcharge', at, angle }, { t: 'eject', at, angle },
+        ]);
+        const n = m.items.length;
+        switch (rnd(14)) {
+          case 0: case 1: case 2: { const r = m.change({ t: 'part', at: pick(joints), kind: pick(PARTS).id, facing: angle }); if (r.ok) dropped += r.dropped; break; }
+          case 3: if (part) { const r = m.change({ t: 'unpart', at: part.at }); if (r.ok) dropped += r.dropped; } break;
+          case 4: { const b = pick(m.rig.beams), r = m.change({ t: 'cut', a: b.a, b: b.b }); if (r.ok) dropped += r.dropped; break; }
+          case 5: { const a = pick(joints); m.change({ t: 'beam', a, b: a + (rnd(9) - 4) + (rnd(9) - 4) * 256, mat: pick(MATERIALS.filter(q => q.id !== 'cradle')).id as 'timber' }); break; }
+          case 6: case 7: case 8: case 9: m.add(order()); break;
+          case 10: if (some) m.replace(some.id, { ...some.o, at }); break;
+          case 11: if (some) { m.remove(some.id); expect(m.items.length).toBeLessThan(n); expect(m.get(some.id)).toBeNull(); } break;
+          case 12: if (rnd(3)) m.undo(); else m.redo(); break;
+          default: m = fresh2(s, m);
+        }
+        const r = checkPlan(s, 0, m.plan());
+        if (!r.ok) throw new Error(`game ${game}, step ${step}: ${r.message}`);
+        expect(r.value.orders.length).toBe(m.items.length);
+        expect(fuelLeft(m.rig, r.value.orders)).toBeGreaterThanOrEqual(0);
+        done++;
+      }
+    }
+    expect(done).toBe(3600);
+    expect(dropped).toBeGreaterThan(50);
+  });
+  /** The page is opened again: nothing may be lost. */
+  const fresh2 = (s: MatchState, m: PlanModel): PlanModel => {
+    const next = new PlanModel(s, 0, m.plan());
+    expect(next.items.length).toBe(m.items.length);
+    expect(next.build.length).toBe(m.build.length);
+    return next;
+  };
 });

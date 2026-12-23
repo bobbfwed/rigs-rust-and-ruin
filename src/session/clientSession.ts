@@ -46,6 +46,9 @@ export interface ClientOptions {
 
 /** A changed plan goes to the host at most this often. */
 export const DRAFT_INTERVAL_MS = 1000;
+/** In the last moments of planning it goes far more often: what has not arrived when the time is up is not played. */
+export const LAST_MS = 3000;
+export const DRAFT_LAST_INTERVAL_MS = 100;
 
 // A request the host does not answer. The host answers every request (the room sent back to the
 // sender carries its id, `ok` and a refusal echo it), so a request with no answer means the link no
@@ -352,7 +355,7 @@ export class ClientSession {
     return m && now?.round === m.round && now.seed === m.match && this.seat === m.seat ? m : null;
   }
 
-  /** The plan changed: keep it here and send it to the host, at most once per DRAFT_INTERVAL_MS. */
+  /** The plan changed: keep it here and send it to the host, at most once per DRAFT_INTERVAL_MS, more often at the end of the time. */
   setDraft(plan: Plan): boolean {
     if (!this.mayPlan) return false;
     this.mine = { match: this.room!.match!.seed, round: this.room!.match!.round, seat: this.seat!, plan: copy(plan), ready: this.currentPlan()?.ready ?? false };
@@ -365,7 +368,8 @@ export class ClientSession {
 
   private planDraft(): void {
     if (this.draftTimer !== null) return; // the latest goes when the timer fires
-    const wait = this.lastDraftAt + DRAFT_INTERVAL_MS - this.sched.now();
+    const left = this.msLeft(this.room?.deadline ?? null);
+    const wait = this.lastDraftAt + (left !== null && left <= LAST_MS ? DRAFT_LAST_INTERVAL_MS : DRAFT_INTERVAL_MS) - this.sched.now();
     if (wait <= 0) { this.sendDraft(); return; }
     this.draftTimer = this.sched.setTimeout(() => { this.draftTimer = null; this.sendDraft(); }, wait);
   }

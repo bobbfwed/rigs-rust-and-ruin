@@ -11,7 +11,7 @@ export function guarded(make: () => GameAudio): GameAudio {
   try { a = make(); } catch { off(); }
   return {
     unlock: () => run(x => x.unlock()),
-    onEvents: (world, ear, ruin, unseen) => run(x => x.onEvents(world, ear, ruin, unseen)),
+    onEvents: (world, ear, ruin, sight) => run(x => x.onEvents(world, ear, ruin, sight)),
     aim: (world, rig, part) => run(x => x.aim(world, rig, part)),
     ui: name => run(x => x.ui(name)),
     ambience: on => run(x => x.ambience(on)),

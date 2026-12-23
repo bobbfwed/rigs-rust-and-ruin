@@ -16,6 +16,7 @@
 
 import { EV, EV_STRIDE } from '../sim/physics';
 import type { World } from '../sim/physics';
+import type { Combat } from '../sim/combat';
 import { mapById } from '../sim/maps';
 import type { MapDef } from '../sim/terrain';
 import { CELL } from '../sim/types';
@@ -25,6 +26,7 @@ import type { BuildView } from './build';
 import { Camera } from './camera';
 import { Effects } from './effects';
 import { Embers } from './embers';
+import { Eyes } from './eyes';
 import { Ground } from './ground';
 import { Lights } from './lights';
 import { Markers } from './markers';
@@ -38,6 +40,7 @@ import { clamp, context, hash01, makeCanvas } from './util';
 import type { Ctx } from './util';
 
 export { Camera } from './camera';
+export { Eyes } from './eyes';
 export { drawEmblem } from './markers';
 import { setSeatColors } from './palette';
 
@@ -92,6 +95,8 @@ export class Renderer {
   readonly camera = new Camera();
   readonly effects: Effects;
   readonly rigs: Rigs;
+  /** What the player at this screen may see. Everything, until `look` says otherwise. */
+  readonly eyes: Eyes;
   readonly quality: QualityPicker;
   readonly gate = new FrameGate();
   ground: Ground | null = null;
@@ -127,7 +132,8 @@ export class Renderer {
     this.options = options;
     this.lights = new Lights(this.sprites);
     this.rigs = new Rigs(this.sprites, this.lights);
-    this.effects = new Effects(this.sprites, this.rigs, this.camera);
+    this.eyes = new Eyes(this.rigs.hidden);
+    this.effects = new Effects(this.sprites, this.rigs, this.camera, this.eyes);
     this.build = new BuildPainter(this.rigs, this.sprites);
     this.quality = new QualityPicker(options.saver ? 1 : options.touch ? 1 : 2);
     if (options.quality !== undefined) {
@@ -191,12 +197,23 @@ export class Renderer {
       this.mapH = Math.min(world.floorY, 1e6);
     }
     this.embers.clear();
+    this.eyes.open();
+    this.rigs.settle();
     this.rigs.attach(world);
     this.rigs.warmUp();
     this.effects.attach(world, this.ground);
     this.markers.setPlayers(o.names ?? [], o.you ?? -1);
     this.placeMist();
     this.quality.rest();
+  }
+
+  /**
+   * A battle seen by one seat (-1: by nobody in it): what is in the dark is left out of the picture. After every
+   * tick, before `tick`. `first`: nothing fades, for the first picture.
+   */
+  look(c: Combat, viewer: number, first = false): void {
+    this.eyes.look(c, viewer);
+    if (first) this.rigs.settle();
   }
 
   /** After each tick of the physics, before the next one: its events are only there until then. */
@@ -215,7 +232,8 @@ export class Renderer {
       if (ev[o] !== EV.CARVE) continue;
       const hole = world.newCarves[ev[o + 7]!];
       // Ground that breaks off by itself does not burn.
-      const hot = glow && hole?.shape !== 'fall';
+      // (Nor does a hole glow that was made in the dark; the hole itself everybody sees.)
+      const hot = glow && hole?.shape !== 'fall' && this.eyes.spot(ev[o + 1]!, ev[o + 2]!);
       if (hot) this.embers.begin();
       ground.carved(ev[o + 3]!, ev[o + 4]!, ev[o + 5]!, ev[o + 6]!, hole, hot ? this.embers.gone : undefined);
       if (hot) this.embers.end(ground, 1);
@@ -328,6 +346,7 @@ export class Renderer {
     const q = QUALITY[this.quality.level]!;
     g.setTransform(f.ratio, 0, 0, f.ratio, 0, 0);
     this.sky.draw(g, this.camera.x / this.mapW, this.camera.y / this.mapH, horizon, this.clock * (3 + Math.abs(this.world?.wind ?? 0) * 0.08), this.sprites, q.mist);
+    if (battle) this.effects.drawFar(g, this.cssW, this.cssH, horizon);
     if (q.mist) this.drawMist(0);
     const ground = this.ground;
     g.setTransform(1, 0, 0, 1, 0, 0);

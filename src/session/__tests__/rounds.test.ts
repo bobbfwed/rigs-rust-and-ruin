@@ -212,3 +212,17 @@ describe('the planning time', () => {
     expect(t.host.room.phase).toBe('planning');
   });
 });
+
+describe('the last moments of planning', () => {
+  it('the plan as it was a moment before the end is the one that is played', async () => {
+    const t = await table(2, { planMs: 90_000 });
+    const bea = t.p[0]!.client, end = t.host.room.deadline!;
+    await t.sched.advance(end - t.sched.now() - 8000);
+    for (let n = 1; t.sched.now() < end - 60; n++) { bea.setDraft(planOf(n)); await t.sched.advance(50); }
+    const last = bea.draft!.orders[0]!.at;
+    expect(last).toBeGreaterThan(100);
+    await until(t.host, t.sched, r => r.phase === 'battle');
+    // Within two tenths of a second.
+    expect(last - t.host.room.battle!.plans[1]!.orders[0]!.at).toBeLessThanOrEqual(4);
+  });
+});

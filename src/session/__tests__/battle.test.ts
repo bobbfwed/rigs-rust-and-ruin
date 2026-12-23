@@ -6,7 +6,8 @@ import type { FakeBattle } from '../fakeRules';
 import { BATTLE_GRACE_MS, RECORDS_MAX } from '../hostSession';
 import { MAX_BATTLE_TICKS, runBattle } from '../rules';
 import type { GameRules } from '../rules';
-import { allReady, join, planOf, rejoin, settle, table, tok, until } from './helpers';
+import { ManualScheduler, allReady, join, planOf, rejoin, settle, table, tok, until } from './helpers';
+import { BattleRunner } from '../battleRun';
 
 /** A browser whose arithmetic is off by a little. */
 const wrongRules: GameRules<FakeBattle> = {
@@ -19,7 +20,6 @@ describe('a browser that gets another result', () => {
     const t = await table(3);
     const odd = t.p[1]!;
     odd.runner.dispose();
-    const { BattleRunner } = await import('../battleRun');
     odd.runner = new BattleRunner(odd.client, wrongRules, { scheduler: t.sched, frameMs: 200 });
     const before = t.host.room.match!;
     await allReady([t.me, ...t.p.map(j => j.client)]);
@@ -185,20 +185,77 @@ describe('joining and returning in the middle of a battle', () => {
 });
 
 describe('watching faster', () => {
+  /** A battle of three, one of them gone, and somebody new who watches until there is a seat. */
+  const watched = async (rate: number): Promise<{ t: Awaited<ReturnType<typeof table>>; zed: ReturnType<typeof join> }> => {
+    const t = await table(3);
+    await allReady([t.me, ...t.p.map(j => j.client)]);
+    t.p[0]!.clientEnd.close();
+    await settle();
+    const zed = join(t.host, 'Zed');
+    await settle();
+    expect(zed.client.seat).toBeNull();
+    zed.runner.setRate(rate);
+    expect(zed.runner.rate).toBe(rate);
+    return { t, zed };
+  };
   it('runs the battle at twice its speed, also from the middle of it, and comes to the same end', async () => {
-    const length = async (faster: boolean): Promise<{ ms: number; hash: string }> => {
-      const t = await table(2);
-      if (faster) for (const j of t.p) j.runner.setRate(2);
-      await allReady([t.me, t.p[0]!.client]);
-      const start = t.sched.now(), runner = t.p[0]!.runner;
-      expect(runner.rate).toBe(faster ? 2 : 1);
-      await until(t.host, t.sched, () => !runner.running && runner.id !== null);
+    const length = async (rate: number): Promise<{ ms: number; hash: string }> => {
+      const { t, zed } = await watched(rate);
+      const start = t.sched.now();
+      await until(t.host, t.sched, () => !zed.runner.running);
       const ms = t.sched.now() - start;
       await until(t.host, t.sched, r => r.phase === 'planning');
       return { ms, hash: JSON.stringify(t.host.room.match) };
     };
-    const plain = await length(false), fast = await length(true);
+    const plain = await length(1), fast = await length(2);
     expect(fast.ms).toBeLessThan(plain.ms * 0.7);
     expect(fast.hash).toBe(plain.hash);
+  });
+
+  it('is over as soon as one has a rig in play', async () => {
+    const { t, zed } = await watched(2);
+    expect(await t.me.assign(t.host.room.waiting[0]!.id, 1)).toEqual({ ok: true });
+    await settle();
+    expect(zed.client.seat).toBe(1);
+    expect(zed.runner.rate).toBe(1);
+    zed.runner.setRate(2);
+    expect(zed.runner.rate).toBe(1);
+  });
+});
+
+describe('a new host in the middle of a battle', () => {
+  // The battle's start is given by the clock of the host; another host has another clock.
+  const play = (skew: number, late = 0): { before: number; after: number; ms: number } => {
+    const sched = new ManualScheduler();
+    const plans = [planOf(1), planOf(2)];
+    const match = fakeRules.createMatch({ map: 'x', seed: 3, seats: 2 } as never);
+    let off = 0, tell = (): void => undefined, ended = -1;
+    const start = sched.now();
+    const long: GameRules<FakeBattle> = { ...fakeRules, combatDone: (): boolean => false };
+    const client = {
+      room: { phase: 'battle', match, battle: { id: 'x', at: start - late, plans, done: [] } }, seat: 0, lastResult: null,
+      hostNow: (): number => sched.now() + off, subscribe: (f: () => void): (() => void) => { tell = f; return (): void => undefined; }, reportResult: (): void => { ended = sched.now(); }, skipBattle: (): void => undefined,
+    };
+    const runner = new BattleRunner(client as never, long, { scheduler: sched, frameMs: 100, workClock: (): number => 0 });
+    const run = (ms: number): void => { for (const end = sched.now() + ms; sched.now() < end;) { sched.t += 50; void sched.flushSync(); } };
+    run(5000);
+    const before = runner.ticks;
+    off = skew;
+    client.room = { ...client.room, battle: { ...client.room.battle, at: sched.now() + off } };
+    tell();
+    run(1000);
+    const after = runner.ticks;
+    run((MAX_BATTLE_TICKS / 60) * 1000);
+    return { before, after, ms: ended - start };
+  };
+  it('goes on where it was, whichever way the clocks differ', () => {
+    const same = play(0);
+    expect(same.before).toBeGreaterThan(290);
+    for (const skew of [0, -60_000, 60_000, -3_600_000]) {
+      const r = play(skew);
+      expect(r.after - r.before, String(skew)).toBeGreaterThan(50);
+      expect(r.after - r.before, String(skew)).toBeLessThan(70);
+      expect(Math.abs(r.ms - (MAX_BATTLE_TICKS / 60) * 1000), String(skew)).toBeLessThan(400);
+    }
   });
 });

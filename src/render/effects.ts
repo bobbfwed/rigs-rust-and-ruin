@@ -6,6 +6,7 @@ import { DOME_HALF, DOME_R, DOME_SOAK, EMP_TICKS, MATERIALS, MAT_TIMBER, PARTS, 
 import { EV, EV_STRIDE, F_DEAD, F_DEBRIS, F_WHEEL } from '../sim/physics';
 import type { World } from '../sim/physics';
 import type { Camera } from './camera';
+import { Eyes } from './eyes';
 import type { Ground } from './ground';
 import type { Lights } from './lights';
 import { SEATS, SEAT_COLOR, TEAM_LINE, TEAM_PALE } from './palette';
@@ -90,6 +91,8 @@ export class Effects {
   readonly flashes = new Pool(40, ['x', 'y', 'r', 'a', 'c']);
   readonly smokers = new Pool(30, ['x', 'y', 'rate', 'due', 'r', 'warm', 'joint']);
   readonly hits = new Pool(12, ['x', 'y', 'dome', 'angle']);
+  /** Flashes in the dark beyond sight: only from which side, and how strong. */
+  readonly far = new Pool(8, ['dir', 'a']);
 
   // Trails: one slot per shell, a ring of points each.
   private readonly tx = new Float32Array(TRAILS * TRAIL_POINTS);
@@ -103,8 +106,11 @@ export class Effects {
   // Where each live shell is in the physics' list this tick, by trail slot.
   private readonly tShell = new Int32Array(TRAILS);
 
-  constructor(sprites: Sprites, rigs: Rigs, camera: Camera) {
+  private readonly eyes: Eyes;
+
+  constructor(sprites: Sprites, rigs: Rigs, camera: Camera, eyes = new Eyes(rigs.hidden)) {
     this.sprites = sprites;
+    this.eyes = eyes;
     this.rigs = rigs;
     this.camera = camera;
     for (let i = 0; i < DOMES; i++) this.domes.push({ on: false, joint: 0, left: 1, x: 0, y: 0, r: 0, seat: 0, angle: -Math.PI / 2, half: Math.PI / 2 });
@@ -114,7 +120,7 @@ export class Effects {
     this.ground = ground;
     this.wind = w.wind;
     this.seen = w.shSerial;
-    for (const p of [this.flares, this.puffs, this.sparks, this.clods, this.pieces, this.rings, this.rays, this.bolts, this.flashes, this.smokers, this.hits]) p.clear();
+    for (const p of [this.flares, this.puffs, this.sparks, this.clods, this.pieces, this.rings, this.rays, this.bolts, this.flashes, this.smokers, this.hits, this.far]) p.clear();
     this.tId.fill(-1);
     this.tLive.fill(0);
     this.tLen.fill(0);
@@ -310,10 +316,15 @@ export class Effects {
     const my = gy + Math.sin(ang) * 16;
     this.ray(mx, my, x, y, 0.2, G_HOT, 0.3);
     this.flare(mx, my, 20, 1, G_HOT, 0.14);
+    this.airburst(x, y, ang, 2.6);
+  }
+
+  /** A shell goes off in the air. */
+  private airburst(x: number, y: number, ang: number, spread: number): void {
     this.flare(x, y, 34, 0.9, G_FIRE, 0.3);
     this.flare(x, y, 14, 1, S_BALL, 0.26, 0.5);
     this.light(x, y, 120, 0.9, G_HOT, 0.3);
-    this.spray(x, y, 18, ang, 2.6, 210, 0.5, SPARK_HOT);
+    this.spray(x, y, 18, ang, spread, 210, 0.5, SPARK_HOT);
     for (let i = this.count(4); i > 0; i--) this.puff(x, y, (this.rand.next() - 0.5) * 50, (this.rand.next() - 0.5) * 40, 5, 1.6, 0.8, 0.8 + this.rand.next() * 0.6, 0.5);
   }
 
@@ -350,6 +361,29 @@ export class Effects {
     this.camera.jolt(0.6 + big, x, y);
   }
 
+  /** Something bright happened where it cannot be seen: a dim flash at that side of the sky, no more. */
+  private beyond(x: number, y: number, strength: number): void {
+    const { dir, far } = this.eyes.from(x, y), p = this.far;
+    for (let i = 0; i < p.n; i++) if (p.col.dir[i] === dir && p.age[i]! < 0.25) return;
+    const i = p.add(0.7);
+    p.col.dir[i] = dir;
+    p.col.a[i] = strength * (far === 1 ? 1 : far === 2 ? 0.7 : 0.45);
+  }
+
+  /** Behind the ground, in CSS pixels: the flashes beyond sight, low at the edges of the picture. */
+  drawFar(g: Ctx, w: number, h: number, horizon: number): void {
+    const p = this.far;
+    if (p.n === 0) return;
+    g.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < p.n; i++) {
+      const u = p.age[i]! / p.life[i]!;
+      g.globalAlpha = p.col.a[i]! * (1 - u) * (1 - u) * 0.5;
+      this.sprites.draw(g, G_EMBER, p.col.dir[i]! > 0 ? w : 0, h * horizon, w * 0.3, h * 0.32);
+    }
+    g.globalAlpha = 1;
+    g.globalCompositeOperation = 'source-over';
+  }
+
   // --- one tick of the physics ----------------------------------------------------------------------
 
   /** Takes in what happened in the tick that has just been made. */
@@ -369,6 +403,7 @@ export class Effects {
       v.angle = (-w.dFace[d]! * Math.PI) / 180;
       v.half = (DOME_HALF * Math.PI) / 180;
     }
+    const eyes = this.eyes;
     let holes = 0;
     for (let n = 0; n < w.nev; n++) if (ev[n * EV_STRIDE] === EV.CARVE) holes++;
     for (let n = 0; n < w.nev; n++) {
@@ -379,6 +414,7 @@ export class Effects {
       const b = ev[o + 4]!;
       switch (ev[o]) {
         case EV.EXPLOSION:
+          if (!eyes.spot(x, y, ev[o + 5]!)) { if (a >= 38) this.beyond(x, y, 0.8); break; }
           if (a > 0) this.explosion(x, y, a, holes > 0);
           else {
             this.spray(x, y, 6, -Math.PI / 2, 1.2, 190, 0.35, SPARK_HOT);
@@ -386,10 +422,12 @@ export class Effects {
             for (let k = this.count(1.6); k > 0; k--) this.puff(x, y, (this.rand.next() - 0.5) * 30, -20, 3.4, 1.6, 0.5, 0.7, 0, true, 6);
           }
           break;
-        case EV.HIT: this.hit(w, x, y, b, ev[o + 5]!, ev[o + 7]!); break;
-        case EV.SNAP: this.snap(w, x, y, b, ev[o + 6]!); break;
-        case EV.LANDING: this.landing(x, y, b); break;
+        // (Where the own shell struck is known, also if nobody can be seen there.)
+        case EV.HIT: if (eyes.rig(a) || eyes.spot(x, y, ev[o + 6]!)) this.hit(w, x, y, b, ev[o + 5]!, ev[o + 7]!); break;
+        case EV.SNAP: if (a >= 0 ? eyes.rig(a) : eyes.spot(x, y)) this.snap(w, x, y, b, ev[o + 6]!); break;
+        case EV.LANDING: if (eyes.rig(a)) this.landing(x, y, b); break;
         case EV.CORE_HIT: {
+          if (!eyes.rig(a)) break;
           const seat = SEAT_COLOR[w.rigSeat[a]! & 7]!;
           this.rigs.coreHit(a);
           this.spray(x, y, 14, -Math.PI / 2, 2.6, 230, 0.6, SPARK_SEAT + seat);
@@ -397,6 +435,7 @@ export class Effects {
           break;
         }
         case EV.CORE_OUT: {
+          if (!eyes.rig(a)) break;
           const seat = SEAT_COLOR[w.rigSeat[a]! & 7]!;
           this.flare(x, y, 120, 0.9, G_SEAT + seat, 0.7, 0.2);
           this.ringAt(x, y, 70, 0.8, 0.45);
@@ -405,13 +444,14 @@ export class Effects {
           break;
         }
         case EV.SHIELD:
-          if (a < DOMES) {
+          if (a < DOMES && eyes.rig(w.dRig[a]!)) {
             this.domeHit(a, x, y);
             if (ev[o + 5] === 0) this.domeOut(this.domes[a]!);
           }
           break;
-        case EV.FLAK: this.flak(b, ev[o + 5]!, x, y); break;
+        case EV.FLAK: if (eyes.rig(a)) this.flak(b, ev[o + 5]!, x, y); else if (eyes.spot(x, y)) this.airburst(x, y, -Math.PI / 2, Math.PI); break;
         case EV.SURGE: {
+          if (!eyes.rig(a)) { this.beyond(x, y, 1); break; }
           const c = G_SEAT + (SEAT_COLOR[w.rigSeat[a]! & 7]!);
           this.flare(x, y, 150, 0.9, c, 0.6, 0.3);
           this.flare(x, y, 60, 1, G_WHITE, 0.25, 0.5);
@@ -422,15 +462,17 @@ export class Effects {
         case EV.CARVE:
           if (w.newCarves[ev[o + 7]!]?.shape === 'fall') this.breakOff(a, ev[o + 5]!, b, ev[o + 6]!);
           break;
-        case EV.CORE_LOST: this.coreLoss(x, y, SEAT_COLOR[w.rigSeat[a]! & 7]!); break;
+        case EV.CORE_LOST: if (!eyes.rig(a)) this.beyond(x, y, 1); else this.coreLoss(x, y, SEAT_COLOR[w.rigSeat[a]! & 7]!); break;
         case EV.PART_LOST:
+          if (a >= 0 ? !eyes.rig(a) : !eyes.spot(x, y)) break;
           this.flare(x, y, 34, 1, G_FIRE, 0.3);
           this.spray(x, y, 16, -Math.PI / 2, 2.4, 240, 0.7, SPARK_HOT);
           this.smoker(x, y, 5, 3.5, 5, 0.6, b);
           break;
         case EV.GROUND_FALL: this.crumble(w); break;
-        case EV.EMP: this.pulse(x, y, a); this.empOn(w, x, y, a); break;
+        case EV.EMP: if (eyes.spot(x, y, b)) this.pulse(x, y, a); this.empOn(w, x, y, a); break;
         case EV.SPLIT:
+          if (!eyes.spot(x, y)) break;
           this.flare(x, y, 30, 1, G_HOT, 0.2);
           this.spray(x, y, 12, 0, Math.PI, 160, 0.4, SPARK_HOT);
           this.puff(x, y, 0, -4, 8, 1.6, 0.6, 1, 0.6);
@@ -446,7 +488,7 @@ export class Effects {
   private driving(w: World): void {
     const q = this.rand;
     for (let r = 0; r < w.nr; r++) {
-      if (w.rigAlive[r] === 0 || w.rigOut[r] !== 0 || this.rigs.shown[r]! < 0.5) continue;
+      if (w.rigAlive[r] === 0 || w.rigOut[r] !== 0 || !this.eyes.rig(r) || this.rigs.shown[r]! < 0.5) continue;
       const pull = w.rigThrottle[r]!;
       const c = w.rigCore[r]!;
       if (w.bodyTouch[w.jBody[c]!] !== 0) {
@@ -530,6 +572,7 @@ export class Effects {
     for (let i = 0; i < n; i++) {
       const x = t.fallX[i]!;
       const y = t.fallY[i]!;
+      if (!this.eyes.spot(x, y)) continue;
       for (let k = this.count(2.4); k > 0; k--) {
         this.puff(x + (this.rand.next() - 0.5) * 40, y + (this.rand.next() - 0.5) * 24, (this.rand.next() - 0.5) * 30, 10 + this.rand.next() * 40, 9 + this.rand.next() * 10, 1.4, 0.7, 1.2 + this.rand.next(), 0, true, -8);
       }
@@ -554,9 +597,10 @@ export class Effects {
       const kind = w.shKind[i]!;
       const fresh = id >= this.seen;
       if (!fresh && w.shLive[i] === 0) continue;
+      if (!this.eyes.shell(i)) { if (fresh && kind !== PELLET && SHELLS[kind]!.speed > 0) this.beyond(w.shPX[i]!, w.shPY[i]!, 0.6); continue; }
       let sx = w.shPX[i]!;
       let sy = w.shPY[i]!;
-      if (fresh && SHELLS[kind]!.speed > 0) {
+      if (fresh && SHELLS[kind]!.speed > 0 && this.eyes.rig(w.shOwner[i]!)) {
         const j = this.gunOf(w, w.shOwner[i]!, kind, sx, sy);
         if (j >= 0) {
           const ang = Math.atan2(w.shVY[i]!, w.shVX[i]!);
@@ -573,6 +617,7 @@ export class Effects {
       }
       if (kind === RAIL || kind === SURGE) {
         if (kind === RAIL) this.ray(sx, sy, w.shX[i]!, w.shY[i]!, 0.75, G_HOT, 1, id);
+        else if (!this.eyes.rig(w.shOwner[i]!)) this.ray(sx, sy, w.shX[i]!, w.shY[i]!, 0.95, G_HOT, 1.35, id);
         else this.ray(sx, sy, w.shX[i]!, w.shY[i]!, 0.95, G_SEAT + (SEAT_COLOR[w.rigSeat[Math.max(0, w.shOwner[i]!)]! & 7]!), 1.35, id);
         if (w.shLive[i] !== 0 && this.ground && this.ground.solid(w.shX[i]!, w.shY[i]!)) this.flare(w.shX[i]!, w.shY[i]!, 26, 0.8, G_HOT, 0.3);
         continue;
@@ -652,6 +697,7 @@ export class Effects {
     this.bolts.advance(dt);
     this.flashes.advance(dt);
     this.hits.advance(dt);
+    this.far.advance(dt);
     {
       const { x, y, vx, vy } = this.flares.col;
       for (let i = 0; i < this.flares.n; i++) {
@@ -690,7 +736,7 @@ export class Effects {
       const { x, y, r, rate, due, warm, joint } = this.smokers.col;
       for (let i = 0; i < this.smokers.n; i++) {
         const j = joint[i]!;
-        if (w && j >= 0 && j < w.nj && (w.jFlags[j]! & F_DEAD) === 0) {
+        if (w && j >= 0 && j < w.nj && (w.jFlags[j]! & F_DEAD) === 0 && this.eyes.rig(w.jRig[j]!)) {
           x[i] = w.jx[j]!;
           y[i] = w.jy[j]!;
         }
@@ -739,7 +785,7 @@ export class Effects {
       lights.add(x[i]!, y[i]!, r[i]!, a[i]! * f * (0.4 + 0.6 * f), c[i]!);
     }
     for (let i = 0; i < w.ns; i++) {
-      if (w.shLive[i] === 0 || w.shKind[i] === PELLET || w.shKind[i] === RAIL || w.shKind[i] === SURGE) continue;
+      if (w.shLive[i] === 0 || !this.eyes.shell(i) || w.shKind[i] === PELLET || w.shKind[i] === RAIL || w.shKind[i] === SURGE) continue;
       lights.add(w.shPX[i]! + (w.shX[i]! - w.shPX[i]!) * alpha, w.shPY[i]! + (w.shY[i]! - w.shPY[i]!) * alpha, 72, 0.6, w.shKind[i] === EMP ? G_ELECTRIC : G_FIRE);
     }
     const s = this.rays.col;
@@ -896,7 +942,7 @@ export class Effects {
     const k = K / ratio;
     const s = this.sprites;
     for (let i = 0; i < w.ns; i++) {
-      if (w.shLive[i] === 0) continue;
+      if (w.shLive[i] === 0 || !this.eyes.shell(i)) continue;
       const kind = w.shKind[i]!;
       if (kind === RAIL || kind === SURGE) continue;
       const row = SHELLS[kind]!;

@@ -2,6 +2,16 @@
 
 What changed in each release, for players. Newest first.
 
+## 0.1.04 - 23 December 2026
+
+**Those who hide stay hidden, and some traps in the planning are gone.**
+
+- A far shot in the dark shows only a dim flash in its direction, no longer the place it came from.
+- Selling a thruster no longer locks a plan with hops in it.
+- A battle goes on smoothly when another player takes over as host in the middle of it.
+- An aim that is being dragged when the time runs out counts.
+- Drowned Quarry and The Shelf: gentler roads for big rigs, fairer starts. Extra starting money can be saved for longer.
+
 ## 0.1.03 - 23 December 2026
 
 **You have to look for the others, and the game tells you more plainly what your plan will do.**

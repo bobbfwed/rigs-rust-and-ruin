@@ -32,7 +32,7 @@ import { repairOps } from './rebuild';
 import type { Repair } from './rebuild';
 import type { ShotReport } from './shotLog';
 import { isMaterial } from './tileArt';
-import { STEP, blocksOf, busyOf, fitStart, groupOf, isGuard, isWeapon, laneOf, lanesOf, leanOf, leanText, loadedAt, roomFrom, seconds } from './timelineMath';
+import { STEP, blocksOf, busyOf, fitStart, fuelLost, groupOf, isGuard, isWeapon, laneOf, lanesOf, leanOf, leanText, loadedAt, roomFrom, seconds } from './timelineMath';
 import type { LaneId } from './timelineMath';
 import { MotionTrack } from './track';
 
@@ -279,7 +279,8 @@ export class Editor {
     if (!r.ok) { this.no(r.message); return false; }
     const op = ops[0];
     if (op) this.host.sound(op.t === 'beam' ? op.mat : op.t === 'cut' || op.t === 'unpart' ? 'remove' : 'part');
-    if (r.dropped) this.host.say(r.dropped === 1 ? 'Its order was removed too' : `Its ${r.dropped} orders were removed too`);
+    if (r.fuel.length) this.host.say(fuelLost(r.fuel));
+    else if (r.dropped) this.host.say(r.dropped === 1 ? 'Its order was removed too' : `Its ${r.dropped} orders were removed too`);
     this.after();
     return true;
   }

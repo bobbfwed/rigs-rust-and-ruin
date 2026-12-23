@@ -14,6 +14,13 @@ export type LaneId = 'move' | 'lean' | 'core' | `p${number}`;
 export interface Lane { id: LaneId; name: string; part?: { at: JointKey; kind: PartId } }
 export interface Block { from: number; to: number }
 
+/** "Too little jump fuel now: the hop at 12.0 s and Balance at 15.0 s are gone" */
+export function fuelLost(gone: readonly Order[]): string {
+  const list = [...gone].sort((a, b) => a.at - b.at).map(o => `${o.t === 'hop' ? 'the hop' : 'Balance'} at ${seconds(o.at)} s`);
+  const text = list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)!}`;
+  return `Too little jump fuel now: ${text} ${list.length === 1 ? 'is' : 'are'} gone`;
+}
+
 export const PART_NAME: Record<PartId, string> = {
   wheel: 'Wheel', thruster: 'Thruster', cannon: 'Cannon', scatter: 'Scatter', mortar: 'Mortar', drill: 'Drill', railgun: 'Railgun',
   cluster: 'Cluster', howitzer: 'Howitzer', emp: 'EMP', flak: 'Flak', dome: 'Dome', repair: 'Repair bay',

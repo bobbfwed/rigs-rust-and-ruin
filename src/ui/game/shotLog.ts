@@ -1,15 +1,17 @@
 // Watches a battle for the player's own sake: what became of each of their shots, and what cost their rig its
-// beams and its Core. It reads the events of every tick and keeps only what the player could know: hits
-// (whoever is hit is seen), and how far a miss was from where they last saw somebody.
+// beams and its Core. It reads the events of every tick and keeps only what the player could know: that something
+// was hit (and whom, if they can be seen there then), and how far a miss was from where they last saw somebody.
 
 import { COMBAT_TICKS, PARTS, SHELLS, partIndex, seesNow } from '../../sim/index';
 import type { Combat, JointKey, Order } from '../../sim/index';
 import { EV, EV_STRIDE } from '../../sim/physics';
-import { missOf, throwOf } from './aimInfo';
+import { distanceText, missOf, throwOf } from './aimInfo';
 import type { Target } from './aimInfo';
 import { lanesOf, seconds } from './timelineMath';
 
-interface Harm { beams: number; parts: number; core: number }
+interface Harm { beams: number; parts: number; core: number; /** Whoever was hit was in sight at that moment. */ known: boolean }
+/** Who did something, or was hit, if the player cannot know. */
+const SOMEBODY = 'somebody in the dark';
 export interface ShotReport {
   /** Tick of the order, joint of the gun (null: the Core's own beam) and its name. */
   at: number; part: JointKey | null; gun: string;
@@ -133,7 +135,7 @@ export class ShotLog {
   private event(o: number, blasts: readonly { x: number; y: number; owner: number }[]): void {
     const w = this.c.world, ev = w.events, me = this.me;
     const kind = ev[o], x = ev[o + 1]!, y = ev[o + 2]!, a = ev[o + 3]!, b = ev[o + 4]!;
-    const harm = (s: Shot, rig: number): Harm => { let q = s.harm.get(rig); if (!q) s.harm.set(rig, q = { beams: 0, parts: 0, core: 0 }); return q; };
+    const harm = (s: Shot, rig: number): Harm => { let q = s.harm.get(rig); if (!q) s.harm.set(rig, q = { beams: 0, parts: 0, core: 0, known: false }); q.known ||= this.sees(rig); return q; };
     /** Whose explosion or shell is nearest: for what is broken without a word about who did it. */
     const doer = (): number => { let best = -1, d = NEAR; for (const k of blasts) { const e = Math.hypot(k.x - x, k.y - y); if (e < d) { d = e; best = k.owner; } } return best; };
     const add = <K>(m: Map<K, number>, k: K, n: number): void => { m.set(k, (m.get(k) ?? 0) + n); };
@@ -146,12 +148,20 @@ export class ShotLog {
       if (a !== me && by === me) { const s = this.nearest(x, y); if (s) harm(s, a).beams++; }
       if (a === me) add(this.beams, cause === 4 ? 'ruin' : cause === 0 ? 'load' : cause === 3 ? 'crash' : by >= 0 && by !== me ? `s${w.rigSeat[by]!}` : by === me ? 'own' : 'shot', 1);
     } else if (kind === EV.PART_LOST && a !== me && doer() === me) { const s = this.nearest(x, y); if (s) harm(s, a).parts++; }
-    else if (kind === EV.SHIELD) { const s = this.nearest(x, y); if (s && s.harm.size === 0) s.stopped = w.dRig[a] === me ? 'stopped by your own dome' : `stopped by ${this.name(w.rigSeat[w.dRig[a]!]!)}'s dome`; }
+    else if (kind === EV.SHIELD) { const s = this.nearest(x, y); if (s && s.harm.size === 0) s.stopped = w.dRig[a] === me ? 'stopped by your own dome' : `stopped by ${this.nameOf(w.dRig[a]!) ?? SOMEBODY}'s dome`.replace(`${SOMEBODY}'s dome`, 'a dome in the dark'); }
     else if (kind === EV.EMP && b === me) {
       const s = this.nearest(x, y);
-      for (let r = 0; s && r < w.nr; r++) if (r !== me && w.rigAlive[r] !== 0 && x > w.rigX0[r]! - a && x < w.rigX1[r]! + a && y > w.rigY0[r]! - a && y < w.rigY1[r]! + a) { s.stopped = `switched off ${this.name(w.rigSeat[r]!)}`; s.pulse = true; }
-    } else if (kind === EV.FLAK) { const s = this.nearest(x, y); if (s && a !== me) s.stopped = `shot down by ${this.name(w.rigSeat[a]!)}'s flak`; }
+      for (let r = 0; s && r < w.nr; r++) if (r !== me && w.rigAlive[r] !== 0 && x > w.rigX0[r]! - a && x < w.rigX1[r]! + a && y > w.rigY0[r]! - a && y < w.rigY1[r]! + a) { s.stopped = `switched off ${this.nameOf(r) ?? `${SOMEBODY}, ${this.away(s, x, y)}`}`; s.pulse = true; }
+    } else if (kind === EV.FLAK) { const s = this.nearest(x, y); if (s && a !== me) s.stopped = this.sees(a) ? `shot down by ${this.name(w.rigSeat[a]!)}'s flak` : 'shot down by flak in the dark'; }
   }
+
+  private sees(rig: number): boolean { return rig === this.me || seesNow(this.c, this.seat, this.c.world.rigSeat[rig]!); }
+  /** The name of a rig's player, if it can be seen now. */
+  private nameOf(rig: number): string | null { return this.sees(rig) ? this.name(this.c.world.rigSeat[rig]!) : null; }
+  /** The name of a seat, if the player has ever seen that rig. */
+  private met(seat: number): string { return this.c.known[this.seat]?.[seat] || seesNow(this.c, this.seat, seat) ? this.name(seat) : SOMEBODY; }
+  /** "3200 away": from the gun to where the shell ended. */
+  private away(s: Shot, x: number, y: number): string { return `${distanceText(Math.hypot(x - (s.path[0] ?? x), y - (s.path[1] ?? y)))} away`; }
 
   private causeOfCore(attacker: number, x: number, y: number): number | string {
     const w = this.c.world, r = this.c.ruin;
@@ -176,13 +186,14 @@ export class ShotLog {
     s.state = 'done';
     const w = this.c.world, n = s.path.length;
     let hit = s.pulse, text = s.stopped;
-    const list = [...s.harm].sort((p, q) => Number(p[0] === this.me) - Number(q[0] === this.me) || q[1].core - p[1].core || q[1].beams - p[1].beams);
+    const list = [...s.harm].sort((p, q) => Number(p[0] === this.me) - Number(q[0] === this.me) || Number(q[1].known) - Number(p[1].known) || q[1].core - p[1].core || q[1].beams - p[1].beams);
     const first = list[0];
     if (first) {
       const [rig, d] = first;
       hit = rig !== this.me;
       const what = [Math.round(d.core * 100) >= 1 ? `Core ${Math.min(100, Math.round(d.core * 100))}%` : '', d.beams ? count(d.beams, 'beam') : '', d.parts ? count(d.parts, 'part') : ''].filter(Boolean).join(', ');
-      text = `hit ${hit ? this.name(w.rigSeat[rig]!) : 'your own rig'}${what ? `: ${what}` : s.pulse ? ', and switched it off' : ', no beam lost'}`;
+      if (!d.known) text = `hit ${SOMEBODY}, ${this.away(s, s.path[n - 2] ?? 0, s.path[n - 1] ?? 0)}`;
+      else text = `hit ${hit ? this.name(w.rigSeat[rig]!) : 'your own rig'}${what ? `: ${what}` : s.pulse ? ', and switched it off' : ', no beam lost'}`;
     } else if (!text) {
       // The shell that came nearest to somebody speaks for all of them.
       const targets = this.targets(), x0 = s.path[0] ?? 0, y0 = s.path[1] ?? 0;
@@ -221,12 +232,14 @@ export class ShotLog {
     const raw = [...this.core].reduce((n, [, v]) => n + v, 0), had = this.c.rigs[this.seat]?.core ?? 1, fit = raw > had ? had / raw : 1;
     const core = [...this.core].map(([k, v]) => [k, v * fit] as const).filter(([, v]) => v >= 0.005).sort((p, q) => q[1] - p[1]);
     if (core.length) {
-      const all = core.reduce((n, [, v]) => n + v, 0), who = (k: number | string): string => (typeof k === 'number' ? this.name(k) : k === 'ruin' ? storm : k === 'own' ? 'your own shots' : 'hard landings');
-      out.push(`Core ${Math.min(100, Math.round(all * 100))}% down: ${core.map(([k, v]) => `${who(k)} ${Math.max(1, Math.round(v * 100))}`).join(', ')}.`);
+      const all = core.reduce((n, [, v]) => n + v, 0), who = (k: number | string): string => (typeof k === 'number' ? this.met(k) : k === 'ruin' ? storm : k === 'own' ? 'your own shots' : 'hard landings');
+      const by = new Map<string, number>();
+      for (const [k, v] of core) by.set(who(k), (by.get(who(k)) ?? 0) + v);
+      out.push(`Core ${Math.min(100, Math.round(all * 100))}% down: ${[...by].map(([k, v]) => `${k} ${Math.max(1, Math.round(v * 100))}`).join(', ')}.`);
     }
     const beams = [...this.beams].sort((p, q) => q[1] - p[1]);
     if (beams.length) {
-      const how = (k: string, n: number): string => (k === 'ruin' ? `${n} to ${storm}` : k === 'load' ? `${n} broke under load` : k === 'crash' ? `${n} in falls and crashes` : k === 'own' ? `${n} to your own shots` : k === 'shot' ? `${n} shot off` : `${n} to ${this.name(Number(k.slice(1)))}`);
+      const how = (k: string, n: number): string => (k === 'ruin' ? `${n} to ${storm}` : k === 'load' ? `${n} broke under load` : k === 'crash' ? `${n} in falls and crashes` : k === 'own' ? `${n} to your own shots` : k === 'shot' ? `${n} shot off` : `${n} to ${this.met(Number(k.slice(1)))}`);
       out.push(`${count(beams.reduce((n, [, v]) => n + v, 0), 'beam')} gone: ${beams.map(([k, n]) => how(k, n)).join(', ')}.`);
     }
     return out;

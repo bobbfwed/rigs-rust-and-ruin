@@ -6,8 +6,8 @@ import { MATERIALS, SHELLS } from '../sim/constants';
 import { EV, EV_STRIDE, F_DEAD, F_DEBRIS, F_RUBBLE } from '../sim/physics';
 import type { World } from '../sim/physics';
 import { CELL } from '../sim/types';
-import type { RuinKind } from '../sim/types';
-import { hear, heard } from './place';
+import type { Heard as Noise, RuinKind } from '../sim/types';
+import { hear, heard, reachOf } from './place';
 import type { Ear } from './place';
 import { SOUND, SOUNDS } from './sounds';
 import type { SoundId } from './sounds';
@@ -15,6 +15,15 @@ import { scoreOf } from './voices';
 
 /** Where the edges of the ruin are; `Combat.ruin` fits. */
 export interface Edges { readonly kind: RuinKind; readonly left: number; readonly right: number; readonly floor: number }
+
+/** What the listener sees (`Eyes` of the renderer fits). What is not seen is heard only from its side, and roughly how far off. */
+export interface Sight {
+  readonly hidden: ArrayLike<number>;
+  spot: (x: number, y: number) => boolean;
+  from: (x: number, y: number) => Noise;
+}
+/** Where a noise from the dark is played, in units beyond the edge of the picture: near, far, very far. */
+const BEYOND: readonly number[] = [0, 900, 2600, 4800];
 
 /** What is played on. The real one is player.ts, the tests have one that takes notes. */
 export interface Output {
@@ -86,11 +95,14 @@ export class BattleSound {
   private moved = new Float32Array(0);
   private spent = new Uint8Array(0);
   private thunderAt = 0;
+  private sight: Sight | null = null;
 
   constructor(private readonly out: Output, private readonly rnd: () => number = Math.random) {}
 
-  /** After every tick. `unseen[rig]` not 0: this rig is hidden in the dark, and what it does by itself is not heard. */
-  take(w: World, ear: Ear, ruin: Edges | null, unseen: ArrayLike<number> | null): void {
+  /** After every tick. With `sight`: what a rig in the dark does by itself is not heard, and its shots only from their side. */
+  take(w: World, ear: Ear, ruin: Edges | null, sight: Sight | null): void {
+    this.sight = sight;
+    const unseen = sight?.hidden ?? null;
     if (w !== this.world || w.tick < this.tick || w.tick - this.tick > GAP) this.begin(w);
     this.tick = w.tick;
     this.shots(w, ear);
@@ -122,8 +134,14 @@ export class BattleSound {
     this.thunderAt = w.tick + 90;
   }
 
-  /** A sound at a place in the world. */
+  /** A sound at a place in the world. If that is in the dark, it comes from its side and one of three distances, whatever the camera looks at. */
   private ask(ear: Ear, sound: number, x: number, y: number, gain: number, rate = 1, least = 0): void {
+    if (!this.sight || this.sight.spot(x, y)) { this.wants(ear, sound, x, y, gain, rate, least); return; }
+    const { dir, far } = this.sight.from(x, y);
+    this.wants(ear, sound, ear.x + dir * (reachOf(ear) + BEYOND[far]!), ear.y, gain, rate, least);
+  }
+
+  private wants(ear: Ear, sound: number, x: number, y: number, gain: number, rate = 1, least = 0): void {
     const h = hear(ear, x, y, this.h);
     const g = Math.max(h.gain, least) * gain;
     if (g < 0.012) return;
@@ -205,6 +223,7 @@ export class BattleSound {
           if (a > 0) { blasts = true; this.ask(ear, boomOf(a), x, y, 1, Math.pow(BOOM_R(a) / a, 0.35)); } else if (!struck) this.ask(ear, SOUND.spat, x, y, 1);
           break;
         case EV.SNAP: {
+          if (unseen && a >= 0 && unseen[a] !== 0) break;
           const ruined = c === 4;
           this.ask(ear, SNAP_OF[d]!, x, y, ruined ? 0.5 : 1, this.pitch(w, b));
           this.snap(w, ear, a, ruined ? 0.4 : 1, x, y);
@@ -213,7 +232,7 @@ export class BattleSound {
         case EV.CARVE: {
           const hole = w.newCarves[ev[o + 7]!];
           if (!hole) break;
-          if (hole.shape === 'fall') { fell = true; this.ask(ear, SOUND.crumble, hole.x2, ear.y, 0.45 + 0.55 * Math.min(1, Math.abs(hole.x2 - hole.x) / 150), 1, 0.1); }
+          if (hole.shape === 'fall') { fell = true; this.wants(ear, SOUND.crumble, hole.x2, ear.y, 0.45 + 0.55 * Math.min(1, Math.abs(hole.x2 - hole.x) / 150), 1, 0.1); }
           else if (hole.shape === 'slot') this.ask(ear, SOUND.stones, x, y, 1.2, 0.8);
           else if (hole.r >= 10) this.ask(ear, SOUND.dirt, x, y, Math.min(1.5, 0.55 + hole.r / 60), Math.pow(20 / hole.r, 0.2));
           break;
@@ -231,7 +250,7 @@ export class BattleSound {
         case EV.CORE_OUT: this.ask(ear, SOUND.coreOut, x, y, 1); break;
         // Wherever it happens, everybody hears it.
         case EV.CORE_LOST: this.ask(ear, SOUND.coreLost, x, y, 1, 1, 0.4); break;
-        case EV.PART_LOST: this.ask(ear, SOUND.snapSteel, x, y, 0.85, 1.2); break;
+        case EV.PART_LOST: if (!(unseen && a >= 0 && unseen[a] !== 0)) this.ask(ear, SOUND.snapSteel, x, y, 0.85, 1.2); break;
         case EV.GROUND_FALL: if (!fell) this.ask(ear, SOUND.groundFall, x, y, Math.min(1.15, 0.3 + Math.sqrt(a) / 60), a > 2500 ? 0.88 : 1.05); break;
         case EV.EMP: this.ask(ear, SOUND.pulse, x, y, 1); break;
         case EV.SPLIT: this.ask(ear, SOUND.split, x, y, 1); break;
@@ -271,7 +290,7 @@ export class BattleSound {
       if (now > this.hop[r]!) this.ask(ear, SOUND.jet, w.jx[core]!, w.jy[core]!, 0.6 + 0.4 * w.rigHopPower[r]!, 1.12 - 0.22 * w.rigHopPower[r]!);
       this.hop[r] = now;
       const fuel = w.rigFuel[r]!;
-      if (fuel < this.fuel[r]!) this.ask(ear, SOUND.jet, w.jx[core]!, w.jy[core]!, 0.45, 1.5);
+      if (fuel < this.fuel[r]! && !(unseen && unseen[r] !== 0)) this.ask(ear, SOUND.jet, w.jx[core]!, w.jy[core]!, 0.45, 1.5);
       this.fuel[r] = fuel;
       if (this.snaps[r] !== 0) this.snaps[r] = Math.abs(this.snaps[r]!) < 0.05 ? 0 : this.snaps[r]! * COLLAPSE_FADE;
     }
@@ -358,7 +377,7 @@ export class BattleSound {
     if (ruin.left > 0 || ruin.right < wide) this.add(ear, STORM, within ? ear.x : wall, ear.y, within ? 1.2 : 0.9, 1);
     if (w.tick < this.thunderAt) return;
     this.thunderAt = w.tick + 200 + Math.round(this.rnd() * 380);
-    this.ask(ear, SOUND.thunder, wall + (onLeft ? -1 : 1) * 500 * this.rnd(), ear.y - 300, 0.7 + 0.5 * this.rnd(), 0.85 + 0.3 * this.rnd(), 0.22);
+    this.wants(ear, SOUND.thunder, wall + (onLeft ? -1 : 1) * 500 * this.rnd(), ear.y - 300, 0.7 + 0.5 * this.rnd(), 0.85 + 0.3 * this.rnd(), 0.22);
   }
 }
 

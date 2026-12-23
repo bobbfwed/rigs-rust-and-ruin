@@ -1,7 +1,7 @@
 // The sound of the game. Everything is computed (sounds.ts); there are no sound files.
 //
 //   const audio = createAudio();                       once per page. Wakes up by itself at the first touch, click or key.
-//   audio.onEvents(world, camera, ruin, hidden)        after every tick that is being watched, battle or rehearsal
+//   audio.onEvents(world, camera, ruin, sight)         after every tick that is being watched, battle or rehearsal
 //   audio.aim(world, rig, part)                        half a second before a gun fires: a railgun charges
 //   audio.ui('order')                                  a sound of the interface
 //   audio.ambience(true)                               the wind while planning; false in menus and battles
@@ -11,7 +11,7 @@
 
 import { Bank } from './bank';
 import { BattleSound } from './battle';
-import type { Edges } from './battle';
+import type { Edges, Sight } from './battle';
 import { hear, heard } from './place';
 import type { Ear } from './place';
 import { Player } from './player';
@@ -25,7 +25,7 @@ import type { JointKey, MaterialId } from '../sim/types';
 import { localStorageStore } from '../session/store';
 import type { KeyStore } from '../session/store';
 
-export type { Ear, Edges };
+export type { Ear, Edges, Sight };
 
 /** Sounds of the interface: a beam placed (by material), and what else a player does or is told. */
 export type UiSound = MaterialId | 'remove' | 'refused' | 'part' | 'order' | 'ready' | 'tick' | 'round' | 'out' | 'win';
@@ -39,10 +39,10 @@ export interface GameAudio {
   /** Call from a touch, click or key press to allow sound. Done automatically for the first one on the page. */
   unlock: () => void;
   /**
-   * After every tick that is being watched. `ear` is the camera (x, y, k, w); `ruin` is `Combat.ruin`, or null; `unseen[rig]` not 0
-   * marks a rig hidden in the dark: its engine and creaking are left out, so that sound does not give it away.
+   * After every tick that is being watched. `ear` is the camera (x, y, k, w); `ruin` is `Combat.ruin`, or null; `sight` is
+   * what the player sees: the engine and creaking of a rig in the dark are left out, and its shots come only from their side.
    */
-  onEvents: (world: World, ear: Ear, ruin?: Edges | null, unseen?: ArrayLike<number> | null) => void;
+  onEvents: (world: World, ear: Ear, ruin?: Edges | null, sight?: Sight | null) => void;
   /** A gun will fire in 30 ticks. Only a railgun makes use of it. */
   aim: (world: World, rig: number, part: JointKey) => void;
   ui: (name: UiSound) => void;
@@ -222,13 +222,13 @@ export class AudioEngine implements GameAudio {
     }
   }
 
-  onEvents(world: World, ear: Ear, ruin: Edges | null = null, unseen: ArrayLike<number> | null = null): void {
+  onEvents(world: World, ear: Ear, ruin: Edges | null = null, sight: Sight | null = null): void {
     this.lastEar = ear;
     if (!this.awake()) return;
     if (this.timer === undefined && this.live) this.wake();
     this.fighting = true;
     this.tickAt = this.player!.ctx.currentTime;
-    this.battle!.take(world, ear, ruin, unseen);
+    this.battle!.take(world, ear, ruin, sight);
   }
 
   aim(world: World, rig: number, part: JointKey): void {

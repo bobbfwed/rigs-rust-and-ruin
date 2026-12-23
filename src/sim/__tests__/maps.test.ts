@@ -241,8 +241,8 @@ describe('the safe areas', () => {
         const half = 4;
         expect((plan[half]!.right - plan[half]!.left) / map.w).toBeGreaterThan(0.45);
         expect((plan[half]!.right - plan[half]!.left) / map.w).toBeLessThan(0.6);
-        // (Long Gorge ends in a canyon that is no wider.)
-        expect(last.right - last.left).toBeGreaterThanOrEqual(map.id === 'longgorge' ? 600 : 900);
+        // (The two storm maps end narrower: on several storeys a few rigs could sit it out for rounds.)
+        expect(last.right - last.left).toBeGreaterThanOrEqual(map.ruin === 'storm' ? 600 : 900);
         expect(last.right - last.left).toBeLessThanOrEqual(1200);
       }
       if (map.ruin === 'flood') {

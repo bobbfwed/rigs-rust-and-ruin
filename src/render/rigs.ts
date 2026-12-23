@@ -149,8 +149,6 @@ export class Rigs {
 
   attach(w: World): void {
     this.world = w;
-    this.hidden.fill(0);
-    this.shown.fill(1);
     this.nb = w.nb;
     this.need(w.nj);
     this.guide.fill(-1);
@@ -196,6 +194,9 @@ export class Rigs {
       this.lantern[r] = best;
     }
   }
+
+  /** Rigs in the dark are gone at once, without fading: for the first picture of a battle. */
+  settle(): void { for (let r = 0; r < this.shown.length; r++) this.shown[r] = this.hidden[r] !== 0 ? 0 : 1; }
 
   private need(n: number): void {
     if (this.x.length >= n) return;

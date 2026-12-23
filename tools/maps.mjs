@@ -364,7 +364,7 @@ try {
       const v = JSON.parse(r.text);
       // Quarry's fourth start is in its hall, a side passage: from there a grown rig has to shoot its way or wait for the winch.
       const road = v.high.filter((_, i) => !(m.id === 'quarry' && i === 3));
-      if (v.rounds.includes('Infinity') || Math.min(...road) < 260 || Math.max(...v.high) < 320) failed = true;
+      if (v.rounds.some((x, i) => x === 'Infinity' && !(m.id === 'quarry' && i === 3)) || Math.min(...road) < 260 || Math.max(...v.high) < 320) failed = true;
       console.log(`  ${m.id.padEnd(10)} ${v.rounds.map((x) => (x === 'Infinity' ? 'none' : x)).join('  ')}   (${v.places} places)\n    free height: ${v.high.join('  ')}`);
     }));
   }

@@ -242,9 +242,9 @@ function plan(left: number[], right: number[], floor: number[]): RuinStep[] {
 // is a flight of ramps that turns at each side: up a ramp, then a hop of about 200 units back onto the
 // next storey, whose tip hangs over the ramp just high enough for a small rig. The same gaps let shots,
 // and whoever slips, through to the storeys below. Where a flight turns back like that there is never more than
-// about 170 of clear height, whatever its shape: for grown rigs it is closed. So every start (but one in the hall
-// of the Quarry) also has a way to the middle without such a turn, with 260 of clear height: nothing may hang
-// over it lower than that. Starts lie 1200 apart, and out of each other's line of sight within 2500.
+// about 170 of clear height, whatever its shape: for grown rigs it is closed. So every start
+// (but the one in the hall of the Quarry) also has a way to the middle without such a turn, with 260 of clear height: nothing may hang over it lower
+// than that. Roads that built-up rigs have to climb should rise by no more than one in two. Starts lie 1200 apart, and out of each other's line of sight within 2500.
 // `node tools/maps.mjs --routes` drives a starter rig and a grown one over all of it; run it after every change.
 
 /** Terraces: high country on both sides steps down to a valley with a hill in it. */
@@ -325,7 +325,7 @@ const terraces: MapDef = {
   starts: [2250, 2300, 2650, 1150, 4010, 1470, 5200, 1090, 6760, 2270, 7950, 1130, 9300, 2280, 9960, 1100],
   extra: { 2: [200, 0], 8: [0, 350, 400, 250, 200, 200, 100, 450] },
   picks: { 2: [2, 6], 3: [2, 4, 6], 4: [1, 3, 4, 7], 5: [1, 2, 4, 5, 7], 6: [0, 1, 3, 4, 5, 7], 7: [0, 1, 2, 3, 4, 5, 7] },
-  ruinPlan: plan([0, 0, 500, 1300, 2650, 3900, 4900, 5450], [12000, 12000, 11500, 10700, 9350, 8100, 7100, 6550], [2600]),
+  ruinPlan: plan([0, 0, 600, 1400, 2750, 4100, 5300, 5460], [12000, 12000, 11400, 10600, 9250, 7900, 6600, 6440], [2600]),
 };
 
 /** The Shelf: two broken countries and a tower of shelves between them, over nothing at all. The sides go first. */
@@ -356,8 +356,8 @@ const shelf: MapDef = {
       ], 14, 0, 40),
       shape(DIRT, [90, 1130, 390, 1125, 560, 1225, 640, 1240, 860, 1385, 950, 1470, 970, 1500, 900, 1560, 730, 1570, 620, 1680, 540, 1700, 460, 1580, 300, 1480, 180, 1330, 70, 1190], 16, 60, 34),
       ...isle(DIRT, [595, 1100, 1175, 1090], 90, 0.6, 8),
-      // A gate through the hook: the lower deck is a road from the right-hand hall, and no hiding place.
-      shape(AIR, [2240, 1200, 2750, 1200, 2750, 1490, 2630, 1502, 2240, 1500], 6, 0, 40),
+      // The hook is broken off on the right: the lower deck is a road from the right-hand hall, open to the slope beside it, and no hiding place.
+      shape(AIR, [2010, 1040, 2750, 1040, 2750, 1490, 2630, 1502, 2010, 1500], 6, 0, 40),
       shape(ROCK, [2650, 1085, 2790, 1075, 2960, 970, 3040, 955, 3220, 815, 3290, 748, 3440, 640, 3510, 638, 3660, 742, 3700, 790, 3650, 960, 3520, 1080, 3300, 1150, 3000, 1160, 2760, 1150, 2660, 1115], 12, 0, 40),
       ...isle(DIRT, [2860, 1498, 3455, 1490], 150, 0.55, 12),
       ...isle(DIRT, [2630, 685, 2800, 708, 3130, 738], 70, 0.4, 8),
@@ -392,6 +392,8 @@ const shelf: MapDef = {
     ...isle(DIRT, [9145, 810, 9300, 810, 9440, 740, 9740, 840], 120, 0.6, 12),
     girder(8920, 792, 9165, 832, 12),
     ...isle(ROCK, [9945, 890, 10250, 875, 10505, 945], 56, 0.4, 10),
+    // From both countries onto the tower, until they are shot away.
+    girder(3860, 938, 4085, 926), girder(7535, 1243, 7720, 1241),
     curtain(2230, 1740, 1850), curtain(9560, 1540, 1850),
     boulder(8180, 2002, 28), boulder(9320, 2034, 30), boulder(5480, 1999, 24), boulder(8640, 1152, 24), boulder(3380, 902, 24),
     ...crumb(180, 1180, 60), ...crumb(11420, 1380, 56), ...crumb(140, 860, 36),
@@ -402,7 +404,7 @@ const shelf: MapDef = {
     slab(ANCHOR, 3200, 3280, 1010, 16),
   ],
   starts: [1155, 860, 1800, 2040, 2450, 985, 4230, 850, 6730, 1130, 7950, 1130, 8890, 1950, 9780, 1130],
-  extra: { 2: [100, 0], 8: [450, 350, 350, 0, 0, 300, 350, 550] },
+  extra: { 2: [100, 0], 8: [550, 500, 450, 200, 100, 600, 0, 700] },
   picks: { 2: [1, 4], 3: [3, 4, 6], 4: [2, 3, 5, 6], 5: [2, 3, 4, 6, 7], 6: [1, 2, 3, 4, 6, 7], 7: [0, 1, 2, 3, 4, 6, 7] },
   ruinPlan: plan([0, 0, 0, 900, 2300, 3400, 4200, 4850, 5250], [11600, 11600, 11600, 10550, 9250, 8150, 7350, 6700, 6300], [2600]),
 };
@@ -418,8 +420,8 @@ const quarry: MapDef = {
     // A road up each side in long benches. The roads rise at less than 30 degrees and are rock, because
     // they must still be passable once they are full of craters.
     shape(ROCK, [
-      -300, 2490, 520, 2492, 640, 2485, 1265, 2170, 1480, 2058, 2050, 2058, 2150, 2045, 2560, 1840, 3015, 1600, 3080, 1580, 3150, 1616, 3420, 1610, 3560, 1555, 3935, 1335, 4150, 1212, 4230, 1165, 4310, 1185, 4900, 1185, 4970, 1165, 5050, 1200,
-      5265, 1330, 5650, 1536, 6150, 1546, 6365, 1665, 6900, 1950, 7400, 1960, 7615, 2090, 8100, 2335, 8800, 2345, 9900, 2350,
+      -300, 2490, 520, 2492, 640, 2485, 1265, 2170, 1480, 2058, 2050, 2058, 2150, 2036, 3015, 1664, 3150, 1648, 3420, 1572, 3935, 1322, 4150, 1210, 4230, 1168, 4310, 1185, 4900, 1185, 4970, 1168, 5050, 1192,
+      5700, 1516, 6150, 1550, 6500, 1720, 7400, 1960, 8100, 2250, 8800, 2345, 9900, 2350,
       9900, 3700, -300, 3700,
     ], 18, 0, 44, [
       // Openings right through the mountain.
@@ -430,7 +432,7 @@ const quarry: MapDef = {
     ]),
     // Earth on the benches and in the hollow of the summit.
     shape(DIRT, [1500, 2060, 1790, 2060, 1750, 2120, 1550, 2110], 6, 0, 24),
-    shape(DIRT, [3010, 1622, 3410, 1612, 3340, 1690, 3080, 1690], 6, 0, 24),
+    shape(DIRT, [3020, 1666, 3150, 1652, 3410, 1580, 3340, 1690, 3080, 1720], 6, 0, 24),
     shape(DIRT, [4330, 1187, 4880, 1187, 4780, 1240, 4430, 1240], 6, 0, 24),
     shape(DIRT, [6910, 1952, 7390, 1961, 7300, 2030, 6990, 2020], 6, 0, 24),
     shape(DIRT, [8200, 2337, 9500, 2349, 9300, 2430, 8400, 2410], 6, 0, 24),
@@ -442,7 +444,7 @@ const quarry: MapDef = {
     // The great hall under the summit, with a flight of ramps from its floor to the right-hand road.
     shape(AIR, [
       6030, 1480, 5850, 1480, 5848, 1574, 5500, 1612, 5100, 1560, 4500, 1510, 3900, 1600, 3600, 1750, 3600, 1900, 3900, 1902, 3930, 2300, 3900, 2645, 6100, 2660, 6330, 2800, 7000, 3120, 7250, 3225, 8300, 3225, 8420, 3080,
-      8300, 2950, 7700, 2900, 7850, 2620, 8120, 2482, 8330, 2342, 8330, 2280, 8150, 2280, 8148, 2370, 7700, 2350, 7300, 2560, 6700, 2430, 6200, 2440, 5800, 2400, 5620, 2290, 5620, 2060, 5700, 1900, 6050, 1900,
+      8300, 2950, 7700, 2900, 7850, 2620, 8120, 2482, 8330, 2342, 8330, 2200, 8150, 2200, 8148, 2370, 7700, 2350, 7300, 2560, 6700, 2430, 6200, 2440, 5800, 2400, 5620, 2290, 5620, 2060, 5700, 1900, 6050, 1900,
     ], 10, 0, 34),
     ...stratum(ROCK, [4150, 1902, 5200, 1900, 5400, 1885, 5820, 1690, 6030, 1550, 6090, 1546], [6090, 1900, 5700, 1960, 5300, 2000, 4800, 1965, 4400, 1950, 4150, 1930], 5000, 1945),
     ...stratum(ROCK, [3570, 1900, 3930, 1900, 4150, 2040, 4650, 2285, 4990, 2290], [4990, 2318, 4700, 2400, 4300, 2330, 4000, 2320, 3570, 2320], 4400, 2240),
@@ -452,13 +454,15 @@ const quarry: MapDef = {
     // starts on one drops onto the road; up again it takes thrusters.
     ...isle(DIRT, [260, 1888, 600, 1884, 880, 1696, 960, 1696, 1200, 1836], 95, 0.4, 10),
     ...isle(ROCK, [2420, 1406, 2520, 1400, 2800, 1400, 2846, 1403], 60, 0.45, 6),
-    ...isle(ROCK, [5610, 1240, 5700, 1236, 6000, 1236, 6170, 1240], 34, 0.6, 3),
-    ...isle(DIRT, [6550, 1480, 6680, 1322, 6750, 1320, 6910, 1444, 7150, 1444, 7215, 1402, 7290, 1420], 90, 0.45, 5),
+    ...isle(ROCK, [5700, 1240, 5760, 1236, 6060, 1236, 6230, 1240], 34, 0.6, 3),
+    ...isle(DIRT, [6570, 1460, 6700, 1302, 6770, 1300, 6930, 1424, 7170, 1424, 7235, 1382, 7310, 1400], 90, 0.45, 5),
     ...isle(ROCK, [7870, 1868, 8000, 1845, 8500, 1846, 8580, 1802, 8650, 1802, 8760, 1872], 90, 0.35, 5),
     // The crown over the summit, which stays dry to the end.
     ...isle(ROCK, [4330, 1130, 4420, 1120, 4680, 990, 4900, 856, 5080, 850], 60, 0.6, 6),
     ...isle(ROCK, [4000, 624, 4110, 628, 4330, 760, 4500, 842, 4690, 852], 80, 0.5, 8),
     ...isle(DIRT, [4320, 622, 4700, 596, 5130, 610], 86, 0.55, 8),
+    // Over the openings of the workings in both roads: whoever drives up need not leap them, until they are shot away.
+    girder(1835, 2060, 2045, 2062), girder(8135, 2262, 8345, 2290), girder(5835, 1529, 6045, 1545),
     girder(90, 1926, 280, 1888),
     curtain(3700, 2360, 2490), curtain(1750, 2690, 3070), curtain(7850, 2840, 3070), curtain(4650, 1480, 1740),
     boulder(5000, 1901, 24), boulder(4200, 2644, 26), boulder(5900, 2658, 26), boulder(7230, 1957, 24), boulder(560, 2492, 26), boulder(8620, 2344, 26), boulder(1500, 3228, 30),
@@ -469,8 +473,8 @@ const quarry: MapDef = {
     slab(ANCHOR, 7800, 7860, 2250, 14),
     slab(ANCHOR, 0, 9600, 3380, 20),
   ],
-  starts: [430, 1780, 1620, 1950, 2660, 1310, 4800, 2190, 5850, 1140, 7070, 1350, 8285, 1750, 9390, 2245],
-  extra: { 2: [0, 200], 8: [250, 350, 200, 100, 0, 150, 350, 550] },
+  starts: [430, 1780, 1620, 1950, 2660, 1310, 4800, 2190, 5890, 1140, 7100, 1330, 8300, 1750, 9395, 2245],
+  extra: { 2: [0, 200], 8: [450, 550, 100, 550, 0, 300, 400, 450] },
   picks: { 2: [2, 5], 3: [2, 3, 5], 4: [1, 2, 4, 6], 5: [1, 2, 4, 5, 7], 6: [0, 1, 2, 4, 5, 6], 7: [0, 1, 2, 4, 5, 6, 7] },
   ruinPlan: plan([0, 0, 0, 0, 0, 0, 0, 0, 0, 0], [9600, 9600, 9600, 9600, 9600, 9600, 9600, 9600, 9600, 9600], [3400, 3400, 3400, 2900, 2300, 1780, 1590, 1430, 1310, 1196]),
 };
@@ -566,10 +570,10 @@ const longgorge: MapDef = {
     slab(ANCHOR, 0, 12000, 2480, 20),
   ],
   starts: [1480, 830, 1750, 2110, 3300, 800, 4660, 1660, 7100, 2110, 8880, 1210, 9700, 2110, 10590, 1195],
-  extra: { 2: [200, 0], 8: [450, 0, 350, 250, 250, 400, 350, 450] },
+  extra: { 2: [200, 0], 8: [450, 0, 400, 250, 450, 350, 550, 350] },
   picks: { 2: [2, 5], 3: [3, 4, 6], 4: [2, 3, 4, 5], 5: [2, 3, 4, 5, 6], 6: [1, 2, 3, 4, 5, 7], 7: [1, 2, 3, 4, 5, 6, 7] },
   // Open through round 2; then a storm closes in on the canyon to the right of the pillar, where nothing hides anybody.
-  ruinPlan: plan([0, 0, 600, 1250, 2650, 4050, 5400, 6050, 6150], [12000, 12000, 11600, 10800, 9400, 8250, 7300, 6950, 6850], [2500]),
+  ruinPlan: plan([0, 0, 600, 1250, 2650, 4050, 5450, 6150], [12000, 12000, 11600, 10800, 9400, 8050, 6950, 6800], [2500]),
 };
 
 /** The maps players can choose. */

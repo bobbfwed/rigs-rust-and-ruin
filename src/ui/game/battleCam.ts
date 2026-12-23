@@ -2,7 +2,7 @@
 // it as fits; also where the player's own shells go. "Action": wherever something flies or has just gone
 // off. A tapped player is followed; a hand on the view stops all of it.
 
-import type { Camera } from '../../render/index';
+import type { Camera, Eyes } from '../../render/index';
 import { EV, EV_STRIDE } from '../../sim/physics';
 import type { World } from '../../sim/physics';
 
@@ -23,15 +23,21 @@ export class BattleCam {
   private close = false;
   private anchor: { x: number; y: number; until: number } | null = null;
 
+  /** What the player may see: the camera goes nowhere else. Null: everything. */
+  eyes: Eyes | null = null;
+
   constructor(private readonly cam: Camera, private readonly small: () => boolean) {}
 
   begin(playing: boolean): void { this.follow = playing ? 'me' : 'action'; this.spots = []; this.anchor = null; this.calm = CALM; this.close = false; }
+
+  private shell(i: number): boolean { return this.eyes?.shell(i) ?? true; }
 
   /** After every tick. */
   take(w: World): void {
     for (let n = 0; n < w.nev; n++) {
       const o = n * EV_STRIDE, k = w.events[o]!;
-      if (k === EV.EXPLOSION || k === EV.CORE_LOST || k === EV.CORE_OUT) this.spots.push({ x: w.events[o + 1]!, y: w.events[o + 2]!, r: k === EV.EXPLOSION ? 90 : 200, until: w.tick + MEMORY * (k === EV.EXPLOSION ? 1 : 2) });
+      const e = this.eyes, shown = !e || (k === EV.EXPLOSION ? e.spot(w.events[o + 1]!, w.events[o + 2]!, w.events[o + 5]!) : e.rig(w.events[o + 3]!));
+      if (shown && (k === EV.EXPLOSION || k === EV.CORE_LOST || k === EV.CORE_OUT)) this.spots.push({ x: w.events[o + 1]!, y: w.events[o + 2]!, r: k === EV.EXPLOSION ? 90 : 200, until: w.tick + MEMORY * (k === EV.EXPLOSION ? 1 : 2) });
     }
     if (this.spots.length && this.spots[0]!.until < w.tick) this.spots = this.spots.filter(s => s.until >= w.tick);
   }
@@ -54,7 +60,7 @@ export class BattleCam {
       put(cx, cy, 170);
       let alone = true;
       const nearby = (x: number, y: number, wide: number): boolean => Math.abs(x - cx) < wide && Math.abs(y - cy) < (wide * HIGH) / WIDE;
-      for (let i = 0; i < w.ns; i++) if (w.shLive[i] !== 0 && w.shY[i]! > -500 && nearby(w.shX[i]!, w.shY[i]!, w.shOwner[i] === who ? OWN : WIDE * 0.7)) { alone = false; put(w.shX[i]!, w.shY[i]!, 60); }
+      for (let i = 0; i < w.ns; i++) if (w.shLive[i] !== 0 && this.shell(i) && w.shY[i]! > -500 && nearby(w.shX[i]!, w.shY[i]!, w.shOwner[i] === who ? OWN : WIDE * 0.7)) { alone = false; put(w.shX[i]!, w.shY[i]!, 60); }
       for (const s of this.spots) if (nearby(s.x, s.y, WIDE)) { alone = false; put(s.x, s.y, s.r); }
       for (let i = 0; i < w.nr; i++) if (i !== who && alive(i) && sees(i)) { const [x, y] = at(i); if (nearby(x, y, WIDE * 0.8)) { alone = false; put(x, y, 110); } }
       if (alone) {
@@ -75,7 +81,7 @@ export class BattleCam {
   /** The things nearest to where the action is, and it stays there for a while before it goes elsewhere. */
   private goToAction(w: World, sees: (rig: number) => boolean, put: (x: number, y: number, r: number) => void, at: (i: number) => [number, number], alive: (i: number) => boolean): void {
     const things: { x: number; y: number; r: number }[] = this.spots.map(s => ({ x: s.x, y: s.y, r: s.r }));
-    for (let i = 0; i < w.ns; i++) if (w.shLive[i] !== 0 && w.shY[i]! > -500) things.push({ x: w.shX[i]!, y: w.shY[i]!, r: 60 });
+    for (let i = 0; i < w.ns; i++) if (w.shLive[i] !== 0 && this.shell(i) && w.shY[i]! > -500) things.push({ x: w.shX[i]!, y: w.shY[i]!, r: 60 });
     const a = this.anchor;
     const near = (x: number, y: number, p: { x: number; y: number }): boolean => Math.abs(x - p.x) < WIDE && Math.abs(y - p.y) < HIGH;
     if (things.length && (!a || (w.tick > a.until && !things.some(q => near(q.x, q.y, a))))) { const q = things[things.length - 1]!; this.anchor = { x: q.x, y: q.y, until: w.tick + 90 }; }

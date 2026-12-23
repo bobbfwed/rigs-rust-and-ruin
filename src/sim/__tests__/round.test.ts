@@ -163,6 +163,19 @@ describe('poor starts', () => {
     }
     const s = createMatch({ map: 'quarry', seed: 1, seats: 8 });
     for (const r of s.rigs) expect(r.credits).toBe(START_CREDITS + (r.extra ?? 0));
+    // Unspent, it does not count toward the savings limit until the end of round 3.
+    let now = s;
+    for (let round = 1; round <= 4; round++) {
+      const richest = now.rigs.reduce((a, r) => ((r.extra ?? 0) > (a.extra ?? 0) ? r : a));
+      const seat = richest.seat;
+      now = { ...now, rigs: now.rigs.map((r) => ({ ...r, credits: 9999 })) };
+      const { base, carry } = incomeForecast(now, seat);
+      expect(carry).toBe(CARRY_ROUNDS * base + (round <= 3 ? richest.extra! : 0));
+      const next = fight(now, []).after;
+      const got = next.rigs[seat]!;
+      expect(got.credits).toBe(carry + base + got.earned!.damage + got.earned!.scrap + got.earned!.crates + got.earned!.balance);
+      now = { ...next, rigs: s.rigs };
+    }
     // Whoever sets the money (tests, trials) gets just that.
     expect(createMatch({ map: 'quarry', seed: 1, seats: 8, startCredits: 700 }).rigs.every((r) => r.credits === 700 && r.extra === undefined)).toBe(true);
   });

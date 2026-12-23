@@ -61,6 +61,9 @@ export class ManualScheduler implements Scheduler {
     await settle();
   }
 
+  /** Fires what is due, without waiting for messages. */
+  flushSync(): void { for (let n = this.earliest(this.t); n; n = this.earliest(this.t)) this.fire(n); }
+
   /** Fire the timers that are already due without moving the clock. */
   async flushDue(): Promise<void> {
     for (let i = 0; i < 10_000; i++) {

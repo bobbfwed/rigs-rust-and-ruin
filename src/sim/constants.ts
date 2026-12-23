@@ -79,7 +79,7 @@ export const CORE_R = 12;
 /** Damage points that destroy a Core. */
 export const CORE_TOUGH = 26;
 /** Whatever hits it, no single hit takes more of a whole Core than this. */
-export const CORE_HIT_MOST = 0.25;
+export const CORE_HIT_MOST = 0.24;
 /** A sealed Core takes this share of the damage. */
 export const SEAL_FACTOR = 0.25;
 /** Half the side of the cradle, in grid points. */
@@ -350,6 +350,8 @@ export const UNDERDOG = 0.35;
 export const UPKEEP = 0.25;
 /** Unspent money carried over: at most this many rounds' income. */
 export const CARRY_ROUNDS = 2;
+/** Through this round the extra money of a poor start does not count toward that limit. */
+export const EXTRA_ROUNDS = 3;
 
 // --- orders -----------------------------------------------------------------------------------
 export const ORDERS_MAX = 200;

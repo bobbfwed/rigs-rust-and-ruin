@@ -5,6 +5,7 @@
 import type { Plan } from '../sim/types';
 import { TICK_RATE } from '../sim/types';
 import type { ClientSession } from './clientSession';
+import { stillIn } from './room';
 import type { BattleInfo, Room } from './room';
 import type { GameRules } from './rules';
 import { MAX_BATTLE_TICKS } from './rules';
@@ -44,6 +45,9 @@ export class BattleRunner<B = unknown> {
   /** Times the speed of the battle, and the moment (host's clock, ticks run by then) from which that counts. */
   private pace = 1;
   private from = { at: 0, ticks: 0 };
+  /** The start of the battle as the host gives it (another host has another clock), and the tick that was due at the last step. */
+  private at = 0;
+  private wanted = 0;
   private disposed = false;
   private readonly sched: Scheduler;
   private readonly frameMs: number;
@@ -74,12 +78,18 @@ export class BattleRunner<B = unknown> {
     this.plan(0);
   }
 
-  /** Watching faster than it happens (1: as it happens). It stays so for the battles that follow. */
+  /** Watching faster than it happens (1: as it happens). It stays so for the battles that follow, but never for somebody whose own rig is in play. */
   get rate(): number { return this.pace; }
   setRate(rate: number): void {
-    this.pace = rate;
-    if (this.battle) this.from = { at: this.client.hostNow(), ticks: this.ticks };
+    this.pace = this.playing() ? 1 : rate;
+    this.goOn(this.ticks);
   }
+  private playing(): boolean {
+    const { room, seat } = this.client;
+    return !!room && seat !== null && stillIn(room, seat);
+  }
+  /** From now on, by the host's clock as it is now, the battle goes on from this tick. */
+  private goOn(ticks: number): void { if (this.battle) this.from = { at: this.client.hostNow(), ticks }; }
 
   /** The tick at which the picture should be by now. */
   private due(): number { return this.from.ticks + ((this.client.hostNow() - this.from.at) * TICK_RATE * this.pace) / 1000; }
@@ -109,7 +119,13 @@ export class BattleRunner<B = unknown> {
     const room = this.client.room;
     const info = room?.phase === 'battle' ? room.battle : null;
     if (!room || !info) { if (this.battle) { this.stop(); this.emit(); } return; }
-    if (info.id === this.id) return;
+    if (this.pace !== 1 && this.playing()) this.setRate(1);
+    if (info.id === this.id) {
+      // Another player has taken over as host in the middle of the battle: it goes on where it is, by the new clock.
+      // (Whoever was behind the old one still catches up.)
+      if (info.at !== this.at) { this.at = info.at; this.goOn(Math.max(this.ticks, Math.min(MAX_BATTLE_TICKS, this.wanted))); }
+      return;
+    }
     this.stop();
     this.id = info.id;
     if (this.client.lastResult?.battle === info.id) return; // already run (this runner is new)
@@ -117,6 +133,8 @@ export class BattleRunner<B = unknown> {
       this.battle = this.rules.startCombat(room.match!, this.plansOf(room, info));
     } catch (e) { this.fail(info.id, e); return; }
     this.ticks = 0;
+    this.at = info.at;
+    this.wanted = 0;
     this.from = { at: info.at, ticks: 0 };
     this.lastStep = this.sched.now();
     this.plan(0);
@@ -146,7 +164,8 @@ export class BattleRunner<B = unknown> {
     const now = this.sched.now();
     const budget = now - this.lastStep > SLOW_GAP_MS ? SLOW_BUDGET_MS : BUDGET_MS;
     this.lastStep = now;
-    const target = this.skipping ? MAX_BATTLE_TICKS : Math.floor(this.due());
+    this.wanted = Math.max(0, Math.floor(this.due()));
+    const target = this.skipping ? MAX_BATTLE_TICKS : this.wanted;
     const until = this.work() + budget;
     try {
       while (this.ticks < target && this.ticks < MAX_BATTLE_TICKS && !this.rules.combatDone(battle)) {
