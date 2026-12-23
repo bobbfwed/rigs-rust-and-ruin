@@ -1,0 +1,153 @@
+// Runs the room's battle in this browser: follows the client session, steps the rules in time with the
+// host's clock, and reports the result. A browser that joined late, or was in the background, is behind
+// that clock and catches up as fast as it can without freezing the page.
+
+import type { Plan } from '../sim/types';
+import { TICK_RATE } from '../sim/types';
+import type { ClientSession } from './clientSession';
+import type { BattleInfo, Room } from './room';
+import type { GameRules } from './rules';
+import { MAX_BATTLE_TICKS } from './rules';
+import type { Scheduler } from './scheduler';
+import { realScheduler } from './scheduler';
+
+/** Time between two steps. */
+const FRAME_MS = 16;
+/** Working time per step, so a page that catches up still answers its player. */
+const BUDGET_MS = 12;
+/** A page in the background gets few steps (browsers slow its timers down), so each may take longer. */
+const SLOW_GAP_MS = 250;
+const SLOW_BUDGET_MS = 250;
+
+export interface RunnerOptions {
+  scheduler?: Scheduler;
+  /** Time between two steps (default FRAME_MS). */
+  frameMs?: number;
+  /** Measures the working time of a step; injectable for tests. */
+  workClock?: () => number;
+}
+
+export class BattleRunner<B = unknown> {
+  /** The running battle, for the picture; null outside a battle and once it is over here. */
+  battle: B | null = null;
+  /** Id of the battle this runner has started (or finished) last. */
+  id: string | null = null;
+  ticks = 0;
+
+  private timer: unknown = null;
+  private lastStep = 0;
+  private skipping = false;
+  private disposed = false;
+  private readonly sched: Scheduler;
+  private readonly frameMs: number;
+  private readonly work: () => number;
+  private readonly listeners = new Set<() => void>();
+  private readonly unsubscribe: () => void;
+
+  constructor(private readonly client: ClientSession, private readonly rules: GameRules<B>, opts: RunnerOptions = {}) {
+    this.sched = opts.scheduler ?? realScheduler;
+    this.frameMs = opts.frameMs ?? FRAME_MS;
+    this.work = opts.workClock ?? ((): number => performance.now());
+    this.unsubscribe = client.subscribe(() => this.follow());
+    this.follow();
+  }
+
+  /** Told when a battle starts, is over, or is dropped here (not at every step). */
+  subscribe(fn: () => void): () => void {
+    this.listeners.add(fn);
+    return () => { this.listeners.delete(fn); };
+  }
+
+  get running(): boolean { return this.battle !== null; }
+
+  /** The player does not want to watch: run to the end as fast as this browser can. */
+  skip(): void {
+    if (!this.battle || this.skipping) return;
+    this.skipping = true;
+    this.plan(0);
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.unsubscribe();
+    this.stop();
+    this.listeners.clear();
+  }
+
+  private follow(): void {
+    if (this.disposed) return;
+    const room = this.client.room;
+    const info = room?.phase === 'battle' ? room.battle : null;
+    if (!room || !info) { if (this.battle) { this.stop(); this.emit(); } return; }
+    if (info.id === this.id) return;
+    this.stop();
+    this.id = info.id;
+    if (this.client.lastResult?.battle === info.id) return; // already run (this runner is new)
+    try {
+      this.battle = this.rules.startCombat(room.match!, this.plansOf(room, info));
+    } catch (e) { this.fail(info.id, e); return; }
+    this.ticks = 0;
+    this.lastStep = this.sched.now();
+    this.plan(0);
+    this.emit();
+  }
+
+  /** The plans came from another browser: each is checked again, and one the rules refuse counts as none. */
+  private plansOf(room: Room, info: BattleInfo): (Plan | null)[] {
+    return info.plans.map((plan, seat) => {
+      if (!plan) return null;
+      const checked = this.rules.checkPlan(room.match!, seat, plan);
+      return checked.ok ? checked.value : null;
+    });
+  }
+
+  private plan(ms: number): void {
+    this.sched.clearTimeout(this.timer);
+    this.timer = this.sched.setTimeout(() => this.step(), ms);
+  }
+
+  private step(): void {
+    this.timer = null;
+    const battle = this.battle;
+    const id = this.id;
+    const info = this.client.room?.battle;
+    if (this.disposed || !battle || id === null || !info) return;
+    const now = this.sched.now();
+    const budget = now - this.lastStep > SLOW_GAP_MS ? SLOW_BUDGET_MS : BUDGET_MS;
+    this.lastStep = now;
+    const target = this.skipping ? MAX_BATTLE_TICKS : Math.floor(((this.client.hostNow() - info.at) * TICK_RATE) / 1000);
+    const until = this.work() + budget;
+    try {
+      while (this.ticks < target && this.ticks < MAX_BATTLE_TICKS && !this.rules.combatDone(battle)) {
+        this.rules.stepCombat(battle);
+        this.ticks++;
+        if (this.work() >= until) break;
+      }
+      if (!this.rules.combatDone(battle) && this.ticks < MAX_BATTLE_TICKS) { this.plan(this.frameMs); return; }
+      const after = this.rules.finishCombat(battle);
+      this.stop();
+      this.client.reportResult(id, after, this.ticks);
+    } catch (e) { this.fail(id, e); return; }
+    this.emit();
+  }
+
+  /** This browser cannot run the battle: it takes the host's result. */
+  private fail(id: string, e: unknown): void {
+    // eslint-disable-next-line no-console
+    console.error('BattleRunner: the battle failed', e);
+    this.stop();
+    this.client.skipBattle(id);
+    this.emit();
+  }
+
+  private stop(): void {
+    this.sched.clearTimeout(this.timer);
+    this.timer = null;
+    this.battle = null;
+    this.skipping = false;
+  }
+
+  private emit(): void {
+    for (const fn of [...this.listeners]) fn();
+  }
+}

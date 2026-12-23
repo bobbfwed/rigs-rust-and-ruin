@@ -1,0 +1,632 @@
+// The app controller: every decision the app shell makes, with no DOM access, so it runs in Vitest. It
+// knows the current screen, who this device is (name and device token), the room it is in (through
+// OnlineRoom), and how to word every failure. Views read `state`, call methods, and re-render on
+// `subscribe`.
+//
+// Everything external is injected: transports, storage, clipboard, downloads, the page address, the
+// clock and the rules.
+
+import type { JoinErrorKind, Transport } from '../net/conn';
+import { JoinError } from '../net/conn';
+import { CODE_LETTERS, codeFromLocation, inviteLink, normalizeCode } from '../net/roomCode';
+import type { OnlineOptions, OnlineStatus } from '../online/onlineRoom';
+import { HOST_DEVICE_TEXT, OnlineRoom, REPLACED_TEXT, nameTakenText } from '../online/onlineRoom';
+import type { BotLevel } from '../session/botLevels';
+import { DEFAULT_BOT_LEVEL } from '../session/botLevels';
+import type { ActResult, ChatRefusal, ChatSend } from '../session/clientSession';
+import { LOBBY_HOLD_MS } from '../session/hostSession';
+import type { ChatEntry, Room, RoomSettings, SeatColor } from '../session/room';
+import { NAME_MAX, botRoleOf, cleanName, inMatch, sameName, seatBotLevel } from '../session/room';
+import type { GameRules } from '../session/rules';
+import type { Scheduler } from '../session/scheduler';
+import { realScheduler } from '../session/scheduler';
+import { chooseSuccessor } from '../session/seating';
+import type { KeyStore } from '../session/store';
+import { sameRelease, versionDisplay, versionMismatchText } from '../session/versionText';
+import type { Plan } from '../sim/types';
+
+export type Screen = 'menu' | 'lobby' | 'game';
+export type TransportKind = 'internet' | 'local' | 'solo';
+
+export interface AppLocation {
+  /** `location.search`, e.g. "?join=ABCDE&t=local". */
+  search: string;
+  /** The page address without query or fragment, used to build invite links. */
+  base: string;
+}
+
+export interface AppDeps {
+  /** A transport of the given kind. 'solo' must need no network (an in-memory hub). */
+  transport(kind: TransportKind): Transport;
+  /** Where this device keeps its name and device token. */
+  identity: KeyStore;
+  rules: GameRules;
+  location: AppLocation;
+  appVersion: string;
+  /** Write text to the clipboard; reject when not allowed. Absent: the link is shown instead. */
+  clipboard?: (text: string) => Promise<void>;
+  /** Hand the browser a file to save. */
+  download?: (name: string, text: string) => void;
+  scheduler?: Scheduler;
+  /** 32 hexadecimal characters; defaults to the platform's cryptographic random source. */
+  randomToken?: () => string;
+  /** Overrides for every OnlineRoom (tests shorten retries and timeouts). */
+  online?: Partial<OnlineOptions>;
+  /** True when the device knows it has no connection (navigator.onLine === false). */
+  isOffline?: () => boolean;
+}
+
+export interface LinkBox { title: string; text: string; hint: string }
+
+export interface AppState {
+  name: string;
+  /** A room code to show in the join boxes (from `?join=` or typed). */
+  joinCode: string;
+  /** Which menu field to focus first (from `?join=`). */
+  focus: 'name' | 'join' | null;
+  transportKind: 'internet' | 'local';
+  busy: string | null;
+  error: string | null;
+  /** The error is that the host runs another version: the menu offers to refresh the page. */
+  errorReload: boolean;
+  notice: string | null;
+  linkBox: LinkBox | null;
+  online: OnlineRoom | null;
+  /**
+   * The room's connection status (null with no room). Kept in the state so that a change of it is a
+   * change of the state: views redraw on that even when the room itself did not change.
+   */
+  connection: OnlineStatus | null;
+  solo: boolean;
+  installAvailable: boolean;
+  /** How to install on this browser when it offers no install button, or null. */
+  installNote: string | null;
+}
+
+export interface Banner {
+  kind: 'sending' | 'reconnecting' | 'taking-over' | 'lost' | 'closed';
+  text: string;
+  actions: ('host-copy' | 'menu' | 'reload' | 'rejoin' | 'play-here')[];
+}
+
+export const NAME_KEY = 'rrr.name';
+export const TOKEN_KEY = 'rrr.token';
+const NOTICE_MS = 5000;
+
+// ── Words ────────────────────────────────────────────────────────────────────────
+
+export function joinErrorMessage(kind: JoinErrorKind, code: string | null, detail?: string): string {
+  switch (kind) {
+    case 'no-room':
+      return code ? `There is no room with the code ${code}. Check the code, or ask the host whether the room is still open.`
+        : 'There is no room with that code.';
+    case 'broker-unreachable':
+      return 'Could not reach the matchmaking service. Check your internet connection and try again.';
+    case 'no-route':
+      return 'Found the room, but could not connect to the host. A router, firewall or VPN is usually in the way. '
+        + 'Try a different network (a phone on mobile data, for example), or open the network check page.';
+    case 'timeout':
+      return 'The connection timed out. Try again; if it keeps happening, open the network check page.';
+    case 'code-taken':
+      return 'That room code is already in use. Try again for a new code.';
+    case 'version':
+      return detail || 'The host runs another version of the game. Everyone refresh the page, then join again.';
+    case 'other':
+      return detail || 'Could not connect.';
+  }
+}
+
+/** Plain words for any failure while hosting or joining. */
+export function connectErrorMessage(e: unknown, code: string | null): string {
+  if (e instanceof JoinError) return joinErrorMessage(e.kind, code, e.message);
+  if (e instanceof Error && e.message) return e.message;
+  return 'Something went wrong while connecting.';
+}
+
+const CLOSED_TEXT: Record<string, string> = {
+  full: 'The room is full.',
+  ended: 'The host ended the room.',
+  replaced: REPLACED_TEXT,
+  invalid: 'The host did not accept this player name or device.',
+  'host-device': HOST_DEVICE_TEXT,
+};
+
+/** Said on the host's device when someone was turned away for running another version of the game. */
+export function refusedVersionText(name: string, theirs: string | null, mine: string): string {
+  if (theirs && sameRelease(theirs, mine)) {
+    return `${name} could not join: their copy of ${versionDisplay(mine).text} differs from yours. Everyone refresh the page, then join again.`;
+  }
+  const v = theirs ? `version ${versionDisplay(theirs).text}` : 'an older version';
+  return `${name} could not join: their game is ${v} and yours is ${versionDisplay(mine).text}. Everyone refresh the page, then join again.`;
+}
+
+/** Said once to a page that came back to the lobby after its seat's hold ran out (a newcomer again). */
+export const REJOINED_FRESH_TEXT = `You were away for more than ${Math.round(LOBBY_HOLD_MS / 1000)} seconds, so you joined again. Press Ready when you are set.`;
+/** While this page joins again by itself because its link stopped answering. */
+export const NOT_CONNECTED_TEXT = 'Not connected. Joining again…';
+/** While a request has waited a second or more for the host's answer. */
+export const SENDING_TEXT = 'Sending…';
+/** While players wait for a host whose page is hidden (its phone locked or switched apps). */
+export const HOST_HIDDEN_TEXT = 'Lost the connection to the host, whose screen is off or in another app. Waiting for the host to come back…';
+/** On a host that cannot show it still holds the room (wakeHold.ts). */
+export const HOST_OFFLINE_TEXT = 'Not connected. The match waits until the connection is back.';
+export const FIXED_TEXT = 'This battle ended differently on your device. The host\'s result counts.';
+
+/** Said to a player the host removed (it is not a ban). */
+export function kickedText(room: Room | null): string {
+  const again = `You can join again with the room code${room?.code ? ` ${room.code}` : ''}.`;
+  return inMatch(room) ? `The host removed you from this match; a bot plays your seat. ${again}` : `The host removed you from this room. ${again}`;
+}
+
+/** The connection banner for a room, or null while all is well. */
+export function connectionBanner(online: OnlineRoom, appVersion = 'dev'): Banner | null {
+  const room = online.client.room;
+  switch (online.status) {
+    case 'online':
+      if (online.waitingForConnection) return { kind: 'reconnecting', text: HOST_OFFLINE_TEXT, actions: [] };
+      return online.client.sending ? { kind: 'sending', text: SENDING_TEXT, actions: [] } : null;
+    case 'reconnecting': {
+      if (online.quiet) return { kind: 'reconnecting', text: NOT_CONNECTED_TEXT, actions: [] };
+      if (online.client.hostHidden) return { kind: 'reconnecting', text: HOST_HIDDEN_TEXT, actions: [] };
+      const next = room ? chooseSuccessor(room) : null;
+      const name = next !== null ? room?.seats[next]?.name : undefined;
+      const who = next !== null && next === online.client.seat ? 'you will take over as host' : name ? `${name} will take over` : 'another player will take over';
+      return { kind: 'reconnecting', text: `Lost the connection to the host. Reconnecting… If the host has left, ${who}.`, actions: [] };
+    }
+    case 'taking-over':
+      return { kind: 'taking-over', text: 'The host left. You are taking over as host…', actions: [] };
+    case 'lost':
+      return {
+        kind: 'lost',
+        text: 'Could not reach anyone hosting this room. This device still holds it as it was; you can host it from this copy.',
+        actions: room && online.client.seat !== null ? ['host-copy', 'menu'] : ['menu'],
+      };
+    case 'closed': {
+      const why = online.closedWhy;
+      const mine = online.client.seat !== null ? room?.seats[online.client.seat]?.name ?? null : null;
+      const text = why === 'kicked' ? kickedText(room)
+        : why === 'version' ? versionMismatchText(online.client.hostApp, appVersion)
+          : why === 'name-taken' ? nameTakenText(mine)
+            : (why && CLOSED_TEXT[why]) || 'The room closed.';
+      return {
+        kind: 'closed', text,
+        actions: why === 'version' ? ['reload', 'menu'] : why === 'kicked' ? ['rejoin', 'menu']
+          : why === 'replaced' || why === 'name-taken' ? ['play-here', 'menu'] : ['menu'],
+      };
+    }
+  }
+}
+
+/** Five code letters from whatever was typed or pasted (an invite link gives its code). */
+export function cleanCodeInput(text: string): string {
+  const full = normalizeCode(text);
+  if (full) return full;
+  let out = '';
+  for (const ch of text.toUpperCase()) {
+    if (CODE_LETTERS.includes(ch)) out += ch;
+    if (out.length === 5) break;
+  }
+  return out;
+}
+
+/** The page's own address: origin and path only (no query such as ?debug, no fragment). */
+export function pageAddress(base: string): string {
+  try {
+    const url = new URL(base);
+    return url.origin + url.pathname;
+  } catch {
+    return base.replace(/[?#].*$/, '');
+  }
+}
+
+/**
+ * An invite link: the page plus ?join=CODE. A room on the same-browser transport (tabs of one
+ * browser, for testing) keeps t=local, since its invite only works that way.
+ */
+export function inviteUrl(base: string, code: string, sameBrowser: boolean): string {
+  const link = inviteLink(pageAddress(base), code);
+  return sameBrowser ? `${link}&t=local` : link;
+}
+
+export function makeDeviceToken(): string {
+  const a = new Uint8Array(16);
+  globalThis.crypto.getRandomValues(a);
+  return Array.from(a, b => b.toString(16).padStart(2, '0')).join('');
+}
+
+// ── Controller ─────────────────────────────────────────────────────────────────────
+
+export class AppController {
+  state: AppState;
+  readonly token: string;
+
+  private readonly deps: AppDeps;
+  private readonly sched: Scheduler;
+  private readonly listeners = new Set<() => void>();
+  private offRoom: (() => void)[] = [];
+  private readonly chatRefusedListeners = new Set<(r: ChatRefusal) => void>();
+  private noticeTimer: unknown = null;
+  private installer: (() => void) | null = null;
+  /** The newest log line this page has shown (or found when it joined): newer ones become notices. */
+  private lastLog = 0;
+  private lastFixed: string | null = null;
+
+  constructor(deps: AppDeps) {
+    this.deps = deps;
+    this.sched = deps.scheduler ?? realScheduler;
+    const savedName = cleanName(deps.identity.get(NAME_KEY) ?? '').slice(0, NAME_MAX);
+    let token = deps.identity.get(TOKEN_KEY) ?? '';
+    if (!/^[0-9a-f]{32}$/.test(token)) {
+      token = (deps.randomToken ?? makeDeviceToken)();
+      deps.identity.set(TOKEN_KEY, token);
+    }
+    this.token = token;
+    const joinCode = codeFromLocation(deps.location.search) ?? '';
+    this.state = {
+      name: savedName,
+      joinCode,
+      focus: joinCode ? (savedName ? 'join' : 'name') : null,
+      transportKind: new URLSearchParams(deps.location.search).get('t') === 'local' ? 'local' : 'internet',
+      busy: null, error: null, errorReload: false, notice: null, linkBox: null,
+      online: null, connection: null, solo: false, installAvailable: false, installNote: null,
+    };
+  }
+
+  // ── Plumbing ────────────────────────────────────────────────────────────────────
+
+  subscribe(fn: () => void): () => void {
+    this.listeners.add(fn);
+    return () => { this.listeners.delete(fn); };
+  }
+
+  private emit(): void {
+    for (const fn of [...this.listeners]) fn();
+  }
+
+  private set(patch: Partial<AppState>): void {
+    // The offer to refresh belongs to the version error only.
+    if ('error' in patch && !('errorReload' in patch)) patch = { ...patch, errorReload: false };
+    this.state = { ...this.state, ...patch };
+    this.emit();
+  }
+
+  get screen(): Screen {
+    const room = this.room;
+    return !room ? 'menu' : room.phase === 'lobby' ? 'lobby' : 'game';
+  }
+
+  /** The room as this device last saw it. */
+  get room(): Room | null { return this.state.online?.client.room ?? null; }
+  get mySeat(): number | null { return this.state.online?.client.seat ?? null; }
+  get isHost(): boolean { return this.mySeat !== null && this.mySeat === this.room?.hostSeat; }
+  get banner(): Banner | null {
+    return this.state.online ? connectionBanner(this.state.online, this.deps.appVersion) : null;
+  }
+
+  /** Milliseconds until a host-clock deadline. */
+  msLeft(deadline: number | null): number | null {
+    return this.state.online ? this.state.online.client.msLeft(deadline) : null;
+  }
+
+  private notify(text: string): void {
+    if (this.noticeTimer !== null) this.sched.clearTimeout(this.noticeTimer);
+    this.noticeTimer = this.sched.setTimeout(() => {
+      this.noticeTimer = null;
+      if (this.state.notice === text) this.set({ notice: null });
+    }, NOTICE_MS);
+    this.set({ notice: text });
+  }
+
+  dismissError(): void { this.set({ error: null }); }
+  dismissLinkBox(): void { this.set({ linkBox: null }); }
+
+  // ── Identity ────────────────────────────────────────────────────────────────────
+
+  setName(raw: string): void {
+    const name = raw.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, NAME_MAX);
+    this.deps.identity.set(NAME_KEY, name.trim());
+    this.state = { ...this.state, name };
+    // No emit: the name field owns its text while the player types.
+  }
+
+  /** The name to use, or null (with an error shown) when it is empty. */
+  private validName(): string | null {
+    const name = cleanName(this.state.name).slice(0, NAME_MAX).trim();
+    if (name.length === 0) {
+      this.set({ error: `Enter your name first (1 to ${NAME_MAX} characters).`, focus: 'name' });
+      return null;
+    }
+    return name;
+  }
+
+  setJoinCode(text: string): string {
+    const code = cleanCodeInput(text);
+    this.state = { ...this.state, joinCode: code };
+    return code;
+  }
+
+  // ── Install hint ───────────────────────────────────────────────────────────────
+
+  /** Called by the install shell when the browser offers (or withdraws) installing. */
+  setInstaller(fn: (() => void) | null): void {
+    this.installer = fn;
+    this.set({ installAvailable: fn !== null });
+  }
+
+  install(): void {
+    const fn = this.installer;
+    this.setInstaller(null);
+    fn?.();
+  }
+
+  /** A short "how to install" note for browsers that never offer an install button (see install.ts). */
+  setInstallNote(text: string | null): void { this.set({ installNote: text }); }
+  dismissInstall(): void { this.set({ installAvailable: false, installNote: null }); }
+
+  // ── Rooms ───────────────────────────────────────────────────────────────────────
+
+  private options(kind: TransportKind, name: string): OnlineOptions {
+    return {
+      transport: this.deps.transport(kind), name, token: this.token, rules: this.deps.rules, appVersion: this.deps.appVersion,
+      ...(this.deps.scheduler ? { scheduler: this.deps.scheduler } : {}),
+      ...this.deps.online,
+    };
+  }
+
+  private attach(online: OnlineRoom, solo: boolean): void {
+    this.detach();
+    this.lastLog = online.client.room?.log.at(-1)?.id ?? 0;
+    this.lastFixed = null;
+    this.offRoom = [
+      online.subscribe(() => this.onRoomChange()),
+      online.runner.subscribe(() => this.emit()),
+      // The host hears who was turned away for running another version of the game.
+      online.onVersionRefused(r => this.notify(refusedVersionText(r.name, r.app, this.deps.appVersion))),
+      online.client.onChatRefused(r => { for (const fn of [...this.chatRefusedListeners]) fn(r); }),
+    ];
+    this.set({ online, connection: online.status, solo, busy: null, error: null });
+  }
+
+  private detach(): void {
+    for (const off of this.offRoom) off();
+    this.offRoom = [];
+  }
+
+  private onRoomChange(): void {
+    const o = this.state.online;
+    const connection = o?.status ?? null;
+    if (connection !== this.state.connection) this.state = { ...this.state, connection };
+    if (o?.client.takeRejoinedFresh()) this.notify(REJOINED_FRESH_TEXT);
+    this.showNews(o?.client.room ?? null);
+    this.emit();
+  }
+
+  /** New lines of the room's log (a player dropped, came back, took over as host ...) become one notice. */
+  private showNews(room: Room | null): void {
+    if (!room) return;
+    const last = room.log.at(-1)?.id ?? 0;
+    // (Fewer lines than before: a new host carries on from a copy a line behind.)
+    const news = room.log.filter(e => e.id > this.lastLog).map(e => e.text);
+    this.lastLog = last;
+    const fixed = this.state.online?.client.fixed?.battle ?? null;
+    if (fixed !== this.lastFixed) { this.lastFixed = fixed; if (fixed) news.push(FIXED_TEXT); }
+    if (news.length > 0) this.notify(news.slice(-3).join(' '));
+  }
+
+  private async connect(busy: string, code: string | null, fn: () => Promise<OnlineRoom>, solo = false): Promise<OnlineRoom | null> {
+    if (this.state.busy) return null;
+    this.set({ busy, error: null });
+    try {
+      const online = await fn();
+      this.attach(online, solo);
+      return online;
+    } catch (e) {
+      this.set({ busy: null, error: connectErrorMessage(e, code), errorReload: e instanceof JoinError && e.kind === 'version' });
+      return null;
+    }
+  }
+
+  async host(): Promise<void> {
+    const name = this.validName();
+    if (!name || this.needsConnection('Hosting a game')) return;
+    await this.connect('Opening a room…', null, () => OnlineRoom.host(this.options(this.state.transportKind, name)));
+  }
+
+  async join(text?: string): Promise<void> {
+    const name = this.validName();
+    if (!name) return;
+    const code = normalizeCode(text ?? this.state.joinCode);
+    if (!code) {
+      this.set({ error: 'A room code is five letters (there is no I or O).', focus: 'join' });
+      return;
+    }
+    this.state = { ...this.state, joinCode: code };
+    if (this.needsConnection('Joining a game')) return;
+    await this.connect(`Joining ${code}…`, code, () => OnlineRoom.join({ ...this.options(this.state.transportKind, name), code }));
+  }
+
+  /** A match against bots on this device only: the same host session on an in-memory link, bots in every other seat. */
+  async solo(): Promise<void> {
+    const name = this.validName();
+    if (!name) return;
+    const online = await this.connect('Setting up…', null, () => OnlineRoom.host(this.options('solo', name)), true);
+    if (!online) return;
+    // Nobody waits for a solo player: no time limit to begin with.
+    await online.client.configure({ planMs: 0 });
+    await this.fillSolo();
+  }
+
+  private async fillSolo(): Promise<void> {
+    const client = this.client;
+    const room = client?.room;
+    if (!client || room?.phase !== 'lobby') return;
+    for (const s of room.seats) if (s.kind === 'open') await client.setSeat(s.index, 'bot', DEFAULT_BOT_LEVEL);
+  }
+
+  /** Leave the room on purpose and go back to the menu. A solo room ends; a host hands over. */
+  leave(): void {
+    const { online, solo } = this.state;
+    this.detach();
+    online?.leave(solo ? { endRoom: true } : {});
+    this.set({ online: null, connection: null, solo: false, error: null, linkBox: null, focus: null });
+  }
+
+  /** After the host removed this player: join the same room again (they get their seat back). */
+  async rejoin(): Promise<void> {
+    const code = this.state.online?.code ?? null;
+    this.leave();
+    if (code) await this.join(code);
+  }
+
+  /** On a page told "You joined from another tab or device": play on this page instead. */
+  async playHere(): Promise<void> { await this.state.online?.playHere(); }
+
+  /** After the room was lost: host the last room this device holds, under a new code. */
+  async hostFromMyCopy(): Promise<void> {
+    const online = this.state.online;
+    const room = online?.client.room ?? null;
+    const seat = online?.client.seat ?? null;
+    if (!online || !room || seat === null) return;
+    const name = room.seats[seat]!.name;
+    this.detach();
+    online.leave();
+    this.set({ online: null, connection: null });
+    if (this.needsConnection('Hosting a game')) return;
+    await this.connect('Opening a room…', null, () => OnlineRoom.host({ ...this.options(this.state.transportKind, name), copy: { room, seat } }));
+  }
+
+  /** True (with the error shown) when the room needs the internet and this device is offline. */
+  private needsConnection(what: string): boolean {
+    if (this.state.transportKind !== 'internet' || !this.deps.isOffline?.()) return false;
+    this.set({ error: `${what} needs an internet connection, and this device is offline. Play solo works without one.` });
+    return true;
+  }
+
+  // ── Chat ────────────────────────────────────────────────────────────────────────
+
+  /** Whether this screen has the chat: an online room, in every phase. Never in a solo match or on the menu. */
+  get chatAvailable(): boolean { return !this.state.solo && this.room !== null; }
+  /** Whether chat messages can be sent now (connected to the host). */
+  get chatConnected(): boolean {
+    const o = this.state.online;
+    return !!o && o.status === 'online' && o.client.status === 'joined';
+  }
+
+  sendChat(text: string): ChatSend {
+    return this.chatAvailable ? this.client?.sendChat(text) ?? 'offline' : 'offline';
+  }
+
+  /** Chat messages of ours the host refused. Follows whichever room is open. */
+  onChatRefused(fn: (r: ChatRefusal) => void): () => void {
+    this.chatRefusedListeners.add(fn);
+    return () => { this.chatRefusedListeners.delete(fn); };
+  }
+
+  /**
+   * A chat message this device's player sent: one the host confirmed as ours, or one from our seat
+   * under our seat's name (a person who takes over a seat is not the one who wrote before).
+   */
+  isOwnChat(e: ChatEntry): boolean {
+    const client = this.client;
+    if (!client) return false;
+    if (client.ownChat.has(e.id)) return true;
+    if (e.seat === null || e.seat !== client.seat) return false;
+    const name = client.room?.seats[e.seat]?.name;
+    return name !== undefined && sameName(name, e.name);
+  }
+
+  // ── Lobby and match ─────────────────────────────────────────────────────────────
+
+  private get client(): OnlineRoom['client'] | null { return this.state.online?.client ?? null; }
+
+  private async command(p: Promise<ActResult> | null | undefined): Promise<boolean> {
+    if (!p) return false;
+    const res = await p;
+    if (!res.ok) { this.set({ error: res.error.message }); return false; }
+    return true;
+  }
+
+  /** In the lobby: to start. While planning: the plan is final (`plan`, or the last draft). */
+  setReady(ready: boolean, plan?: Plan): Promise<boolean> { return this.command(this.client?.setReady(ready, plan)); }
+  /** The plan as the player has it now (the client session sends it at most once per second). */
+  setDraft(plan: Plan): void { this.client?.setDraft(plan); }
+  setColor(color: SeatColor): Promise<boolean> { return this.command(this.client?.setColor(color)); }
+  kick(seat: number): Promise<boolean> { return this.command(this.client?.kick(seat)); }
+  start(): Promise<boolean> { return this.command(this.client?.start()); }
+  assign(waitingId: string, seat: number): Promise<boolean> { return this.command(this.client?.assign(waitingId, seat)); }
+  /** The host puts a bot in a seat (an open seat, or an absent player's). */
+  seatToBot(seat: number, level: BotLevel = DEFAULT_BOT_LEVEL): Promise<boolean> { return this.command(this.client?.setSeat(seat, 'bot', level)); }
+  openSeat(seat: number): Promise<boolean> { return this.command(this.client?.setSeat(seat, 'open')); }
+  /** The host changes the level of the bot that plays, or will play, a seat. */
+  setBotLevel(seat: number, level: BotLevel): Promise<boolean> {
+    const room = this.room;
+    const s = room?.seats[seat];
+    if (!room || !s || !botRoleOf(room, s) || seatBotLevel(s) === level) return Promise.resolve(false);
+    return this.command(this.client?.setBotLevel(seat, level));
+  }
+  /** Take a seat back from the host's stand-in bot. */
+  takeSeatBack(): Promise<boolean> {
+    const seat = this.mySeat;
+    return this.command(seat === null ? null : this.client?.setAutopilot(seat, false));
+  }
+
+  async configure(patch: Partial<RoomSettings>): Promise<boolean> {
+    const ok = await this.command(this.client?.configure(patch));
+    if (ok && this.state.solo) await this.fillSolo();
+    return ok;
+  }
+
+  /** The player does not want to watch the running battle to its end. */
+  skipBattle(): void { this.state.online?.runner.skip(); }
+
+  /** Battles that ended differently in another browser, kept by the host (hostSession.ts). */
+  get divergenceCount(): number { return this.state.online?.hostSession?.records.length ?? 0; }
+
+  /** Save the host's records of differing battles as a file, to run them again later. */
+  saveDivergence(): void {
+    const records = this.state.online?.hostSession?.records ?? [];
+    const last = records.at(-1);
+    if (!last) return;
+    const name = `rrr-battle-${last.code}-round-${last.round}.json`;
+    const text = JSON.stringify(records);
+    if (this.deps.download) this.deps.download(name, text);
+    else this.set({ linkBox: { title: 'Battle record', text, hint: 'Saving a file is not available here. Select the text and copy it by hand.' } });
+  }
+
+  inviteText(): string {
+    const online = this.state.online;
+    return online ? inviteUrl(this.deps.location.base, online.code, this.state.transportKind === 'local') : '';
+  }
+
+  async copyInvite(): Promise<void> {
+    const text = this.inviteText();
+    if (!text) return;
+    if (this.deps.clipboard) {
+      try {
+        await this.deps.clipboard(text);
+        this.notify('Invite link copied. Send it to the other players.');
+        return;
+      } catch { /* fall through to the text box */ }
+    }
+    this.set({ linkBox: { title: 'Invite link', text, hint: 'Copying is not available here. Select the text and copy it by hand.' } });
+  }
+
+  // ── The page ────────────────────────────────────────────────────────────────────
+
+  /** The page was hidden or shown again (main.ts): see OnlineRoom.setPageHidden. */
+  pageVisibility(hidden: boolean): void {
+    if (!this.state.solo) this.state.online?.setPageHidden(hidden);
+  }
+
+  /** The browser came back online or its network changed (main.ts): a host checks its room code. */
+  networkChanged(): void { this.state.online?.networkChanged(); }
+
+  /** A request of this player has waited a second or more for the host's answer. */
+  get sending(): boolean {
+    const o = this.state.online;
+    return !!o && o.status === 'online' && o.client.sending;
+  }
+
+  /** A match is on screen and running: the screen should stay on (see wakeLock.ts). */
+  get wantsScreenOn(): boolean { return inMatch(this.room); }
+}

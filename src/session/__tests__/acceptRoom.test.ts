@@ -1,0 +1,115 @@
+// A room received from the host is another browser's word: it is cleaned, and one of the wrong shape is
+// refused, never thrown on. An unexpected error at the host changes nothing.
+
+import { describe, it, expect, vi } from 'vitest';
+import { acceptRoom } from '../acceptRoom';
+import { ClientSession } from '../clientSession';
+import { fakeRules } from '../fakeRules';
+import { memoryPair } from '../memoryConn';
+import { PROTOCOL, parseClientMsg, parseHostMsg } from '../protocol';
+import type { Room } from '../room';
+import { SEAT_COLORS } from '../room';
+import { ManualScheduler, allReady, hostOn, planOf, settle, table, tok } from './helpers';
+
+const copy = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
+async function live(): Promise<{ planning: Room; battle: Room }> {
+  const t = await table(3);
+  const planning = t.host.room;
+  await allReady([t.me, ...t.p.map(j => j.client)]);
+  return { planning, battle: t.host.room };
+}
+
+describe('a room from the host', () => {
+  it('passes unchanged when it is well formed', async () => {
+    const { planning, battle } = await live();
+    expect(acceptRoom(copy(planning))).toEqual(planning);
+    expect(acceptRoom(copy(battle))).toEqual(battle);
+  });
+
+  it('gets a known colour for every seat, without repeats, and clean names', async () => {
+    const r = copy((await live()).planning) as unknown as { seats: Record<string, unknown>[]; waiting: unknown[] };
+    r.seats[0]!.color = 'url(javascript:alert(1))';
+    r.seats[1]!.color = 'blue';
+    r.seats[2]!.color = 'blue';
+    r.seats[0]!.name = '  Ann\u0007 the   Great and Terrible Host of Everything  ';
+    r.seats[1]!.name = '   ';
+    r.seats[2]!.name = 42;
+    r.waiting = [{ id: 'w1', name: '\u0000\u0000' }];
+    const ok = acceptRoom(r)!;
+    expect(ok.seats.every(s => SEAT_COLORS.includes(s.color))).toBe(true);
+    expect(new Set(ok.seats.map(s => s.color)).size).toBe(3);
+    expect(ok.seats.map(s => s.name)).toEqual(['Ann the Great and Te', 'Seat 2', 'Seat 3']);
+    expect(ok.waiting[0]!.name).toBe('Guest');
+  });
+
+  it('is refused when its shape is wrong, without throwing', async () => {
+    const { planning, battle } = await live();
+    const bad: unknown[] = [
+      null, 5, 'room', [], {},
+      { ...planning, seats: 'everyone' },
+      { ...planning, seats: planning.seats.slice(0, 2) },
+      { ...planning, seats: [...planning.seats, ...planning.seats, ...planning.seats] },
+      { ...planning, seats: planning.seats.map(s => ({ ...s, index: 'x' })) },
+      { ...planning, match: null },
+      { ...planning, match: { ...planning.match!, rigs: planning.match!.rigs.slice(1) } },
+      { ...planning, match: { ...planning.match!, wind: 'strong' } },
+      { ...planning, phase: 'dancing' },
+      { ...planning, hostSeat: 9 },
+      { ...battle, battle: null },
+      { ...battle, battle: { ...battle.battle!, plans: [null] } },
+      { ...battle, battle: { ...battle.battle!, plans: [null, null, { build: 'much', orders: [] }] } },
+    ];
+    for (const b of bad) expect(acceptRoom(b)).toBeNull();
+  });
+
+  it('that is broken is ignored by the client session, which keeps the last good one', async () => {
+    const good = (await live()).planning;
+    const [hostEnd, clientEnd] = memoryPair();
+    hostEnd.onmessage = (raw): void => {
+      if ((raw as { t: string }).t === 'hello') hostEnd.send({ t: 'welcome', v: PROTOCOL, seat: 1, room: good, now: 1, app: 'dev' });
+    };
+    const c = new ClientSession(clientEnd, { name: 'Bea', token: tok('bea'), rules: fakeRules });
+    await settle();
+    expect(c.status).toBe('joined');
+    const before = c.room;
+    hostEnd.send({ t: 'room', room: { ...good, seats: 'nobody' }, now: 2 });
+    hostEnd.send({ t: 'room', room: { ...good, match: null }, now: 2 });
+    hostEnd.send({ t: 'fix', battle: 'b1', state: { v: 1 } });
+    await settle();
+    expect(c.room).toBe(before);
+    expect(c.fixed).toBeNull();
+    c.dispose();
+  });
+});
+
+describe('messages of an unknown shape', () => {
+  it('are not understood', () => {
+    for (const m of [
+      null, 7, { t: 'dance' }, { t: 'draft', round: 1 }, { t: 'draft', round: 1, plan: { build: [], orders: 'all' } }, { t: 'draft', round: 1, plan: { build: [1], orders: [] } },
+      { t: 'ready', ready: 'yes' }, { t: 'result', battle: '', hash: null, ticks: 1 }, { t: 'result', battle: 'b', hash: 5, ticks: 1 }, { t: 'result', battle: 'b', hash: null, ticks: -1 },
+      { t: 'color', color: 'mauve' }, { t: 'botLevel', seat: 1, botId: 'genius' }, { t: 'kick' }, { t: 'sync', id: 5 },
+    ]) expect(parseClientMsg(m)).toBeNull();
+    expect(parseClientMsg({ t: 'draft', round: 1, plan: planOf(1) })).not.toBeNull();
+    for (const m of [null, { t: 'room', now: 1 }, { t: 'closed', why: 'bored' }, { t: 'nope', id: null, error: 'no' }, { t: 'fix', battle: 'b', state: 5 }]) expect(parseHostMsg(m)).toBeNull();
+  });
+});
+
+describe('an unexpected error at the host', () => {
+  it('leaves the room unchanged, is answered INTERNAL, and the host keeps working', async () => {
+    const sched = new ManualScheduler();
+    let boom = false;
+    const { host, me } = hostOn(sched, { rules: { ...fakeRules, createMatch: s => { if (boom) throw new Error('boom'); return fakeRules.createMatch(s); } } });
+    await settle();
+    await me.configure({ playerCount: 2 });
+    await me.setSeat(1, 'bot');
+    const before = host.room;
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    boom = true;
+    expect(await me.start()).toMatchObject({ ok: false, error: { code: 'INTERNAL' } });
+    expect(quiet).toHaveBeenCalled();
+    quiet.mockRestore();
+    expect(host.room).toBe(before);
+    boom = false;
+    expect(await me.start()).toEqual({ ok: true });
+  });
+});

@@ -1,0 +1,675 @@
+// The client session: one player's view of a hosted room. Sends what the player wants, keeps the
+// latest room, keeps the player's own plan so it can be sent again after a reconnect or a host
+// change, reports the results of battles, and notices when the host stops answering.
+
+import type { Conn } from '../net/conn';
+import type { MatchState, Plan } from '../sim/types';
+import { acceptRoom, isMatchState, isPlanShape } from './acceptRoom';
+import type { BotLevel } from './botLevels';
+import { CHAT_CLIENT_WINDOW_MS, ChatRateLimit, cleanChatText } from './chat';
+import type { HostOptions } from './hostSession';
+import { HostSession } from './hostSession';
+import type { ClientMsg, ClosedWhy, HostMsg, OwnDraft, WireError } from './protocol';
+import { PROTOCOL, parseHostMsg } from './protocol';
+import type { Room, RoomSettings, SeatColor } from './room';
+import { inMatch, stillIn } from './room';
+import type { GameRules } from './rules';
+import type { Scheduler } from './scheduler';
+import { randomId, realScheduler } from './scheduler';
+import { chooseSuccessor } from './seating';
+import { sameBuild } from './versionText';
+
+export { chooseSuccessor };
+
+export type ActResult = { ok: true } | { ok: false; error: WireError };
+
+/**
+ * What became of a chat message: 'sent' (it appears when the room comes back from the host),
+ * 'empty' (nothing left after cleaning), 'too-fast' (over the rate limit; keep the text),
+ * 'offline' (not connected to the host).
+ */
+export type ChatSend = 'sent' | 'empty' | 'too-fast' | 'offline';
+
+/** A chat message the host refused (it was not kept): the refusal's code and the text that was sent. */
+export interface ChatRefusal { code: string; text: string }
+
+export interface ClientOptions {
+  name: string;
+  /** 16 to 64 characters; keep it in this browser's storage so a reload gets the seat back. */
+  token: string;
+  rules: GameRules;
+  /** This device's clock; injectable for tests. */
+  now?: () => number;
+  scheduler?: Scheduler;
+  appVersion?: string;
+}
+
+/** A changed plan goes to the host at most this often. */
+export const DRAFT_INTERVAL_MS = 1000;
+
+// A request the host does not answer. The host answers every request (the room sent back to the
+// sender carries its id, `ok` and a refusal echo it), so a request with no answer means the link no
+// longer works, even when it still looks open (it may work one way only).
+/** After this long without an answer the control says "Sending…" (`sending`). */
+export const SENDING_MS = 1000;
+/** After this long without an answer in the lobby the page joins again by itself, quietly (`onStale`). */
+export const STALE_LOBBY_MS = 4000;
+/** The same during a match (a busy host may take a moment longer). */
+export const STALE_GAME_MS = 8000;
+/** A page that goes stale again within this long after joining again waits twice as long (up to STALE_FACTOR_MAX times). */
+export const STALE_CALM_MS = 60_000;
+const STALE_FACTOR_MAX = 8;
+/** How often the wait for answers is counted (only while a request waits). */
+const ANSWER_TICK_MS = 500;
+/** A gap this long between two counts means this page slept: only one tick of it counts (see heartbeat.ts). */
+const ANSWER_SLEPT_MS = 5000;
+/** Requests that set a value, sent again by themselves after a quiet rejoin when they never got an answer. */
+const RESENDABLE: ReadonlySet<string> = new Set(['ready', 'color', 'autopilot', 'cfg', 'botLevel']);
+
+type CommandMsg = Exclude<ClientMsg, { t: 'hello' | 'bye' | 'chat' }>;
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+
+const closedError = (message: string): ActResult => ({ ok: false, error: { code: 'CLOSED', message } });
+const copy = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
+
+/** Where the player's own plan stands: not at the host yet, kept by the host, or refused (draftError says why). */
+export type DraftState = 'none' | 'sending' | 'kept' | 'refused';
+
+/** The end of a battle in this browser; `state` and `hash` are null when it could not run it. */
+export interface BattleReport { battle: string; hash: string | null; ticks: number; state: MatchState | null }
+
+interface OwnPlan extends OwnDraft { seat: number; ready: boolean }
+
+export class ClientSession {
+  status: 'connecting' | 'joined' | 'closed' = 'connecting';
+  closedWhy: ClosedWhy | null = null;
+  room: Room | null = null;
+  seat: number | null = null;
+  draftState: DraftState = 'none';
+  draftError: WireError | null = null;
+  /** The host's clock stands still (it could not show it still hosts: wakeHold.ts); countdowns stand still too. */
+  clockStopped = false;
+  /** With closedWhy 'version': the host's app version, or null when the host did not say it. */
+  hostApp: string | null = null;
+  /** The host said its page is hidden (a phone locked or switched apps), and has not said it is back. */
+  hostHidden = false;
+  /** This browser's last battle ended differently from the host's: the host's state after it. */
+  fixed: { battle: string; state: MatchState } | null = null;
+  /** This page's id, new on every page load: lets the host tell two pages of one device apart. */
+  readonly page = randomId();
+
+  /** The player's own plan of the running round (or of the one before, until the next is begun). */
+  private mine: OwnPlan | null = null;
+  private draftTimer: unknown = null;
+  private lastDraftAt = -Infinity;
+  private draftId = 0;
+  /** What this browser last reported about a battle: said again when a new host asks from the start. */
+  lastResult: BattleReport | null = null;
+
+  /** Requests sent on this connection and not answered yet: id → running time waited (see SENDING_MS). */
+  private readonly unanswered = new Map<string, number>();
+  private answerTimer: unknown = null;
+  private answerCounted = 0;
+  /** The host of this connection has welcomed us: from now on a request without an answer counts. */
+  private welcomed = false;
+  private staleSaid = false;
+  private staleFactor = 1;
+  private lastQuietRejoin = -Infinity;
+  private readonly staleListeners = new Set<() => void>();
+  /** Commands not answered yet: their messages (some are sent again after a quiet rejoin) and who waits. */
+  private readonly commands = new Map<string, { msg: ClientMsg; on: Conn; done: (r: ActResult) => void }>();
+  /** After a quiet rejoin: the old connection, closed once the host has welcomed us on the new one. */
+  private abandoned: Conn | null = null;
+  /** The next hello says the player chose "play here" (a page that was told it was replaced). */
+  private playHere = false;
+  private rejoinedFresh = false;
+  /** The host's time in its last room message (what a stopped countdown counts from). */
+  private frozenNow = 0;
+  private offset = 0;              // host clock minus this device's clock
+
+  private conn: Conn;
+  private readonly name: string;
+  private readonly token: string;
+  private readonly rules: GameRules;
+  private readonly clock: () => number;
+  private readonly sched: Scheduler;
+  private readonly app: string;
+  private readonly listeners = new Set<() => void>();
+  private readonly hostLost = new Set<() => void>();
+  private readonly resultListeners = new Set<(battle: string, state: MatchState, ticks: number) => void>();
+  /** The same limit the host applies, so its CHAT_TOO_FAST is only a backstop. */
+  private readonly chatLimit = new ChatRateLimit(CHAT_CLIENT_WINDOW_MS);
+  /** Chat messages sent and not yet answered by the host: id → text. */
+  private readonly chatSent = new Map<string, string>();
+  private readonly chatRefusedListeners = new Set<(r: ChatRefusal) => void>();
+  /**
+   * Ids of the room's chat entries this device sent, learnt from the host's reply (the room that
+   * answers a chat message ends with it). A visitor without a seat is known by nothing else.
+   */
+  readonly ownChat = new Set<number>();
+
+  constructor(conn: Conn, opts: ClientOptions) {
+    this.name = opts.name;
+    this.token = opts.token;
+    this.rules = opts.rules;
+    this.sched = opts.scheduler ?? realScheduler;
+    this.clock = opts.now ?? ((): number => this.sched.now());
+    this.app = opts.appVersion ?? 'dev';
+    this.conn = conn;
+    this.attach(conn);
+  }
+
+  // --- Connection ----------------------------------------------------------------
+
+  private attach(conn: Conn): void {
+    conn.onmessage = (m): void => { if (this.conn === conn) this.onMessage(m); };
+    conn.onclose = (): void => { if (this.conn === conn) this.onConnClose(); };
+    // Returning with a seat: name the seat and use its (possibly de-duplicated) name, so the
+    // host can match us even when our token is new to it (after a host change).
+    const seatName = this.seat !== null ? this.room?.seats[this.seat]?.name : undefined;
+    const who = { app: this.app, page: this.page, ...(this.playHere ? { here: true } : {}) };
+    this.playHere = false;
+    const hello: ClientMsg = this.seat !== null && seatName
+      ? { t: 'hello', v: PROTOCOL, name: seatName, token: this.token, seat: this.seat, ...who }
+      : { t: 'hello', v: PROTOCOL, name: this.name, token: this.token, ...who };
+    conn.send(hello);
+  }
+
+  /**
+   * After a reconnect or a host change: say hello again; the welcome then brings our plan or result
+   * back to the host (resendOwn). `quiet`: this page joins again by itself because its link stopped
+   * answering (onStale). The old link is not closed first (the host would tell everyone this player
+   * left); the host replaces it when the new one arrives, and it is closed once the host has welcomed
+   * us. Commands that never got an answer and only set a value (Ready, colour, ...) are sent again
+   * then; the others fail. `playHere`: the player chose "play here" on a page told it was replaced.
+   */
+  reattach(conn: Conn, opts: { quiet?: boolean; playHere?: boolean } = {}): void {
+    if (this.status === 'closed' && this.closedWhy === null) return; // disposed
+    const old = this.conn;
+    this.conn = conn;
+    if (old !== conn && old.open) {
+      if (opts.quiet) { this.abandoned?.close(); this.abandoned = old; } else old.close();
+    }
+    if (opts.quiet) {
+      this.staleFactor = this.sched.now() - this.lastQuietRejoin < STALE_CALM_MS ? Math.min(STALE_FACTOR_MAX, this.staleFactor * 2) : 2;
+      this.lastQuietRejoin = this.sched.now();
+    } else {
+      this.failAll('Lost the connection to the host.');
+    }
+    this.playHere = opts.playHere === true;
+    this.status = 'connecting';
+    this.closedWhy = null;
+    this.hostApp = null;
+    this.welcomed = false;
+    this.staleSaid = false;
+    this.unanswered.clear();
+    this.stopAnswerClock();
+    this.stopDraftTimer();
+    this.chatSent.clear(); // chat messages sent on the old connection will not be answered
+    this.attach(conn);
+    this.emit();
+  }
+
+  // --- Answers (a link that no longer works, even if it looks open) ---------------------------
+
+  /** True while a request has waited SENDING_MS or more for the host's answer. */
+  get sending(): boolean {
+    for (const waited of this.unanswered.values()) if (waited >= SENDING_MS) return true;
+    return false;
+  }
+
+  /**
+   * A request has had no answer for STALE_LOBBY_MS in the lobby (STALE_GAME_MS in a match; twice as
+   * long each time it happens again soon after joining again): the link does not work. The online
+   * room then joins again quietly (reattach with `quiet`). Said once per connection.
+   */
+  onStale(fn: () => void): () => void {
+    this.staleListeners.add(fn);
+    return () => { this.staleListeners.delete(fn); };
+  }
+
+  /**
+   * Check that the link still works (after this page was hidden or slept): a request whose answer is
+   * awaited like any other. Nothing is sent while another request is waiting or before the welcome.
+   */
+  probe(): void {
+    if (this.status !== 'joined' || !this.conn.open || !this.welcomed || this.unanswered.size > 0) return;
+    void this.command({ t: 'sync' });
+  }
+
+  /** Count a request sent on the current connection (only once its host has shown that it answers). */
+  private awaitAnswer(id: string): void {
+    if (!this.welcomed || this.status !== 'joined') return;
+    if (this.unanswered.size === 0) this.answerCounted = this.sched.now();
+    this.unanswered.set(id, 0);
+    if (this.answerTimer === null) this.answerTimer = this.sched.setTimeout(() => this.countWait(), ANSWER_TICK_MS);
+  }
+
+  private answered(id: string | null): void {
+    if (id === null || !this.unanswered.delete(id)) return;
+    if (this.unanswered.size === 0) this.stopAnswerClock();
+  }
+
+  private stopAnswerClock(): void {
+    if (this.answerTimer !== null) { this.sched.clearTimeout(this.answerTimer); this.answerTimer = null; }
+  }
+
+  /** One count of the wait: only time this page was running counts (a page that slept counts one tick). */
+  private countWait(): void {
+    this.answerTimer = null;
+    if (this.unanswered.size === 0 || this.status === 'closed') return;
+    const now = this.sched.now();
+    const gap = Math.max(0, now - this.answerCounted);
+    const add = gap >= ANSWER_SLEPT_MS ? ANSWER_TICK_MS : gap;
+    this.answerCounted = now;
+    const wasSending = this.sending;
+    for (const [id, waited] of this.unanswered) this.unanswered.set(id, waited + add);
+    const factor = now - this.lastQuietRejoin < STALE_CALM_MS ? this.staleFactor : 1;
+    const limit = (inMatch(this.room) ? STALE_GAME_MS : STALE_LOBBY_MS) * factor;
+    if (Math.max(...this.unanswered.values()) >= limit && !this.staleSaid) {
+      this.staleSaid = true;
+      for (const fn of [...this.staleListeners]) run('stale listener', fn);
+    }
+    if (this.unanswered.size > 0 && this.answerTimer === null) this.answerTimer = this.sched.setTimeout(() => this.countWait(), ANSWER_TICK_MS);
+    if (this.sending !== wasSending) this.emit();
+  }
+
+  /** Back in the lobby as a newcomer after the lobby's hold ran out, once (see the welcome's `newSeat`). */
+  takeRejoinedFresh(): boolean {
+    const r = this.rejoinedFresh;
+    this.rejoinedFresh = false;
+    return r;
+  }
+
+  /** The connection closed without the host saying why (the host is gone). */
+  onHostLost(fn: () => void): () => void {
+    this.hostLost.add(fn);
+    return () => { this.hostLost.delete(fn); };
+  }
+
+  subscribe(fn: () => void): () => void {
+    this.listeners.add(fn);
+    return () => { this.listeners.delete(fn); };
+  }
+
+  /** Tell the host this player leaves on purpose (the link closes next), so a lobby seat opens at once. */
+  bye(): void {
+    if (this.conn.open && this.status !== 'closed') this.conn.send({ t: 'bye' } satisfies ClientMsg);
+  }
+
+  /** Leave for good: close the connection; waiting commands settle as CLOSED. */
+  dispose(): void {
+    if (this.status === 'closed' && this.closedWhy === null) return;
+    this.bye();
+    this.stopAnswerClock();
+    this.stopDraftTimer();
+    this.abandoned?.close();
+    this.abandoned = null;
+    this.status = 'closed';
+    this.closedWhy = null;
+    this.failAll('This session was closed.');
+    if (this.conn.open) this.conn.close();
+    this.emit();
+    this.listeners.clear();
+    this.hostLost.clear();
+    this.resultListeners.clear();
+  }
+
+  // --- Time ------------------------------------------------------------------------
+
+  /** The host's clock now (its time stands still while it says so). */
+  hostNow(): number {
+    return this.clockStopped ? this.frozenNow : this.clock() + this.offset;
+  }
+
+  /** Milliseconds until a host-clock deadline, corrected for the clock difference. */
+  msLeft(deadline: number | null): number | null {
+    return deadline === null ? null : Math.max(0, deadline - this.hostNow());
+  }
+
+  // --- The player's own plan ----------------------------------------------------------
+
+  /** Whether this player may plan now: a rig in the match, in the planning phase. */
+  get mayPlan(): boolean {
+    const r = this.room;
+    return !!r && r.phase === 'planning' && this.seat !== null && stillIn(r, this.seat);
+  }
+
+  /** This player's plan of the running round, or null while there is none. */
+  get draft(): Plan | null {
+    return this.currentPlan()?.plan ?? null;
+  }
+
+  private currentPlan(): OwnPlan | null {
+    const m = this.mine;
+    return m && this.room?.match?.round === m.round && this.seat === m.seat ? m : null;
+  }
+
+  /** The plan changed: keep it here and send it to the host, at most once per DRAFT_INTERVAL_MS. */
+  setDraft(plan: Plan): boolean {
+    if (!this.mayPlan) return false;
+    this.mine = { round: this.room!.match!.round, seat: this.seat!, plan: copy(plan), ready: this.currentPlan()?.ready ?? false };
+    this.draftState = 'sending';
+    this.draftError = null;
+    this.planDraft();
+    this.emit();
+    return true;
+  }
+
+  private planDraft(): void {
+    if (this.draftTimer !== null) return; // the latest goes when the timer fires
+    const wait = this.lastDraftAt + DRAFT_INTERVAL_MS - this.sched.now();
+    if (wait <= 0) { this.sendDraft(); return; }
+    this.draftTimer = this.sched.setTimeout(() => { this.draftTimer = null; this.sendDraft(); }, wait);
+  }
+
+  private stopDraftTimer(): void {
+    if (this.draftTimer !== null) { this.sched.clearTimeout(this.draftTimer); this.draftTimer = null; }
+  }
+
+  private sendDraft(): void {
+    const m = this.currentPlan();
+    // Not connected: the welcome sends it (resendOwn).
+    if (!m || !this.mayPlan || this.status !== 'joined' || !this.conn.open) return;
+    this.lastDraftAt = this.sched.now();
+    this.track(this.command({ t: 'draft', round: m.round, plan: m.plan }));
+  }
+
+  /** Follow the answer to the last sent plan. */
+  private track(sent: Promise<ActResult>): Promise<ActResult> {
+    const id = ++this.draftId;
+    this.draftState = 'sending';
+    void sent.then(r => {
+      if (id !== this.draftId || (!r.ok && r.error.code === 'CLOSED')) return;
+      // (A newer change waiting for its turn is still to be sent.)
+      if (this.draftTimer !== null && r.ok) return;
+      this.draftState = r.ok ? 'kept' : 'refused';
+      this.draftError = r.ok ? null : r.error;
+      this.emit();
+    });
+    return sent;
+  }
+
+  /**
+   * Ready, or not ready again. In the lobby: to start. While planning: the plan goes with it (`plan`, or
+   * the last one given to setDraft, or an empty one), and it can be taken back until the reveal.
+   */
+  setReady(ready: boolean, plan?: Plan): Promise<ActResult> {
+    const r = this.room;
+    if (r?.phase !== 'planning' || !r.match) return this.command({ t: 'ready', ready });
+    const round = r.match.round;
+    if (!ready) {
+      const m = this.currentPlan();
+      if (m) m.ready = false;
+      return this.command({ t: 'ready', ready: false, round });
+    }
+    if (!this.mayPlan) return this.command({ t: 'ready', ready: true, round }); // the host says why not
+    const mine: OwnPlan = { round, seat: this.seat!, plan: copy(plan ?? this.draft ?? { build: [], orders: [] }), ready: true };
+    this.mine = mine;
+    this.stopDraftTimer();
+    this.lastDraftAt = this.sched.now();
+    const sent = this.track(this.command({ t: 'ready', ready: true, round, plan: mine.plan }));
+    void sent.then(res => { if (!res.ok && res.error.code !== 'CLOSED') mine.ready = false; });
+    return sent;
+  }
+
+  /**
+   * After a welcome: a host that took over has nobody's plan and no reports, so ours go again. The same
+   * host hears the same thing twice, which changes nothing.
+   */
+  private resendOwn(): void {
+    const r = this.room;
+    if (!r || this.seat === null) return;
+    const m = this.currentPlan();
+    if (m && this.mayPlan) {
+      this.stopDraftTimer();
+      this.lastDraftAt = this.sched.now();
+      this.track(this.command(m.ready ? { t: 'ready', ready: true, round: m.round, plan: m.plan } : { t: 'draft', round: m.round, plan: m.plan }));
+    }
+    if (r.battle && this.lastResult?.battle === r.battle.id) this.sayResult();
+  }
+
+  // --- Battles --------------------------------------------------------------------------
+
+  /** This browser has run `battle` to its end: the host hears the hash of `state`. */
+  reportResult(battle: string, state: MatchState, ticks: number): void {
+    this.lastResult = { battle, hash: this.rules.hashState(state), ticks, state };
+    // (First the host session on this page, if there is one: it compares the others with this result.)
+    for (const fn of [...this.resultListeners]) run('result listener', () => fn(battle, state, ticks));
+    this.sayResult();
+  }
+
+  /** This browser cannot run `battle` to its end: it takes the host's result. */
+  skipBattle(battle: string): void {
+    this.lastResult = { battle, hash: null, ticks: 0, state: null };
+    this.sayResult();
+  }
+
+  private sayResult(): void {
+    const last = this.lastResult;
+    if (!last || this.status !== 'joined' || this.seat === null) return;
+    void this.command({ t: 'result', battle: last.battle, hash: last.hash, ticks: last.ticks });
+  }
+
+  /** Hear this browser's own battle results as they are reported. */
+  onResult(fn: (battle: string, state: MatchState, ticks: number) => void): () => void {
+    this.resultListeners.add(fn);
+    return () => { this.resultListeners.delete(fn); };
+  }
+
+  // --- Chat (chat.ts) ---------------------------------------------------------------
+
+  /**
+   * Send a chat message to everyone in the room. Cleaned as the host cleans it; nothing is shown
+   * until the room comes back from the host (no echo of our own). See ChatSend.
+   */
+  sendChat(raw: string): ChatSend {
+    const text = cleanChatText(raw);
+    if (!text) return 'empty';
+    if (this.status !== 'joined' || !this.conn.open) return 'offline';
+    if (!this.chatLimit.take(this.clock())) return 'too-fast';
+    const id = randomId();
+    this.chatSent.set(id, text);
+    this.conn.send({ t: 'chat', text, id } satisfies ClientMsg);
+    this.awaitAnswer(id);
+    return 'sent';
+  }
+
+  /** Chat messages of ours the host refused (too fast, or no longer in the room): they were not kept. */
+  onChatRefused(fn: (r: ChatRefusal) => void): () => void {
+    this.chatRefusedListeners.add(fn);
+    return () => { this.chatRefusedListeners.delete(fn); };
+  }
+
+  // --- Commands --------------------------------------------------------------------
+
+  setColor(color: SeatColor): Promise<ActResult> { return this.command({ t: 'color', color }); }
+  sync(): Promise<ActResult> { return this.command({ t: 'sync' }); }
+  configure(settings: Partial<RoomSettings>): Promise<ActResult> { return this.command({ t: 'cfg', settings }); }
+  setSeat(index: number, kind: 'bot' | 'open', botId?: BotLevel): Promise<ActResult> {
+    return this.command(botId === undefined ? { t: 'setSeat', index, kind } : { t: 'setSeat', index, kind, botId });
+  }
+  start(): Promise<ActResult> { return this.command({ t: 'start' }); }
+  assign(waitingId: string, seat: number): Promise<ActResult> { return this.command({ t: 'assign', waitingId, seat }); }
+  /** The host may set any player's seat; a player may only take their own seat back from the bot. */
+  setAutopilot(seat: number, on: boolean): Promise<ActResult> { return this.command({ t: 'autopilot', seat, on }); }
+  kick(seat: number): Promise<ActResult> { return this.command({ t: 'kick', seat }); }
+  /** Host only: the level of the bot playing, or about to play, a seat. */
+  setBotLevel(seat: number, botId: BotLevel): Promise<ActResult> { return this.command({ t: 'botLevel', seat, botId }); }
+
+  private command(msg: DistributiveOmit<CommandMsg, 'id'>): Promise<ActResult> {
+    if (this.status === 'closed' || !this.conn.open) return Promise.resolve(closedError('Not connected to the host.'));
+    const id = randomId();
+    const full = { ...msg, id } as ClientMsg;
+    return new Promise<ActResult>(done => {
+      this.commands.set(id, { msg: full, on: this.conn, done });
+      this.conn.send(full);
+      this.awaitAnswer(id);
+    });
+  }
+
+  // --- Inbound ---------------------------------------------------------------------
+
+  private onMessage(raw: unknown): void {
+    if (this.status === 'closed') return;
+    const msg: HostMsg | null = parseHostMsg(raw);
+    if (!msg) return;
+    switch (msg.t) {
+      case 'welcome':
+        if (!this.onWelcome(msg)) return;
+        break;
+      case 'room': {
+        this.answered(msg.re ?? null);
+        const room = acceptRoom(msg.room);
+        if (!room) return;
+        this.clockStopped = msg.clockStopped === true;
+        const before = this.seat === null ? undefined : this.room?.seats[this.seat];
+        this.setRoom(room, msg.now, msg.re ?? null);
+        // The host gave our seat to a bot and back: our plan went when the bot came, and so did Ready.
+        if (before?.autopilot && this.seat !== null && !room.seats[this.seat]?.autopilot) {
+          if (this.mine) this.mine.ready = false;
+          this.resendOwn();
+        }
+        break;
+      }
+      case 'ok':
+        this.answered(msg.re);
+        this.finishCommand(msg.re, { ok: true });
+        break;
+      case 'nope':
+        this.answered(msg.id);
+        if (msg.id === null) break;
+        if (this.chatSent.has(msg.id)) {
+          const text = this.chatSent.get(msg.id)!;
+          this.chatSent.delete(msg.id);
+          for (const fn of [...this.chatRefusedListeners]) run('chat listener', () => fn({ code: msg.error.code, text }));
+        } else this.finishCommand(msg.id, { ok: false, error: { code: msg.error.code, message: msg.error.message } });
+        break;
+      case 'closed':
+        // A deliberate end (full, kicked, replaced, ...): not a lost host.
+        this.close(msg.why, msg.why === 'version' ? msg.app ?? null : null);
+        break;
+      case 'hostAway':
+        this.hostHidden = msg.hidden;
+        break;
+      case 'fix':
+        if (!this.room || !isMatchState(msg.state, this.room.seats.length)) return;
+        this.fixed = { battle: msg.battle, state: msg.state };
+        break;
+    }
+    this.emit();
+  }
+
+  /** The host let us in. False when what it sent cannot be used. */
+  private onWelcome(msg: Extract<HostMsg, { t: 'welcome' }>): boolean {
+    // A host of another build (it should have refused us): do not play with it.
+    if (typeof msg.app === 'string' && !sameBuild(msg.app, this.app)) {
+      this.close('version', msg.app);
+      if (this.conn.open) this.conn.close();
+      return true;
+    }
+    const room = acceptRoom(msg.room);
+    if (!room || (msg.seat !== null && (msg.seat < 0 || msg.seat >= room.seats.length))) return false;
+    // Back in the lobby as a newcomer (its own seat was not kept for it): the page says so once.
+    if (msg.newSeat === true && this.seat !== null && room.phase === 'lobby') this.rejoinedFresh = true;
+    this.seat = msg.seat;
+    this.status = 'joined';
+    this.welcomed = true;
+    this.hostHidden = msg.hostHidden === true;
+    // After joining again quietly: the old link goes now (the host has already replaced it), and
+    // what never got an answer is sent again when it only sets a value; anything else fails.
+    if (this.abandoned) { const old = this.abandoned; this.abandoned = null; if (old.open) old.close(); }
+    for (const [id, sent] of [...this.commands]) {
+      if (sent.on === this.conn) continue; // sent on this link: its answer comes
+      if (RESENDABLE.has(sent.msg.t)) {
+        sent.on = this.conn;
+        this.conn.send(sent.msg);
+        this.awaitAnswer(id);
+      } else this.finishCommand(id, closedError('Not connected to the host.'));
+    }
+    this.clockStopped = msg.clockStopped === true;
+    this.setRoom(room, msg.now, null);
+    // A page that was reloaded gets its player's plan back from the host.
+    const d = msg.draft;
+    if (d && !this.currentPlan() && this.seat !== null && d.round === room.match?.round && isPlanShape(d.plan)) {
+      this.mine = { round: d.round, plan: d.plan, seat: this.seat, ready: room.seats[this.seat]!.ready };
+      this.draftState = 'kept';
+      this.draftError = null;
+    } else this.resendOwn();
+    return true;
+  }
+
+  private setRoom(room: Room, hostNow: number, re: string | null): void {
+    this.room = room;
+    this.offset = hostNow - this.clock();
+    this.frozenNow = hostNow;
+    if (this.mine && !this.currentPlan()) {
+      this.mine = null;
+      this.draftState = 'none';
+      this.draftError = null;
+      this.stopDraftTimer();
+    }
+    if (re === null) return;
+    this.finishCommand(re, { ok: true });
+    if (this.chatSent.delete(re)) {
+      const own = room.chat[room.chat.length - 1];
+      if (own) this.ownChat.add(own.id);
+    }
+  }
+
+  /** The host turned us away or ended the room. */
+  private close(why: ClosedWhy, hostApp: string | null): void {
+    this.status = 'closed';
+    this.closedWhy = why;
+    this.hostApp = hostApp;
+    this.stopAnswerClock();
+    this.stopDraftTimer();
+    this.unanswered.clear();
+    this.failAll(`The room closed (${why}).`);
+  }
+
+  private onConnClose(): void {
+    if (this.status === 'closed') return;
+    this.status = 'connecting';
+    // Nothing sent on the closed link will be answered; the reconnect has its own way back.
+    this.unanswered.clear();
+    this.stopAnswerClock();
+    this.stopDraftTimer();
+    this.welcomed = false;
+    this.failAll('Lost the connection to the host.');
+    for (const fn of [...this.hostLost]) fn();
+    this.emit();
+  }
+
+  private finishCommand(id: string, r: ActResult): void {
+    const c = this.commands.get(id);
+    if (!c) return;
+    this.commands.delete(id);
+    c.done(r);
+  }
+
+  private failAll(message: string): void {
+    for (const id of [...this.commands.keys()]) this.finishCommand(id, closedError(message));
+  }
+
+  private emit(): void {
+    for (const fn of [...this.listeners]) fn();
+  }
+}
+
+/** Call a listener; one that throws must not stop the session. */
+function run(what: string, fn: () => void): void {
+  try { fn(); } catch (e) {
+    // eslint-disable-next-line no-console
+    console.error(`ClientSession: a ${what} failed`, e);
+  }
+}
+
+/** Turn this client's copy of the room into the new host (when the old host is gone). */
+export function promoteToHost(
+  room: Room,
+  mySeat: number,
+  opts: Omit<HostOptions, 'code' | 'room' | 'hostSeat' | 'hostName'> & { hostName?: string },
+): HostSession {
+  return new HostSession({ ...opts, code: room.code, hostName: opts.hostName ?? room.seats[mySeat]?.name ?? 'Host', room, hostSeat: mySeat });
+}

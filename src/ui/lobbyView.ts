@@ -1,0 +1,145 @@
+// The room lobby: the code, the seats and the settings. A solo match has the same screen without the
+// code. Rebuilt whole on every change (morph keeps what stays): it has buttons only, no text fields.
+
+import type { AppController } from '../app/controller';
+import type { LobbyInfo } from '../app/lobby';
+import {
+  AWAY_POLICY_LABEL, GRACE_STEPS, colorChoices, durationWords, graceWords, lobbyInfo, lobbySettingLines, planTimeWords, stepValue,
+} from '../app/lobby';
+import { MAPS } from '../session/maps';
+import type { Room, Seat } from '../session/room';
+import { MAX_PLAYERS, MIN_PLAYERS, PLAN_TIMES, planTimeOf } from '../session/room';
+import { connectionBanner, messageStrip, topBar } from './common';
+import { askConfirm } from './confirmDialog';
+import type { Child } from './dom';
+import { actionButton, append, h, morph } from './dom';
+import { COLORS, COLOR_NAME, emblem, icon } from './icons';
+import type { View } from './menuView';
+import { choices, levelPicker } from './seatParts';
+
+export function lobbyView(ctrl: AppController): View {
+  const el = h('main', { class: 'screen lobby' });
+  return {
+    el,
+    update(): void {
+      const fresh = h('main', { class: 'screen lobby' });
+      if (ctrl.room) append(fresh, render(ctrl, ctrl.room));
+      morph(el, fresh);
+    },
+  };
+}
+
+function render(ctrl: AppController, room: Room): Child[] {
+  const info = lobbyInfo(room, ctrl.mySeat);
+  // This page is out of the room (replaced, removed, or the room ended): what is behind the banner is
+  // only a picture of the room; nothing in it can be pressed.
+  const out = ctrl.state.online?.status === 'closed';
+  return [
+    topBar(ctrl, ctrl.state.solo ? 'Solo' : codeBlock(ctrl, room)),
+    connectionBanner(ctrl),
+    messageStrip(ctrl),
+    h('div', { class: `lobby-grid${out ? ' is-out' : ''}`, attrs: out ? { inert: '' } : {} },
+      h('section', { class: 'panel' },
+        h('h2', { text: 'Seats' }),
+        h('div', { class: 'seats' }, room.seats.map(s => seatCard(ctrl, room, s, info.isHost))),
+        room.waiting.length > 0 ? h('p', { class: 'hint', text: `Waiting for a seat: ${room.waiting.map(w => w.name).join(', ')}` }) : null),
+      h('section', { class: 'panel' }, h('h2', { text: 'Settings' }), settings(ctrl, room, info.isHost))),
+    footer(ctrl, room, info),
+  ];
+}
+
+function codeBlock(ctrl: AppController, room: Room): Child {
+  const code = ctrl.state.online?.code ?? room.code;
+  return [
+    h('span', { class: 'codeblock', attrs: { 'aria-label': `Room code ${code.split('').join(' ')}` } }, h('span', { class: 'label', text: 'Room code' }), h('b', { class: 'room-code', text: code })),
+    actionButton([icon('link'), 'Copy invite link'], 'btn btn-warm', () => ctrl.copyInvite()),
+  ];
+}
+
+function seatCard(ctrl: AppController, room: Room, s: Seat, isHost: boolean): HTMLElement {
+  const mine = s.index === ctrl.mySeat;
+  const notes: string[] = [];
+  const controls: Child[] = [];
+  let state: Child = null;
+  if (s.kind === 'open') {
+    if (isHost) controls.push(actionButton([icon('bot'), 'Add bot'], 'btn btn-quiet', () => ctrl.seatToBot(s.index)));
+  } else if (s.kind === 'bot') {
+    notes.push('Bot');
+    if (isHost) controls.push(levelPicker(ctrl, s));
+    if (isHost && !ctrl.state.solo) controls.push(h('button', { class: 'x', attrs: { 'aria-label': `Open the seat of ${s.name}` }, onclick: () => { void ctrl.openSeat(s.index); } }, icon('cross')));
+  } else {
+    if (mine) notes.push('You');
+    if (s.index === room.hostSeat) notes.push('Host');
+    if (!s.connected) notes.push('Not connected');
+    if (!ctrl.state.solo) state = s.ready ? h('span', { class: 'state ready' }, icon('check'), 'Ready') : h('span', { class: 'state', text: 'Not ready' });
+    if (isHost && !mine) controls.push(removeButton(ctrl, s));
+  }
+  return h('div', { class: `seatcard${s.kind === 'open' ? ' open' : ''}${mine ? ' mine' : ''}`, style: `--seat:${COLORS[s.color]}`, attrs: { 'data-seat': String(s.index) } },
+    emblem(s.color),
+    h('div', { class: 'who' },
+      h('b', { class: 'nm', text: s.kind === 'open' ? 'Open seat' : s.name }),
+      h('span', { class: 'meta', text: [COLOR_NAME[s.color], ...notes].join(' · ') })),
+    state,
+    controls.length ? h('div', { class: 'seat-controls' }, controls) : null,
+    mine ? h('div', { class: 'swatches', attrs: { role: 'group', 'aria-label': 'Your colour' } }, colorChoices(room, s.index).map(c => h('button', {
+      class: `swatch${c.mine ? ' on' : ''}`, disabled: !c.free,
+      attrs: { 'aria-label': `${COLOR_NAME[c.color]}${c.free ? '' : ', taken'}`, 'aria-pressed': String(c.mine) },
+      onclick: () => { if (!c.mine) void ctrl.setColor(c.color); },
+    }, emblem(c.color)))) : null);
+}
+
+function removeButton(ctrl: AppController, s: Seat): HTMLElement {
+  return h('button', {
+    class: 'btn btn-quiet', attrs: { 'aria-label': `Remove ${s.name}` },
+    onclick: () => askConfirm({
+      question: `Remove ${s.name} from the room?`, confirmLabel: 'Remove',
+      // Gone already (left, or the seat changed): nothing to ask.
+      stillValid: () => {
+        const r = ctrl.room;
+        const t = r?.seats[s.index];
+        return r?.phase === 'lobby' && ctrl.isHost && t?.kind === 'human' && t.name === s.name;
+      },
+      onConfirm: () => ctrl.kick(s.index),
+    }),
+  }, 'Remove');
+}
+
+function settings(ctrl: AppController, room: Room, isHost: boolean): HTMLElement {
+  const st = room.settings;
+  if (!isHost) {
+    return h('dl', { class: 'settings-summary' }, lobbySettingLines(st).map(l => h('div', { class: 'kv' }, h('dt', { text: l.name }), h('dd', { text: l.value }))),
+      h('p', { class: 'hint', text: 'The host chooses the settings.' }));
+  }
+  const set = (name: string, note: string, ...controls: Child[]): HTMLElement =>
+    h('div', { class: 'set' }, h('div', { class: 'k' }, h('b', { text: name }), h('small', { text: note })), h('div', { class: 'v' }, controls));
+  const counts = Array.from({ length: MAX_PLAYERS - MIN_PLAYERS + 1 }, (_, i) => ({ v: MIN_PLAYERS + i, label: String(MIN_PLAYERS + i) }));
+  const step = (dir: 1 | -1): HTMLElement => {
+    const next = stepValue(GRACE_STEPS, st.awayGraceMs, dir);
+    const b = actionButton(dir > 0 ? '+' : '−', 'stepbtn', () => ctrl.configure({ awayGraceMs: next }), { disabled: next === st.awayGraceMs });
+    b.setAttribute('aria-label', dir > 0 ? 'The bot comes later' : 'The bot comes sooner');
+    return b;
+  };
+  return h('div', { class: 'settings' },
+    set('Players', 'People and bots', choices('Players', counts, st.playerCount, v => ctrl.configure({ playerCount: v }))),
+    set('Map', MAPS.find(m => m.id === st.map)?.note ?? '', choices('Map', MAPS.map(m => ({ v: m.id, label: m.name })), st.map, v => ctrl.configure({ map: v }))),
+    set('Planning time', st.planMs > 0 ? `Round 1: ${durationWords(planTimeOf(st, 1))}` : 'Each round waits until everyone is ready',
+      choices('Planning time', PLAN_TIMES.map(v => ({ v, label: planTimeWords(v) })), st.planMs, v => ctrl.configure({ planMs: v }))),
+    ctrl.state.solo ? null : set('If a player drops', st.awayPolicy === 'bot' ? 'Until they are back' : 'The match stands still until they are back',
+      choices('If a player drops', (['bot', 'wait'] as const).map(v => ({ v, label: AWAY_POLICY_LABEL[v] })), st.awayPolicy, v => ctrl.configure({ awayPolicy: v })),
+      st.awayPolicy === 'bot' ? h('span', { class: 'stepper' }, step(-1), h('span', { class: 'val', text: graceWords(st.awayGraceMs) }), step(1)) : null));
+}
+
+function footer(ctrl: AppController, room: Room, info: LobbyInfo): HTMLElement {
+  const me = ctrl.mySeat === null ? undefined : room.seats[ctrl.mySeat];
+  const out = ctrl.state.online?.status !== 'online';
+  const buttons: Child[] = [];
+  if (me?.kind === 'human' && !ctrl.state.solo) {
+    // A press whose answer has not come back within a second says so (the page joins again by itself if
+    // it never comes, and sends the press again).
+    const label: Child = ctrl.sending ? 'Sending…' : me.ready ? 'Not ready' : [icon('check'), 'Ready'];
+    buttons.push(actionButton(label, `btn ${me.ready || info.isHost ? 'btn-quiet' : 'btn-warm'} btn-xl`, () => ctrl.setReady(!me.ready), { disabled: out }));
+  }
+  if (info.isHost) buttons.push(actionButton([icon('play'), 'Start'], 'btn btn-warm btn-xl', () => ctrl.start(), { disabled: out || !info.canStart }));
+  return h('div', { class: 'footer' },
+    h('div', { class: 'status', attrs: { 'aria-live': 'polite' }, text: me ? info.needs : 'You are waiting for a seat.' }), h('div', { class: 'footer-btns' }, buttons));
+}

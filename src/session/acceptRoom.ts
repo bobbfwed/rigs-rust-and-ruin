@@ -1,0 +1,114 @@
+// A room as sent by the host, made safe to show and to play on, or null when its shape is wrong. The
+// host is another person's browser, so nothing in it is trusted: colours and names are cleaned, lists
+// trimmed, and anything a page would trip over (a match without rigs, a battle without plans) refused.
+// Whether a MatchState makes sense as a game is the rules' business; here only its shape is checked.
+
+import type { MatchState, Plan } from '../sim/types';
+import { isBotLevel } from './botLevels';
+import { normalizeChat } from './chat';
+import type { BattleInfo, LogEntry, Room, RoomSettings, Seat, SeatColor } from './room';
+import { LOG_CAP, LOG_TEXT_MAX, MAX_PLAYERS, MIN_PLAYERS, SEAT_COLORS, clipName } from './room';
+
+type Obj = Record<string, unknown>;
+const isObj = (x: unknown): x is Obj => typeof x === 'object' && x !== null && !Array.isArray(x);
+const isNum = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
+const isInt = (x: unknown): x is number => typeof x === 'number' && Number.isSafeInteger(x);
+const isStr = (x: unknown, max: number): x is string => typeof x === 'string' && x.length <= max;
+const list = (x: unknown): unknown[] => (Array.isArray(x) ? x : []);
+
+const PHASES: readonly unknown[] = ['lobby', 'planning', 'battle', 'finished'];
+/** More waiting visitors than any host lets in. */
+const MAX_WAITING_SHOWN = 16;
+/** Far more beams, parts, holes or plan steps than a real match has. */
+const MAX_LIST = 20_000;
+
+function numbers(x: Obj, keys: readonly string[]): boolean {
+  return keys.every(k => isNum(x[k]));
+}
+
+/** Whether `x` has the shape of a MatchState with `seats` rigs. */
+export function isMatchState(x: unknown, seats: number): x is MatchState {
+  if (!isObj(x) || x.v !== 1 || !isStr(x.map, 40) || !numbers(x, ['seed', 'round', 'winner', 'wind']) || typeof x.over !== 'boolean') return false;
+  if (!Array.isArray(x.rigs) || x.rigs.length !== seats || !Array.isArray(x.carves) || x.carves.length > MAX_LIST) return false;
+  const rigsOk = x.rigs.every((r: unknown, i) => isObj(r) && r.seat === i && typeof r.alive === 'boolean' && typeof r.sealed === 'boolean'
+    && numbers(r, ['x', 'y', 'core', 'credits', 'outRound', 'damageDealt'])
+    && Array.isArray(r.beams) && r.beams.length <= MAX_LIST && r.beams.every(isObj)
+    && Array.isArray(r.parts) && r.parts.length <= MAX_LIST && r.parts.every(isObj));
+  if (!rigsOk || !x.carves.every(c => isObj(c) && numbers(c, ['x', 'y', 'r', 'x2', 'y2', 'n']))) return false;
+  return isObj(x.ruin) && numbers(x.ruin, ['left', 'right', 'floor']) && isObj(x.ruin.next) && numbers(x.ruin.next, ['left', 'right', 'floor']);
+}
+
+/** Whether `x` has the shape of a plan (its content is judged by GameRules.checkPlan). */
+export function isPlanShape(x: unknown): x is Plan {
+  return isObj(x) && [x.build, x.orders].every(l => Array.isArray(l) && l.length <= MAX_LIST && l.every(e => isObj(e) && typeof e.t === 'string'));
+}
+
+function battleOf(x: unknown, seats: number): BattleInfo | null {
+  if (!isObj(x) || !isStr(x.id, 64) || x.id === '' || !isNum(x.at) || !Array.isArray(x.plans) || x.plans.length !== seats) return null;
+  if (!x.plans.every(p => p === null || isPlanShape(p))) return null;
+  const done = list(x.done).filter((s): s is number => isInt(s) && s >= 0 && s < seats);
+  return { id: x.id, plans: x.plans as (Plan | null)[], at: x.at, done };
+}
+
+function seatsOf(raw: readonly unknown[]): Seat[] | null {
+  const used = new Set<SeatColor>();
+  const out: Seat[] = [];
+  for (const [i, s] of raw.entries()) {
+    if (!isObj(s) || s.index !== i || (s.kind !== 'human' && s.kind !== 'bot' && s.kind !== 'open')) return null;
+    const wanted = s.color as SeatColor;
+    const color = SEAT_COLORS.includes(wanted) && !used.has(wanted) ? wanted : [SEAT_COLORS[i]!, ...SEAT_COLORS].find(c => !used.has(c))!;
+    used.add(color);
+    out.push({
+      index: i, kind: s.kind, color, name: s.kind === 'open' ? '' : clipName(s.name, `Seat ${i + 1}`),
+      botId: isBotLevel(s.botId) ? s.botId : null, connected: s.connected === true, ready: s.ready === true,
+      awaySince: isNum(s.awaySince) ? s.awaySince : null, autopilot: s.autopilot === true,
+    });
+  }
+  return out;
+}
+
+function settingsOf(x: unknown, seats: number): RoomSettings | null {
+  if (!isObj(x) || x.playerCount !== seats || !isStr(x.map, 40) || !isNum(x.planMs) || !isNum(x.awayGraceMs)) return null;
+  if (x.awayPolicy !== 'bot' && x.awayPolicy !== 'wait') return null;
+  return { playerCount: seats, map: x.map, planMs: x.planMs, awayPolicy: x.awayPolicy, awayGraceMs: x.awayGraceMs };
+}
+
+function logOf(x: unknown, seats: number): LogEntry[] {
+  const out: LogEntry[] = [];
+  let last = 0;
+  for (const e of list(x).slice(-LOG_CAP)) {
+    if (!isObj(e) || !isInt(e.id) || e.id <= last || !isStr(e.text, LOG_TEXT_MAX)) continue;
+    const seat = isInt(e.seat) && e.seat >= 0 && e.seat < seats ? e.seat : null;
+    out.push({ id: e.id, seat, text: e.text });
+    last = e.id;
+  }
+  return out;
+}
+
+export function acceptRoom(x: unknown): Room | null {
+  if (!isObj(x) || x.v !== 1 || !isStr(x.code, 16) || !PHASES.includes(x.phase)) return null;
+  if (!Array.isArray(x.seats) || x.seats.length < MIN_PLAYERS || x.seats.length > MAX_PLAYERS) return null;
+  const n = x.seats.length;
+  const seats = seatsOf(x.seats);
+  const settings = settingsOf(x.settings, n);
+  if (!seats || !settings || !isInt(x.hostSeat) || seats[x.hostSeat]?.kind !== 'human') return null;
+  const phase = x.phase as Room['phase'];
+  let match: MatchState | null = null;
+  let battle: BattleInfo | null = null;
+  if (phase !== 'lobby') {
+    if (!isMatchState(x.match, n) || seats.some(s => s.kind === 'open')) return null;
+    match = x.match;
+  }
+  if (phase === 'battle') {
+    battle = battleOf(x.battle, n);
+    if (!battle) return null;
+  }
+  const waiting = list(x.waiting)
+    .filter((w): w is Obj => isObj(w) && isStr(w.id, 64))
+    .slice(0, MAX_WAITING_SHOWN)
+    .map(w => ({ id: w.id as string, name: clipName(w.name, 'Guest') }));
+  return {
+    v: 1, code: x.code, phase, hostSeat: x.hostSeat, gen: isInt(x.gen) && x.gen >= 0 ? x.gen : 0, seats, waiting, settings,
+    match, battle, deadline: isNum(x.deadline) ? x.deadline : null, log: logOf(x.log, n), chat: normalizeChat(x.chat, n),
+  };
+}

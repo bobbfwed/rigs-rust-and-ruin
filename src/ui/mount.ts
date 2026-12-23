@@ -1,0 +1,92 @@
+// Mounts the views into the page: picks the view for the controller's screen, redraws on change (at most
+// once per frame), keeps the clocks ticking, and shows the notice and the "copy this by hand" box. The
+// chat has its own layer, made once (chat/chatDock.ts).
+
+import type { AppController, LinkBox, Screen } from '../app/controller';
+import { createChatDock } from './chat/chatDock';
+import { closeConfirm, refreshConfirm } from './confirmDialog';
+import { h } from './dom';
+import { gameView } from './gameView';
+import { icon } from './icons';
+import { intervalWhile } from './intervalWhile';
+import { lobbyView } from './lobbyView';
+import type { View } from './menuView';
+import { menuView } from './menuView';
+
+export function mountApp(root: HTMLElement, ctrl: AppController, version: string): void {
+  const screenHost = h('div', { class: 'screen-host' });
+  const toast = h('div', { class: 'toast', attrs: { role: 'status', 'aria-live': 'polite' }, hidden: true });
+  const overlay = h('div', { class: 'overlay-host' });
+  // The chat's panel and feed are never rebuilt with the views (a redraw would lose the text being
+  // written, the focus and the phone keyboard); the dock updates them in place.
+  const chatRoot = h('div', { class: 'chat-root', id: 'chat-root' });
+  root.replaceChildren(screenHost, toast, chatRoot, overlay);
+  const chat = createChatDock(chatRoot, ctrl);
+
+  let screen: Screen | null = null;
+  let view: View | null = null;
+  let frame = 0;
+  let lastBox: LinkBox | null = null;
+
+  const draw = (): void => {
+    frame = 0;
+    if (ctrl.screen !== screen || !view) {
+      closeConfirm(); // a question belongs to the screen it was asked on
+      screen = ctrl.screen;
+      view = screen === 'menu' ? menuView(ctrl, version) : screen === 'lobby' ? lobbyView(ctrl) : gameView(ctrl);
+      view.update();
+      screenHost.replaceChildren(view.el);
+      document.body.dataset.screen = screen;
+      window.scrollTo(0, 0);
+      view.mounted?.();
+    } else {
+      view.update();
+    }
+    refreshConfirm();
+    chat.update();
+    const { notice, linkBox } = ctrl.state;
+    toast.hidden = !notice;
+    toast.textContent = notice ?? '';
+    if (linkBox !== lastBox) {
+      lastBox = linkBox;
+      overlay.replaceChildren(...(linkBox ? [linkBoxView(ctrl, linkBox)] : []));
+    }
+  };
+
+  // A redraw between press and release would swallow the click, so wait for the release.
+  let pressed = false;
+  let deferred = false;
+  const schedule = (): void => {
+    if (pressed) { deferred = true; return; }
+    if (!frame) frame = requestAnimationFrame(draw);
+  };
+  document.addEventListener('pointerdown', () => { pressed = true; }, true);
+  const release = (): void => {
+    pressed = false;
+    if (deferred) { deferred = false; setTimeout(schedule, 0); }
+  };
+  document.addEventListener('pointerup', release, true);
+  document.addEventListener('pointercancel', release, true);
+
+  ctrl.subscribe(schedule);
+  draw();
+  // The clocks (planning time, the running battle) are drawn from the time: only while one runs.
+  intervalWhile({
+    subscribe: fn => ctrl.subscribe(fn),
+    wanted: () => ctrl.screen === 'game' && (ctrl.room?.deadline != null || !!ctrl.state.online?.runner.running),
+    tick: schedule,
+    ms: 500,
+  });
+}
+
+function linkBoxView(ctrl: AppController, box: LinkBox): HTMLElement {
+  const area = h('textarea', { class: 'linkbox-text', value: box.text, attrs: { readonly: '', rows: '4', spellcheck: 'false', 'aria-label': box.title } });
+  const panel = h('div', { class: 'linkbox panel', attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-label': box.title } },
+    h('div', { class: 'linkbox-head' }, h('b', { text: box.title }),
+      h('button', { class: 'x', attrs: { 'aria-label': 'Close' }, onclick: () => ctrl.dismissLinkBox() }, icon('cross'))),
+    h('p', { class: 'hint', text: box.hint }), area,
+    h('button', { class: 'btn btn-warm', onclick: () => ctrl.dismissLinkBox() }, 'Done'));
+  const veil = h('div', { class: 'veil', onclick: (e) => { if (e.target === veil) ctrl.dismissLinkBox(); } }, panel);
+  queueMicrotask(() => { area.focus(); area.select(); });
+  return veil;
+}

@@ -1,0 +1,185 @@
+// The battle phase: every browser runs it and reports; the host compares, corrects, and moves on.
+
+import { describe, it, expect, vi } from 'vitest';
+import { fakeRules } from '../fakeRules';
+import type { FakeBattle } from '../fakeRules';
+import { BATTLE_GRACE_MS, RECORDS_MAX } from '../hostSession';
+import { MAX_BATTLE_TICKS, runBattle } from '../rules';
+import type { GameRules } from '../rules';
+import { allReady, join, planOf, rejoin, settle, table, tok, until } from './helpers';
+
+/** A browser whose arithmetic is off by a little. */
+const wrongRules: GameRules<FakeBattle> = {
+  ...fakeRules,
+  finishCombat(b) { const s = fakeRules.finishCombat(b); s.rigs[0]!.credits += 1; return s; },
+};
+
+describe('a browser that gets another result', () => {
+  it('is given the host\'s state, and the difference is kept with everything needed to run it again', async () => {
+    const t = await table(3);
+    const odd = t.p[1]!;
+    odd.runner.dispose();
+    const { BattleRunner } = await import('../battleRun');
+    odd.runner = new BattleRunner(odd.client, wrongRules, { scheduler: t.sched, frameMs: 200 });
+    const before = t.host.room.match!;
+    await allReady([t.me, ...t.p.map(j => j.client)]);
+    const { plans, id } = t.host.room.battle!;
+    await until(t.host, t.sched, r => r.phase === 'planning');
+    const right = runBattle(fakeRules, before, plans);
+    expect(t.host.records).toEqual([{
+      v: 1, app: 'dev', at: expect.any(Number), code: 'KQMTV', round: 1, seat: 2, name: 'Cy', before, plans, hostHash: right.hash,
+      theirHash: runBattle(wrongRules, before, plans).hash,
+    }]);
+    expect(odd.client.fixed).toEqual({ battle: id, state: right.state });
+    expect(odd.client.room!.match).toEqual(right.state);
+    expect(t.p[0]!.client.fixed).toBeNull();
+    // The record alone is enough to get the same result again.
+    const rec = JSON.parse(JSON.stringify(t.host.records[0]!));
+    expect(runBattle(fakeRules, rec.before, rec.plans).hash).toBe(rec.hostHash);
+    // The next round goes on from the host's state.
+    await allReady([t.me, ...t.p.map(j => j.client)]);
+    await until(t.host, t.sched, r => r.match!.round === 3);
+    expect(t.host.records.length).toBeLessThanOrEqual(RECORDS_MAX);
+  });
+
+  it('a browser whose rules fail skips the battle and takes the host\'s result', async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const broken: GameRules<FakeBattle> = { ...fakeRules, stepCombat() { throw new Error('boom'); } };
+    const t = await table(2, {}, { join: { rules: broken } });
+    await allReady([t.me, t.p[0]!.client]);
+    await until(t.host, t.sched, r => r.phase === 'planning');
+    expect(t.host.records).toEqual([]);
+    expect(t.p[0]!.client.room).toEqual(t.host.room);
+    quiet.mockRestore();
+  });
+
+  it('a host whose own rules fail does not end the evening: the round passes without a battle', async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const broken: GameRules<FakeBattle> = { ...fakeRules, startCombat() { throw new Error('boom'); } };
+    const t = await table(2, {}, { rules: broken });
+    await allReady([t.me, t.p[0]!.client]);
+    await until(t.host, t.sched, r => r.phase === 'planning');
+    expect(t.host.room.match!.round).toBe(2);
+    quiet.mockRestore();
+  });
+});
+
+describe('how long the battle phase waits', () => {
+  it('for a silent browser until the battle\'s length plus ten seconds', async () => {
+    const t = await table(3);
+    t.p[0]!.runner.dispose(); // connected, but its page does nothing
+    await allReady([t.me, ...t.p.map(j => j.client)]);
+    const began = t.sched.t;
+    await until(t.host, t.sched, r => r.battle?.done.length === 2);
+    const { deadline } = t.host.room;
+    expect(deadline! - began).toBeGreaterThanOrEqual(3000 + BATTLE_GRACE_MS);
+    expect(deadline! - began).toBeLessThan(3400 + BATTLE_GRACE_MS);
+    await t.sched.advance(deadline! - t.sched.t - 100);
+    expect(t.host.room.phase).toBe('battle');
+    await t.sched.advance(200);
+    expect(t.host.room).toMatchObject({ phase: 'planning', match: { round: 2 } });
+  });
+
+  it('when nobody ever reports, the longest a battle can last', async () => {
+    const t = await table(2);
+    t.runner.dispose();
+    t.p[0]!.runner.dispose();
+    await allReady([t.me, t.p[0]!.client]);
+    await t.sched.advance((MAX_BATTLE_TICKS / 60) * 1000 + BATTLE_GRACE_MS + 100);
+    expect(t.host.room).toMatchObject({ phase: 'planning', match: { round: 2 } });
+    expect(t.p[0]!.client.room!.match!.rigs.every(r => r.core < 1)).toBe(true); // the host ran it unseen
+  });
+
+  it('players who skip hold nobody up', async () => {
+    const t = await table(2);
+    await allReady([t.me, t.p[0]!.client]);
+    await t.sched.advance(300);
+    const at = t.sched.t;
+    t.runner.skip();
+    t.p[0]!.runner.skip();
+    await until(t.host, t.sched, r => r.phase === 'planning');
+    expect(t.sched.t - at).toBeLessThan(500);
+    expect(t.host.records).toEqual([]);
+  });
+
+  it('a page in the background catches up when it gets time again', async () => {
+    const t = await table(2);
+    const bea = t.p[0]!;
+    await allReady([t.me, bea.client]);
+    const before = t.host.room.match!;
+    // Its timers stand still for the whole battle, then run once.
+    const at = t.sched.t;
+    t.sched.t = at + 2900;
+    expect(bea.runner.running).toBe(true);
+    await t.sched.advance(400);
+    expect(bea.runner.running).toBe(false);
+    expect(bea.client.lastResult!.hash).toBe(runBattle(fakeRules, before, [planOf(1), planOf(2)]).hash);
+    await until(t.host, t.sched, r => r.phase === 'planning', 1000);
+  });
+});
+
+describe('joining and returning in the middle of a battle', () => {
+  it('a page that reloads gets the state before it and the plans, and runs it from the start', async () => {
+    const t = await table(3);
+    const before = t.host.room.match!;
+    await allReady([t.me, ...t.p.map(j => j.client)]);
+    await t.sched.advance(1500);
+    t.p[0]!.clientEnd.close();
+    await settle();
+    expect(t.host.room.seats[1]!.connected).toBe(false);
+    const again = join(t.host, 'Bea', tok('bea'));
+    await settle();
+    expect(again.client.seat).toBe(1);
+    expect(again.client.room).toMatchObject({ phase: 'battle', match: before, battle: { plans: [planOf(1), planOf(2), planOf(3)] } });
+    await t.sched.advance(400);
+    expect(again.runner.ticks).toBeGreaterThan(90); // level with the others at once
+    await until(t.host, t.sched, r => r.phase === 'planning');
+    expect(t.host.records).toEqual([]);
+    expect(again.client.lastResult!.hash).toBe(t.me.lastResult!.hash);
+  });
+
+  it('a link that drops for a moment keeps the battle running, and the report arrives after it is back', async () => {
+    const t = await table(2);
+    const bea = t.p[0]!;
+    await allReady([t.me, bea.client]);
+    await t.sched.advance(1000);
+    bea.clientEnd.close();
+    await settle();
+    rejoin(t.host, bea);
+    await settle();
+    expect(bea.runner.running).toBe(true);
+    expect(bea.runner.ticks).toBeGreaterThan(30);
+    await until(t.host, t.sched, r => r.phase === 'planning');
+    expect(bea.client.lastResult!.hash).toBe(t.me.lastResult!.hash);
+  });
+
+  it('a player who dropped holds nobody up; back while planning, they play on', async () => {
+    const t = await table(3);
+    const bea = t.p[0]!;
+    await allReady([t.me, ...t.p.map(j => j.client)]);
+    bea.clientEnd.close();
+    await until(t.host, t.sched, r => r.phase === 'planning', 5000);
+    rejoin(t.host, bea);
+    await settle();
+    expect(bea.client.room).toEqual(t.host.room);
+    await allReady([t.me, ...t.p.map(j => j.client)]);
+    expect(t.host.room.battle!.plans[1]).toEqual(planOf(2));
+  });
+
+  it('someone new, waiting for a seat, watches the battle; seated by the host, they take the rig over', async () => {
+    const t = await table(3);
+    await allReady([t.me, ...t.p.map(j => j.client)]);
+    t.p[0]!.clientEnd.close();
+    await settle();
+    const zed = join(t.host, 'Zed');
+    await settle();
+    expect(zed.client.seat).toBeNull();
+    expect(zed.runner.running).toBe(true);
+    expect(await t.me.assign(t.host.room.waiting[0]!.id, 1)).toEqual({ ok: true });
+    await settle();
+    expect(zed.client.seat).toBe(1);
+    await until(t.host, t.sched, r => r.phase === 'planning');
+    expect(t.host.room.seats[1]!.name).toBe('Zed');
+    expect(zed.client.mayPlan).toBe(true);
+  });
+});

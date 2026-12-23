@@ -1,0 +1,128 @@
+/* The chat (chatDock.ts): the button (in a screen's slot, or floating), the panel and the feed of recent lines.
+   Colours follow the app's variables (app.css); the app is dark only. */
+
+/* ---- the button ---- */
+.chat-slot { display: inline-flex; flex: none; pointer-events: auto; }
+.chat-btn {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-width: 44px; height: 44px; padding: 0 12px; border-radius: 22px; flex: none;
+  background: var(--panel-2); color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--line), 0 6px 16px var(--shadow);
+  font-weight: 700; font-size: 14px; touch-action: manipulation;
+}
+.chat-btn .ic { width: 20px; height: 20px; }
+.chat-btn.open { box-shadow: 0 0 0 2px var(--warm), 0 6px 16px var(--shadow); color: var(--warm); }
+.chat-btn .chat-btn-label { display: none; }
+.chat-slot.wide .chat-btn { padding: 0 14px 0 12px; }
+@media (min-width: 560px) { .chat-slot.wide .chat-btn .chat-btn-label { display: inline; } }
+/* Icon only: a round button like other round buttons. */
+.chat-slot:not(.wide) .chat-btn, .chat-float .chat-btn { width: 44px; padding: 0; border-radius: 50%; }
+.chat-badge {
+  position: absolute; top: -4px; right: -4px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px;
+  background: var(--warm); color: var(--ink); font-size: 12px; font-weight: 900; line-height: 20px; text-align: center;
+  box-shadow: 0 0 0 2px var(--night); pointer-events: none;
+}
+.chat-muted-mark {
+  position: absolute; top: -4px; right: -4px; width: 20px; height: 20px; border-radius: 50%;
+  display: grid; place-items: center; background: var(--panel-3); color: var(--text-2); box-shadow: 0 0 0 2px var(--night); pointer-events: none;
+}
+.chat-muted-mark .ic { width: 13px; height: 13px; }
+.chat-badge[hidden], .chat-muted-mark[hidden] { display: none; }
+
+/* No slot on this screen: floating at the top right. */
+.chat-float { position: fixed; top: calc(8px + env(safe-area-inset-top, 0px)); right: calc(8px + env(safe-area-inset-right, 0px)); z-index: 50; }
+.chat-float[hidden] { display: none; }
+
+/* ---- the panel ---- */
+.chat-root[hidden] { display: none; }
+.chat-panel {
+  position: fixed; z-index: 50; display: flex; flex-direction: column; min-height: 0;
+  background: var(--panel); color: var(--text); border-radius: var(--radius);
+  box-shadow: 0 0 0 1px var(--line), 0 18px 48px var(--shadow);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14.5px; line-height: 1.4;
+  user-select: text; -webkit-user-select: text; touch-action: pan-y; overscroll-behavior: contain;
+}
+.chat-panel[hidden] { display: none; }
+.chat-panel.sheet { border-radius: 16px 16px 0 0; padding-bottom: env(safe-area-inset-bottom, 0px); }
+.chat-panel.sheet.full { border-radius: 0; }
+.chat-head { display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 16px; border-bottom: 1px solid var(--line); flex: none; }
+.chat-title { font-size: 15px; margin-right: auto; }
+.chat-mute {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 10px; border-radius: 10px;
+  color: var(--text-2); font-size: 14px; font-weight: 700;
+}
+.chat-mute .knob { width: 34px; height: 20px; border-radius: 10px; background: var(--panel-3); position: relative; flex: none; }
+.chat-mute .knob::after { content: ""; position: absolute; left: 3px; top: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--text-2); transition: left 0.15s; }
+.chat-mute.on { color: var(--text); }
+.chat-mute.on .knob { background: var(--warm); }
+.chat-mute.on .knob::after { left: 17px; background: var(--ink); }
+.chat-close { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 10px; color: var(--text-2); }
+.chat-close .ic { width: 18px; height: 18px; }
+.chat-mute:hover, .chat-close:hover { background: var(--panel-2); }
+
+.chat-body { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+/* overflow-anchor: none: the dock keeps the reading position itself when old messages leave (chatDock.ts syncList). */
+.chat-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 8px 14px 10px; overscroll-behavior: contain; touch-action: pan-y; overflow-anchor: none; }
+.chat-list:focus-visible { outline-offset: -2px; }
+.chat-empty { margin: 16px; color: var(--text-2); }
+.chat-empty[hidden] { display: none; }
+.chat-msg { padding-top: 8px; }
+.chat-msg.cont { padding-top: 2px; }
+.chat-name { font-weight: 800; font-size: 13.5px; overflow-wrap: anywhere; }
+.chat-name.visitor { color: var(--text-2); }
+/* Names and texts are isolated from each other, so neither can reorder the other (right-to-left text). */
+.chat-who, .chat-text, .chat-feed-name, .chat-feed-text { unicode-bidi: isolate; }
+.chat-line { display: flex; align-items: baseline; gap: 8px; }
+.chat-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.chat-time { flex: none; font-size: 11.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.chat-jump {
+  position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); min-height: 36px; padding: 0 14px; border-radius: 18px;
+  background: var(--warm); color: var(--ink); font-weight: 800; font-size: 13px; box-shadow: 0 6px 16px var(--shadow);
+}
+.chat-jump::before { content: ""; position: absolute; inset: -4px 0; } /* a 44 px tall touch area */
+.chat-jump[hidden] { display: none; }
+
+.chat-status { padding: 8px 14px 0; font-size: 13px; color: var(--warn); flex: none; }
+.chat-status.warn { color: var(--bad); }
+.chat-status[hidden] { display: none; }
+.chat-row { display: flex; gap: 8px; padding: 10px 12px 12px; flex: none; }
+.chat-input {
+  flex: 1 1 auto; min-width: 0; height: 44px; padding: 0 12px; border-radius: 10px; border: 0;
+  background: var(--well); color: var(--text); font: inherit; font-size: 16px; /* 16 px: phones do not zoom in */
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.chat-input:focus { outline: 2px solid var(--warm); outline-offset: 0; }
+.chat-input:disabled { opacity: 0.55; }
+.chat-send {
+  flex: none; min-width: 64px; height: 44px; padding: 0 14px; border-radius: 10px;
+  background: var(--warm); color: var(--ink); font-weight: 800;
+}
+.chat-send:disabled { background: var(--panel-3); color: var(--text-3); }
+
+/* ---- the feed of recent lines (chatDock.ts places it; --feed-ink and --feed-back come from chatText.ts) ----
+   See-through lines over a picture; nearly opaque over the lobby (chatDock.ts
+   placeFeed sets --feed-back). They never take a tap, click, wheel or drag:
+   everything goes to what is underneath. Below the panel (50) and the dialogs (60). */
+.chat-feed {
+  position: fixed; left: 0; top: 0; z-index: 45; display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
+  width: max-content; max-width: 300px; pointer-events: none; user-select: none; -webkit-user-select: none;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; line-height: 1.35;
+}
+.chat-feed, .chat-feed * { pointer-events: none !important; }
+/* No place clear of the interface just now: unseen (still read out) until there is one. */
+.chat-feed.no-room { opacity: 0; }
+.chat-feed-line {
+  max-width: 100%; padding: 3px 10px 4px; border-radius: 10px;
+  background: var(--feed-back, var(--veil)); color: var(--feed-ink, var(--text));
+  text-shadow: 0 1px 2px var(--shadow), 0 0 6px var(--shadow);
+  transition: opacity 0.6s ease; animation: chat-feed-in 0.22s ease-out;
+}
+.chat-feed-line.leaving { opacity: 0; }
+/* At most two rows, then "…". */
+.chat-feed-clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.chat-feed-name { font-weight: 800; }
+.chat-feed-name.visitor { color: var(--text-2); }
+@keyframes chat-feed-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .chat-feed-line { animation: none; transition: none; }
+}

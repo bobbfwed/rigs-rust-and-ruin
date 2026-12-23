@@ -1,0 +1,298 @@
+// The app controller over the in-memory hub: who this device is, hosting and joining, solo play, the
+// words of every failure and banner, notices, chat, and what happens when the room is lost.
+
+import { describe, expect, it } from 'vitest';
+import type { Conn, HostHandle, JoinErrorKind, Transport } from '../../net/conn';
+import { JoinError } from '../../net/conn';
+import { HOST_DEVICE_TEXT, REPLACED_TEXT } from '../../online/onlineRoom';
+import { planOf } from '../../session/__tests__/helpers';
+import { memoryStore } from '../../session/store';
+import { NAME_KEY, NOT_CONNECTED_TEXT, SENDING_TEXT, TOKEN_KEY, cleanCodeInput, inviteUrl, joinErrorMessage, pageAddress } from '../controller';
+import { lobbyInfo } from '../lobby';
+import { codeOf, device, match, run, until, world } from './helpers';
+
+const round = (d: { ctrl: { room: { match: { round: number } | null } | null } }): number => d.ctrl.room?.match?.round ?? 0;
+
+describe('identity and links', () => {
+  it('keeps the name and a 32-hex device token under this game\'s own keys', () => {
+    const w = world();
+    const a = device(w);
+    expect(NAME_KEY.startsWith('rrr.') && TOKEN_KEY.startsWith('rrr.')).toBe(true);
+    expect(a.ctrl.token).toMatch(/^[0-9a-f]{32}$/);
+    expect(a.identity.get(TOKEN_KEY)).toBe(a.ctrl.token);
+    a.ctrl.setName('  Dora ');
+    expect(a.identity.get(NAME_KEY)).toBe('Dora');
+    const again = device(w, { identity: a.identity });
+    expect(again.ctrl.token).toBe(a.ctrl.token);
+    expect(again.ctrl.state.name).toBe('Dora');
+    a.ctrl.setName('x'.repeat(40));
+    expect(a.ctrl.state.name).toHaveLength(20);
+  });
+
+  it('refuses to host, join or play solo without a name', async () => {
+    const a = device(world());
+    for (const go of [a.ctrl.host(), a.ctrl.join('KQMTV'), a.ctrl.solo()]) {
+      await go;
+      expect(a.ctrl.screen).toBe('menu');
+      expect(a.ctrl.state).toMatchObject({ error: expect.stringMatching(/name/) as string, focus: 'name' });
+    }
+  });
+
+  it('?join= fills in the code and focuses Join (or the name when empty); it does not join by itself', () => {
+    const w = world();
+    const named = memoryStore();
+    named.set(NAME_KEY, 'Ann');
+    const withName = device(w, { search: '?join=kqmtv', identity: named }).ctrl;
+    expect(withName.state).toMatchObject({ joinCode: 'KQMTV', focus: 'join' });
+    expect(withName.screen).toBe('menu');
+    expect(device(w, { search: '?join=KQMTV&t=local' }).ctrl.state).toMatchObject({ focus: 'name', transportKind: 'local' });
+  });
+
+  it('cleans typed and pasted codes, and builds links from the page address only', () => {
+    expect(cleanCodeInput('kq-mt')).toBe('KQMT');
+    expect(cleanCodeInput('io1kqmtvzz')).toBe('KQMTV');
+    expect(cleanCodeInput('https://x.test/?join=abcde')).toBe('ABCDE');
+    expect(pageAddress('https://example.test/rigs/?t=local&debug#x')).toBe('https://example.test/rigs/');
+    expect(inviteUrl('https://example.test/rigs/?debug', 'KQMTV', false)).toBe('https://example.test/rigs/?join=KQMTV');
+    expect(inviteUrl('https://example.test/rigs/', 'KQMTV', true)).toBe('https://example.test/rigs/?join=KQMTV&t=local');
+  });
+});
+
+describe('hosting and joining', () => {
+  it('the host goes to the lobby; others join by code and by invite link', async () => {
+    const w = world();
+    const a = device(w, { name: 'Ann' }), b = device(w, { name: 'Bea' }), c = device(w, { name: 'Cy' });
+    await run(w, a.ctrl.host());
+    expect(a.ctrl.screen).toBe('lobby');
+    b.ctrl.setJoinCode(codeOf(a).toLowerCase());
+    await run(w, b.ctrl.join());
+    expect(b.ctrl.mySeat).toBe(1);
+    await run(w, a.ctrl.copyInvite());
+    expect(a.copied).toEqual([`https://example.test/rigs/?join=${codeOf(a)}`]);
+    expect(a.ctrl.state.notice).toMatch(/Invite link copied/);
+    await run(w, c.ctrl.join(a.copied[0]));
+    expect(c.ctrl.mySeat).toBe(2);
+  });
+
+  it('shows the invite link in a text box when copying is not possible', async () => {
+    const w = world();
+    const a = device(w, { name: 'Ann', clipboard: false });
+    await run(w, a.ctrl.host());
+    await run(w, a.ctrl.copyInvite());
+    expect(a.ctrl.state.linkBox?.text).toContain('?join=');
+  });
+
+  it('words every join failure plainly', async () => {
+    const w = world();
+    for (const kind of ['no-room', 'broker-unreachable', 'no-route', 'timeout'] as JoinErrorKind[]) {
+      const failing: Transport = {
+        host: (): Promise<HostHandle> => Promise.reject(new JoinError(kind, 'x')),
+        join: (): Promise<Conn> => Promise.reject(new JoinError(kind, 'x')),
+      };
+      const d = device(w, { name: 'Ann', transport: () => failing });
+      await d.ctrl.join('ABCDE');
+      expect(d.ctrl.screen).toBe('menu');
+      expect(d.ctrl.state.error).toBe(joinErrorMessage(kind, 'ABCDE'));
+    }
+    const d = device(w, { name: 'Dee' });
+    await run(w, d.ctrl.join('ZZZZZ'));
+    expect(d.ctrl.state.error).toMatch(/no room with the code ZZZZZ/);
+    await d.ctrl.join('AB1');
+    expect(d.ctrl.state.error).toMatch(/five letters/);
+    const a = device(w, { name: 'Ann' });
+    await run(w, a.ctrl.host());
+    await run(w, a.ctrl.configure({ playerCount: 2 }));
+    await run(w, device(w, { name: 'Bea' }).ctrl.join(codeOf(a)));
+    await run(w, d.ctrl.join(codeOf(a)));
+    expect(d.ctrl.state.error).toBe('The room is full.');
+    expect(d.ctrl.screen).toBe('menu');
+  });
+
+  it('a page of another version is told both versions with Refresh; the host hears who it was', async () => {
+    const w = world();
+    const ann = device(w, { name: 'Ann', app: '0.2.2+aaaaaaa' }), bea = device(w, { name: 'Bea', app: '0.2.3+bbbbbbb' });
+    await run(w, ann.ctrl.host());
+    await run(w, bea.ctrl.join(codeOf(ann)));
+    expect(bea.ctrl.state.online).toBeNull();
+    expect(bea.ctrl.state.error).toMatch(/0\.2\.02.*0\.2\.03.*refresh the page/);
+    expect(bea.ctrl.state.errorReload).toBe(true);
+    expect(ann.ctrl.state.notice).toMatch(/^Bea could not join: their game is version 0\.2\.03 and yours is 0\.2\.02/);
+    bea.ctrl.dismissError();
+    expect(bea.ctrl.state.errorReload).toBe(false);
+  });
+
+  it('without a connection: hosting and joining say so at once, solo play works', async () => {
+    const w = world();
+    const d = device(w, { name: 'Ann', offline: true });
+    await d.ctrl.host();
+    expect(d.ctrl.state.error).toMatch(/Hosting a game needs an internet connection.*Play solo works without one/);
+    await d.ctrl.join('KQMTV');
+    expect(d.ctrl.state.error).toMatch(/Joining a game needs an internet connection/);
+    expect(d.asked).toEqual([]);
+    await run(w, d.ctrl.solo());
+    expect(d.asked).toEqual(['solo']);
+    expect(d.ctrl.screen).toBe('lobby');
+  });
+});
+
+describe('solo', () => {
+  it('fills the seats with bots, has no time limit, plays rounds, and leaving ends the room', async () => {
+    const w = world();
+    const a = device(w, { name: 'Ann' });
+    await run(w, a.ctrl.solo());
+    expect(a.ctrl.state.solo).toBe(true);
+    expect(a.ctrl.room!.settings.planMs).toBe(0);
+    expect(a.ctrl.room!.seats.map(s => s.kind)).toEqual(['human', 'bot', 'bot', 'bot']);
+    await run(w, a.ctrl.configure({ playerCount: 8 }));
+    expect(a.ctrl.room!.seats.filter(s => s.kind === 'bot')).toHaveLength(7);
+    await run(w, a.ctrl.configure({ playerCount: 3 }));
+    expect(lobbyInfo(a.ctrl.room!, 0).canStart).toBe(true); // no Ready needed with bots only
+    expect(a.ctrl.wantsScreenOn).toBe(false);
+    expect(await run(w, a.ctrl.start())).toBe(true);
+    await until(w, () => a.ctrl.screen === 'game');
+    expect(a.ctrl.wantsScreenOn).toBe(true);
+    expect(a.ctrl.msLeft(a.ctrl.room!.deadline)).toBeNull();
+    for (const r of [1, 2]) {
+      await until(w, () => round(a) === r && a.ctrl.room!.phase === 'planning');
+      a.ctrl.setDraft(planOf(r));
+      expect(await run(w, a.ctrl.setReady(true))).toBe(true);
+    }
+    await until(w, () => round(a) === 3 || a.ctrl.room!.phase === 'finished');
+    expect(a.ctrl.chatAvailable).toBe(false);
+    expect(a.ctrl.sendChat('anyone?')).toBe('offline');
+    const code = codeOf(a);
+    a.ctrl.leave();
+    expect(a.ctrl.screen).toBe('menu');
+    await until(w, () => !w.hub.isTaken(code));
+  });
+});
+
+describe('in a room', () => {
+  it('a refused command shows its message', async () => {
+    const w = world();
+    const a = device(w, { name: 'Ann' }), b = device(w, { name: 'Bea' });
+    await run(w, a.ctrl.host());
+    await run(w, b.ctrl.join(codeOf(a)));
+    expect(await run(w, b.ctrl.start())).toBe(false);
+    expect(b.ctrl.state.error).toBe('Only the host can do that.');
+    expect(await run(w, a.ctrl.start())).toBe(false);
+    expect(a.ctrl.state.error).toBe('Every seat needs a player or a bot.');
+  });
+
+  it('skipping the battle ends it here at once; the next planning comes when everyone is done', async () => {
+    const w = world();
+    const a = device(w, { name: 'Ann' }), b = device(w, { name: 'Bea' });
+    await match(w, a, b);
+    await run(w, a.ctrl.setReady(true, planOf(1)));
+    await run(w, b.ctrl.setReady(true, planOf(2)));
+    await until(w, () => a.ctrl.state.online!.runner.running && b.ctrl.state.online!.runner.running);
+    a.ctrl.skipBattle();
+    await until(w, () => !a.ctrl.state.online!.runner.running);
+    expect(b.ctrl.state.online!.runner.running).toBe(true); // Bea watches on
+    await until(w, () => round(a) === 2 && round(b) === 2);
+    expect(a.ctrl.divergenceCount).toBe(0);
+  });
+
+  it('chat goes both ways, and knows its own messages', async () => {
+    const w = world();
+    const a = device(w, { name: 'Ann' }), b = device(w, { name: 'Bea' });
+    expect(a.ctrl.chatAvailable).toBe(false); // the start menu
+    await run(w, a.ctrl.host());
+    await run(w, b.ctrl.join(codeOf(a)));
+    expect(a.ctrl.chatAvailable && b.ctrl.chatConnected).toBe(true);
+    expect(b.ctrl.sendChat('Hello from Bea')).toBe('sent');
+    await until(w, () => a.ctrl.room!.chat.length === 1);
+    const first = a.ctrl.room!.chat[0]!;
+    expect(first).toMatchObject({ seat: 1, name: 'Bea', text: 'Hello from Bea' });
+    expect(b.ctrl.isOwnChat(first)).toBe(true);
+    expect(a.ctrl.isOwnChat(first)).toBe(false);
+    // Someone who sat in Bea's seat before, under another name, is not Bea.
+    expect(b.ctrl.isOwnChat({ ...first, id: 999, name: 'Old Bea' })).toBe(false);
+  });
+});
+
+describe('connection trouble', () => {
+  it('a dropped and returning player is announced; a request without an answer says "Sending", then joins again', async () => {
+    const w = world();
+    const a = device(w, { name: 'Ann' }), b = device(w, { name: 'Bea' });
+    await run(w, a.ctrl.host());
+    await run(w, a.ctrl.configure({ playerCount: 2 }));
+    await run(w, b.ctrl.join(codeOf(a)));
+    w.hub.links()[0]!.mute('to-joiner');
+    const seen: string[] = [];
+    b.ctrl.subscribe(() => { const t = b.ctrl.banner?.text; if (t && seen.at(-1) !== t) seen.push(t); });
+    expect(await run(w, b.ctrl.setReady(true))).toBe(true);
+    expect(seen.slice(0, 2)).toEqual([SENDING_TEXT, NOT_CONNECTED_TEXT]);
+    expect(b.ctrl.banner).toBeNull();
+
+    await run(w, a.ctrl.setReady(true));
+    expect(await run(w, a.ctrl.start())).toBe(true);
+    await until(w, () => b.ctrl.screen === 'game');
+    const notices: string[] = [];
+    a.ctrl.subscribe(() => { const t = a.ctrl.state.notice; if (t && notices.at(-1) !== t) notices.push(t); });
+    w.hub.kill(b.transports.at(-1)!);
+    await until(w, () => notices.some(t => t.includes('Bea')));
+    b.ctrl.leave();
+    const back = device(w, { name: 'Bea', identity: b.identity });
+    await run(w, back.ctrl.join(codeOf(a)));
+    expect(back.ctrl.mySeat).toBe(1);
+    await until(w, () => notices.filter(t => t.includes('Bea')).length >= 2);
+  });
+
+  it('the older of two tabs says so and can play here instead; the host\'s own device is told it hosts', async () => {
+    const w = world();
+    const ann = device(w, { name: 'Ann' });
+    await run(w, ann.ctrl.host());
+    const identity = memoryStore();
+    const tab1 = device(w, { name: 'Bea', identity }), tab2 = device(w, { name: 'Bea', identity });
+    await run(w, tab1.ctrl.join(codeOf(ann)));
+    await run(w, tab2.ctrl.join(codeOf(ann)));
+    await until(w, () => tab1.ctrl.banner?.kind === 'closed');
+    expect(tab1.ctrl.banner).toEqual({ kind: 'closed', text: REPLACED_TEXT, actions: ['play-here', 'menu'] });
+    await run(w, tab1.ctrl.playHere());
+    await until(w, () => tab2.ctrl.banner?.kind === 'closed' && tab1.ctrl.banner === null);
+    expect(tab1.ctrl.mySeat).toBe(1);
+    const again = device(w, { name: 'Ann', identity: ann.identity });
+    await run(w, again.ctrl.join(codeOf(ann)));
+    expect(again.ctrl.state.error).toBe(HOST_DEVICE_TEXT);
+    expect(ann.ctrl.banner).toBeNull();
+  });
+
+  it('a removed player sees why at once, and can join again to take the seat back', async () => {
+    const w = world();
+    const a = device(w, { name: 'Ann' }), b = device(w, { name: 'Bea' });
+    await match(w, a, b);
+    const before = b.ctrl.state;
+    expect(await run(w, a.ctrl.kick(1))).toBe(true);
+    await until(w, () => b.ctrl.banner?.kind === 'closed');
+    expect(b.ctrl.state).not.toBe(before); // views redraw on a change of the state
+    expect(b.ctrl.banner).toEqual({
+      kind: 'closed', actions: ['rejoin', 'menu'],
+      text: `The host removed you from this match; a bot plays your seat. You can join again with the room code ${codeOf(a)}.`,
+    });
+    expect(await run(w, b.ctrl.setReady(true, planOf(1)))).toBe(false); // nothing more reaches the host
+    await run(w, b.ctrl.rejoin());
+    expect(b.ctrl.mySeat).toBe(1);
+    expect(b.ctrl.screen).toBe('game');
+    await until(w, () => a.ctrl.room!.seats[1]!.connected && !a.ctrl.room!.seats[1]!.autopilot);
+  });
+
+  it('when nobody can host the code: "lost", then host it from my copy', async () => {
+    const w = world({ releaseDelayMs: Infinity });
+    const a = device(w, { name: 'Ann' }), b = device(w, { name: 'Bea' });
+    await match(w, a, b);
+    const old = codeOf(a);
+    w.hub.kill(a.transports[0]!);
+    await until(w, () => b.ctrl.banner?.kind === 'reconnecting');
+    expect(b.ctrl.banner!.text).toMatch(/you will take over as host/);
+    await until(w, () => b.ctrl.banner?.kind === 'lost');
+    expect(b.ctrl.banner!.actions).toEqual(['host-copy', 'menu']);
+    await run(w, b.ctrl.hostFromMyCopy());
+    expect(codeOf(b)).not.toBe(old);
+    expect(b.ctrl.isHost).toBe(true);
+    expect(b.ctrl.mySeat).toBe(1);
+    expect(b.ctrl.screen).toBe('game');
+    expect(round(b)).toBe(1);
+    expect(b.ctrl.banner).toBeNull();
+  });
+});

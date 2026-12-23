@@ -1,5 +1,123 @@
-// Entry point. For now it only shows that the build and the published page work.
-import './style.css';
+// App entry point: builds the real dependencies (transports, storage, clipboard, downloads, the page
+// address), creates the controller, mounts the views, and sets up the install shell (service worker,
+// "Update ready" notice, install hint).
 
-const app = document.getElementById('app');
-if (app) app.textContent = `Rigs, Rust, and Ruin ${__APP_VERSION__}: in development.`;
+import './style.css';
+import '../ui/app.css';
+import type { Transport } from '../net/conn';
+import { localTransport } from '../net/local';
+import { createMemoryHub } from '../net/memory';
+import { peerTransport } from '../net/peer';
+import { fakeRules } from '../session/fakeRules';
+import type { KeyStore } from '../session/store';
+import { localStorageStore, sessionStorageStore } from '../session/store';
+import { mountApp } from '../ui/mount';
+import type { TransportKind } from './controller';
+import { AppController, TOKEN_KEY } from './controller';
+import { installAdvice } from './install';
+import { registerServiceWorker, watchInstall } from './pwa';
+import type { WakeSentinel } from './wakeLock';
+import { ScreenKeeper } from './wakeLock';
+
+const params = new URLSearchParams(window.location.search);
+
+function transport(kind: TransportKind): Transport {
+  if (kind === 'solo') return createMemoryHub().transport();
+  if (kind === 'local') return localTransport();
+  return peerTransport();
+}
+
+/**
+ * Name and device token. With the same-browser transport (`?t=local`, for testing) every tab is a
+ * different player, so both are kept per tab.
+ */
+function identityStore(): KeyStore {
+  const shared = localStorageStore();
+  if (params.get('t') !== 'local') return shared;
+  const tab = sessionStorageStore();
+  return {
+    get: (k): string | null => tab.get(k) ?? (k === TOKEN_KEY ? null : shared.get(k)),
+    set: (k, v): void => tab.set(k, v),
+    remove: (k): void => tab.remove(k),
+  };
+}
+
+function download(name: string, text: string): void {
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+const ctrl = new AppController({
+  transport,
+  identity: identityStore(),
+  // The stand-in rules (fakeRules.ts) until the simulation is ready.
+  rules: fakeRules,
+  appVersion: __APP_VERSION__,
+  location: { search: window.location.search, base: window.location.origin + window.location.pathname },
+  download,
+  isOffline: (): boolean => navigator.onLine === false,
+  ...(navigator.clipboard ? { clipboard: (text: string): Promise<void> => navigator.clipboard.writeText(text) } : {}),
+});
+// For scripted browser checks: the live controller.
+if (import.meta.env.DEV || params.has('debug')) (window as unknown as { __app: AppController }).__app = ctrl;
+
+const root = document.getElementById('app');
+if (root) mountApp(root, ctrl, __APP_VERSION__);
+
+// A host tells the players its page is hidden (they wait longer for it before anyone takes over); a
+// player's page shown again checks that its link still answers.
+document.addEventListener('visibilitychange', () => ctrl.pageVisibility(document.visibilityState === 'hidden'));
+// A network risk: back online, or another kind of network (where the browser tells). A host checks that
+// it still holds its room code. (Phones report 'change' for every new speed estimate; those do not count.)
+window.addEventListener('online', () => ctrl.networkChanged());
+const connection = (navigator as Navigator & { connection?: EventTarget & { type?: string; effectiveType?: string } }).connection;
+const kindOfNetwork = (): string => `${connection?.type ?? ''}/${connection?.effectiveType ?? ''}`;
+let networkKind = kindOfNetwork();
+connection?.addEventListener?.('change', () => {
+  if (kindOfNetwork() === networkKind) return;
+  networkKind = kindOfNetwork();
+  ctrl.networkChanged();
+});
+
+// ── Installing: the browser's install button, or a "how to install" note, or nothing when installed ──
+const standalone = (): boolean => window.matchMedia?.('(display-mode: standalone)').matches
+  || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+const install = { prompt: null as (() => void) | null, installed: false };
+const showInstall = (): void => {
+  const advice = installAdvice({
+    standalone: standalone(), promptAvailable: install.prompt !== null, installed: install.installed,
+    userAgent: navigator.userAgent, maxTouchPoints: navigator.maxTouchPoints ?? 0,
+  });
+  ctrl.setInstaller(advice?.kind === 'button' ? install.prompt : null);
+  ctrl.setInstallNote(advice?.kind === 'note' ? advice.text : null);
+};
+watchInstall((fn) => {
+  install.prompt = fn;
+  if (fn === null) install.installed = true; // appinstalled
+  showInstall();
+});
+showInstall();
+
+// ── Keep the screen on during a match ──
+const wakeLock = (navigator as Navigator & { wakeLock?: { request(type: 'screen'): Promise<WakeSentinel> } }).wakeLock;
+const keeper = new ScreenKeeper({
+  ...(wakeLock ? { request: (): Promise<WakeSentinel> => wakeLock.request('screen') } : {}),
+  visible: (): boolean => document.visibilityState === 'visible',
+});
+ctrl.subscribe(() => keeper.setWanted(ctrl.wantsScreenOn));
+document.addEventListener('visibilitychange', () => keeper.onVisibility());
+
+if (import.meta.env.PROD) {
+  window.addEventListener('load', () => {
+    registerServiceWorker().catch((err: unknown) => {
+      // eslint-disable-next-line no-console
+      console.warn('Service worker registration failed', err);
+    });
+  });
+}

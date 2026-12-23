@@ -33,14 +33,27 @@ middle of a battle gets the state before it and all plans, and steps through qui
 - The room (one JSON object) is broadcast to everyone, so it never contains a plan before all plans
   are in. It shows only who is ready.
 
+The session gets these functions as one object, `GameRules` (`src/session/rules.ts`), together with
+`botPlan(state, seat, level): Plan`. `src/session/fakeRules.ts` stands in for tests and, until the
+simulation is connected in `src/app/main.ts`, for the page. Solo play is the same host session on an
+in-memory link.
+
 ## One round over the network
 1. The host broadcasts the room: planning, deadline, `MatchState`.
 2. Each client sends its plan whenever it changes (at most once a second) and "ready". The host
-   checks it, keeps it to itself and answers.
-3. All ready, or time is up: the host broadcasts all plans in one message. A missing plan is the
-   last one that player sent; for an away player, the stand-in bot's.
-4. Everyone, the host included, runs the battle and shows it.
-5. Each client sends the hash of its result. If it differs from the host's, the host's state wins
-   and the difference is logged with everything needed to repeat it.
-6. If the host disappears while planning, its successor starts from its copy of the room, and every
-   client sends its own plan again. If it disappears during a battle, everyone already has all plans.
+   checks it, keeps it to itself, and gives it back only to the device that wrote it.
+3. All ready, or time is up: the host broadcasts the room with all plans in it. For a player who was
+   not ready it takes the last plan they sent, also if they are away. Only when there is none does a
+   bot plan the round (away players), or the rig stands there (players who are present). A bot seat
+   always plays the bot plan.
+4. Everyone, the host included, checks the plans again, runs the battle by the host clock and shows it.
+   Someone who joins late or whose page slept steps through quickly to catch up.
+5. Each client reports the hash of its result. If it differs from the host page, the host sends its
+   state to that client alone, which takes it over; the host keeps a record (state before, plans, both
+   hashes) that can be saved as a file.
+6. The next planning phase starts when everyone connected has reported or skipped, or after a limit,
+   so one slow browser cannot hold up the room.
+7. If the host disappears, the connected player in the lowest seat takes over the same room code from
+   its copy of the room. While planning, every client sends its own plan again, and at least 30 seconds
+   remain. In a battle everyone already has all plans, and the results are reported to the new host.
+   A host whose page was hidden (a locked phone, or a tab that is closing) is waited for 60 seconds first.
