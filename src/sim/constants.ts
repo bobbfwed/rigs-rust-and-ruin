@@ -368,6 +368,8 @@ export const ORDERS_MAX = 200;
 export const BUILD_OPS_MAX = 600;
 /** Ticks between two hops. */
 export const HOP_RELOAD = 120;
+/** A hop or jump by hand that cannot start yet (in the air, or too soon after the last) is kept for this long. */
+export const LEAP_WAIT = 30;
 /** Jump fuel for one battle, enough for two useful hops; every working thruster adds some. Nothing is carried over. */
 export const FUEL_TANK = 160;
 export const FUEL_THRUSTER = 50;

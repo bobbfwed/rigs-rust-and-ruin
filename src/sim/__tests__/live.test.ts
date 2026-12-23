@@ -1,7 +1,7 @@
 // What players do while a battle runs: the Core by hand in every round, the whole rig in a live match.
 import { describe, expect, it } from 'vitest';
 import {
-  CALM_TICKS, COMBAT_TICKS, CORE_JUMP_RELOAD, DOME_TICKS, FUEL_TANK, HOP_RELOAD, LIVE_TICKS, PARTS, checkPlan, combatTicks, coreState, createMatch, finishCombat, fuelNow, giveLive, guardLeft, hashState,
+  CALM_TICKS, COMBAT_TICKS, CORE_JUMP_RELOAD, DOME_TICKS, FUEL_TANK, HOP_RELOAD, LEAP_WAIT, LIVE_TICKS, PARTS, checkPlan, combatTicks, coreState, createMatch, finishCombat, fuelNow, giveLive, guardLeft, hashState,
   jointKey as k, jumpReady, loaded, partIndex, readLive, startCombat, stepCombat,
 } from '../index';
 import type { Combat, LiveAct, LiveInput, MatchState, Plan } from '../index';
@@ -175,6 +175,39 @@ describe('a live match', () => {
     const planned = run(flatMatch([150, 600]), acts, [], each);
     expect(Math.abs(coreX(planned, 0) - 150)).toBeLessThan(5);
     expect(shots).toBe(0);
+  });
+
+  /** Lifts a rig off the ground, asks for a hop after a while, and says when it came (-1: never). */
+  const hopFromAir = (lift: number, ask: number): number => {
+    const c = startCombat(liveMatch([150, 600]), [null, null]);
+    const w = c.world;
+    while (c.tick < 30) stepCombat(c);
+    for (let j = w.rigJ0[c.rigOf[0]!]!; j < w.rigJ1[c.rigOf[0]!]!; j++) w.jy[j] = w.jy[j]! - lift;
+    let came = -1;
+    while (c.tick < 200 && !c.done) {
+      if (c.tick === ask) giveLive(c, { tick: ask, seat: 0, act: { t: 'hop', angle: 90, power: 50 } });
+      stepCombat(c);
+      if (came < 0 && fuelNow(c, 0) < FUEL_TANK) came = c.tick;
+    }
+    return came;
+  };
+
+  it('a hop asked for in the air comes at the next touch of the ground, if that is soon', () => {
+    const came = hopFromAir(60, 45);
+    expect(came).toBeGreaterThan(47);
+    expect(came).toBeLessThanOrEqual(45 + LEAP_WAIT + 1);
+    // From far up it would come long after the button: then it does not come at all.
+    expect(hopFromAir(700, 45)).toBe(-1);
+  });
+
+  it('a hop asked for a moment too soon after the last one comes when it may, and only once', () => {
+    const at: number[] = [];
+    let fuel = FUEL_TANK;
+    const each = (c: Combat): void => { const f = fuelNow(c, 0); if (f < fuel) at.push(c.tick - 1); fuel = f; };
+    const second = 20 + HOP_RELOAD;
+    run(liveMatch([150, 600]), by(0, [20, { t: 'hop', angle: 90, power: 30 }], [second - LEAP_WAIT - 5, { t: 'hop', angle: 90, power: 30 }], [second - 20, { t: 'hop', angle: 90, power: 40 }]), [], each);
+    expect(at).toEqual([20, second]);
+    expect(fuel).toBe(FUEL_TANK - 70);
   });
 
   it('no amount of pressing gives more shots, fuel, dome time or overcharges than the rules allow', () => {

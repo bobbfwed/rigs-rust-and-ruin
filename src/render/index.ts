@@ -193,7 +193,8 @@ export class Renderer {
         this.ground.keep = this.options.touch ? 26 : 44;
         this.ground.makeCoarse();
       }
-      this.camera.setBounds(0, -this.mapH * 0.35, this.mapW, this.mapH, this.options.touch ? 7 : 9);
+      // (Only here: a second place with a limit of its own let the picture jump whenever a scene was read again.)
+      this.camera.setBounds(0, -this.mapH * 0.4, this.mapW, this.mapH, this.options.touch ? 7 : 9);
     } else {
       this.mapW = 2000;
       this.mapH = Math.min(world.floorY, 1e6);

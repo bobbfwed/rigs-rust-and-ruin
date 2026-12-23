@@ -91,7 +91,8 @@ Aim: 5 to 8 rounds, 10 to 20 minutes.
 - Every player starts with the same small working rig and the money to change it.
 
 **Moving.** Wheels drive. Hops cost **jump fuel**: a tank per combat, enough for two useful hops (160, a full
-hop costs 100), more with thrusters, and at least 2 seconds between hops. A hop can be given spin, and a **tilt** order leans the
+hop costs 100), more with thrusters, and at least 2 seconds between hops. In a live round a hop asked for while the wheels
+are off the ground is kept for half a second and starts at the next touch. A hop can be given spin, and a **tilt** order leans the
 rig over or stands it back on its wheels.
 
 ### 2.3 Weapons and what they do to the ground

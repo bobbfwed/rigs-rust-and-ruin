@@ -7,7 +7,7 @@ import { Renderer } from '../../render/index';
 import { QUALITY } from '../../render/quality';
 import type { Frame } from '../../render/rigs';
 import { Sprites } from '../../render/sprites';
-import { CELL, groundOf } from '../../sim/index';
+import { groundOf } from '../../sim/index';
 import type { Combat, MatchState, Ruin } from '../../sim/index';
 import { addRig, createWorld } from '../../sim/physics';
 import type { World } from '../../sim/physics';
@@ -69,8 +69,6 @@ export class Picture {
     const t = performance.now();
     this.world = world;
     this.r.load(world, { map: state.map, seed: state.seed, carves: state.carves, ...who, night: Math.min(1, (state.round - 1) / (DARKEST - 1)) });
-    const W = (world.terrain?.w ?? 0) * CELL, H = (world.terrain?.h ?? 0) * CELL;
-    if (W > 0) this.r.camera.setBounds(0, -H * 0.4, W, H, this.touch ? 7 : 9);
     this.r.quality.rest();
     this.r.effects.domes.forEach(d => { d.on = false; });
     this.loadMs = performance.now() - t;

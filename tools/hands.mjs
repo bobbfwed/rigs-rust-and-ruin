@@ -81,9 +81,12 @@ async function plan() {
   // The camera belongs to the player.
   await t.ev('__game.ed.clear();__game.changed()'); await sleep(300);
   const sky = await t.ev('(()=>{const e=__game.ed,c=__game.pic.r.camera;return [c.toScreenX(e.rig.x+85),c.toScreenY(e.rig.y-62)]})()');
-  await t.drag(sky, [sky[0] - 50, sky[1] + 14]); await sleep(500);
-  const set = await t.cam(), gun = await t.ev('__game.ed.rig.parts.find(p=>p.kind==="cannon").at'), moved = [];
-  const step = async (name, fn) => { await fn(); await sleep(350); if (await t.cam() !== set) { moved.push(name); } };
+  const unset = await t.cam(); await t.drag(sky, [sky[0] - 50, sky[1] + 14]);
+  // (A busy PC answers late: only once the picture has moved and come to rest is it the one the player has set.)
+  await t.until('__game.ed.owned'); let set = unset;
+  for (let i = 0; i < 20; i++) { await sleep(250); const c = await t.cam(); if (c === set && c !== unset) break; set = c; }
+  const gun = await t.ev('__game.ed.rig.parts.find(p=>p.kind==="cannon").at'), moved = [];
+  const step = async (name, fn) => { await fn(); await sleep(350); if (await t.cam() !== set) { moved.push(`${name}: ${set} to ${await t.cam()}`); } };
   await step('scrubbing', async () => { await t.down(...at(1)); await t.move(...at(9), 8); await t.up(); });
   await step('playing', async () => { await t.press('[data-do="play"]'); await sleep(500); await t.press('[data-do="play"]'); });
   await t.open('move'); await step('moving a bar', async () => t.drag(await t.lane('move', 6), await t.lane('move', 7.5)));
@@ -93,7 +96,7 @@ async function plan() {
   await t.check('nothing on the timeline moves or zooms the picture the player has set', async () => moved.length === 0 || moved);
   await t.check('what is chosen lies outside the picture: a button at the edge shows it', async () => {
     await t.ev('(()=>{const e=__game.ed;e.head.toStart();const g=e.rig.parts.find(p=>p.kind==="cannon");const c=__game.pic.r.camera;c.lookAt(c.tx+4000,c.ty);c.snap();e.pickPart(g.at);__game.changed()})()'); await sleep(500); const b = await t.cam();
-    const text = await t.ev('document.querySelector("[data-do=show-it]")?.textContent'); await t.press('[data-do="show-it"]'); await sleep(500); return (/Show the gun/.test(text ?? '') && await t.cam() !== b) || text;
+    const text = await t.ev('document.querySelector("[data-do=show-it]")?.textContent'); await t.press('[data-do="show-it"]'); let c = b; for (let i = 0; i < 20 && c === b; i++) { await sleep(200); c = await t.cam(); } return (/Show the gun/.test(text ?? '') && c !== b) || text;
   });
   if (touch) await t.check('every control is at least 44 px', async () => { const bad = await t.ev('[...document.querySelectorAll(".game-live button")].filter(b=>{const r=b.getBoundingClientRect();return r.width>0&&(r.width<43.5||r.height<43.5)}).map(b=>(b.dataset.do||b.dataset.tool||b.className)+" "+Math.round(b.getBoundingClientRect().width)+"x"+Math.round(b.getBoundingClientRect().height))'); return bad.length === 0 || bad; });
   await t.check('no page errors while planning', async () => t.errors.length === 0 || t.errors.slice(0, 3));
@@ -132,7 +135,7 @@ async function loose() {
 /** The gauge of the jump fuel: full with a full tank, and after a hop as long as the share that is left. */
 const gauge = (t) => t.ev('(()=>{const e=[...document.querySelectorAll(".pbar")].find(q=>/Jump fuel/.test(q.textContent));return {n:Number(e.querySelector("b").textContent),part:parseFloat(e.style.getPropertyValue("--part")),low:e.classList.contains("low")}})()');
 async function fuelGauge(t, tank) {
-  const a = await gauge(t); await t.ev('__game.pilot.hold("jump",true)'); await sleep(1000); await t.ev('__game.pilot.hold("jump",false)'); await sleep(500); const b = await gauge(t);
+  const a = await gauge(t); await t.ev('__game.pilot.hold("jump",true)'); await sleep(1000); await t.ev('__game.pilot.hold("jump",false)'); let b = a; for (let i = 0; i < 20 && b.n === a.n; i++) { await sleep(200); b = await gauge(t); }
   if (folder) await t.pic(`live-fuel-${tank}`);
   return (a.n === tank && a.part === 100 && !a.low && b.n === tank - 100 && Math.abs(b.part - (100 * b.n) / tank) < 1) || { a, b };
 }
@@ -144,7 +147,10 @@ async function live() {
   await t.pic('live-build');
   await battle(t);
   await t.check('the first time, a hint says how the hands work, and no message lies over another', async () => {
-    const r = await t.ev('(()=>{__app.notify("The match begins.");__game.remark("A remark of the battle");__game.say("A word of the page");const all=[".lesson",".toast",".say",".feed",".hud-top",".pilot-tools",".bars"].map(s=>[s,document.querySelector(s)]).filter(q=>q[1]&&!q[1].hidden).map(([s,e])=>[s,e.getBoundingClientRect()]).filter(q=>q[1].width);const hit=[];for(const a of all)for(const b of all)if(a[0]<b[0]&&a[1].left<b[1].right&&a[1].right>b[1].left&&a[1].top<b[1].bottom-1&&a[1].bottom>b[1].top+1)hit.push(a[0]+" "+b[0]);return {seen:all.map(q=>q[0]),hit}})()');
+    await t.ev('(()=>{__app.notify("The match begins.");__game.remark("A remark of the battle");__game.say("A word of the page")})()');
+    // (The notice is drawn with the next picture.)
+    await t.until('!document.querySelector(".toast").hidden', 1500);
+    const r = await t.ev('(()=>{const all=[".lesson",".toast",".say",".feed",".hud-top",".pilot-tools",".bars"].map(s=>[s,document.querySelector(s)]).filter(q=>q[1]&&!q[1].hidden).map(([s,e])=>[s,e.getBoundingClientRect()]).filter(q=>q[1].width);const hit=[];for(const a of all)for(const b of all)if(a[0]<b[0]&&a[1].left<b[1].right&&a[1].right>b[1].left&&a[1].top<b[1].bottom-1&&a[1].bottom>b[1].top+1)hit.push(a[0]+" "+b[0]);return {seen:all.map(q=>q[0]),hit}})()');
     await t.pic('live-hint'); return (r.seen.includes('.lesson') && r.seen.includes('.say') && r.seen.includes('.toast') && r.seen.includes('.feed') && r.hit.length === 0) || r;
   });
   const full = await gauge(t);
@@ -167,7 +173,7 @@ async function live() {
     await t.check('Space: held longer, further', async () => { await t.down1(' ', 'Space', 32); await sleep(1000); const p = await t.ev('__game.pilot.charge?.power'); await t.up1(' ', 'Space', 32); return p > 95 || p; });
     await t.check('the wheel zooms, and the camera stays with the rig', async () => { const k = await t.ev('__game.pic.r.camera.tk'); await t.wheel(800, 400, 300); await sleep(300); return await t.ev('__game.pic.r.camera.tk') < k * 0.9 && await t.ev('__game.cam.follow') === 'me'; });
   }
-  await t.check('the jump fuel of a rig without a thruster: full at first, then as much as is left', async () => { await sleep(400); const b = await gauge(t); await t.pic('live-fuel-160'); return (full.n === 160 && full.part === 100 && b.n < 100 && Math.abs(b.part - b.n / 1.6) < 1) || { full, b }; });
+  await t.check('the jump fuel of a rig without a thruster: full at first, then as much as is left', async () => { let b = full; for (let i = 0; i < 20 && b.n === full.n; i++) { await sleep(200); b = await gauge(t); } await t.pic('live-fuel-160'); return (full.n === 160 && full.part === 100 && b.n < 100 && Math.abs(b.part - b.n / 1.6) < 1) || { full, b }; });
   await t.check('the rig lies on its side: "Stand up" calls, and gets it up', async () => {
     const still = '(()=>{const c=__game.battle,w=c.world,b=w.jBody[w.rigCore[c.rigOf[__app.mySeat]]];return Math.abs(w.bodyVy[b])+Math.abs(w.bodyVx[b])<8})()';
     // (Now and then it rolls back onto its wheels by itself: then once more.)

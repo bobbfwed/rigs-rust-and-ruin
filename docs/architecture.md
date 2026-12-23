@@ -83,6 +83,8 @@ for members who are out, until the whole team is. Shots hurt team-mates but earn
   least), leaning one unit for every `FUEL_TILT_TICKS`. A hop needs ground under the rig (now or within the last
   ten ticks); with a thruster there is
   one push in the air. Otherwise nothing happens and nothing is spent.
+- By hand (live acts) a hop or a Core's jump that cannot start yet, in the air or too soon after the last, is kept
+  for `LEAP_WAIT` ticks and starts at the first touch of the ground.
 - `hop` takes a `spin` (-100 to 100, clockwise above 0). The order `tilt` leans the rig, also while it drives or
   flies. In `physics.ts` these are `hop(world, rig, angle, power, spin)` and `tilt(world, rig, dir)`; `tilt` is a
   control like `setControls` and holds until it is set to 0.

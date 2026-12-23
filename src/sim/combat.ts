@@ -2,7 +2,7 @@
 // defences and the ruin, and knows when it is over. What comes after is in match.ts.
 
 import {
-  CALM_TICKS, COMBAT_TICKS, CORE_JUMP_RELOAD, CORE_TOUGH, CRATE_REACH, CRUMBLE_TICKS, DOME_TICKS, EMP_TICKS, FLAK_RANGE, FLAK_RELOAD, FLAK_SHOTS, FLAK_TICKS, FUEL_TANK, FUEL_THRUSTER, GLOW_TICKS, HOP_RELOAD, LIVE_HARM, LIVE_TICKS, PARTS, RUIN_BEAM, RUIN_BEAM_STEP,
+  CALM_TICKS, COMBAT_TICKS, CORE_JUMP_RELOAD, CORE_TOUGH, CRATE_REACH, CRUMBLE_TICKS, DOME_TICKS, EMP_TICKS, FLAK_RANGE, FLAK_RELOAD, FLAK_SHOTS, FLAK_TICKS, FUEL_TANK, FUEL_THRUSTER, GLOW_TICKS, HOP_RELOAD, LEAP_WAIT, LIVE_HARM, LIVE_TICKS, PARTS, RUIN_BEAM, RUIN_BEAM_STEP,
   RUIN_CORE, RUIN_CORE_STEP, SEALED_ROUNDS, SHELLS, SHUTTER_EARLY, SHUTTER_LOSS, SURGE_COST, VICTORY_TICKS, shellIndex,
 } from './constants';
 import { applyBuild, copyRig } from './build';
@@ -76,8 +76,13 @@ export interface SeatRun {
   taken: boolean;
   steer: number;
   jumpAt: number;
+  /** A hop or jump by hand that could not start yet, and the last tick at which it still may. */
+  wish: { act: Leap; until: number } | null;
   pilot: Pilot;
 }
+
+/** What a hand asks for and may have to wait for the ground. */
+type Leap = Extract<LiveAct, { t: 'hop' | 'jump' }>;
 
 /** A running battle. For drawing: `world` (with its events), `ruin`, `guards`. Not JSON, never sent. */
 export interface Combat {
@@ -224,7 +229,7 @@ export function startCombat(state: MatchState, plans: readonly (Plan | null)[], 
     for (const o of orders[seat]!) lastEnd = Math.max(lastEnd, o.at + ('len' in o ? o.len : 0) + (o.t === 'hop' ? 30 : 0));
     c.runs.push({
       seat, orders: orders[seat]!, next: 0, driveUntil: 0, driveDir: 0, braceUntil: 0, tiltUntil: 0, tiltTo: 0, spent: 0, airPush: false, footing: 0, furthest: 0, lastEnd,
-      readyAt: new Map(), surged: false, dir: 0, brace: false, lean: null, leanWork: 0, hopAt: -HOP_RELOAD, drove: 0, droveTo: 0, taken: false, steer: 0, jumpAt: -CORE_JUMP_RELOAD, pilot: newPilot(),
+      readyAt: new Map(), surged: false, dir: 0, brace: false, lean: null, leanWork: 0, hopAt: -HOP_RELOAD, drove: 0, droveTo: 0, taken: false, steer: 0, jumpAt: -CORE_JUMP_RELOAD, wish: null, pilot: newPilot(),
     });
     for (const p of rig.parts) {
       if (p.kind !== 'dome' && p.kind !== 'flak') continue;
@@ -378,6 +383,24 @@ function liveActs(c: Combat): void {
     const r = c.rigOf[seat]!;
     if (c.world.rigAlive[r] !== 0) carryOut(c, run, r, act);
   }
+  for (const run of c.runs) {
+    if (run.wish === null) continue;
+    const r = c.rigOf[run.seat]!;
+    if (c.tick > run.wish.until || c.world.rigAlive[r] === 0 || leap(c, run, r, run.wish.act)) run.wish = null;
+  }
+}
+
+/** A hop of the rig or a jump of the loose Core, by hand, if it can start at this moment. */
+function leap(c: Combat, run: SeatRun, r: number, act: Leap): boolean {
+  if (act.t === 'jump') return coreJump(c, run, r, act.angle, act.power);
+  if (c.tick < run.hopAt + HOP_RELOAD || c.tick >= combatTicks(c.before) || !jump(c, run, r, act)) return false;
+  run.hopAt = c.tick;
+  return true;
+}
+
+/** Wheels bounce: whoever asks for a hop in just that moment gets it at the next touch of the ground. */
+function askLeap(c: Combat, run: SeatRun, r: number, act: Leap): void {
+  run.wish = leap(c, run, r, act) ? null : { act, until: c.tick + LEAP_WAIT };
 }
 
 function carryOut(c: Combat, run: SeatRun, r: number, act: LiveAct): void {
@@ -395,7 +418,7 @@ function carryOut(c: Combat, run: SeatRun, r: number, act: LiveAct): void {
     case 'jump':
       if (w.rigOut[r] === 0) return;
       run.taken = true;
-      coreJump(c, run, r, act.angle, act.power);
+      askLeap(c, run, r, act);
       return;
     default:
   }
@@ -414,9 +437,7 @@ function carryOut(c: Combat, run: SeatRun, r: number, act: LiveAct): void {
       run.lean = act.to;
       break;
     }
-    case 'hop':
-      if (c.tick >= run.hopAt + HOP_RELOAD && jump(c, run, r, act)) run.hopAt = c.tick;
-      break;
+    case 'hop': askLeap(c, run, r, act); break;
     case 'fire': if (c.tick >= (run.readyAt.get(act.part) ?? 0)) shoot(c, run, r, act); break;
     case 'guard': for (const g of c.guards) if (g.seat === run.seat && g.key === act.part) g.held = act.on; break;
     case 'surge': surge(c, run, r, act.angle); break;
