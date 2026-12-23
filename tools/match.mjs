@@ -1,6 +1,7 @@
 // Plays many bot matches, on several processor cores at once, and prints what matters for the balance.
 // Usage: node tools/match.mjs [matches=200] [--seats=2,4,8] [--maps=terraces,shelf,quarry,longgorge]
-//        [--level=medium|easy|hard|mix] [--seed=1] [--jobs=N] [--fuzz=N]
+//        [--level=medium|easy|hard|mix, or one per seat: easy,medium,medium] [--duel=hard,medium] [--seed=1] [--jobs=N] [--fuzz=N]
+// --duel=a,b lets two levels play each other, every match also with the seats swapped.
 // Matches are spread evenly over the maps and the numbers of players, and the same seed gives the same
 // matches. --fuzz=N instead plays N short matches with random legal and illegal plans and checks every
 // state (tests do the same with fewer).
@@ -15,8 +16,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 // What runs in the workers, bundled from the sources.
 const entry = `
-import { PARTS, SHELLS, applyBuild, createMatch, finishCombat, mapById, startCombat, stepCombat, rigWorth, partIndex, seesNow } from './src/sim/index';
-import { botPlan } from './src/bots/simple';
+import { PARTS, SHELLS, applyBuild, createMatch, finishCombat, mapById, startCombat, stepCombat, rigWorth, partIndex, whereabouts } from './src/sim/index';
+import { botPlan, characterOf } from './src/bots/plan';
 import { fuzzMatch } from './src/sim/fuzz';
 
 // Whether the place where a rig was seen lies within the sight of the viewer at the end of the battle.
@@ -28,29 +29,33 @@ export function play(job) {
   const t0 = performance.now();
   let s = createMatch({ map: job.map, seed: job.seed, seats: job.seats });
   const byX = s.rigs.map((r) => r.seat).sort((a, b) => s.rigs[a].x - s.rigs[b].x);
-  const levels = s.rigs.map((r) => job.level === 'mix' ? LEVELS[(r.seat + job.seed) % 3] : job.level);
-  const out = { rounds: 0, outs: [], winner: -1, winnerStart: -1, winnerLevel: '', dealt: {}, guns: {}, gunsOf: s.rigs.map(() => ({})), beams: [], worth: [], credits: [], idle: 0, plans: 0, noShot: 0, ticks: 0, botMs: 0, stepMs: 0, met: 0, hurt: 0, crates: 0 };
+  const levels = s.rigs.map((r) => job.level === 'mix' ? LEVELS[(r.seat + job.seed) % 3] : job.levels ? job.levels[r.seat % job.levels.length] : job.level);
+  const out = { rounds: 0, outs: [], winner: -1, winnerStart: -1, winnerLevel: '', dealt: {}, guns: {}, gunsOf: s.rigs.map(() => ({})), beams: [], worth: [], credits: [], idle: 0, plans: 0, noShot: 0, mute: 0, chances: 0, saw: s.rigs.map(() => 0), income: [], lost: [], characters: s.rigs.map((r) => characterOf(job.seed, r.seat)), botWorst: 0, ticks: 0, botMs: 0, stepMs: 0, met: 0, hurt: 0, crates: 0 };
   while (!s.over) {
     const b0 = performance.now();
-    const plans = s.rigs.map((r) => (r.alive ? botPlan(s, r.seat, levels[r.seat]) : null));
+    const plans = s.rigs.map((r) => { if (!r.alive) return null; const t = performance.now(); const p = botPlan(s, r.seat, levels[r.seat]); out.botWorst = Math.max(out.botWorst, performance.now() - t); return p; });
     out.botMs += performance.now() - b0;
     const c0 = performance.now();
     const c = startCombat(s, plans);
-    let beams = 0, worth = 0, n = 0;
+    let worth = 0, n = 0;
+    const beams = [];
     c.rigs.forEach((rig, seat) => {
       if (!rig) return;
       n++;
       out.plans++;
       if (plans[seat].build.length === 0 && plans[seat].orders.length === 0) out.idle++;
-      if (!plans[seat].orders.some((o) => o.t === 'fire')) out.noShot++;
-      beams += rig.beams.length;
+      const shoots = plans[seat].orders.some((o) => o.t === 'fire');
+      if (!shoots) out.noShot++;
+      // Somebody seen, or seen in the last battle, within the reach of a cannon (it shoots 980 high at most, straight up).
+      if (rig.parts.some((p) => PARTS[partIndex(p.kind)].shell) && whereabouts(s, seat).some((k) => (k.now || s.round - k.round <= 1) && Math.abs(k.x - rig.x) < 1400 && Math.abs(k.y - rig.y) < 500)) { out.chances++; if (!shoots) out.mute++; }
+      beams.push(rig.beams.length);
       worth += rigWorth(rig);
       for (const p of rig.parts) {
         out.guns[p.kind] = (out.guns[p.kind] ?? 0) + 1;
         out.gunsOf[seat][p.kind] = (out.gunsOf[seat][p.kind] ?? 0) + 1;
       }
     });
-    out.beams.push(beams / n);
+    out.beams.push(beams);
     out.worth.push(worth / n);
     while (!c.done) stepCombat(c);
     out.ticks += c.tick;
@@ -58,7 +63,13 @@ export function play(job) {
     out.dealt.crash = (out.dealt.crash ?? 0) + c.world.dealtBy[SHELLS.length];
     const next = finishCombat(c);
     out.stepMs += performance.now() - c0;
-    next.rigs.forEach((r, i) => { if (s.rigs[i].alive && !r.alive) out.outs.push({ round: s.round, how: r.out.how, self: r.out.by === i }); });
+    next.rigs.forEach((r, i) => { if (s.rigs[i].alive && !r.alive) out.outs.push({ round: s.round, how: r.out.how, self: r.out.by === i, core: s.rigs[i].core, level: levels[i] }); });
+    const paid = next.rigs.filter((r) => r.alive && r.earned).map((r) => r.earned);
+    out.income.push({ n: paid.length, base: 0, balance: 0, damage: 0, scrap: 0, crates: 0 });
+    for (const e of paid) for (const k of ['base', 'balance', 'damage', 'scrap', 'crates']) out.income.at(-1)[k] += e[k];
+    c.known.forEach((row, v) => { if (c.rigs[v] && !out.saw[v] && row.some((k, o) => o !== v && k && k.round === s.round)) out.saw[v] = s.round; });
+    // How much of a Core goes in one battle, for those who lose any.
+    next.rigs.forEach((r, i) => { const d = s.rigs[i].core - r.core; if (s.rigs[i].alive && d > 0.02) out.lost.push(d); });
     out.rounds++;
     if (!out.met && c.known.some((row, v) => c.rigs[v] && row.some((k, o) => c.rigs[o] && k && k.round === s.round && seen(c, v, k)))) out.met = out.rounds;
     if (!out.hurt && next.rigs.some((r) => r.damageDealt > 0)) out.hurt = out.rounds;
@@ -68,6 +79,7 @@ export function play(job) {
   out.winner = s.winner;
   out.winnerStart = s.winner < 0 ? -1 : byX.indexOf(s.winner);
   out.winnerLevel = s.winner < 0 ? '' : levels[s.winner];
+  out.stood = s.rigs.map((r, i) => ({ level: levels[i], rounds: r.alive ? out.rounds : r.outRound }));
   out.holes = s.carves.length;
   out.ms = performance.now() - t0;
   return out;
@@ -82,13 +94,19 @@ async function main() {
   const seats = opt('seats', '2,4,8').split(',').map(Number);
   const seed = Number(opt('seed', '1'));
   const level = opt('level', 'medium');
+  const duel = opt('duel', '');
   const fuzz = Number(opt('fuzz', '0'));
   const cores = Number(opt('jobs', String(Math.max(1, cpus().length - 1))));
   const jobs = [];
   for (let i = 0; i < (fuzz || matches); i++) {
+    if (duel) {
+      const two = duel.split(',');
+      jobs.push({ map: maps[(i >> 1) % maps.length], seats: 2, seed: seed * 100003 + (i >> 1), levels: i % 2 ? [two[1], two[0]] : two });
+      continue;
+    }
     const n = seats[i % seats.length];
     const map = maps[Math.floor(i / seats.length) % maps.length];
-    jobs.push(fuzz ? { fuzz: true, map, seats: n, seed: seed * 100003 + i, rounds: 4 } : { map, seats: n, seed: seed * 100003 + i, level });
+    jobs.push(fuzz ? { fuzz: true, map, seats: n, seed: seed * 100003 + i, rounds: 4 } : { map, seats: n, seed: seed * 100003 + i, ...(level.includes(',') ? { levels: level.split(',') } : { level }) });
   }
   // The long ones first, so that no core is left with one at the end.
   jobs.sort((a, b) => b.seats - a.seats);
@@ -120,7 +138,7 @@ async function main() {
     try { rmSync(dir, { recursive: true, force: true }); } catch { /* harmless */ }
   }
   const wall = (performance.now() - started) / 1000;
-  for (const f of failed.slice(0, 5)) console.log(`FAILED ${JSON.stringify(f.job)}\n${f.error}`);
+  for (const f of failed.slice(0, 2)) console.log(`FAILED ${JSON.stringify(f.job)}\n${f.error}`);
   if (fuzz) {
     const sum = done.reduce((a, d) => a + d.result.battles, 0);
     console.log(`${done.length} random matches, ${sum} battles, ${failed.length} failed, ${wall.toFixed(0)} s on ${cores} cores`);
@@ -147,30 +165,50 @@ function report(done, wall, cores, failed) {
   const outs = done.flatMap((d) => d.result.outs);
   const causes = ['shot', 'crash', 'ruin', 'fall'].map((h) => `${h} ${pct(outs.filter((o) => o.how === h).length, outs.length)}`);
   console.log(`\nKnocked out by: ${causes.join(', ')} (own shot ${pct(outs.filter((o) => o.self).length, outs.length)})`);
+  const whole = outs.filter((o) => o.how !== 'fall');
+  const sudden = (l) => pct(l.filter((o) => o.core > 0.8).length, l.length);
+  const lost = done.flatMap((d) => d.result.lost).sort((a, b) => a - b);
+  console.log(`  Core above 80% when the battle began: ${sudden(whole)} (without falls), by a shot ${sudden(outs.filter((o) => o.how === 'shot'))}; a battle that hurts a Core takes ${pct(median(lost), 1)} of it (one in ten ${pct(lost[Math.floor(lost.length * 0.9)] ?? 0, 1)})`);
   const early = outs.filter((o) => o.round <= 2);
   if (early.length > 0) console.log(`  in rounds 1 and 2: ${['shot', 'crash', 'ruin', 'fall'].map((h) => `${h} ${early.filter((o) => o.how === h).length}`).join(', ')}`);
   const perRound = [];
   for (let r = 0; r < 15; r++) {
     const l = done.filter((d) => d.result.beams.length > r);
     if (l.length === 0) break;
-    perRound.push(`${r + 1}: ${mean(l.map((d) => d.result.beams[r])).toFixed(0)} / ${mean(l.map((d) => d.result.worth[r])).toFixed(0)} / ${outs.filter((o) => o.round === r + 1).length}`);
+    perRound.push(`${r + 1}: ${median(l.flatMap((d) => d.result.beams[r]))} / ${mean(l.map((d) => d.result.worth[r])).toFixed(0)} / ${outs.filter((o) => o.round === r + 1).length}`);
   }
-  console.log(`\nPer round: beams per rig / worth / knock-outs\n  ${perRound.join('   ')}`);
+  console.log(`\nPer round: median beams per living rig / worth / knock-outs\n  ${perRound.join('   ')}`);
+  const pay = [];
+  for (let r = 0; r < 10; r++) {
+    const l = done.map((d) => d.result.income[r]).filter((x) => x && x.n > 0);
+    const all = l.reduce((a, x) => a + x.n, 0);
+    if (all > 0) pay.push(`${r + 1}: ${['base', 'balance', 'damage', 'scrap', 'crates'].map((k) => (l.reduce((a, x) => a + x[k], 0) / all).toFixed(0)).join(' ')}`);
+  }
+  console.log(`Income after round: base, balance, damage, scrap, crates\n  ${pay.join('   ')}`);
   const plans = done.reduce((a, d) => a + d.result.plans, 0);
+  console.log(`A foe known and near, but no shot planned: ${pct(done.reduce((a, d) => a + d.result.mute, 0), done.reduce((a, d) => a + d.result.chances, 0))}; a plan takes ${(done.reduce((a, d) => a + d.result.botMs, 0) / plans).toFixed(0)} ms, the longest ${Math.max(...done.map((d) => d.result.botWorst)).toFixed(0)} ms`);
   console.log(`Plans: ${plans}, empty ${done.reduce((a, d) => a + d.result.idle, 0)}, without a shot ${pct(done.reduce((a, d) => a + d.result.noShot, 0), plans)}; holes per match ${mean(done.map((d) => d.result.holes)).toFixed(0)}; seconds per battle ${(done.reduce((a, d) => a + d.result.ticks, 0) / done.reduce((a, d) => a + d.result.rounds, 0) / 60).toFixed(1)}`);
 
   for (const n of [...new Set(done.map((d) => d.job.seats))].sort((a, b) => a - b)) {
     const l = done.filter((d) => d.job.seats === n && d.result.winner >= 0);
     const count = (f) => Array.from({ length: n }, (_, i) => l.filter((d) => f(d) === i).length).join(' ');
-    console.log(`Wins with ${n} players: by seat ${count((d) => d.result.winner)};  by start from left to right ${count((d) => d.result.winnerStart)}`);
+    const perMap = [...new Set(l.map((d) => d.job.map))].sort().map((m) => `${m} ${Array.from({ length: n }, (_, i) => l.filter((d) => d.job.map === m && d.result.winnerStart === i).length).join(' ')}`);
+    console.log(`Wins with ${n} players: by seat ${count((d) => d.result.winner)};  by start from left to right ${count((d) => d.result.winnerStart)} (${perMap.join(', ')})`);
   }
   for (const n of [...new Set(done.map((d) => d.job.seats))].sort((a, b) => a - b)) {
     const l = done.filter((d) => d.job.seats === n);
     const by = (f, k) => pct(l.filter((d) => d.result[f] > 0 && d.result[f] <= k).length, l.length);
-    console.log(`First meeting with ${n} players: somebody in sight by round 1 ${by("met", 1)}, 2 ${by("met", 2)}, 3 ${by("met", 3)}; first damage by round 2 ${by("hurt", 2)}, 3 ${by("hurt", 3)}, 4 ${by("hurt", 4)}; crates taken per match ${mean(l.map((d) => d.result.crates)).toFixed(1)}`);
+    const saw = (k) => pct(l.reduce((a, d) => a + d.result.saw.filter((v) => v > 0 && v <= k).length, 0), l.length * n);
+    console.log(`First sight with ${n} players: a player has seen somebody by round 1 ${saw(1)}, 2 ${saw(2)}, 3 ${saw(3)} (by 3 on ${[...new Set(l.map((d) => d.job.map))].sort().map((m) => { const k = l.filter((d) => d.job.map === m); return `${m} ${pct(k.reduce((a, d) => a + d.result.saw.filter((v) => v > 0 && v <= 3).length, 0), k.length * n)}`; }).join(', ')})`);
+    console.log(`  first meeting: somebody in sight by round 1 ${by("met", 1)}, 2 ${by("met", 2)}, 3 ${by("met", 3)}; first damage by round 2 ${by("hurt", 2)}, 3 ${by("hurt", 3)}, 4 ${by("hurt", 4)}; crates taken per match ${mean(l.map((d) => d.result.crates)).toFixed(1)}`);
   }
   const levels = [...new Set(done.map((d) => d.result.winnerLevel).filter(Boolean))];
+  const stood = done.flatMap((d) => d.result.stood);
+  if (new Set(stood.map((x) => x.level)).size > 1) console.log(`Lasted by level: ${[...new Set(stood.map((x) => x.level))].sort().map((v) => { const l = stood.filter((x) => x.level === v).map((x) => x.rounds).sort((a, b) => a - b); return `${v} median ${median(l)} (10% to 90%: ${l[Math.floor(l.length * 0.1)]} to ${l[Math.floor(l.length * 0.9)]}), out by round 3 ${pct(l.filter((x) => x <= 3).length, l.length)}`; }).join(';  ')}`);
   if (levels.length > 1) console.log(`Wins by level: ${levels.sort().map((v) => `${v} ${done.filter((d) => d.result.winnerLevel === v).length}`).join(', ')}`);
+
+  const kinds = [...new Set(done.flatMap((d) => d.result.characters))].sort();
+  console.log(`Characters, wins per match (1 = its share): ${kinds.map((k) => `${k} ${(done.filter((d) => d.result.winner >= 0 && d.result.characters[d.result.winner] === k).length / Math.max(0.01, done.reduce((a, d) => a + d.result.characters.filter((c) => c === k).length / d.job.seats, 0))).toFixed(2)}`).join(', ')}`);
 
   // Weapons: what they do, and whether those who win have more of them than their share.
   const family = { cannon: ['cannon'], scatter: ['pellet'], mortar: ['mortar'], drill: ['drill'], cluster: ['cluster', 'bomblet'], railgun: ['rail'], howitzer: ['howitzer'], emp: ['emp'], flak: [], dome: [], repair: [], thruster: [], wheel: [] };

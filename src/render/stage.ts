@@ -127,7 +127,7 @@ const seed = num('seed', 7);
 
 function ruinFor(mapId: string, kind: RuinKind): Ruin {
   const m = mapById(mapId);
-  return { kind, left: m.w * 0.035, right: m.w * 0.965, floor: kind === 'flood' ? m.h * 0.9 : m.h + 100, next: { left: m.w * 0.13, right: m.w * 0.87, floor: kind === 'flood' ? m.h * 0.78 : m.h + 100 } };
+  return { kind, left: num('left', m.w * 0.035), right: m.w * 0.965, floor: kind === 'flood' ? m.h * 0.9 : m.h + 100, next: { left: m.w * 0.13, right: m.w * 0.87, floor: kind === 'flood' ? m.h * 0.78 : m.h + 100 } };
 }
 
 function battleScene(): Scene {

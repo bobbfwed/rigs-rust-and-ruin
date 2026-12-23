@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CALM_TICKS, COMBAT_TICKS, CRATE_WORTH, SURGE_COST, aimPath, combatDone, finishCombat, hashState, jointKey as k, rehearse, startCombat, stepCombat,
+  CALM_TICKS, COMBAT_TICKS, CORE_HIT_MOST, CORE_TOUGH, CRATE_WORTH, SHUTTER_LOSS, SURGE_COST, aimPath, combatDone, finishCombat, hashState, jointKey as k, rehearse, startCombat, stepCombat,
 } from '../index';
 import type { BuildOp, Combat, MatchState, Order } from '../index';
 import { shellIndex } from '../constants';
-import { EV, launch } from '../physics';
+import { EV, explodeAt, launch } from '../physics';
 import { built, eventsOf, fight, flatMatch, orders, plan } from './matchHelpers';
 
 const GUN = k(0, -5);
@@ -76,7 +76,7 @@ describe('orders in a battle', () => {
     let surged = 0;
     const { after } = fight(s, [orders({ t: 'overcharge', at: 60, angle: 0 }), null], (c) => { surged += eventsOf(c, EV.SURGE).length; });
     expect(surged).toBe(1);
-    expect(after.rigs[0]!.core).toBeCloseTo(1 - SURGE_COST / 100, 2);
+    expect(after.rigs[0]!.core).toBeCloseTo(1 - SURGE_COST / CORE_TOUGH, 2);
     expect(after.rigs[0]!.damageDealt).toBeGreaterThan(80);
   });
 });
@@ -216,5 +216,31 @@ describe('the same battle', () => {
     expect(JSON.stringify([s, plans])).toBe(text);
     expect(hashState(fight(s2, plans2).after)).toBe(a);
     expect(hashState(fight(s, [plans[0]!, null]).after)).not.toBe(a);
+  });
+});
+
+describe('what a Core can take in one battle', () => {
+  it('no hit takes more than its share, and after enough of them the shutters close', () => {
+    const s = flatMatch([150, 550], 5);
+    const c = startCombat(s, [orders({ t: 'brace', at: 0, len: 600 }), null]);
+    const w = c.world;
+    const r = c.rigOf[1]!;
+    const core = w.rigCore[r]!;
+    // Bare from the start: every shell goes off right beside the Core.
+    const lost: number[] = [];
+    while (c.tick < 400 && w.rigSealed[r] === 0) {
+      const was = w.rigHp[r]!;
+      if (c.tick % 20 === 10) explodeAt(w, w.jx[core]! + 14, w.jy[core]!, shellIndex('cannon'), c.rigOf[0]!);
+      stepCombat(c);
+      if (w.rigHp[r]! < was) lost.push(was - w.rigHp[r]!);
+    }
+    expect(Math.max(...lost)).toBeLessThanOrEqual(CORE_HIT_MOST + 1e-9);
+    expect(w.rigSealed[r]).toBe(1);
+    expect(1 - w.rigHp[r]!).toBeGreaterThanOrEqual(SHUTTER_LOSS);
+    expect(w.rigAlive[r]).toBe(1);
+    // From now on a hit takes a quarter.
+    const was = w.rigHp[r]!;
+    explodeAt(w, w.jx[core]! + 14, w.jy[core]!, shellIndex('cannon'), c.rigOf[0]!);
+    expect(was - w.rigHp[r]!).toBeLessThan(CORE_HIT_MOST / 3);
   });
 });

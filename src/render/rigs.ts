@@ -316,6 +316,9 @@ export class Rigs {
       if (close && this.dark[r]! <= 0) this.lights.add(x[c]!, y[c]! + 6, w.rigOut[r] !== 0 ? 70 : 84, 0.42, G_SEAT + seat);
       const l = this.lantern[r]!;
       if (close && l >= 0 && (jFlags[l]! & (F_DEAD | F_DEBRIS)) === 0 && this.dark[r]! <= 0) this.lights.add(x[l]!, y[l]! + 8, 62, 0.4, G_LANTERN);
+      // While it drives, its lamp shines ahead.
+      const pull = w.rigThrottle[r]!;
+      if (pull !== 0 && w.rigOut[r] === 0 && this.dark[r]! <= 0) this.lights.add((pull > 0 ? boxX1[r]! : boxX0[r]!) + 46 * pull, y[c]! + 14, 92, 0.42 * Math.abs(pull), G_LANTERN);
       if (this.jet[r]! > 0) this.lights.add(x[c]!, y[c]! + 34, 120, this.jet[r]! * 2.6, G_FIRE);
     }
   }

@@ -5,8 +5,7 @@
 import type { Conn } from '../net/conn';
 import type { MatchState, Plan } from '../sim/types';
 import { TICK_RATE } from '../sim/types';
-import type { BotLevel } from './botLevels';
-import { DEFAULT_BOT_LEVEL, articled, botLabel, isAutoBotName } from './botLevels';
+import { DEFAULT_BOT_LEVEL, articled, botLabel, botName } from './botLevels';
 import { BetBook } from './bets';
 import { BotPlanner } from './botPlanner';
 import type { BotSeat } from './botPlanner';
@@ -982,13 +981,12 @@ export class HostSession {
         if (!seat) return err('BAD_SEAT', 'There is no such seat.');
         if (seat.kind === 'human' && seat.connected) return err('SEAT_OCCUPIED', 'That player is still connected.');
         const level = msg.botId ?? DEFAULT_BOT_LEVEL;
-        const label = botLabel(level);
         if (r.phase === 'lobby') {
           this.clearHold(seat.index);
           this.forgetSeatTokens(seat.index);
           const next: Seat = msg.kind === 'open'
             ? openSeat(seat.index, seat.color)
-            : { ...openSeat(seat.index, seat.color), kind: 'bot', botId: level, name: dedupeName(label, namesInUse(r, seat.index)) };
+            : { ...openSeat(seat.index, seat.color), kind: 'bot', botId: level, name: botName(namesInUse(r, seat.index), cryptoUint32()) };
           this.room = { ...r, seats: unreadyOthers(r.seats, r.hostSeat).map(s => (s.index === seat.index ? next : s)) };
           this.seatWaiting();
           return done();
@@ -997,9 +995,8 @@ export class HostSession {
         this.forgetSeatTokens(seat.index);
         this.clearAway(seat.index);
         this.drafts.delete(seat.index);
-        const name = this.botSeatName(seat, level);
-        this.patchSeat(seat.index, { kind: 'bot', botId: level, name, autopilot: false, awaySince: null, connected: false, ready: false });
-        this.note(seat.index, name !== seat.name ? `${seat.name} is replaced by ${name}.` : `${articled(label)} now plays ${seat.name}'s seat.`);
+        this.patchSeat(seat.index, { kind: 'bot', botId: level, autopilot: false, awaySince: null, connected: false, ready: false });
+        this.note(seat.index, `${articled(botLabel(level))} now plays ${seat.name}'s seat.`);
         return done();
       }
 
@@ -1057,11 +1054,10 @@ export class HostSession {
           this.note(seat.index, role === 'away' ? `${a} will play for ${seat.name} if they do not return in time.` : `${a} now plays for ${seat.name}.`);
           return done();
         }
-        const name = this.botSeatName(seat, msg.botId);
         // As any change of seats in the lobby: the other players are asked to be ready again.
         if (r.phase === 'lobby') this.room = { ...r, seats: unreadyOthers(r.seats, r.hostSeat) };
-        this.patchSeat(seat.index, { botId: msg.botId, name });
-        if (r.phase !== 'lobby') this.note(seat.index, name !== seat.name ? `The host changed ${seat.name} to ${name}.` : `${a} now plays for ${seat.name}.`);
+        this.patchSeat(seat.index, { botId: msg.botId });
+        if (r.phase !== 'lobby') this.note(seat.index, `${seat.name} is now ${a.charAt(0).toLowerCase()}${a.slice(1)}.`);
         return done();
       }
 
@@ -1112,12 +1108,6 @@ export class HostSession {
 
   private isHost(info: ConnInfo): boolean {
     return info.token === this.hostToken && info.seat !== null && info.seat === this.room.hostSeat;
-  }
-
-  /** A bot seat with a name the host gave it is renamed after its level; a person's name stays. */
-  private botSeatName(seat: Seat, level: BotLevel): string {
-    if (seat.kind !== 'bot' || !isAutoBotName(seat.name) || seatBotLevel(seat) === level) return seat.name;
-    return dedupeName(botLabel(level), namesInUse(this.room, seat.index));
   }
 
   /** Put a connection in a seat (reattaching a returning player, or seating a newcomer). */

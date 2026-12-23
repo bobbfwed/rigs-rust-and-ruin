@@ -265,7 +265,7 @@ export class Renderer {
     this.effects.draw(g, w, f, v.alpha);
     this.drawFront(v.ruin ?? null, v.next ?? null);
     if (v.ruin && v.ruin.kind !== 'flood' && v.ruin.kind !== 'none') this.rigs.shineThrough(g, w, f, v.ruin.left, v.ruin.right);
-    if (v.signs !== false) this.markers.draw(g, w, this.rigs, f, clamp(1.25 - k * 0.16, 0.55, 1), true, this.camera.padT);
+    if (v.signs !== false) this.markers.draw(g, w, this.rigs, f, clamp(1.25 - k * 0.16, 0.55, 1), true, this.camera);
     this.end(t0, v.dt);
   }
 

@@ -44,6 +44,8 @@ export interface BuildView {
   strainLabel?: string;
   /** For touch: where the finger is (CSS pixels), away from the point it moves. */
   finger?: { x: number; y: number } | null;
+  /** Supports under a rig that does not stand on the ground yet: from the underside of a joint down to the ground. */
+  jacks?: readonly { x: number; y0: number; y1: number }[];
 }
 
 /** World distance of the aim handle from its gun for a power of 0 to 100. */
@@ -61,6 +63,44 @@ export function aimFromPoint(dx: number, dy: number): { angle: number; power: nu
 
 const LAYER: readonly number[] = MATERIALS.map((m) => ({ cable: 0, timber: 1, steel: 2, cradle: 3, stone: 4, plate: 5, reactive: 6 })[m.id]);
 const DASH = [2.2, 1.6];
+
+/** One support: blocks of timber for a small gap, a screw jack on a block for a larger one. */
+function jack(g: Ctx, x: number, y0: number, y1: number): void {
+  const high = y1 - y0;
+  const block = (w: number, top: number, h: number): void => {
+    g.fillStyle = '#5a4028';
+    g.fillRect(x - w / 2, top, w, h);
+    g.fillStyle = '#8a6540';
+    g.fillRect(x - w / 2, top, w, Math.min(0.9, h * 0.3));
+    g.strokeStyle = '#1a1210';
+    g.lineWidth = 0.6;
+    g.strokeRect(x - w / 2, top, w, h);
+  };
+  if (high <= 16) {
+    const n = Math.max(1, Math.round(high / 5));
+    for (let i = 0; i < n; i++) block(i % 2 ? 13 : 18, y0 + (high * i) / n, high / n + 0.4);
+    return;
+  }
+  block(20, y1 - 5, 6);
+  g.lineCap = 'butt';
+  g.strokeStyle = '#10141f';
+  g.lineWidth = 6;
+  g.beginPath(); g.moveTo(x, y1 - 5); g.lineTo(x, y0 + 2); g.stroke();
+  g.strokeStyle = '#7f8ea6';
+  g.lineWidth = 3.4;
+  g.beginPath(); g.moveTo(x, y1 - 5); g.lineTo(x, y0 + 2); g.stroke();
+  // The thread of the screw.
+  g.strokeStyle = '#3a465c';
+  g.lineWidth = 0.7;
+  g.beginPath();
+  for (let y = y0 + 5; y < y1 - 7; y += 3) { g.moveTo(x - 1.7, y + 1); g.lineTo(x + 1.7, y); }
+  g.stroke();
+  g.fillStyle = '#c8702e';
+  g.fillRect(x - 6, y0, 12, 2.6);
+  g.strokeStyle = '#10141f';
+  g.lineWidth = 0.6;
+  g.strokeRect(x - 6, y0, 12, 2.6);
+}
 const SOLID: number[] = [];
 
 export class BuildPainter {
@@ -158,6 +198,7 @@ export class BuildPainter {
     s.draw(g, G_COOL, rig.x, rig.y - 10, 150, 105);
     g.globalCompositeOperation = 'source-over';
     g.globalAlpha = 1;
+    if (view.jacks) for (const j of view.jacks) jack(g, j.x, j.y0, j.y1);
     if (view.reach) this.reach(g, view.reach.from, view.reach.radius, rig, ground, k);
 
     // Load colours: an aura around each beam, cold to hot.

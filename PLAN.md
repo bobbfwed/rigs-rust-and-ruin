@@ -110,7 +110,7 @@ Each map says how it shrinks:
 - **Storm:** a wall of rust closes in from both sides. Beams outside it corrode, then the Core does.
 - **Crumble:** the outer ground breaks off and falls, round after round.
 - **Flood:** the water rises and drives everyone to the upper levels in the middle.
-- **Late storm:** a large open map (Long Gorge) where the storm only starts in round 6.
+- **Late storm:** a large open map (Long Gorge) where the storm only starts in round 5.
 
 The four maps: Terraces (storm), The Shelf (crumble), Drowned Quarry (flood), Long Gorge (late storm).
 Everywhere, rounds 1 and 2 leave the whole map, and the edge never moves faster than a wheeled rig can drive.
@@ -140,6 +140,9 @@ Four things together:
 
 What still kills early is a massive mistake: driving into the abyss, or stripping the Core bare in
 front of three cannons.
+
+5. A single hit takes at most a quarter of a Core, and a Core that has lost 65% in one battle (35% in
+   round 3) is sealed for the rest of it. A healthy Core rarely dies in one round.
 
 **Measured target:** in 500 matches of competent bots, fewer than 3% have a knock-out in round 1
 or 2, and the median match lasts 5 to 8 rounds.
@@ -175,12 +178,21 @@ Draw at the end: more Core left, then more rig left, then more damage dealt.
 | 3 | Sandbox: build, rehearse and shoot at a dummy, rough drawing | **The owner has built something and enjoyed breaking it.** First check of the idea. The physics test page was tried on 2026-12-22: "feels pretty good" |
 | 4 | Online: lobby, chat, dropped players, host hand-over | Tests over the in-memory link; two real devices play a round. **Built 2026-12-22 on stand-in rules; two real devices still to do** |
 | 5 | The rules: rounds, money, all weapons, first three maps, shrinking | A whole match runs without the page  **Done 2026-12-22** |
-| 6 | Bots and bulk matches | Targets of 2.6 measured and met |
+| 6 | Bots and bulk matches | Targets of 2.6 measured and met. **Done 2026-12-23,** numbers below |
 | 7 | The chosen look, planning screen, timeline, on desktop and phone | Every control checked with mouse and touch  **Done 2026-12-22** |
-| 8 | **0.1.0, first playable:** solo against bots and online | The owner plays it with friends |
+| 8 | **0.1.0, first playable:** solo against bots and online. **Published 2026-12-23** | The owner plays it with friends |
 | 9 | Sound, more maps, balance, install and offline play | |
 
 2 and 4 do not depend on each other and run at the same time.
+
+### Balance as measured on 2026-12-23 (144 matches of Medium bots; `tools/match.mjs`)
+- Knocked out in rounds 1 and 2: 0%. Median length: The Shelf 7, Quarry 8, Terraces 8, Long Gorge 9 rounds.
+- Knocked out by: shots 49%, ruin 33%, falls 18%. The cannon deals 31% of all damage.
+- A Core above 80% that is gone in the same round: 12% of knock-outs (49% before).
+- Hard beats Medium 80 to 40, Medium beats Easy 93 to 27.
+- Beams per rig in rounds 1 to 8: 26, 33, 41, 45, 55, 61, 70, 85.
+- Known weak points: with 8 players the middle starts win most; with 4 or more nearly everybody is seen in round 1,
+  so there is little to explore; some passages in Quarry and Shelf are too low for grown rigs.
 
 ## 5. Open questions
 1. **Where does the aiming path start when a rig drives first and fires later?** Recommendation, and

@@ -17,8 +17,9 @@ describe('what is under the finger', () => {
   });
   it('gives a finger more room than the mouse', () => {
     const [x, y] = at(c, -8, -6);
-    expect(hitTest(rig, c, x - 20, y, false, true).t).toBe('empty');
-    expect(hitTest(rig, c, x - 20, y, true, true)).toEqual({ t: 'joint', k: jointKey(-8, -6) });
+    expect(hitTest(rig, c, x - 34, y, false, true).t).toBe('empty');
+    expect(hitTest(rig, c, x - 34, y, true, true)).toEqual({ t: 'part', k: jointKey(-8, -6) });
+    expect(hitTest(rig, c, x - 12, y, true, true)).toEqual({ t: 'joint', k: jointKey(-8, -6) });
   });
   it('gives the middle of a short beam to the beam, and still knows the joint beside it', () => {
     const near = cam(0.6);
@@ -26,6 +27,15 @@ describe('what is under the finger', () => {
     const h = hitTest(rig, near, x, y, true, true);
     expect(h.t).toBe('beam');
     expect(h.t === 'beam' && h.near).not.toBeNull();
+  });
+  it('finds a gun by its barrel, also where beams lie behind it, but not where another joint is', () => {
+    const gun = rig.parts.find(p => p.kind === 'cannon') ?? { ...rig.parts[0]!, kind: 'cannon' as const, facing: 40 };
+    const r = { ...rig, parts: [{ ...gun, kind: 'cannon' as const, facing: 90 }] };
+    const [x, y] = at(c, jointX(gun.at), jointY(gun.at));
+    expect(hitTest(r, c, x, y - 24 * c.k, false, true)).toEqual({ t: 'part', k: gun.at });
+    expect(hitTest(r, c, x + 3 * c.k, y - 14 * c.k, true, true)).toEqual({ t: 'part', k: gun.at });
+    expect(hitTest(r, c, x, y, false, true)).toEqual({ t: 'joint', k: gun.at });
+    expect(hitTest(r, c, x, y - 60 * c.k, false, true).t).not.toBe('part');
   });
   it('sees only parts and the whole rig from afar', () => {
     const far = cam(0.5);

@@ -2,8 +2,8 @@
 // defences and the ruin, and knows when it is over. What comes after is in match.ts.
 
 import {
-  CALM_TICKS, COMBAT_TICKS, CRATE_REACH, CRUMBLE_TICKS, EMP_TICKS, FLAK_RANGE, FLAK_RELOAD, FLAK_SHOTS, FUEL_TANK, FUEL_THRUSTER, GLOW_TICKS, PARTS, RUIN_BEAM, RUIN_BEAM_STEP,
-  RUIN_CORE, RUIN_CORE_STEP, SHELLS, SURGE_COST, VICTORY_TICKS, shellIndex,
+  CALM_TICKS, COMBAT_TICKS, CORE_TOUGH, CRATE_REACH, CRUMBLE_TICKS, EMP_TICKS, FLAK_RANGE, FLAK_RELOAD, FLAK_SHOTS, FUEL_TANK, FUEL_THRUSTER, GLOW_TICKS, PARTS, RUIN_BEAM, RUIN_BEAM_STEP,
+  RUIN_CORE, RUIN_CORE_STEP, SEALED_ROUNDS, SHELLS, SHUTTER_EARLY, SHUTTER_LOSS, SURGE_COST, VICTORY_TICKS, shellIndex,
 } from './constants';
 import { applyBuild, copyRig } from './build';
 import { cosDeg, hash3, sinDeg } from './fixed';
@@ -11,7 +11,7 @@ import { copyGround, groundOf } from './ground';
 import { mapById } from './maps';
 import {
   EV, EV_STRIDE, F_DEAD, F_DEBRIS, F_RUBBLE, addDome, addRig, breakAway, createWorld, eject, fire, grounded, hop, jointOf, launch,
-  noteCrate, noteSurge, rigTilt, setControls, shootDown, spendCore, step, tilt, wearOutside,
+  noteCrate, noteSurge, rigTilt, setControls, shootDown, spendCore, step, leanTo, wearOutside,
 } from './physics';
 import type { World } from './physics';
 import { findPlace, shapeOf } from './place';
@@ -45,7 +45,7 @@ interface SeatRun {
   driveDir: number;
   braceUntil: number;
   tiltUntil: number;
-  tiltDir: number;
+  tiltTo: number;
   /** Jump fuel used so far, and whether the thrusters have pushed once in the air. */
   spent: number;
   airPush: boolean;
@@ -185,7 +185,7 @@ export function startCombat(state: MatchState, plans: readonly (Plan | null)[], 
     c.rigOf[seat] = r;
     let lastEnd = 0;
     for (const o of orders[seat]!) lastEnd = Math.max(lastEnd, o.at + ('len' in o ? o.len : 0) + (o.t === 'hop' ? 30 : 0));
-    c.runs.push({ seat, orders: orders[seat]!, next: 0, driveUntil: 0, driveDir: 0, braceUntil: 0, tiltUntil: 0, tiltDir: 0, spent: 0, airPush: false, footing: 0, furthest: 0, lastEnd });
+    c.runs.push({ seat, orders: orders[seat]!, next: 0, driveUntil: 0, driveDir: 0, braceUntil: 0, tiltUntil: 0, tiltTo: 0, spent: 0, airPush: false, footing: 0, furthest: 0, lastEnd });
     for (const p of rig.parts) {
       if (p.kind !== 'dome' && p.kind !== 'flak') continue;
       const joint = jointOf(world, r, p.at);
@@ -218,7 +218,7 @@ function glow(c: Combat, seat: number): void {
 /** The Core's own beam: strong, and it costs a part of the Core that no seal softens. */
 function surge(c: Combat, r: number, angle: number): void {
   const w = c.world;
-  if (w.rigHp[r]! * 100 <= SURGE_COST + 1) return;
+  if (w.rigHp[r]! * CORE_TOUGH <= SURGE_COST + 1) return;
   spendCore(w, r, SURGE_COST);
   noteSurge(w, r, angle);
   glow(c, w.rigSeat[r]!);
@@ -272,7 +272,7 @@ function giveOrders(c: Combat): void {
           if (fuelNow(c, run.seat) < fuelCost(o) || w.rigOut[r] !== 0) break;
           run.spent += fuelCost(o);
           run.tiltUntil = o.at + o.len;
-          run.tiltDir = o.dir;
+          run.tiltTo = o.to;
           break;
         case 'fire': shoot(c, r, o); break;
         case 'guard':
@@ -283,7 +283,7 @@ function giveOrders(c: Combat): void {
       }
     }
     setControls(w, r, c.tick < run.driveUntil ? run.driveDir : 0, c.tick < run.braceUntil);
-    tilt(w, r, c.tick < run.tiltUntil ? run.tiltDir : 0);
+    leanTo(w, r, c.tick < run.tiltUntil ? run.tiltTo : null);
   }
 }
 
@@ -399,6 +399,19 @@ function pickUp(c: Combat): void {
   }
 }
 
+/**
+ * A Core that has lost a good part of itself in one battle closes its shutters: for the rest of it the damage is that of a
+ * sealed Core. So it takes more than one battle to finish somebody who came into it whole.
+ */
+function shutters(c: Combat): void {
+  const w = c.world;
+  const most = c.before.round <= SEALED_ROUNDS + 1 ? SHUTTER_EARLY : SHUTTER_LOSS;
+  for (const run of c.runs) {
+    const r = c.rigOf[run.seat]!;
+    if (w.rigAlive[r] !== 0 && w.rigOut[r] === 0 && w.rigSealed[r] === 0 && c.rigs[run.seat]!.core - w.rigHp[r]! >= most) w.rigSealed[r] = 1;
+  }
+}
+
 /** Nothing flies, and nothing but small stones moves faster than this. */
 function quiet(w: World, speed: number): boolean {
   if (w.ns > 0) return false;
@@ -448,6 +461,7 @@ export function stepCombat(c: Combat): void {
     noteSightings(c);
   }
   step(c.world);
+  shutters(c);
   c.tick++;
   follow(c);
   pulses(c);

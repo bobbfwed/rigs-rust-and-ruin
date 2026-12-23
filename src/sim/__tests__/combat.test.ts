@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ANCHOR, DIRT, SHELLS, shellIndex } from '../constants';
+import { ANCHOR, CORE_HIT_MOST, DIRT, SHELLS, shellIndex } from '../constants';
 import { cosDeg, sinDeg } from '../fixed';
 import {
   CRADLE_BEAMS, EV, EV_STRIDE, F_DEAD, F_DEBRIS, F_RUBBLE, addRig, createWorld, explodeAt, fire, jointOf, launch, pinJoint,
@@ -232,12 +232,12 @@ describe('explosions', () => {
     const b0 = w.rigB0[0]! + CRADLE_BEAMS;
     // Beside the third storey, on the right.
     const y = w.jy[jointOf(w, 0, jointKey(2, -8))]!;
-    explodeAt(w, 32, y, shellIndex('mortar'), -1);
+    explodeAt(w, 32, y, shellIndex('cannon'), -1);
     const near = w.bWear[b0 + 4 * 3 + 1]!;
     const far = w.bWear[b0 + 4 * 3]!;
     expect(near).toBeGreaterThan(far);
     expect(far).toBeGreaterThan(0);
-    // The top storeys, more than 60 units away, are untouched.
+    // The top storeys, out of its reach, are untouched.
     expect(w.bWear[b0 + 4 * 8]).toBe(0);
     // Joints were thrown away from the blast: the right column to the left.
     expect(w.jvx[jointOf(w, 0, jointKey(2, -8))]!).toBeLessThan(-20);
@@ -253,7 +253,7 @@ describe('explosions', () => {
       const w = createWorld({ floorY: 1000 });
       addRig(w, d.rig);
       for (let j = 0; j < w.nj; j++) pinJoint(w, j);
-      for (let i = 0; i < blasts; i++) explodeAt(w, 62, 3, shellIndex('howitzer'), -1);
+      for (let i = 0; i < blasts; i++) explodeAt(w, 62, 3, shellIndex('cannon'), -1);
       return 1 - w.rigHp[0]!;
     };
     const open = coreAfter(null);
@@ -261,8 +261,9 @@ describe('explosions', () => {
     const plate = coreAfter('plate');
     const reactive = coreAfter('reactive');
     expect(open).toBeGreaterThan(0.1);
-    expect(timber).toBeLessThan(open * 0.9);
-    expect(plate).toBeLessThan(timber * 0.6);
+    expect(open).toBeLessThan(CORE_HIT_MOST);
+    expect(timber).toBeLessThan(open);
+    expect(plate).toBeLessThan(timber * 0.8);
     expect(reactive).toBe(0);
     // The second blast finds the reactive plate used up.
     expect(coreAfter('reactive', 2)).toBeGreaterThan(0.02);

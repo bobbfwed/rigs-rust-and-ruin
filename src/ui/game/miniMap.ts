@@ -11,7 +11,7 @@ import { h } from '../dom';
 import type { Pointers } from './pointer';
 
 export interface Spot { x: number; y: number; color: number; me: boolean; /** False: only a last known place. */ now: boolean }
-export interface MiniView { world: World; cam: Camera; ruin: Ruin; spots: readonly Spot[]; crates: readonly Crate[]; pad: { l: number; t: number; r: number; b: number } }
+export interface MiniView { world: World; cam: Camera; ruin: Ruin; spots: readonly Spot[]; crates: readonly Crate[]; /** Nobody is known: the middle is marked as the way to go. */ middle?: boolean; pad: { l: number; t: number; r: number; b: number } }
 
 /** Point of the map under a point of the strip, clamped to the map. */
 export function toMap(px: number, py: number, w: number, hh: number, W: number, H: number): { x: number; y: number } {
@@ -65,7 +65,7 @@ export class MiniMap {
     // The ground changes as holes are made: read it again twice a second at most.
     if (this.world !== v.world || this.groundAt < 0 || tick - this.groundAt >= 30) { this.world = v.world; this.groundAt = tick; this.readGround(v.world); this.drawn = ''; }
     const c = v.cam;
-    const key = `${Math.round(c.x)},${Math.round(c.y)},${c.k.toFixed(3)},${Math.round(v.ruin.left)},${Math.round(v.ruin.floor)},${v.crates.length},${v.spots.map(s => `${Math.round(s.x / 20)}:${Math.round(s.y / 20)}:${s.now ? 1 : 0}`).join()}`;
+    const key = `${Math.round(c.x)},${Math.round(c.y)},${c.k.toFixed(3)},${Math.round(v.ruin.left)},${Math.round(v.ruin.floor)},${v.crates.length},${v.middle ? 'm' : ''},${v.spots.map(s => `${Math.round(s.x / 20)}:${Math.round(s.y / 20)}:${s.now ? 1 : 0}`).join()}`;
     if (key === this.drawn) return;
     this.drawn = key;
     const g = this.canvas.getContext('2d')!;
@@ -95,6 +95,13 @@ export class MiniMap {
       drawEmblem(g, p.color, p.x * s, p.y * s, p.me ? 10 : 9);
     }
     g.globalAlpha = 1;
+    if (v.middle) {
+      const x = ((n.left + n.right) / 2) * s;
+      g.strokeStyle = g.fillStyle = '#d6f2f4'; g.lineWidth = 1; g.setLineDash([2, 4]);
+      g.beginPath(); g.moveTo(x, 16); g.lineTo(x, hh); g.stroke(); g.setLineDash([]);
+      g.font = '600 12px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'top';
+      g.fillText('middle', x, 2);
+    }
     // What the camera shows between the panels.
     g.strokeStyle = 'rgba(220,240,250,.9)';
     g.lineWidth = 1.2;

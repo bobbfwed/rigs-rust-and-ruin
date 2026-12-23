@@ -25,6 +25,9 @@ export const LINES = {
   /** Above the summary. */
   quiet: ['Nobody was hurt. The ground would disagree.', 'A round of careful landscaping.', 'Much was fired. Little was hit.', 'The hills have lost.', 'All rigs accounted for. Some prouder than others.'],
   rough: ['Several opinions were exchanged.', 'The scrap price has fallen again.', 'It got loud, then it got expensive.', 'Some beams did not make it. They were good beams.', 'Structural feedback has been given.'],
+  /** Under it: whom the player saw in this battle, or that it was nobody. */
+  sawNone: ['You saw nobody. That does not mean nobody saw you.', 'No sign of the others. Only their noises.', 'You met no one. Good roads, though.', 'Nobody in sight. The dark is keeping quiet about it.', 'All quiet out here. Suspiciously roomy.'],
+  saw: ['You caught sight of {a}.', 'Seen from your seat: {a}.', '{a} came into view, and probably saw you too.', 'You now know where to look for {a}.', 'Your lamp found {a}.'],
   mine: ['Your rig has retired. You have not.', 'You are out. The chairs up here are quite good.', 'Your rig gave everything, in all directions.', 'That was your rig. It is evidence now.', 'You may now give advice nobody asked for.'],
   best: ['You did most of the damage. It has been noted.', 'The others are starting to talk about you.', 'Good shooting. Do try to look surprised.', 'Your invoices are in the post.', 'You broke the most. That is a compliment here.'],
   /** After a rehearsal in which nothing broke. */
@@ -47,6 +50,7 @@ export function line(kind: LineKind, pick: number, words: { a?: string; b?: stri
 
 /** The first-time hints. The instruction itself is always plain. */
 export const HINTS = {
+  goal: { title: 'What it is all about', text: 'Break the other Cores. The last one wins.' },
   beam: { title: 'Build something', text: 'Pull a new beam out of any joint. Choose what it is made of at the side. Regret is refundable until you press Ready.' },
   triangle: { title: 'Triangles hold', text: 'Squares fold. Triangles do not. The colours show how hard each beam works: blue is calm, white is about to leave.' },
   aim: { title: 'Aim', text: 'Tap the cannon, then pull its handle. The dots show the whole flight, wind included.' },

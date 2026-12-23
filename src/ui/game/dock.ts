@@ -1,7 +1,7 @@
 // The timeline at the bottom: lanes with bars and shots, touched directly. On a small screen the lanes are
 // buttons with a small picture of their orders, and the chosen one is open below them.
 
-import { FUEL_HOP_MIN } from '../../sim/index';
+import { FUEL_HOP_MIN, fuelTank } from '../../sim/index';
 import type { Order } from '../../sim/index';
 import { append, h, morph, on } from '../dom';
 import type { Child } from '../dom';
@@ -9,12 +9,17 @@ import type { Editor, OrderKind } from './editor';
 import { kindOf } from './editor';
 import type { OrderItem } from './planModel';
 import { art } from './pictures';
+import type { Art } from './pictures';
 import type { Drag, Pointers, Press } from './pointer';
 import { tilePicture } from './tileArt';
-import { FINE, ROUND_TICKS, STEP, blocksOf, busyOf, dragLength, fitStart, groupOf, isGuard, isWeapon, laneOf, lanesOf, seconds, snap } from './timelineMath';
+import { FINE, ROUND_TICKS, STEP, blocksOf, busyOf, dragLength, fitStart, groupOf, isGuard, isWeapon, laneOf, lanesOf, leanText, seconds, snap } from './timelineMath';
 import type { Lane } from './timelineMath';
 
-export const KIND_NAME: Record<OrderKind, string> = { left: 'Drive left', right: 'Drive right', hop: 'Hop', leanl: 'Lean left', leanr: 'Lean right', brace: 'Brace', fire: 'Fire', guard: 'On', overcharge: 'Overcharge', eject: 'Eject Core' };
+/** What an order is called and which sign it has; keeping the balance has more than one. */
+export const nameOf = (o: Order): string => (o.t !== 'tilt' ? KIND_NAME[kindOf(o)] : o.to === 0 ? 'Stay upright' : `Lean ${leanText(o.to)}`);
+export const artOf = (o: Order): Art => (o.t !== 'tilt' ? kindOf(o) as Art : o.to === 0 ? 'upright' : o.to < 0 ? 'leanl' : 'leanr');
+
+export const KIND_NAME: Record<OrderKind, string> = { left: 'Drive left', right: 'Drive right', hop: 'Hop', tilt: 'Balance', brace: 'Brace', fire: 'Fire', guard: 'On', overcharge: 'Overcharge', eject: 'Eject Core' };
 /** Empty edge of a lane, so that the first and last second are easy to hit. */
 const PAD = 12;
 const SECONDS = ROUND_TICKS / 60;
@@ -28,6 +33,7 @@ export class Dock {
   private readonly now: HTMLElement;
   private readonly guide: HTMLElement;
   private readonly bubble: HTMLElement;
+  private readonly gauge = h('span', { class: 'tl-fuel' });
   private readonly pick = h('div', { class: 'tl-guide', hidden: true });
   private ed: Editor | null = null;
   private wasSelected: number | null = null;
@@ -51,15 +57,21 @@ export class Dock {
       ed.allAt = again ? null : at;
       this.changed();
     });
-    this.el = h('div', { class: 'dock panel', attrs: { 'data-panel': 'dock' } }, this.tabs, h('div', { class: 'tl-body' }, h('div', { class: 'tl-marks' }, this.now, this.guide, this.pick), ruler, this.rows), this.bubble);
+    this.el = h('div', { class: 'dock panel', attrs: { 'data-panel': 'dock' } }, this.tabs, h('div', { class: 'tl-body' }, h('div', { class: 'tl-marks' }, this.now, this.guide, this.pick), this.gauge, ruler, this.rows), this.bubble);
   }
 
   render(ed: Editor, locked: boolean): void {
     this.ed = ed;
     const small = this.small();
     const lanes = lanesOf(ed.rig);
+    const left = ed.fuel(), tank = fuelTank(ed.rig);
+    this.gauge.className = `tl-fuel${left < FUEL_HOP_MIN ? ' low' : ''}`;
+    this.gauge.style.setProperty('--left', `${Math.max(0, (left / tank) * 100)}%`);
+    this.gauge.textContent = `Jump fuel ${left}`;
+    this.gauge.title = 'For hops and for keeping the balance. Fresh in every battle; driving needs none.';
     this.el.classList.toggle('tabs', small);
     this.el.classList.toggle('locked', locked);
+    this.el.classList.toggle('many', !small && lanes.length > 6);
     const busy = (o: Order): number => busyOf(o, ed.rig);
     const tabs = h('div', { class: 'tl-tabs' }, small ? lanes.map(l => this.tab(l, ed, busy)) : null);
     morph(this.tabs, tabs);
@@ -80,14 +92,14 @@ export class Dock {
   }
 
   private laneArt(l: Lane): HTMLElement {
-    return l.part ? h('i', { class: 'pic', style: `background-image:url(${tilePicture(l.part.kind, 30, 20)})` }) : art(l.id === 'core' ? 'core' : l.id === 'lean' ? 'leanl' : 'right');
+    return l.part ? h('i', { class: 'pic', style: `background-image:url(${tilePicture(l.part.kind, 30, 20)})` }) : art(l.id === 'core' ? 'core' : l.id === 'lean' ? 'upright' : 'right');
   }
 
-  /** Moving and leaning live on jump fuel: both lanes say how much jump fuel the plan leaves. */
+  /** On a phone the Balance tab says how much jump fuel is left; elsewhere there is one gauge over the lines. */
   private laneName(l: Lane, ed: Editor): HTMLElement {
-    if (l.id !== 'move' && l.id !== 'lean') return h('span', { text: l.name });
+    if (l.id !== 'lean' || !this.small()) return h('span', { text: l.name });
     const left = ed.fuel();
-    return h('span', { class: 'moves' }, h('b', { text: l.name }), h('small', { class: `fuel${left < FUEL_HOP_MIN ? ' low' : ''}`, text: `Fuel ${left}` }));
+    return h('span', { class: 'moves' }, h('b', { text: l.name }), h('small', { class: `fuel${left < FUEL_HOP_MIN ? ' low' : ''}`, text: `Jump fuel ${left}` }));
   }
 
   private pickLane(l: Lane): void {
@@ -102,7 +114,7 @@ export class Dock {
   private row(l: Lane, ed: Editor, small: boolean, busy: (o: Order) => number): HTMLElement {
     const items = ed.model.items.filter(i => laneOf(i.o) === l.id);
     const track = h('div', { class: 'tl-track', attrs: { 'data-lane': l.id } },
-      items.length ? null : h('p', { text: l.id === 'move' ? 'Pull here to drive' : l.id === 'lean' ? 'Pull here to lean, also while driving' : l.id === 'core' ? 'Tap for the last resorts' : isGuard(l.part!.kind) ? 'Pull here to switch it on' : 'Tap where it should fire' }),
+      items.length ? null : h('p', { text: l.id === 'move' ? 'Pull here to drive' : l.id === 'lean' ? 'Pull here to stay upright, or to lean' : l.id === 'core' ? 'Tap for the last resorts' : isGuard(l.part!.kind) ? 'Pull here to switch it on' : 'Tap where it should fire' }),
       items.flatMap((i): Child[] => this.bar(i, i.id === ed.order, busy(i.o))));
     on(track, 'pointerdown', e => this.down(e as PointerEvent, l));
     return h('div', { class: `tl-row${ed.lane === l.id ? ' cur' : ''}` },
@@ -112,12 +124,12 @@ export class Dock {
   private bar(i: OrderItem, sel: boolean, busy: number): Child[] {
     const o = i.o, kind = kindOf(o);
     const cls = `k-${kind}${sel ? ' sel' : ''}`;
-    if ('len' in o) return [h('div', { class: `bar ${cls}`, style: `left:${pct(o.at)};width:${wide(o.len)}`, attrs: { 'data-order': String(i.id) } }, art(kind), o.len >= 150 ? h('span', { text: KIND_NAME[kind] }) : null, h('em'))];
+    if ('len' in o) return [h('div', { class: `bar ${cls}`, style: `left:${pct(o.at)};width:${wide(o.len)}`, attrs: { 'data-order': String(i.id) } }, art(artOf(o)), o.len >= 150 ? h('span', { text: nameOf(o) }) : null, h('em'))];
     const tail = Math.min(kind === 'overcharge' || kind === 'eject' ? 0 : busy, ROUND_TICKS - o.at);
     const text = o.t === 'fire' || o.t === 'hop' ? `${o.angle}° ${o.power}%` : '';
     return [
       tail > 0 ? h('div', { class: `tail ${cls}`, style: `left:${pct(o.at)};width:${wide(tail)}` }, tail >= 150 ? h('span', null, h('b', { text }), o.t === 'fire' ? h('small', { text: ' reload' }) : null) : null) : null,
-      h('div', { class: `shot ${cls}`, style: `left:${pct(o.at)}`, attrs: { 'data-order': String(i.id) } }, art(kind)),
+      h('div', { class: `shot ${cls}`, style: `left:${pct(o.at)}`, attrs: { 'data-order': String(i.id) } }, art(artOf(o))),
     ];
   }
 
@@ -162,7 +174,7 @@ export class Dock {
       this.ptr.begin(e, () => ({ move: (): undefined => undefined, up: (): void => { ed.clear(); ed.lane = 'core'; ed.sel = { t: 'core' }; ed.coreAsk = Math.max(0, snap(Math.min(t, ROUND_TICKS - STEP), STEP)); this.changed(); }, cancel: (): undefined => undefined }));
       return;
     }
-    const kind: OrderKind = lane.id === 'move' ? ed.moveKind : lane.id === 'lean' ? ed.leanKind : isGuard(lane.part!.kind) ? 'guard' : 'fire';
+    const kind: OrderKind = lane.id === 'move' ? ed.moveKind : lane.id === 'lean' ? 'tilt' : isGuard(lane.part!.kind) ? 'guard' : 'fire';
     const long = kind !== 'hop' && kind !== 'fire';
     const start = Math.max(0, long ? Math.floor(t / STEP + 0.25) * STEP : snap(t, STEP));
     const id = ed.addOrder(kind, lane.id, start, 'line');
@@ -243,7 +255,7 @@ export class Dock {
     const o = ed.model.get(id)?.o;
     if (!o) return;
     const len = 'len' in o ? o.len : 0;
-    this.bubble.textContent = len ? `${seconds(o.at)} to ${seconds(o.at + len)} s  (${seconds(len)} s)` : `${KIND_NAME[kindOf(o)]} at ${seconds(o.at)} s`;
+    this.bubble.textContent = len ? `${seconds(o.at)} to ${seconds(o.at + len)} s  (${seconds(len)} s)` : `${nameOf(o)} at ${seconds(o.at)} s`;
     this.bubble.hidden = false;
     const g = this.geo(lane.id), at = atEnd ? o.at + len : o.at;
     const x = g.x + (at / ROUND_TICKS) * g.w, w = this.bubble.offsetWidth;

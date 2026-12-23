@@ -3,7 +3,7 @@
 // lives in pools of fixed size, and all chance comes from the renderer's own random numbers.
 
 import { DOME_HALF, DOME_R, DOME_SOAK, EMP_TICKS, MATERIALS, MAT_TIMBER, PARTS, SHELLS } from '../sim/constants';
-import { EV, EV_STRIDE, F_DEAD } from '../sim/physics';
+import { EV, EV_STRIDE, F_DEAD, F_DEBRIS, F_WHEEL } from '../sim/physics';
 import type { World } from '../sim/physics';
 import type { Camera } from './camera';
 import type { Ground } from './ground';
@@ -23,6 +23,9 @@ import type { Ctx } from './util';
 /** Length of each weapon's barrel in units, in the order of PARTS: where its flash appears. */
 const BARREL: readonly number[] = PARTS.map((p) =>
   ({ cannon: 28, scatter: 18, mortar: 17, drill: 24, railgun: 38, cluster: 16, howitzer: 42, emp: 18, flak: 20 } as Record<string, number>)[p.id] ?? 8);
+/** Ticks between two looks at the wheels, and the speed from which they raise dust. */
+const DRIVE_EVERY = 4;
+const DUST_SPEED = 25;
 const PELLET = SHELLS.findIndex((s) => s.id === 'pellet');
 const RAIL = SHELLS.findIndex((s) => s.id === 'rail');
 const SURGE = SHELLS.findIndex((s) => s.id === 'surge');
@@ -436,6 +439,35 @@ export class Effects {
       }
     }
     this.shells(w);
+    if (w.tick % DRIVE_EVERY === 0) this.driving(w);
+  }
+
+  /** Rigs on the move: dust behind the wheels that touch the ground, and a cough of exhaust from the back. */
+  private driving(w: World): void {
+    const q = this.rand;
+    for (let r = 0; r < w.nr; r++) {
+      if (w.rigAlive[r] === 0 || w.rigOut[r] !== 0 || this.rigs.shown[r]! < 0.5) continue;
+      const pull = w.rigThrottle[r]!;
+      const c = w.rigCore[r]!;
+      if (w.bodyTouch[w.jBody[c]!] !== 0) {
+        let made = 0;
+        for (let j = w.rigJ0[r]!; j < w.rigJ1[r]! && made < 4; j++) {
+          const v = w.jvx[j]!;
+          if ((w.jFlags[j]! & (F_WHEEL | F_DEAD | F_DEBRIS)) !== F_WHEEL || (v < DUST_SPEED && v > -DUST_SPEED)) continue;
+          const low = w.jy[j]! + w.jr[j]!;
+          // Only wheels near the lowest point of the rig are on the ground.
+          if (w.rigY1[r]! - low > 14) continue;
+          made++;
+          const back = v > 0 ? -1 : 1;
+          if (this.count(0.6) > 0) this.puff(w.jx[j]! + back * w.jr[j]!, low - 1, v * 0.25 + back * q.next() * 14, -4 - q.next() * 10, 3.2 + q.next() * 2.4, 2.2, 0.5, 0.7 + q.next() * 0.7, 0, true, 5);
+          if (pull !== 0 && q.next() < 0.25 * this.amount) this.clod(w.jx[j]!, low - 1, -Math.PI / 2 + back * (0.5 + q.next() * 0.5), 40 + q.next() * 70, 0.8 + q.next() * 0.7, false);
+        }
+      }
+      if (pull !== 0 && w.tick % (DRIVE_EVERY * 2) === 0 && this.count(0.8) > 0) {
+        const back = pull > 0 ? -1 : 1;
+        this.puff(w.jx[c]! + back * 20, w.jy[c]! - 16, back * (14 + q.next() * 12) + w.jvx[c]! * 0.3, -16 - q.next() * 10, 2.6 + q.next() * 1.4, 2.4, 0.5, 0.9 + q.next() * 0.6, 0.12);
+      }
+    }
   }
 
   private hit(w: World, x: number, y: number, beam: number, damage: number, how: number): void {

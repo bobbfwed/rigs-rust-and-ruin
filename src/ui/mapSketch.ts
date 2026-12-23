@@ -1,19 +1,74 @@
-// A small picture for each map in the lobby: how its ground shrinks. Drawn as plain SVG; the text is a
-// fixed constant of this file.
+// A small picture for each map in the lobby, drawn from the map itself: the outline of its ground, and what
+// is lost of it by the end. Made once per map and kept.
 
-const ground = '<path d="M14 58V38q14-7 30-3l16 5q14 3 28-4t32 2v20z" fill="#1a2643"/><path d="M14 38q14-7 30-3l16 5q14 3 28-4t32 2" fill="none" stroke="#a9dcee" stroke-width="1.6"/>';
-const PICTURES: Readonly<Record<string, string>> = {
-  storm: `${ground}<g fill="#6b2f3a" fill-opacity=".75"><path d="M0 0h20q6 8 0 15t2 15-3 14 1 14H0z"/><path d="M134 0h-20q-6 8 0 15t-2 15 3 14-1 14h20z"/></g><g fill="none" stroke="#ffb09a" stroke-width="1.4"><path d="M9 8l4 12-5 6 5 14M125 12l-4 10 5 7-4 12"/></g>`,
-  crumble: '<path d="M44 58V34l16 5q14 3 28-4v23z" fill="#1a2643"/><path d="M44 34l16 5q14 3 28-4" fill="none" stroke="#a9dcee" stroke-width="1.6"/><g fill="#1a2643" stroke="#e56b3c" stroke-width="1.2"><path d="M36 40l-14 2-6 10 16 3z"/><path d="M12 46l-7 4 4 8 7-3z"/><path d="M96 38l14 3 5 10-15 3z"/><path d="M121 46l8 4-4 8-7-4z"/></g>',
-  flood: `${ground}<path d="M0 46q8-4 16 0t16 0 16 0 16 0 16 0 16 0 16 0 16 0 6 0V58H0z" fill="#1a6677" fill-opacity=".85"/><path d="M0 46q8-4 16 0t16 0 16 0 16 0 16 0 16 0 16 0 16 0 6 0" fill="none" stroke="#7fd0e2" stroke-width="1.4"/><path d="M67 26V12M62 17l5-5 5 5" fill="none" stroke="#7fd0e2" stroke-width="1.8"/>`,
-  open: '<path d="M0 58V44q20-6 44-2t42-3 48 3v16z" fill="#1a2643"/><path d="M0 44q20-6 44-2t42-3 48 3" fill="none" stroke="#a9dcee" stroke-width="1.6"/><path d="M42 24H14M20 19l-6 5 6 5M92 24h28M114 19l6 5-6 5" fill="none" stroke="#7fd0e2" stroke-width="1.8"/>',
-};
+import { AIR, ROCK } from '../sim/constants';
+import { MAPS } from '../sim/maps';
+import type { MapDef, MapPiece } from '../sim/terrain';
+
+const WIDE = 480;
+const kept = new Map<string, string>();
+
+/** The line around a piece: its closed outline, or its top there and its bottom back. */
+export function outlineOf(p: MapPiece): number[] {
+  if (p.outline) return p.top.length >= 4 && p.top[0] === p.top[p.top.length - 2] ? [] : p.outline;
+  const back: number[] = [];
+  for (let i = p.bottom.length - 2; i >= 0; i -= 2) back.push(p.bottom[i]!, p.bottom[i + 1]!);
+  return [...p.top, ...back];
+}
+
+function paint(map: MapDef): string {
+  const s = WIDE / map.w, high = Math.round(map.h * s);
+  const c = document.createElement('canvas');
+  c.width = WIDE;
+  c.height = high;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  if (!g) return '';
+  const trace = (line: readonly number[]): void => { for (let i = 0; i < line.length; i += 2) if (i === 0) g.moveTo(line[i]! * s, line[i + 1]! * s); else g.lineTo(line[i]! * s, line[i + 1]! * s); g.closePath(); };
+  for (const p of map.pieces) {
+    const line = outlineOf(p);
+    if (line.length < 6) continue;
+    g.globalCompositeOperation = p.mat === AIR ? 'destination-out' : 'source-over';
+    g.fillStyle = p.mat === ROCK ? '#4c6594' : '#5a76a6';
+    g.beginPath();
+    trace(line);
+    for (const hole of p.holes ?? []) trace(hole);
+    g.fill('evenodd');
+  }
+  // The upper edge of the ground catches the light.
+  const img = g.getImageData(0, 0, WIDE, high), d = img.data;
+  for (let x = 0; x < WIDE; x++) {
+    for (let y = high - 1; y > 0; y--) {
+      const i = (y * WIDE + x) * 4;
+      if (d[i + 3]! > 127 && d[i - WIDE * 4 + 3]! <= 127) { d[i] = 169; d[i + 1] = 220; d[i + 2] = 238; d[i + 3] = 255; }
+    }
+  }
+  g.putImageData(img, 0, 0);
+  // What is lost round after round, stronger the sooner: mostly on the sky behind, a little on the ground.
+  const water = map.ruin === 'flood';
+  for (const [mode, alpha] of [['destination-over', 0.12], ['source-atop', 0.05]] as const) {
+    g.globalCompositeOperation = mode;
+    g.fillStyle = water ? `rgba(70,170,205,${alpha})` : `rgba(214,84,52,${alpha})`;
+    for (const r of map.ruinPlan ?? []) {
+      if (water) { if (r.floor < map.h) g.fillRect(0, r.floor * s, WIDE, high); continue; }
+      if (r.left > 0) g.fillRect(0, 0, r.left * s, high);
+      if (r.right < map.w) g.fillRect(r.right * s, 0, WIDE - r.right * s, high);
+    }
+  }
+  return c.toDataURL();
+}
 
 export function mapSketch(id: string): HTMLElement | null {
-  const body = PICTURES[id];
-  if (!body) return null;
-  const el = document.createElement('span');
-  el.className = 'map-sketch';
-  el.innerHTML = `<svg viewBox="0 0 134 58" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">${body}</svg>`; // constant markup from this file
-  return el;
+  const map = MAPS.find(m => m.id === id);
+  if (!map) return null;
+  let url = kept.get(id);
+  if (url === undefined) { url = paint(map); kept.set(id, url); }
+  if (!url) return null;
+  const img = document.createElement('img');
+  img.className = 'map-sketch';
+  img.alt = '';
+  img.draggable = false;
+  img.width = WIDE;
+  img.height = Math.round((map.h * WIDE) / map.w);
+  img.src = url;
+  return img;
 }

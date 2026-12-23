@@ -2,6 +2,19 @@
 
 What changed in each release, for players. Newest first.
 
+## 0.1.01 - 23 December 2026
+
+**You can learn to hit something, stay on your wheels, and meet bots with a character of their own.**
+
+- Aiming shows where the shot lands and by how much it misses. After the battle every shot of yours gets a line, and its path can be seen while you plan the next one.
+- Balance: a rig can hold an angle or stay upright, on slopes, when braking and after a fall.
+- Clear warnings before the storm, the crumbling edge or the water reaches you, and the summary says what hurt your Core.
+- Rebuild puts back what the last battle took, in one tap.
+- Seven kinds of bots with their own way of building and fighting, on three levels that really differ. Solo starts on Easy.
+- Fairer: a healthy Core is rarely lost in a single round. The weapons are closer to each other in strength.
+- Inside the storm you can still see your rig and the way out. Many labels, buttons and pictures are clearer.
+- The test page can lean rigs and keep them upright.
+
 ## 0.1.00 - 22 December 2026
 
 **The first real matches: build, plan, and watch it all happen at once, alone against bots or online.**

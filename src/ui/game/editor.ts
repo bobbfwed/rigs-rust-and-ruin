@@ -7,36 +7,42 @@ import type { UiSound } from '../../audio/index';
 import type { BuildView } from '../../render/build';
 import { FONT } from '../../render/palette';
 import {
-  FUEL_HOP_MIN, GRID, MATERIALS, PARTS, SHELLS, aimPath, beamTargets, canBeam, fuelCost, fuelLeft, fuelTank, groundOf, inArc, materialIndex, mendOps, partIndex, restLoads, shellIndex, shellPath,
+  FUEL_HOP_MIN, GRID, MATERIALS, PARTS, SHELLS, WHEEL_R, aimPath, beamTargets, canBeam, fuelCost, fuelLeft, fuelTank, groundOf, inArc, materialIndex, partIndex, restLoads, shellIndex, shellPath,
   standing, turnBetween, whereabouts, wholeAngle,
 } from '../../sim/index';
+import { solidAt, surfaceBelow } from '../../sim/terrain';
 import type { BuildOp, JointKey, MatchState, MaterialId, Order, PartId, Plan, Rig } from '../../sim/index';
-import { SIZES, aimOf, drawAim, handleOf, tag } from './aimArt';
+import { SIZES, aimOf, drawAim, handleOf } from './aimArt';
 import type { AimShape, AimSizes } from './aimArt';
+import { BLOCKED, distanceText, inReach, missOf, reachLine, targetText, threatOf, throwOf } from './aimInfo';
+import type { Miss, Target, Threat } from './aimInfo';
 import { hitTest, jointsOf, pickPoint, pointsAround, worldX, worldY } from './hit';
 import type { GridPoint, Hit } from './hit';
+import { Labels } from './labels';
+import type { Box } from './labels';
 import { PlanModel } from './planModel';
 import type { OrderItem } from './planModel';
 import { lifted } from './pointer';
 import type { Drag, Pointers, Press } from './pointer';
+import { repairOps } from './rebuild';
+import type { Repair } from './rebuild';
+import type { ShotReport } from './shotLog';
 import { isMaterial } from './tileArt';
-import { STEP, blocksOf, busyOf, fitStart, groupOf, isGuard, isWeapon, laneOf, lanesOf, loadedAt, roomFrom, seconds } from './timelineMath';
+import { STEP, blocksOf, busyOf, fitStart, groupOf, isGuard, isWeapon, laneOf, lanesOf, leanOf, leanText, loadedAt, roomFrom, seconds } from './timelineMath';
 import type { LaneId } from './timelineMath';
 import { MotionTrack } from './track';
 
 export type Tool = MaterialId | PartId | 'cut';
 export type Sel = { t: 'beam'; a: JointKey; b: JointKey } | { t: 'part'; at: JointKey } | { t: 'core' } | null;
 export type MoveKind = 'left' | 'right' | 'hop' | 'brace';
-export type LeanKind = 'leanl' | 'leanr';
-export type OrderKind = MoveKind | LeanKind | 'fire' | 'guard' | 'overcharge' | 'eject';
+export type OrderKind = MoveKind | 'tilt' | 'fire' | 'guard' | 'overcharge' | 'eject';
 type View = 'rig' | 'aim' | 'map' | 'free';
 
 export const MAT_NAME: Record<MaterialId, string> = { timber: 'Timber', steel: 'Steel', stone: 'Stone', cable: 'Cable', plate: 'Plate', reactive: 'Reactive' };
 export const MATS: readonly MaterialId[] = ['timber', 'steel', 'stone', 'cable', 'plate', 'reactive'];
 
-export const kindOf = (o: Order): OrderKind => (o.t === 'drive' ? (o.dir < 0 ? 'left' : 'right') : o.t === 'tilt' ? (o.dir < 0 ? 'leanl' : 'leanr') : o.t);
+export const kindOf = (o: Order): OrderKind => (o.t === 'drive' ? (o.dir < 0 ? 'left' : 'right') : o.t);
 export const MOVES: readonly MoveKind[] = ['left', 'right', 'hop', 'brace'];
-export const LEANS: readonly LeanKind[] = ['leanl', 'leanr'];
 const isMove = (k: OrderKind): k is MoveKind => (MOVES as readonly string[]).includes(k);
 
 export interface EditorHost {
@@ -49,6 +55,12 @@ export interface EditorHost {
   sound(name: UiSound): void;
   changed(): void;
   mayEdit(): boolean;
+  /** The panels on the screen: no label may lie there. */
+  walls(): readonly Box[];
+  nameOf(seat: number): string;
+  /** The rig as it went into the last battle, and what became of its shots. */
+  had(): Rig | null;
+  shots(): readonly ShotReport[];
 }
 
 interface AimTarget {
@@ -75,7 +87,6 @@ export class Editor {
   lane: LaneId = 'move';
   /** What a tap on the Move lane makes. */
   moveKind: MoveKind = 'right';
-  leanKind: LeanKind = 'leanr';
   /** A second chosen on the ruler, to fire everything at. */
   allAt: number | null = null;
   /** A tap on the empty Core lane asks first: overcharge or eject, at this tick. */
@@ -89,6 +100,17 @@ export class Editor {
   readonly track = new MotionTrack();
   /** Selected with a tap: a bar beside it offers what can be done. */
   card = false;
+  readonly labels = new Labels();
+  /** Paths of the last battle's shots: of the selected gun by themselves, of all of them on demand. */
+  allShots = false;
+
+  /** How the rig settles once it is let down: a short run without orders. */
+  private readonly rest = new MotionTrack();
+  private restBuilt = -1;
+  private jacks: { x: number; y0: number; y1: number }[] = [];
+  private fixing: { built: number; r: Repair } | null = null;
+  private floatEnd: { x: number; y: number } | null = null;
+  private miss: Miss | null = null;
 
   private built = -1;
   private ran = -1;
@@ -115,7 +137,7 @@ export class Editor {
   get state(): MatchState { return this.model.state; }
   get seat(): number { return this.model.seat; }
   private get cam(): Renderer['camera'] { return this.r.camera; }
-  get sizes(): AimSizes { return this.host.touch ? SIZES.touch : SIZES.mouse; }
+  get sizes(): AimSizes { return !this.host.touch ? SIZES.mouse : this.host.small() ? SIZES.phone : SIZES.touch; }
   get closeUp(): boolean { return this.cam.tk >= (this.host.touch ? 1.15 : 1); }
 
   // --- keeping up with the plan ------------------------------------------------------------------
@@ -138,6 +160,7 @@ export class Editor {
       const s = this.sel;
       if ((s?.t === 'beam' && !this.beam(s.a, s.b)) || (s?.t === 'part' && !this.part(s.at))) this.clear();
       if (!lanesOf(this.rig).some(l => l.id === this.lane)) this.lane = 'move';
+      this.jacks = this.supports();
     }
     if (this.order !== null && !this.model.get(this.order)) this.order = null;
     if (this.ran !== m.version && this.wantRun === 0) this.wantRun = performance.now() + (this.ptr.drag ? 60 : 160);
@@ -151,11 +174,47 @@ export class Editor {
       this.track.start(this.state, this.seat, this.model.plan(), this.ranBuilt !== this.model.built);
       this.ranBuilt = this.model.built;
     }
-    if (!this.track.busy) return false;
+    if (!this.track.busy) {
+      // When there is nothing more urgent: what the rig does as soon as it is let down.
+      if (this.wantRun === 0 && this.restBuilt !== this.model.built) { this.restBuilt = this.model.built; this.rest.start(this.state, this.seat, { build: this.model.plan().build, orders: [] }, true, 150); }
+      return this.rest.busy && this.rest.work(this.ptr.drag ? 3 : 6);
+    }
     const done = this.track.work(this.ptr.drag ? 5 : 8);
-    if (done) { this.pathKey = ''; if (this.ran !== this.model.version && this.wantRun === 0) this.wantRun = now; }
+    if (done) {
+      this.pathKey = '';
+      if (this.ran !== this.model.version && this.wantRun === 0) this.wantRun = now;
+      // Only now it is known where a movement ends: that has to be in the picture too.
+      const o = this.item?.o;
+      if (this.view === 'aim' && !this.ptr.drag && (o?.t === 'hop' || o?.t === 'tilt' || o?.t === 'drive')) this.showAim();
+    }
     return done;
   }
+
+  /** Jacks under the wheels (or the feet) that hang in the air while the rig is being worked on. */
+  private supports(): { x: number; y0: number; y1: number }[] {
+    const t = groundOf(this.state), rig = this.rig;
+    const wheels = rig.parts.filter(p => p.kind === 'wheel').map(p => ({ x: worldX(rig, p.at), y: worldY(rig, p.at) + WHEEL_R }));
+    const feet = wheels.length > 1 ? wheels : [...wheels, ...[-2, 2].map(x => ({ x: rig.x + x * GRID, y: rig.y + CRADLE + 3 }))];
+    return feet.flatMap(({ x, y }) => { const g = surfaceBelow(t, x, y); return g - y > 2.5 && g - y < 260 ? [{ x, y0: y, y1: g }] : []; });
+  }
+
+  /** What the rig does by itself when the battle starts: nothing to speak of, or it falls over or rolls away. */
+  settling(): { x: number; y: number; tilt: number; text: string; bad: boolean } | null {
+    const e = this.restBuilt === this.model.built ? this.rest.end() : null;
+    if (!e) return null;
+    const dx = e.x - this.rig.x, dy = e.y - this.rig.y;
+    if (Math.abs(e.tilt) >= 60) return { ...e, text: 'Falls over as soon as the battle starts. Balance would hold it.', bad: true };
+    if (Math.abs(dx) > 70) return { ...e, text: `Slides ${distanceText(Math.abs(dx))} to the ${dx > 0 ? 'right' : 'left'} at the start. Brace would hold it.`, bad: true };
+    return Math.abs(dx) + Math.abs(dy) > 9 || Math.abs(e.tilt) > 6 ? { ...e, text: Math.abs(e.tilt) > 6 ? `settles like this, leaning ${Math.abs(e.tilt)}°` : 'settles like this', bad: false } : null;
+  }
+
+  /** The others as far as they are known, the nearest first. */
+  targets(): Target[] {
+    return whereabouts(this.state, this.seat).map(k => ({ ...k, name: this.host.nameOf(k.seat) }))
+      .sort((a, b) => Math.hypot(a.x - this.rig.x, a.y - this.rig.y) - Math.hypot(b.x - this.rig.x, b.y - this.rig.y));
+  }
+
+  threat(): Threat | null { const [x0, , x1, y1] = this.box(); return threatOf(this.state.ruin, x0, x1, y1 + WHEEL_R); }
 
   get thinking(): boolean { return this.wantRun > 0 || this.track.busy; }
 
@@ -183,16 +242,24 @@ export class Editor {
   undo(): void { if (this.host.mayEdit() && this.model.undo()) { this.armed = null; this.card = false; this.after(); } }
   redo(): void { if (this.host.mayEdit() && this.model.redo()) { this.armed = null; this.card = false; this.after(); } }
 
-  mendAll(): void {
-    const ops = mendOps(this.rig);
-    if (ops.length && this.build(...ops)) this.host.say(this.rig.beams.some(b => b.wear > 0) || this.rig.parts.some(p => p.wear > 0) ? 'Mended as far as the money goes' : 'Everything is mended');
+  /** What it takes to mend everything and to put back what the last battle cost. */
+  repair(): Repair {
+    if (this.fixing?.built !== this.model.built) {
+      const had = this.host.had();
+      // What the player has taken off since then is not lost.
+      const gone = new Set(this.model.build.flatMap(o => (o.t === 'cut' ? [`${Math.min(o.a, o.b)}:${Math.max(o.a, o.b)}`] : o.t === 'unpart' ? [`p${o.at}`] : [])));
+      const want = had && { ...had, beams: had.beams.filter(b => !gone.has(`${Math.min(b.a, b.b)}:${Math.max(b.a, b.b)}`)), parts: had.parts.filter(p => !gone.has(`p${p.at}`)) };
+      this.fixing = { built: this.model.built, r: repairOps(want, this.rig, this.state.round) };
+    }
+    return this.fixing.r;
   }
 
-  /** What "mend all" would cost, or 0. */
-  mendAllCost(): number {
-    const ops = mendOps(this.rig);
-    const q = ops.length ? this.model.quote(...ops) : null;
-    return q?.ok ? q.cost : 0;
+  /** Mends and rebuilds in one step. */
+  repairAll(): void {
+    const { ops, missing } = this.repair();
+    if (!ops.length || !this.build(...ops)) return;
+    const worn = this.rig.beams.some(b => b.wear > 0) || this.rig.parts.some(p => p.wear > 0);
+    this.host.say(missing ? `As far as the money goes: ${missing} ${missing === 1 ? 'piece is' : 'pieces are'} still missing` : worn ? 'Mended as far as the money goes' : 'The rig is whole again');
   }
 
   removeSelected(): void {
@@ -235,7 +302,7 @@ export class Editor {
 
   /** Why the selected order cannot become this kind (or a new one be made), or null. */
   notMove(kind: OrderKind): string | null {
-    if (kind !== 'hop' && kind !== 'leanl' && kind !== 'leanr') return null;
+    if (kind !== 'hop' && kind !== 'tilt') return null;
     const left = this.fuel(this.order), need = kind === 'hop' ? FUEL_HOP_MIN : 1;
     if (left >= need) return null;
     const tank = fuelTank(this.rig);
@@ -253,7 +320,7 @@ export class Editor {
       switch (kind) {
         case 'left': case 'right': return { t: 'drive', at, len: STEP, dir: kind === 'left' ? -1 : 1 };
         case 'brace': return { t: 'brace', at, len: STEP };
-        case 'leanl': case 'leanr': return { t: 'tilt', at, len: STEP, dir: kind === 'leanl' ? -1 : 1 };
+        case 'tilt': return { t: 'tilt', at, len: STEP, to: 0 };
         case 'hop': return { t: 'hop', at, angle: last?.angle ?? (right ? 60 : 120), power: Math.min(last?.power ?? 80, Math.max(FUEL_HOP_MIN, this.fuel())) };
         case 'guard': return { t: 'guard', at, len: STEP, part: part! };
         case 'overcharge': return { t: 'overcharge', at, angle: right ? 10 : 170 };
@@ -318,11 +385,11 @@ export class Editor {
     this.lane = laneOf(it.o);
     this.sel = 'part' in it.o ? { t: 'part', at: it.o.part } : { t: 'core' };
     const k = kindOf(it.o);
-    if (isMove(k)) this.moveKind = k; else if (k === 'leanl' || k === 'leanr') this.leanKind = k;
+    if (isMove(k)) this.moveKind = k;
     this.showAim();
   }
 
-  changeOrder(patch: Partial<Record<'at' | 'len' | 'angle' | 'power' | 'fuse' | 'spin', number>>, tag: string | null = null): boolean {
+  changeOrder(patch: Partial<Record<'at' | 'len' | 'angle' | 'power' | 'fuse' | 'spin' | 'to', number>>, tag: string | null = null): boolean {
     const it = this.item;
     if (!it || !this.host.mayEdit()) return false;
     if (patch.angle !== undefined && it.o.t === 'fire') return this.aimGun(it, patch.angle, (patch.power ?? it.o.power), tag);
@@ -342,11 +409,10 @@ export class Editor {
     const len = 'len' in it.o ? it.o.len : STEP * 4;
     const angle = 'angle' in it.o ? it.o.angle : this.facingFor('cannon');
     const o: Order = kind === 'left' || kind === 'right' ? { t: 'drive', at, len, dir: kind === 'left' ? -1 : 1 }
-      : kind === 'brace' ? { t: 'brace', at, len } : kind === 'leanl' || kind === 'leanr' ? { t: 'tilt', at, len, dir: kind === 'leanl' ? -1 : 1 } : kind === 'hop' ? { t: 'hop', at, angle, power: Math.min(80, this.fuel(it.id)) }
+      : kind === 'brace' ? { t: 'brace', at, len } : kind === 'hop' ? { t: 'hop', at, angle, power: Math.min(80, this.fuel(it.id)) }
         : kind === 'overcharge' ? { t: 'overcharge', at, angle } : { t: 'eject', at, angle };
     if ('len' in o) o.len = Math.min(len, roomFrom(blocksOf(this.model.items, groupOf(o), this.rig, it.id), at));
-    if (o.t === 'tilt') while (o.len > STEP / 5 && fuelCost(o) > this.fuel(it.id)) o.len -= STEP / 5;
-    if (isMove(kind)) this.moveKind = kind; else if (kind === 'leanl' || kind === 'leanr') this.leanKind = kind;
+    if (isMove(kind)) this.moveKind = kind;
     const r = this.model.replace(it.id, o);
     if (!r.ok) { this.no(r.message); return; }
     this.showAim();
@@ -402,6 +468,8 @@ export class Editor {
     if (!this.host.mayEdit()) return null;
     const o = this.item?.o;
     if (o && 'angle' in o) return { part: o.t === 'fire' ? o.part : null, item: this.item, angle: o.angle, power: 'power' in o ? o.power : 100, fixed: !('power' in o) };
+    // The handle points where the top of the rig is to point.
+    if (o?.t === 'tilt') return { part: null, item: this.item, angle: (450 - o.to) % 360, power: 100, fixed: true };
     if (o) return null;
     if (this.sel?.t !== 'part') return null;
     const p = this.part(this.sel.at);
@@ -426,6 +494,7 @@ export class Editor {
     if (key === this.pathKey) return;
     this.pathKey = key;
     this.path = null;
+    this.miss = null;
     this.pathSplit = -1;
     this.pathAngle = t.angle;
     if (t.part !== null && (!o || o.t === 'fire')) {
@@ -434,7 +503,7 @@ export class Editor {
       const fuse = o && 'fuse' in o ? o.fuse : undefined;
       const from = run && run.rig.parts.some(q => q.at === t.part && q.kind === p.kind) ? { ...run, rig: { ...run.rig, parts: run.rig.parts.map(q => (q.at === t.part ? { ...q, facing: p.facing } : q)) } } : null;
       const s = aimPath(this.state, this.seat, this.model.plan(), { part: t.part, at, angle: t.angle, power: t.power, ...(fuse ? { fuse } : {}) }, from);
-      if (s) { this.path = s.points; this.pathSplit = s.splitAt; this.pathAngle = s.angle; }
+      if (s) { this.path = s.points; this.pathSplit = s.splitAt; this.pathAngle = s.angle; const a = throwOf(p.kind, this.state.wind)!; this.miss = missOf(s.points, this.targets(), s.splitAt < 0 ? { ticks: 1, ax: a.ax, ay: a.ay, solid: (x, y): boolean => solidAt(groundOf(this.state), x, y) } : null); }
     } else if (o?.t === 'overcharge') {
       const c = this.track.place(null, at) ?? this.rig;
       this.path = shellPath(groundOf(this.state), this.state.wind, shellIndex('surge'), c.x, c.y, t.angle, 100).points;
@@ -480,6 +549,13 @@ export class Editor {
         const it = this.model.get(id);
         if (!it) return;
         if (it.o.t === 'fire') this.aimGun(it, a.angle, a.power, 'aim', base);
+        else if (it.o.t === 'tilt') {
+          // As far over as there is fuel for.
+          let to = leanOf(a.angle);
+          while (to !== 0 && fuelCost({ ...it.o, to }) > this.fuel(id)) { to -= Math.sign(to); this.stuck = true; }
+          this.model.replace(id, { ...it.o, to }, 'aim');
+          this.after();
+        }
         else {
           // No more power than there is fuel for.
           const most = it.o.t === 'hop' ? Math.min(100, this.fuel(id)) : 100;
@@ -504,8 +580,9 @@ export class Editor {
     if (o?.t !== 'hop' || !this.host.mayEdit()) return null;
     const { w, h } = this.host.size(), v = this.host.view();
     const wide = SPIN_WIDE + 40;
-    // Under the rig; on a small screen there is no room there, so in the corner that the jump leaves free.
-    const small = this.host.small(), right = turnBetween(90, o.angle) < 0;
+    // Under the rig; on a small screen there is no room there: in the corner away from the rig, or from its jump.
+    const small = this.host.small(), mine = this.cam.toScreenX(this.rig.x), mid = v.l + (w - v.l - v.r) / 2;
+    const right = Math.abs(mine - mid) < 60 ? turnBetween(90, o.angle) < 0 : mine > mid;
     const y = small ? h - v.b - 26 : Math.min(this.cam.toScreenY(this.box()[3]) + 46, h - (this.aiming ? 34 : v.b + 26));
     const x = small ? (right ? v.l + wide : w - v.r - wide) : this.cam.toScreenX(this.rig.x);
     const at = this.spinHeld ?? { x, y }; // it stays where it is while a finger is down
@@ -562,6 +639,9 @@ export class Editor {
     return [x0, y0, x1, y1];
   }
 
+  /** The rig's outline on the screen. */
+  onScreen(): Box { const [x0, y0, x1, y1] = this.box(), c = this.cam; return { left: c.toScreenX(x0), top: c.toScreenY(y0), right: c.toScreenX(x1), bottom: c.toScreenY(y1) }; }
+
   showRig(): void {
     this.view = 'rig';
     this.cam.fitBox(...this.box(), 32, this.host.small() ? 3.4 : 5);
@@ -577,25 +657,37 @@ export class Editor {
 
   /** The gun, the whole path and room for the handle; or the rig if nothing is being aimed. */
   showAim(): void {
-    const t = this.aimTarget();
-    if (!t) { this.showRig(); return; }
+    const t = this.aimTarget(), o = this.item?.o;
+    if (!t && o?.t !== 'drive') { this.showRig(); return; }
     this.view = 'aim';
-    this.computePath(t);
+    if (t) this.computePath(t);
     const [bx0, by0, bx1, by1] = this.box();
     let x0 = bx0, y0 = by0, x1 = bx1, y1 = by1;
-    const p = this.path;
-    const jump = t.item?.o.t === 'hop';
+    const p = o?.t === 'tilt' || o?.t === 'drive' ? this.wayOf(o.at, this.overAt(o) ?? o.at + o.len + 20) : this.path;
+    const jump = o?.t === 'hop', body = jump || o?.t === 'tilt' || o?.t === 'drive';
     // The whole rig has to fit where it lands.
-    if (p && jump) { const r = (bx1 - bx0) * 0.6, ex = p[p.length - 2]!, ey = p[p.length - 1]!; x0 = Math.min(x0, ex - r); x1 = Math.max(x1, ex + r); y1 = Math.max(y1, ey + r); }
+    if (p && body) { const r = (bx1 - bx0) * 0.6, ex = p[p.length - 2]!, ey = p[p.length - 1]!; x0 = Math.min(x0, ex - r); x1 = Math.max(x1, ex + r); y1 = Math.max(y1, ey + r); }
+    if (t?.part != null && isWeapon(this.part(t.part)?.kind ?? 'wheel')) {
+      const reach = throwOf(this.part(t.part)!.kind, this.state.wind), gx = worldX(this.rig, t.part), gy = worldY(this.rig, t.part);
+      const who = this.targets().find(q => reach && inReach(reach, q.x - gx, q.y - gy));
+      if (who) { x0 = Math.min(x0, who.x - 70); x1 = Math.max(x1, who.x + 70); y0 = Math.min(y0, who.y - 90); y1 = Math.max(y1, who.y + 60); }
+    }
     if (p) for (let i = 0; i < p.length; i += 2) { x0 = Math.min(x0, p[i]!); x1 = Math.max(x1, p[i]!); y0 = Math.min(y0, p[i + 1]!); y1 = Math.max(y1, p[i + 1]!); }
-    const gx = t.part === null ? this.rig.x : worldX(this.rig, t.part), gy = t.part === null ? this.rig.y : worldY(this.rig, t.part);
     const c = this.cam;
+    if (body) {
+      // A long way, or a fall from a cliff, must not make the rig a dot and take its handle off the screen.
+      const H = by1 - by0, far = this.host.small() ? (t ? 0.3 : 1.5) : 3, wide = this.host.small() ? 7 : 9;
+      y1 = Math.min(y1, by1 + far * H); y0 = Math.max(y0, by0 - Math.max(1, far) * H);
+      x0 = Math.max(x0, bx0 - wide * H); x1 = Math.min(x1, bx1 + wide * H);
+    }
+    if (!t) { c.fitBox(x0, y0, x1, y1, 24, this.host.small() ? 2.4 : 3.2); return; }
+    const gx = t.part === null ? this.rig.x : worldX(this.rig, t.part), gy = t.part === null ? this.rig.y : worldY(this.rig, t.part);
     const room = this.sizes.far + this.sizes.grip + 14;
     // The handle has a size on the screen, so the room it needs in the world depends on the zoom.
     for (let i = 0; i < 4; i++) {
       let m = room / c.tk;
-      if (jump && this.host.small()) m = Math.min(m, (by1 - by0) * 1.3); // or it would zoom out for ever
-      c.fitBox(Math.min(x0, gx - m), Math.min(y0, gy - m), Math.max(x1, gx + m), Math.max(y1, Math.min(gy + m, by1 + 20), jump && !this.host.small() ? by1 + 74 / c.tk : 0), 14, this.host.small() ? 2.4 : 3.2);
+      if (body && this.host.small()) m = Math.min(m, (by1 - by0) * 1.3); // or it would zoom out for ever
+      c.fitBox(Math.min(x0, gx - m), Math.min(y0, gy - m), Math.max(x1, gx + m), Math.max(y1, Math.min(gy + m, by1 + 20), jump && !this.host.small() ? by1 + 74 / c.tk : 0), this.host.small() ? 14 : 34, this.host.small() ? 2.4 : 3.2);
     }
   }
 
@@ -616,11 +708,12 @@ export class Editor {
     this.sel = null;
     this.order = null;
     this.reachFrom = from;
-    const end = (): void => { this.reachFrom = null; this.ghost = null; this.finger = null; };
+    const end = (): void => { this.reachFrom = null; this.ghost = null; this.finger = null; this.floatEnd = null; };
     return {
       move: (x, y): void => {
         const a = lifted(p, x, y);
         this.finger = p.touch ? { x, y } : null;
+        this.floatEnd = a;
         const home = Math.hypot(a.x - this.cam.toScreenX(worldX(this.rig, from)), a.y - this.cam.toScreenY(worldY(this.rig, from)));
         const next = pickPoint(this.rig, this.cam, pts, a.x, a.y, home - 2);
         if (next === to) return;
@@ -648,11 +741,12 @@ export class Editor {
     this.armed = null;
     this.clear();
     if (!this.closeUp) this.showRig();
-    const end = (): void => { this.ghostPart = null; this.finger = null; };
+    const end = (): void => { this.ghostPart = null; this.finger = null; this.floatEnd = null; };
     return {
       move: (x, y): void => {
         const a = lifted(p, x, y);
         this.finger = p.touch ? { x, y } : null;
+        this.floatEnd = a;
         let d = p.touch ? 48 : 38;
         to = null;
         for (const k of free) {
@@ -687,21 +781,22 @@ export class Editor {
     }
     const edit = this.host.mayEdit();
     const build = edit && this.closeUp;
-    const what = hitTest(this.rig, this.cam, x, y, p.touch, build);
+    const what = hitTest(this.rigShown(), this.cam, x, y, p.touch, build);
     if (button === 2) {
       if (!edit) return null;
       if (what.t === 'beam') this.build({ t: 'cut', a: what.a, b: what.b });
-      else if (what.t === 'joint' && this.part(what.k)) this.build({ t: 'unpart', at: what.k });
+      else if ((what.t === 'joint' || what.t === 'part') && this.part(what.k)) this.build({ t: 'unpart', at: what.k });
       return null;
     }
     return {
       move: (px, py): void => {
         if (Math.hypot(px - x, py - y) < (p.touch ? 9 : 4)) return;
-        const from = what.t === 'joint' ? what.k : what.t === 'beam' ? what.near : null;
+        // A pull that starts a little beside a joint is meant for it.
+        const from = what.t === 'joint' ? what.k : what.t === 'beam' ? what.near ?? this.jointBy(x, y, p.touch) : what.t === 'empty' ? this.jointBy(x, y, p.touch) : null;
         let next: Drag;
         if (from !== null && build && this.tool !== 'cut') next = this.beamDrag(p, from);
         else if (this.armed !== null && build && this.reachable(x, y) !== null) next = this.beamDrag(p, this.armed);
-        else if (what.t === 'joint' && edit && !build && isWeapon(this.part(what.k)!.kind)) { this.pickPart(what.k); next = this.aimDrag(this.aimTarget()!, 0, 0); }
+        else if ((what.t === 'part' || (what.t === 'joint' && !build)) && edit && isWeapon(this.part(what.k)!.kind)) { this.pickPart(what.k); next = this.aimDrag(this.aimTarget()!, 0, 0); }
         else next = pan();
         this.ptr.swap(next);
         next.move(px, py);
@@ -709,6 +804,12 @@ export class Editor {
       up: () => this.tap(what, x, y, build),
       cancel: () => undefined,
     };
+  }
+
+  private jointBy(x: number, y: number, touch: boolean): JointKey | null {
+    let best: JointKey | null = null, d = touch ? 42 : 24;
+    for (const k of jointsOf(this.rig)) { const q = Math.hypot(this.cam.toScreenX(worldX(this.rig, k)) - x, this.cam.toScreenY(worldY(this.rig, k)) - y); if (q < d) { d = q; best = k; } }
+    return best;
   }
 
   private armedPts: { from: JointKey; mat: MaterialId; built: number; pts: GridPoint[] } | null = null;
@@ -735,12 +836,13 @@ export class Editor {
     this.coreAsk = null;
     if (build && this.tool === 'cut') {
       if (what.t === 'beam') this.build({ t: 'cut', a: what.a, b: what.b });
-      else if (what.t === 'joint' && this.part(what.k)) this.build({ t: 'unpart', at: what.k });
+      else if ((what.t === 'joint' || what.t === 'part') && this.part(what.k)) this.build({ t: 'unpart', at: what.k });
       else if (what.t === 'joint') this.host.say('Tap a beam or a part to remove it');
       this.host.changed();
       return;
     }
-    if (what.t === 'joint') {
+    if (what.t === 'part') this.pickPart(what.k);
+    else if (what.t === 'joint') {
       const tool = this.tool;
       if (this.part(what.k)) this.pickPart(what.k);
       else if (build && tool !== 'cut' && !isMaterial(tool)) this.addPart(what.k, tool);
@@ -781,8 +883,6 @@ export class Editor {
     const s = this.sel;
     const beam = s?.t === 'beam' ? this.rig.beams.findIndex(b => (b.a === s.a && b.b === s.b) || (b.a === s.b && b.b === s.a)) : -1;
     const from = this.reachFrom ?? this.armed;
-    let worst = 0;
-    for (const v of this.loads) worst = Math.max(worst, Math.abs(v));
     return {
       rig: this.rigShown(),
       loads: this.closeUp && this.host.mayEdit() ? this.loads : null,
@@ -791,8 +891,9 @@ export class Editor {
       ghostPart: this.ghostPart ?? null,
       joint: this.armed,
       beam: beam >= 0 ? beam : null,
-      strainLabel: this.ptr.drag ? '' : worst >= 1 ? 'Breaks under its own weight' : `${Math.round(worst * 100)}% of what it holds`,
+      strainLabel: '',
       finger: this.finger,
+      jacks: this.jacks,
     };
   }
 
@@ -809,26 +910,38 @@ export class Editor {
 
   /** Aim, path and marks over the picture; `g` works in CSS pixels. */
   drawOver(g: CanvasRenderingContext2D): void {
-    const { w } = this.host.size();
+    const { w, h } = this.host.size();
+    this.labels.begin(this.host.walls());
+    this.drawAll(g);
+    this.labels.draw(g, w, h);
+  }
+
+  private drawAll(g: CanvasRenderingContext2D): void {
     const c = this.cam;
     const it = this.item?.o;
+    this.drawFinger(g);
+    this.drawStart(g);
+    this.drawTargets();
+    this.drawShots(g);
     if (it && !('angle' in it)) this.drawWay(g, it);
+    const lean = it?.t === 'tilt' ? it : null;
     this.markGun(g);
     const t = this.aimTarget();
     if (!t) return;
     this.computePath(t);
     const s = this.shape(t);
+    if (t.part !== null && this.part(t.part) && isWeapon(this.part(t.part)!.kind)) this.drawReach(g, t.part);
     const at = it?.at ?? 0;
     const place = it ? this.track.place(t.part, at) : null;
     const px = place ? c.toScreenX(place.x) : 0, py = place ? c.toScreenY(place.y) : 0;
     const p = t.part !== null ? this.part(t.part) : undefined;
-    const arc = p && isWeapon(p.kind) ? { mid: p.facing, half: PARTS[partIndex(p.kind)]!.arc } : p?.kind === 'dome' ? { mid: p.facing, half: 65 } : null;
+    const arc = p && isWeapon(p.kind) ? { mid: p.facing, half: PARTS[partIndex(p.kind)]!.arc } : p?.kind === 'dome' ? { mid: p.facing, half: 65 } : lean ? { mid: 90, half: 90 } : null;
     if (it?.t === 'hop') this.drawJump(g, it);
-    const label = it?.t === 'hop' ? `${t.angle}°   ${t.power}%   fuel ${fuelCost(it)}${this.stuck ? ', all there is' : ''}` : this.stuck ? `${t.angle}°  as far as its other shots allow` : t.item || p?.kind === 'dome' ? `${t.angle}°${t.fixed ? '' : `   ${t.power}%`}` : 'Drag to aim a shot';
+    const label = lean ? `${leanText(lean.to)}   jump fuel ${fuelCost(lean)}${this.stuck ? ', all there is' : ''}` : it?.t === 'hop' ? `${t.angle}°   ${t.power}%   jump fuel ${fuelCost(it)}${this.stuck ? ', all there is' : ''}` : this.stuck ? `${t.angle}°  as far as its other shots allow` : t.item || p?.kind === 'dome' ? `${t.angle}°${t.fixed ? '' : `   ${t.power}%`}` : 'Drag to aim a shot';
     drawAim(g, {
-      ...s, sizes: this.sizes, arc, path: this.path, sx: x => c.toScreenX(x), sy: y => c.toScreenY(y),
-      from: place && Math.hypot(px - s.x, py - s.y) > (it?.t === 'hop' ? 60 : 14) ? { x: px, y: py, text: `at ${seconds(at)} s` } : null,
-      label, held: this.aiming && this.host.touch, W: w, topPad: Math.max(this.host.view().t, this.host.small() ? 60 : 76),
+      ...s, sizes: this.sizes, arc, ...(lean ? { zero: 90 } : {}), path: lean ? null : this.path, sx: x => c.toScreenX(x), sy: y => c.toScreenY(y),
+      from: place && Math.hypot(px - s.x, py - s.y) > (it?.t === 'hop' || lean ? 60 : 14) ? { x: px, y: py, text: it?.t === 'hop' ? '' : `at ${seconds(at)} s` } : null,
+      label, held: this.aiming && this.host.touch, labels: this.labels,
     });
     if (this.pathSplit > 0 && this.path) {
       const x = c.toScreenX(this.path[this.pathSplit * 2]!), y = c.toScreenY(this.path[this.pathSplit * 2 + 1]!);
@@ -840,21 +953,144 @@ export class Editor {
     }
   }
 
+  /** From a finger to the end of the beam (or the part) that floats above it. */
+  private drawFinger(g: CanvasRenderingContext2D): void {
+    const a = this.finger, b = this.floatEnd;
+    if (!a || !b) return;
+    const gh = this.ghost, end = gh ? { x: this.cam.toScreenX(worldX(this.rig, gh.b)), y: this.cam.toScreenY(worldY(this.rig, gh.b)) } : b;
+    const d = Math.hypot(end.x - a.x, end.y - a.y) || 1, ux = (end.x - a.x) / d, uy = (end.y - a.y) / d;
+    g.strokeStyle = 'rgba(200,240,244,.85)'; g.lineWidth = 1.5; g.setLineDash([]);
+    g.beginPath(); g.moveTo(a.x + ux * 24, a.y + uy * 24); g.lineTo(end.x - ux * 9, end.y - uy * 9); g.stroke();
+    g.beginPath(); g.arc(end.x, end.y, 9, 0, Math.PI * 2); g.moveTo(end.x - 13, end.y); g.lineTo(end.x - 5, end.y); g.moveTo(end.x + 5, end.y); g.lineTo(end.x + 13, end.y); g.stroke();
+  }
+
+  /** The start of the battle: how the rig settles, the edge of the ruin, and the beam that carries the most. */
+  private drawStart(g: CanvasRenderingContext2D): void {
+    const c = this.cam;
+    const e = this.item || this.ptr.drag ? null : this.settling();
+    if (e) {
+      this.outline(g, e, e.bad ? 'rgba(255,170,130,.6)' : 'rgba(200,225,240,.4)', true);
+      if (this.sel === null || e.bad) this.labels.put({ x: c.toScreenX(e.x), y: c.toScreenY(this.box()[3]) + 12, side: 'below', text: e.text, tone: e.bad ? 'warn' : 'info', rank: e.bad ? 8 : 1 });
+    }
+    const t = this.threat();
+    if (t) {
+      const x = c.toScreenX(t.x), y = c.toScreenY(t.y);
+      this.labels.put({ x, y: t.dir ? Math.max(90, Math.min(this.host.size().h - this.host.view().b - 40, y)) : y, text: t.dir ? `safe from here, ${distanceText(t.far)}` : `safe above here, ${distanceText(t.far)} up`, tone: 'warn', rank: 7, far: true, side: t.dir > 0 ? 'right' : t.dir < 0 ? 'left' : 'above' });
+    }
+    let worst = -1;
+    this.loads.forEach((v, i) => { if (worst < 0 || Math.abs(v) > Math.abs(this.loads[worst]!)) worst = i; });
+    const v = worst >= 0 ? Math.abs(this.loads[worst]!) : 0, b = this.rig.beams[worst];
+    if (v > 0.85 && b && this.closeUp && !this.ptr.drag && this.host.mayEdit()) this.labels.put({ x: c.toScreenX((worldX(this.rig, b.a) + worldX(this.rig, b.b)) / 2), y: c.toScreenY((worldY(this.rig, b.a) + worldY(this.rig, b.b)) / 2), gap: 26, side: 'right', text: v >= 1 ? 'Breaks under its own weight' : `${Math.round(v * 100)}% of what it holds`, tone: 'warn', rank: 6 });
+  }
+
+  /** The gun that is being aimed or whose bar is open, or null. */
+  private get gun(): Rig['parts'][number] | null {
+    const o = this.item?.o, at = o?.t === 'fire' ? o.part : !o && this.sel?.t === 'part' ? this.sel.at : null;
+    const p = at === null ? undefined : this.part(at);
+    return p && isWeapon(p.kind) ? p : null;
+  }
+
+  /** Who is where, as far as it is known; with a gun chosen also those out of view, and whether it throws that far. */
+  private drawTargets(): void {
+    const c = this.cam, gun = this.gun, { w, h } = this.host.size();
+    const reach = gun ? throwOf(gun.kind, this.state.wind) : null, from = gun ? { x: worldX(this.rig, gun.at), y: worldY(this.rig, gun.at) } : this.rig;
+    // On a small screen only the nearest: more words than that would hide the picture.
+    this.targets().slice(0, gun ? (this.host.small() ? 1 : 3) : 8).forEach((t, i) => {
+      const x = c.toScreenX(t.x), y = c.toScreenY(t.y), inside = x > 0 && x < w && y > 0 && y < h;
+      if (!gun && !inside) return;
+      const r = Math.max(15, Math.min(34, 34 * c.k));
+      if (inside) this.labels.round(x, y, r * 0.7);
+      // The sign with its name, over the rig.
+      const rig = this.state.rigs[t.seat];
+      if (t.now && inside && rig) { const top = c.toScreenY(rig.beams.reduce((m, b) => Math.min(m, worldY(rig, b.a), worldY(rig, b.b)), rig.y - 20)); this.labels.wall({ left: x - 46, right: x + 46, top: top - 46, bottom: top - 8 }); }
+      this.labels.put({ x, y, gap: inside ? r + 4 : 0, side: 'below', text: targetText(t, from, reach), rank: gun ? 5 - i : 2, far: true });
+    });
+  }
+
+  /** How far the gun throws at full power, and what its shell leaves where it comes down. */
+  private drawReach(g: CanvasRenderingContext2D, at: JointKey): void {
+    const c = this.cam, p = this.part(at)!, t = throwOf(p.kind, this.state.wind)!;
+    const x0 = worldX(this.rig, at), y0 = worldY(this.rig, at), line = reachLine(t, 3000);
+    g.strokeStyle = 'rgba(160,228,232,.34)'; g.lineWidth = 1.4; g.setLineDash([10, 8]);
+    g.beginPath();
+    for (let i = 0; i < line.length; i += 2) g.lineTo(c.toScreenX(x0 + line[i]!), c.toScreenY(y0 + line[i + 1]!));
+    g.stroke(); g.setLineDash([]);
+    // Named once, where the line goes through the picture on the side the gun points to.
+    const { w, h } = this.host.size(), v = this.host.view(), right = Math.abs(turnBetween(0, this.pathAngle)) < 90;
+    let mark: { x: number; y: number } | null = null;
+    for (let i = 0; i < line.length; i += 2) {
+      const x = c.toScreenX(x0 + line[i]!), y = c.toScreenY(y0 + line[i + 1]!);
+      if (x > v.l + 30 && x < w - v.r - 30 && y > v.t + 30 && y < h - v.b - 30 && (!mark || (right ? x > mark.x : x < mark.x))) mark = { x, y };
+    }
+    if (mark && !this.host.small()) this.labels.put({ ...mark, gap: 8, text: `as far as the ${lanesOf(this.rig).find(l => l.id === `p${at}`)?.name ?? 'gun'} throws`, rank: 0 });
+    const path = this.path, n = path?.length ?? 0;
+    if (!path || n < 4) return;
+    const x = c.toScreenX(path[n - 2]!), y = c.toScreenY(path[n - 1]!), s = SHELLS[shellIndex(PARTS[partIndex(p.kind)]!.shell!)]!;
+    const row = s.split > 0 ? SHELLS[shellIndex(s.child)]! : s;
+    if (row.carve !== 'none' && row.carveR > 0) {
+      g.fillStyle = 'rgba(8,10,22,.55)'; g.strokeStyle = 'rgba(255,190,110,.75)'; g.lineWidth = 1.3;
+      g.beginPath(); g.arc(x, y, row.carveR * c.k, 0, Math.PI * 2); g.fill(); g.stroke();
+    }
+    if (row.blastR > row.carveR) { g.strokeStyle = 'rgba(255,170,100,.4)'; g.setLineDash([3, 4]); g.beginPath(); g.arc(x, y, row.blastR * c.k, 0, Math.PI * 2); g.stroke(); g.setLineDash([]); }
+    const q = this.miss?.hit ? { x: c.toScreenX(this.miss.x), y: c.toScreenY(this.miss.y), gap: 30 } : { x, y, gap: Math.max(16, row.carveR * c.k + 8) };
+    this.labels.put({ ...q, text: this.miss ? `${this.miss.text}${this.miss.now ? '' : ` (round ${this.targets().find(q => q.seat === this.miss!.seat)?.round ?? ''})`}${this.miss.blocked ? ', ground in the way' : ''}` : 'nobody known near here', tone: this.miss?.hit ? 'good' : 'aim', rank: 8, far: true });
+  }
+
+  /** Where the own shots of the last battle went, to correct from. */
+  private drawShots(g: CanvasRenderingContext2D): void {
+    const gun = this.gun, c = this.cam;
+    const list = this.host.shots().filter(s => s.path.length > 3 && (this.allShots || (gun && s.part === gun.at)));
+    if (this.ptr.drag && !this.aiming) return;
+    list.forEach((s, i) => {
+      const n = s.path.length;
+      g.strokeStyle = s.hit ? 'rgba(165,217,119,.55)' : 'rgba(190,200,225,.42)'; g.lineWidth = 1.3; g.setLineDash([2, 6]); g.lineCap = 'round';
+      g.beginPath();
+      for (let k = 0; k < n; k += 2) g.lineTo(c.toScreenX(s.path[k]!), c.toScreenY(s.path[k + 1]!));
+      g.stroke(); g.setLineDash([]);
+      const x = c.toScreenX(s.path[n - 2]!), y = c.toScreenY(s.path[n - 1]!);
+      g.beginPath(); g.moveTo(x - 5, y - 5); g.lineTo(x + 5, y + 5); g.moveTo(x + 5, y - 5); g.lineTo(x - 5, y + 5); g.stroke();
+      if (i < (this.host.small() ? 1 : 3)) this.labels.put({ x, y, gap: 9, side: 'below', text: `last round at ${seconds(s.at)} s: ${s.text}`, tone: s.hit ? 'good' : 'info', rank: 1 });
+    });
+  }
+
+  /** What the rehearsal says about the selected order: the same words beside the picture and in the order's bar. */
+  verdict(): { text: string; bad: boolean } | null {
+    const o = this.item?.o;
+    if (!o) return null;
+    if (o.t === 'hop') {
+      const j = this.track.jump(o.at);
+      if (!j) return null;
+      if (!j.happens) return { text: 'No jump: it does not stand on the ground then', bad: true };
+      if (j.why) return { text: j.why === 'weak' ? 'Too weak: it does not leave the ground' : 'It does not come down again in this battle', bad: true };
+      const at = j.lands === null ? null : this.track.place(null, j.lands);
+      return at ? { text: `Lands at ${seconds(j.lands!)} s${lying(at.tilt)}`, bad: Math.abs(at.tilt) > 55 } : null;
+    }
+    if (o.t === 'drive' || o.t === 'tilt') {
+      const over = this.overAt(o);
+      if (over !== null) return { text: `Falls over at ${seconds(over)} s${o.t === 'drive' ? '. Balance at the same time would hold it' : ''}`, bad: true };
+      const to = o.at + o.len, a = this.track.place(null, o.at), b = this.track.place(null, to);
+      if (!a || !b || (this.track.upTo(to)?.ticks ?? 0) < to) return null;
+      return o.t === 'drive' ? { text: Math.abs(b.x - a.x) < 25 ? 'It gets nowhere: something is in the way' : `Moves ${distanceText(Math.abs(b.x - a.x))} to the ${b.x > a.x ? 'right' : 'left'}`, bad: Math.abs(b.x - a.x) < 25 } : { text: `At ${seconds(to)} s${lying(b.tilt) || ' it stands upright'}`, bad: false };
+    }
+    if (o.t === 'fire') {
+      const t = this.aimTarget();
+      if (t) this.computePath(t);
+      if (!this.targets().length) return { text: NOBODY, bad: false };
+      const p = this.part(o.part), reach = p && throwOf(p.kind, this.state.wind), near = this.targets()[0]!;
+      if (reach && !this.targets().some(q => inReach(reach, q.x - this.rig.x, q.y - this.rig.y))) return { text: `${near.name} is too far away for this gun: drive closer`, bad: true };
+      return this.miss ? { text: `${this.miss.text.charAt(0).toUpperCase()}${this.miss.text.slice(1)}${this.miss.blocked ? `: ${BLOCKED[this.miss.blocked]}` : ''}`, bad: this.miss.blocked !== null } : null;
+    }
+    return null;
+  }
+
   /** The slider of the spin, and the rig as it lands. */
   private drawJump(g: CanvasRenderingContext2D, o: Extract<Order, { t: 'hop' }>): void {
-    const { w } = this.host.size();
-    const j = this.track.jump(o.at);
-    const from = this.track.place(null, o.at);
-    if (j && !j.happens && from) {
-      tag(g, this.cam.toScreenX(from.x), this.cam.toScreenY(from.y) - 44, 'No jump: it does not stand on the ground then', 'center', '#ffb4a0', 'rgba(255,130,100,.7)', w);
-    } else if (j?.why && from) {
-      const text = j.why === 'weak' ? 'Too weak: it does not leave the ground' : 'It does not come down again in this battle';
-      // (On a small screen the slider lies at the same height: beside it, then.)
-      const p = this.host.small() ? this.spinner : null, x = this.cam.toScreenX(from.x), side = p ? Math.sign(x - p.x) : 0;
-      tag(g, p ? p.x + side * (SPIN_WIDE + 48) : x, p ? p.y : this.cam.toScreenY(this.box()[3]) + 16, text, side > 0 ? 'left' : side < 0 ? 'right' : 'center', '#ffcdb4', 'rgba(255,150,110,.7)', w);
-    } else if (j?.lands != null) this.drawGhost(g, j.lands, `lands at ${seconds(j.lands)} s`);
+    const j = this.track.jump(o.at), from = this.track.place(null, o.at), v = this.verdict();
+    if (j?.lands != null) this.drawGhost(g, j.lands, v?.text ?? '');
+    else if (from && v) this.labels.put({ x: this.cam.toScreenX(from.x), y: this.cam.toScreenY(from.y), gap: 30, text: v.text, tone: 'warn', rank: 8, far: true });
     const s = this.spinner;
     if (!s) return;
+    this.labels.wall({ left: s.x - SPIN_WIDE - 38, right: s.x + SPIN_WIDE + 38, top: s.y - 20, bottom: s.y + 20 });
     const spin = o.spin ?? 0, grip = this.host.touch ? 17 : 11;
     g.lineCap = 'round';
     g.strokeStyle = 'rgba(165,217,119,.45)'; g.lineWidth = 37;
@@ -879,18 +1115,25 @@ export class Editor {
     g.fillText(spin === 0 ? 'spin' : String(Math.abs(spin)), s.knob, s.y + 0.5);
   }
 
-  /** A pale outline of the rig as it will stand (or lie) at a tick of the last run. */
+  /** A pale outline of the rig as it will stand (or lie) at a tick of the last run, with its words. */
   private drawGhost(g: CanvasRenderingContext2D, tick: number, text: string, falling = false): void {
     const at = this.track.place(null, tick);
     if (!at) return;
+    // On its side or its roof: say so in the colour of a warning.
+    const over = falling || Math.abs(at.tilt) > 55;
+    const low = this.outline(g, at, over ? 'rgba(255,170,130,.75)' : 'rgba(200,244,170,.7)', false);
+    this.labels.put({ x: this.cam.toScreenX(at.x), y: low, gap: 12, side: 'below', text, tone: over ? 'warn' : 'good', rank: 8, far: true });
+  }
+
+  /** The rig at another place, in lines. Returns the height of its lowest part on the screen. */
+  private outline(g: CanvasRenderingContext2D, at: { x: number; y: number; tilt: number }, color: string, dashed: boolean): number {
     const c = this.cam, a = (-at.tilt * Math.PI) / 180, cos = Math.cos(a), sin = Math.sin(a);
     const X = (k: JointKey): number => c.toScreenX(at.x + (worldX(this.rig, k) - this.rig.x) * cos - (worldY(this.rig, k) - this.rig.y) * sin);
     const Y = (k: JointKey): number => c.toScreenY(at.y + (worldX(this.rig, k) - this.rig.x) * sin + (worldY(this.rig, k) - this.rig.y) * cos);
-    // On its side or its roof: say so in the colour of a warning.
-    const over = falling || Math.abs(at.tilt) > 55;
-    g.strokeStyle = over ? 'rgba(255,170,130,.75)' : 'rgba(200,244,170,.7)';
-    g.lineWidth = Math.max(1.4, Math.min(3, c.k));
+    g.strokeStyle = color;
+    g.lineWidth = Math.max(1.4, Math.min(3, c.k)) * (dashed ? 0.7 : 1);
     g.lineCap = 'round';
+    if (dashed) g.setLineDash([5, 5]);
     g.beginPath();
     for (const b of this.rig.beams) { g.moveTo(X(b.a), Y(b.a)); g.lineTo(X(b.b), Y(b.b)); }
     // The cradle and the Core in it are not beams of the plan.
@@ -898,14 +1141,14 @@ export class Editor {
     for (let i = 0; i < 4; i++) { const e = a + Math.PI / 4 + (i * Math.PI) / 2, f = e + Math.PI / 2, d = CRADLE * Math.SQRT2 * c.k; g.moveTo(cx + Math.cos(e) * d, cy + Math.sin(e) * d); g.lineTo(cx + Math.cos(f) * d, cy + Math.sin(f) * d); }
     g.moveTo(cx + CRADLE * 0.7 * c.k, cy); g.arc(cx, cy, CRADLE * 0.7 * c.k, 0, Math.PI * 2);
     g.stroke();
-    let low = -Infinity;
+    let low = cy + CRADLE * c.k;
     for (const p of this.rig.parts) {
-      low = Math.max(low, Y(p.at));
+      low = Math.max(low, Y(p.at) + (p.kind === 'wheel' ? 8 * c.k : 0));
       if (p.kind !== 'wheel') continue;
       g.beginPath(); g.arc(X(p.at), Y(p.at), Math.max(2.5, 8 * c.k), 0, Math.PI * 2); g.stroke();
     }
-    const lie = falling ? '' : Math.abs(at.tilt) > 125 ? ', on its roof' : over ? ', on its side' : Math.abs(at.tilt) >= 4 ? `, leaning ${Math.abs(at.tilt)}°` : '';
-    tag(g, c.toScreenX(at.x), Math.min(low + 24, this.host.size().h - this.host.view().b - 14), text + lie, 'center', over ? '#ffcdb4' : '#dcf7c4', over ? 'rgba(255,150,110,.7)' : 'rgba(165,217,119,.6)', this.host.size().w);
+    g.setLineDash([]);
+    return low;
   }
 
   /** A ring and its name on the gun whose lane is open, so it is plain which one is being aimed. */
@@ -919,20 +1162,25 @@ export class Editor {
     g.strokeStyle = on ? '#ffd9a0' : 'rgba(255,217,160,.5)';
     g.lineWidth = on ? 2.2 : 1.4;
     g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.stroke();
-    if (!on) return;
+    // (With a shot chosen the handle and the open line say it already.)
+    if (!on || (this.host.small() && this.item)) return;
     // On the side away from the barrel.
     const a = this.aimTarget()?.angle ?? this.part(at)!.facing;
     const left = Math.abs(turnBetween(0, a)) < 90;
-    tag(g, x + (left ? -1 : 1) * (r + 7), y, lanesOf(this.rig).find(l => l.id === this.lane)!.name, left ? 'right' : 'left', '#ffe7c4', 'rgba(255,190,110,.75)', this.host.size().w);
+    this.labels.round(x, y, r * 0.8);
+    this.labels.put({ x, y, gap: r + 6, side: left ? 'left' : 'right', text: lanesOf(this.rig).find(l => l.id === this.lane)!.name, tone: 'aim', rank: 6 });
   }
+
+  /** The tick at which the rig goes over during a bar, or up to two seconds later; null: it does not. */
+  private overAt(o: { at: number; len: number }): number | null { return this.track.falls(o.at, o.at + o.len + 120); }
 
   /** A drive: the way the Core goes, with an end mark. */
   private drawWay(g: CanvasRenderingContext2D, o: Order): void {
     if (o.t === 'tilt' || o.t === 'drive') {
-      // How the rig stands at the end of it; or where it goes over, up to two seconds later.
-      const to = o.at + o.len, end = Math.min(to, this.track.upTo(to)?.ticks ?? 0), over = this.track.falls(o.at, to + 120);
-      if (over !== null) this.drawGhost(g, over, `falls over at ${seconds(over)} s`, true);
-      else if (o.t === 'tilt' && end > o.at) this.drawGhost(g, end, `at ${seconds(end)} s`);
+      // How the rig stands at the end of it; or where it goes over.
+      const to = o.at + o.len, end = Math.min(to, this.track.upTo(to)?.ticks ?? 0), over = this.overAt(o);
+      if (over !== null) this.drawGhost(g, over, `Falls over at ${seconds(over)} s`, true);
+      else if (o.t === 'tilt' && end > o.at) this.drawGhost(g, end, this.verdict()?.text ?? '');
       if (o.t === 'tilt') return;
     }
     const way = o.t === 'drive' ? this.wayOf(o.at, o.at + o.len + 20) : null;
@@ -947,8 +1195,11 @@ export class Editor {
     g.stroke();
     g.setLineDash([]);
     g.beginPath();
-    g.arc(c.toScreenX(way[way.length - 2]!), c.toScreenY(way[way.length - 1]!), 9, 0, Math.PI * 2);
+    const ex = c.toScreenX(way[way.length - 2]!), ey = c.toScreenY(way[way.length - 1]!);
+    g.arc(ex, ey, 9, 0, Math.PI * 2);
     g.stroke();
+    const v = this.overAt(o as Extract<Order, { t: 'drive' }>) === null ? this.verdict() : null;
+    if (v) this.labels.put({ x: ex, y: ey, gap: 16, text: v.text, tone: v.bad ? 'warn' : 'info', rank: 7, far: true });
   }
 
   /** Middle of a selected thing on the screen, for the bar beside it. */
@@ -962,6 +1213,12 @@ export class Editor {
   plan(): Plan { return this.model.plan(); }
   tell(text: string): void { this.host.say(text); }
 }
+
+/** What is said wherever nobody is known. */
+export const NOBODY = 'Nobody in sight. Drive toward the middle, or fire to see who answers.';
+
+/** ", leaning 12°" */
+const lying = (tilt: number): string => (Math.abs(tilt) > 125 ? ', on its roof' : Math.abs(tilt) > 55 ? ', on its side' : Math.abs(tilt) >= 4 ? `, leaning ${Math.abs(tilt)}°` : '');
 
 /** Why a beam or part cannot go there, in a word or two at the finger. The whole sentence follows if it is let go. */
 function short(code: string): string {

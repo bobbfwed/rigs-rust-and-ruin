@@ -66,7 +66,7 @@ describe('a jump in the plan', () => {
     const state = testMatch(2);
     const m = new PlanModel(state, 0);
     expect(m.add({ t: 'hop', at: 120, angle: 70, power: 60, spin: -35 }).ok).toBe(true);
-    expect(m.add({ t: 'tilt', at: 400, len: 120, dir: 1 }).ok).toBe(true);
+    expect(m.add({ t: 'tilt', at: 400, len: 120, to: 30 }).ok).toBe(true);
     expect(fuelLeft(m.rig, m.plan().orders)).toBe(fuelTank(m.rig) - m.plan().orders.reduce((n, o) => n + fuelCost(o), 0));
     expect(m.add({ t: 'hop', at: 600, angle: 70, power: 60 })).toMatchObject({ ok: false, code: 'FUEL' });
     const back = new PlanModel(state, 0, JSON.parse(JSON.stringify(m.plan())) as ReturnType<PlanModel['plan']>);

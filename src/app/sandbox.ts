@@ -1,6 +1,7 @@
 // A rough page for feeling the physics: plain lines and circles, no art. Not part of the game.
 // Open sandbox.html. Keys: A / D drive, W or space hop, B brace, F fire, P pause, . one tick,
-// 1-8 choose the rig to steer. On a phone: left stick drives and points the hop, right stick aims and fires.
+// Q / E lean, U stay upright, 1-8 choose the rig to steer. On a phone: left stick drives and points the hop,
+// right stick aims and fires, the slider leans the rig as long as it is pulled and gives a hop its spin.
 // Drag to move the view, wheel or + / - to zoom, click to use the tool.
 //
 // For screenshots and checks the address can set things up:
@@ -16,7 +17,7 @@ import { atan2Deg } from '../sim/fixed';
 import { MAPS, mapById } from '../sim/maps';
 import {
   EV, EV_STRIDE, F_CORE, F_DEAD, F_DEBRIS, F_RUBBLE, F_WHEEL, addRig, createWorld, eject, explodeAt, fire, hashWorld, hop,
-  launch, restLoads, setControls, step,
+  grounded, launch, leanTo, restLoads, rigTilt, setControls, step,
 } from '../sim/physics';
 import type { World } from '../sim/physics';
 import { bigRig, bridgeRig, crawlerRig, starterRig, towerRig } from '../sim/presets';
@@ -84,6 +85,11 @@ let aim: { angle: number; power: number } | null = null;
 const FUEL_FULL = 100;
 let fuel = FUEL_FULL;
 let hopWait = 0;
+/** The slider: -1 to 1 while it is pulled, else null; and the switch that keeps the rig upright without it. */
+let pull: number | null = null;
+let upright = false;
+/** Ticks since a hop with spin: until it lands, nothing holds the rig. -1: none. */
+let spinning = -1;
 let stepMs = 0;
 let worstMs = 0;
 const flashes: { x: number; y: number; r: number; age: number; kind: number }[] = [];
@@ -146,6 +152,9 @@ function reset(): void {
   listGuns();
   fuel = FUEL_FULL;
   hopWait = 0;
+  spinning = -1;
+  applyControls();
+  applyLean();
   flashes.length = 0;
   snaps = 0;
   worstMs = 0;
@@ -190,6 +199,7 @@ function tick(): void {
   script();
   fuel = Math.min(FUEL_FULL, fuel + FUEL_FULL / (20 * TICK_RATE));
   if (hopWait > 0) hopWait--;
+  if (spinning >= 0 && ++spinning > 15 && grounded(world, who)) { spinning = -1; applyLean(); }
   const t0 = performance.now();
   step(world);
   stepMs = stepMs * 0.95 + (performance.now() - t0) * 0.05;
@@ -346,7 +356,7 @@ function draw(alpha: number): void {
   hud.textContent =
     `tick ${w.tick}   ${(w.tick / TICK_RATE).toFixed(1)} s   step ${stepMs.toFixed(2)} ms (worst ${worstMs.toFixed(1)})\n` +
     `pieces ${w.nroot} (${awake} awake)   beams ${w.nb}   snapped ${snaps}   shells ${w.ns}\n` +
-    (w.nr > 0 ? `rig ${who + 1}: Core ${(w.rigHp[who]! * 100).toFixed(0)}%${w.rigOut[who] ? ' OUT' : ''}  jump fuel ${fuel.toFixed(0)}${aim ? `   aim ${aim.angle}° ${aim.power}%` : ''}` : '');
+    (w.nr > 0 ? `rig ${who + 1}: Core ${(w.rigHp[who]! * 100).toFixed(0)}%${w.rigOut[who] ? ' OUT' : ''}  tilt ${-rigTilt(world, who)}°  jump fuel ${fuel.toFixed(0)}${aim ? `   aim ${aim.angle}° ${aim.power}%` : ''}` : '');
 }
 
 function toWorld(e: { clientX: number; clientY: number }): [number, number] {
@@ -399,7 +409,11 @@ function hopNow(): void {
   const power = Math.min(Number(powerIn.value), Math.floor(fuel));
   if (world.nr === 0 || hopWait > 0 || power < 20) return;
   const angle = Math.round(90 - 60 * lean.x);
-  if (hop(world, who, angle, power)) { fuel -= power; hopWait = 2 * TICK_RATE; }
+  const spin = Math.round(100 * (pull ?? 0));
+  if (!hop(world, who, angle, power, spin)) return;
+  fuel -= power;
+  hopWait = 2 * TICK_RATE;
+  if (spin !== 0) { spinning = 0; applyLean(); }
 }
 
 // --- controls ---------------------------------------------------------------------------------
@@ -412,10 +426,25 @@ function applyControls(): void {
   if (world.nr > 0) setControls(world, who, drive, brace);
   setOn('brace', brace);
 }
+/** The angle asked for: that of the slider, else upright if that is switched on. In a hop with spin it turns freely. */
+function applyLean(): void {
+  if (world.nr > 0) leanTo(world, who, spinning >= 0 ? null : pull !== null ? Math.round(90 * pull) : upright ? 0 : null);
+  setOn('upright', upright);
+  $('upright').setAttribute('aria-pressed', String(upright));
+}
+/** Steers another rig; the one before is let go. */
+function steer(rig: number): void {
+  if (world.nr > 0) { setControls(world, who, 0, false); leanTo(world, who, null); }
+  who = rig;
+  spinning = -1;
+  listGuns();
+  applyControls();
+  applyLean();
+}
 $('reset').onclick = reset;
 rigSel.onchange = reset;
 mapSel.onchange = reset;
-whoSel.onchange = (): void => { who = Number(whoSel.value); listGuns(); };
+whoSel.onchange = (): void => steer(Number(whoSel.value));
 $('pause').onclick = (): void => { paused = !paused; setOn('pause', paused); };
 $('step').onclick = (): void => { paused = true; setOn('pause', true); tick(); };
 $('loads').onclick = (): void => { showLoads = !showLoads; setOn('loads', showLoads); };
@@ -426,6 +455,8 @@ $('fire').onpointerdown = fireOwn;
 $('eject').onpointerdown = (): void => { eject(world, who, 90); };
 function toggleBrace(): void { brace = !brace; applyControls(); }
 $('brace').onpointerdown = toggleBrace;
+function toggleUpright(): void { upright = !upright; applyLean(); }
+$('upright').onpointerdown = toggleUpright;
 $('zin').onclick = (): void => { zoom = Math.min(8, zoom * 1.25); };
 $('zout').onclick = (): void => { zoom = Math.max(0.1, zoom / 1.25); };
 /** A stick: reports where it is pulled, -1 to 1 each way, and when it is let go. */
@@ -462,23 +493,47 @@ stick('aim', (x, y) => {
   // A short pull is no aim: letting go in the middle fires nothing.
   aim = d < 0.25 ? null : { angle: (Math.round(atan2Deg(-y, x)) + 360) % 360, power: Math.round(100 * d) };
 }, (cancelled) => { if (aim && !cancelled) fireOwn(); aim = null; });
+{
+  const el = $('turn');
+  const knob = el.querySelector('i')!;
+  let held = -1;
+  const at = (e: PointerEvent): void => {
+    const r = el.getBoundingClientRect();
+    const x = Math.max(-1, Math.min(1, (e.clientX - r.left - r.width / 2) / (r.width / 2 - 24)));
+    knob.style.transform = `translateX(${x * (r.width / 2 - 24)}px)`;
+    // The middle is upright, with some room around it.
+    pull = Math.abs(x) < 0.08 ? 0 : x;
+    applyLean();
+  };
+  el.onpointerdown = (e): void => { if (held >= 0) return; held = e.pointerId; capture(el, e); at(e); };
+  el.onpointermove = (e): void => { if (e.pointerId === held) at(e); };
+  el.onpointerup = el.onpointercancel = (e): void => {
+    if (e.pointerId !== held) return;
+    held = -1;
+    knob.style.transform = '';
+    pull = null;
+    applyLean();
+  };
+}
 window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
   const k = e.key.toLowerCase();
   if (k === 'a' || k === 'arrowleft') { drive = -1; applyControls(); } else if (k === 'd' || k === 'arrowright') { drive = 1; applyControls(); } else if (k === 'w' || k === ' ' || k === 'arrowup') hopNow();
   else if (k === 'b') toggleBrace();
+  else if (k === 'q' || k === 'e') { pull = k === 'q' ? -0.5 : 0.5; applyLean(); } else if (k === 'u') toggleUpright();
   else if (k === 'f') fireOwn();
   else if (k === 'p') $('pause').click();
   else if (k === '.') $('step').click();
   else if (k === 'h') hud.textContent += `\nhash ${hashWorld(world)}`;
-  else if (k >= '1' && k <= '8' && Number(k) <= world.nr) { who = Number(k) - 1; whoSel.value = String(who); listGuns(); }
+  else if (k >= '1' && k <= '8' && Number(k) <= world.nr) { whoSel.value = String(Number(k) - 1); steer(Number(k) - 1); }
 });
 window.addEventListener('keyup', (e) => {
   const k = e.key.toLowerCase();
   if ((k === 'a' || k === 'arrowleft') && drive < 0) { drive = 0; applyControls(); }
   if ((k === 'd' || k === 'arrowright') && drive > 0) { drive = 0; applyControls(); }
+  if (k === 'q' || k === 'e') { pull = null; applyLean(); }
 });
-window.addEventListener('blur', () => { drive = 0; applyControls(); });
+window.addEventListener('blur', () => { drive = 0; pull = null; applyControls(); applyLean(); });
 
 // One pointer drags the view, or uses the tool if it did not move (a click, a tap); two pointers zoom.
 const pointers = new Map<number, { x: number; y: number; moved: number }>();
@@ -526,6 +581,7 @@ const probe: Probe = {};
 
 probe.state = (): unknown => ({
   tick: world.tick, holes: world.newCarves.length, shells: world.ns, rigs: world.nr, who, paused, zoom, follow, showLoads,
+  tilt: world.nr > 0 ? -rigTilt(world, who) : 0, lean: world.nr > 0 && world.rigLean[who] !== 0 ? world.rigLeanTo[who] : null, spin: world.nr > 0 ? world.rigHopSpin[who] : 0, upright,
   fuel, aim, guns: chosenGuns().length, selected: String(getSelection() ?? ''),
   drive: world.nr > 0 ? world.rigDrive[who] : 0, brace: world.nr > 0 ? world.rigBrace[who] : 0, out: world.nr > 0 ? world.rigOut[who] : 0,
   hopping: world.nr > 0 ? world.rigHop[who] : 0, map: mapSel.value, rig: rigSel.value, beams: world.nb,

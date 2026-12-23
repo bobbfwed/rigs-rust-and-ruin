@@ -8,7 +8,7 @@ export { fuelNow, startCombat, stepCombat, combatDone, standing } from './combat
 export type { Combat, CombatOptions, Guard } from './combat';
 
 // Jump fuel.
-export { fuelCost, fuelLeft, fuelTank } from './fuel';
+export { FUEL_HOLD_TICKS, FUEL_LEAN_DEGREES, fuelCost, fuelLeft, fuelTank } from './fuel';
 
 // Who sees whom, in the dark.
 export { seesNow, sightRange, whereabouts } from './sight';

@@ -195,11 +195,11 @@ describe('the build-screen load test', () => {
     expect(tower.stable).toBe(true);
     expect(long.stable).toBe(true);
     expect(max(tower.load)).toBeLessThan(0.3);
-    expect(max(long.load)).toBeGreaterThan(0.75);
+    expect(max(long.load)).toBeGreaterThan(0.6);
     // The stay is pulled, the arm is squeezed. By hand: the tip carries 46.3, the stay rises 20 in
-    // 121.7, so it is pulled by 46.3 * 121.7 / 20 = 282 of the 320 that timber holds: 0.88.
-    expect(long.load[3]!).toBeGreaterThan(0.84);
-    expect(long.load[3]!).toBeLessThan(0.94);
+    // 121.7, so it is pulled by 46.3 * 121.7 / 20 = 282 of the 420 that timber holds: 0.67.
+    expect(long.load[3]!).toBeGreaterThan(0.63);
+    expect(long.load[3]!).toBeLessThan(0.71);
     expect(long.load[2]!).toBeLessThan(-0.05);
   });
 
@@ -271,7 +271,7 @@ describe('materials', () => {
       const L = addLooseJoint(w, 0, 0);
       const R = addLooseJoint(w, 80, 0);
       // The rafters carry about 70% of what new timber can.
-      const ridge = addLooseJoint(w, 40, -30, 265);
+      const ridge = addLooseJoint(w, 40, -30, 348);
       pinJoint(w, L);
       pinJoint(w, R);
       const a = addLooseBeam(w, L, ridge, MAT_TIMBER);

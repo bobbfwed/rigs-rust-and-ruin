@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Camera } from '../../../render/camera';
 import { CELL, startCombat } from '../../../sim/index';
+import { EV } from '../../../sim/physics';
 import type { World } from '../../../sim/physics';
 import { BattleCam } from '../battleCam';
 import { toMap } from '../miniMap';
@@ -33,6 +34,18 @@ describe('the camera of a battle', () => {
     cam.lookAt(500, 500, 1);
     bc.update(w, 0, -1, () => true);
     expect([cam.tx, cam.ty]).toEqual([800, 500]); // (held inside the map)
+  });
+  it('comes close to the own rig while nobody is near, and backs off when something goes off beside it', () => {
+    const { cam, w, bc, core } = setup();
+    bc.begin(true);
+    for (let i = 0; i < 100; i++) bc.update(w, 0, -1, () => false);
+    const close = cam.tk;
+    expect(near(cam, core(0))).toBe(true);
+    w.nev = 1;
+    w.events.set([EV.EXPLOSION, core(0).x + 900, core(0).y, 30], 0);
+    bc.take(w);
+    bc.update(w, 0, -1, () => false);
+    expect(cam.tk).toBeLessThan(close * 0.7);
   });
   it('goes over to the action when the own rig is out', () => {
     const { w, bc } = setup();

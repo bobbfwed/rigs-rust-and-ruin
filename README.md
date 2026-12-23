@@ -8,7 +8,7 @@ watch every plan play out at the same moment.
 ![Planning a round: the cannon's path drawn over the hill, parts on the left, the timeline below](docs/screens/planning.png)
 
 **Status: first playable version, in development.** Whole matches can be played alone against bots or
-online with a room code. Balance, bots and sound are rough, and it has hardly been tried on real phones
+online with a room code. Sound and balance are rough, and it has hardly been tried on real phones
 yet. There is also a [test page for the physics](https://bobbfwed.github.io/rigs-rust-and-ruin/sandbox.html).
 
 ## The idea
@@ -37,6 +37,7 @@ The design and the build order are in [PLAN.md](PLAN.md).
 
 ## Release history
 
+- **0.1.01** (23 December 2026): help with aiming, warnings about the storm, rigs that can stay upright, and much better bots.
 - **0.1.00** (22 December 2026): the first real matches, alone against bots or online, on four large maps.
 - **0.0.02** (22 December 2026): the test page has proper touch controls: a stick to drive, a stick to aim and fire.
 - **0.0.01** (22 December 2026): a first look: menu, lobby, chat, and a test page for the physics.

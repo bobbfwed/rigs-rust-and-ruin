@@ -1,0 +1,231 @@
+// Watches a battle for the player's own sake: what became of each of their shots, and what cost their rig its
+// beams and its Core. It reads the events of every tick and keeps only what the player could know: hits
+// (whoever is hit is seen), and how far a miss was from where they last saw somebody.
+
+import { COMBAT_TICKS, PARTS, SHELLS, partIndex, seesNow } from '../../sim/index';
+import type { Combat, JointKey, Order } from '../../sim/index';
+import { EV, EV_STRIDE } from '../../sim/physics';
+import { missOf, throwOf } from './aimInfo';
+import type { Target } from './aimInfo';
+import { lanesOf, seconds } from './timelineMath';
+
+interface Harm { beams: number; parts: number; core: number }
+export interface ShotReport {
+  /** Tick of the order, joint of the gun (null: the Core's own beam) and its name. */
+  at: number; part: JointKey | null; gun: string;
+  /** Flight of the (middle) shell: x, y, x, y ... */
+  path: number[];
+  /** "60 short of Oops", "hit Dent: 2 beams". */
+  text: string;
+  hit: boolean;
+}
+interface Shot { at: number; part: JointKey | null; kind: number; gun: string; path: number[]; state: 'waits' | 'flies' | 'done'; shells: Shell[]; harm: Map<number, Harm>; stopped: string; pulse: boolean; report: ShotReport }
+interface Shell { slot: number; id: number; x: number; y: number; live: boolean; lead: boolean }
+
+/** How far from its explosion a shell still counts as the cause of something, in units. */
+const NEAR = 170;
+const count = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+export class ShotLog {
+  private readonly me: number;
+  private readonly shots: Shot[];
+  /** Number of the next shell to be launched. */
+  private seen = 0;
+  /** What the own Core and beams were lost to: a seat, or a word. */
+  private readonly core = new Map<number | string, number>();
+  private readonly beams = new Map<string, number>();
+
+  constructor(private readonly c: Combat, private readonly seat: number, private readonly name: (seat: number) => string) {
+    this.me = c.rigOf[seat] ?? -1;
+    const rig = c.rigs[seat];
+    const names = new Map(rig ? lanesOf(rig).map(l => [l.id as string, l.name]) : []);
+    const orders = c.runs.find(r => r.seat === seat)?.orders ?? [];
+    const kindOf = (o: Order): number => (o.t === 'overcharge' ? SHELLS.findIndex(s => s.id === 'surge') : o.t === 'fire' ? SHELLS.findIndex(s => s.id === PARTS[partIndex(rig!.parts.find(p => p.at === o.part)!.kind)]!.shell) : -1);
+    this.shots = orders.flatMap((o): Shot[] => {
+      if (o.t !== 'fire' && o.t !== 'overcharge') return [];
+      const gun = o.t === 'fire' ? names.get(`p${o.part}`) ?? 'Gun' : 'Core beam', part = o.t === 'fire' ? o.part : null;
+      return [{ at: o.at, part, kind: kindOf(o), gun, path: [], state: 'waits', shells: [], harm: new Map(), stopped: '', pulse: false, report: { at: o.at, part, gun, path: [], text: '', hit: false } }];
+    });
+  }
+
+  get any(): boolean { return this.shots.length > 0; }
+
+  /** After every tick, also of those nobody watches. */
+  take(): void {
+    if (this.me < 0) return;
+    const { c } = this, w = c.world, now = c.tick - 1;
+    this.launched(now);
+    for (const s of this.shots) {
+      if (s.state !== 'flies') continue;
+      for (const q of s.shells) {
+        if (!q.live) continue;
+        const same = w.shId[q.slot] === q.id;
+        if (same) { q.x = w.shX[q.slot]!; q.y = w.shY[q.slot]!; }
+        if (!same || w.shLive[q.slot] === 0) { q.live = false; if (q.lead) s.path.push(q.x, q.y); } else if (q.lead && now % 2 === 0) s.path.push(q.x, q.y);
+      }
+    }
+    const blasts: { x: number; y: number; owner: number }[] = [];
+    for (let n = 0; n < w.nev; n++) { const o = n * EV_STRIDE; if (w.events[o] === EV.EXPLOSION) blasts.push({ x: w.events[o + 1]!, y: w.events[o + 2]!, owner: w.events[o + 5]! }); }
+    for (let n = 0; n < w.nev; n++) this.event(n * EV_STRIDE, blasts);
+    for (const s of this.shots) if (s.state === 'flies' && s.shells.every(q => !q.live) && !this.splitting(s)) this.finish(s);
+  }
+
+  /** New shells of the own rig, and the shots they belong to. */
+  private launched(now: number): void {
+    const w = this.c.world;
+    if (w.shSerial === this.seen) return this.silent(now);
+    for (let i = 0; i < w.shId.length; i++) {
+      const id = w.shId[i]!;
+      // (Places in the list that were never used have number 0 too.)
+      if (id < this.seen || id >= w.shSerial || (id === 0 && w.shPX[i] === 0 && w.shPY[i] === 0)) continue;
+      if (w.shOwner[i] !== this.me) continue;
+      const kind = w.shKind[i]!, x = w.shPX[i]!, y = w.shPY[i]!;
+      let best: Shot | null = null, d = Infinity;
+      for (const s of this.shots) {
+        const child = s.state === 'flies' && SHELLS[s.kind]?.split && SHELLS[s.kind]!.child === SHELLS[kind]!.id;
+        if (!child && !(s.kind === kind && s.at === now && s.state !== 'done')) continue;
+        const from = child ? s.shells[0]! : this.muzzle(s);
+        const q = Math.hypot(from.x - x, from.y - y);
+        if (q < d) { d = q; best = s; }
+      }
+      if (!best) continue;
+      const child = best.kind !== kind, first = best.shells.length === 0;
+      best.state = 'flies';
+      if (first) best.path.push(x, y);
+      // A split shell goes on as the middle one of its bomblets.
+      const kids = best.shells.length - 1;
+      if (child && kids === 3) for (const q of best.shells) q.lead = false;
+      best.shells.push({ slot: i, id, x: w.shX[i]!, y: w.shY[i]!, live: true, lead: first || (child && kids === 3) });
+    }
+    this.seen = w.shSerial;
+    this.silent(now);
+  }
+
+  /** Orders whose moment has passed without a shot: the gun was gone, or switched off. */
+  private silent(now: number): void {
+    for (const s of this.shots) if (s.state === 'waits' && now > s.at + 1) { s.state = 'done'; s.report = { ...s.report, text: 'did not fire', hit: false }; }
+  }
+
+  private muzzle(s: Shot): { x: number; y: number } {
+    const w = this.c.world, j = s.part === null ? w.rigCore[this.me]! : w.rigKeys[this.me]!.get(s.part) ?? w.rigCore[this.me]!;
+    return { x: w.jx[j]!, y: w.jy[j]! };
+  }
+
+  /** The tick in which a shell bursts into bomblets: they are found in the next one. */
+  private splitting(s: Shot): boolean {
+    const w = this.c.world;
+    if (!SHELLS[s.kind]?.split || s.shells.length > 1) return false;
+    for (let n = 0; n < w.nev; n++) { const o = n * EV_STRIDE; if (w.events[o] === EV.SPLIT && Math.hypot(w.events[o + 1]! - s.shells[0]!.x, w.events[o + 2]! - s.shells[0]!.y) < 60) return true; }
+    return false;
+  }
+
+  private nearest(x: number, y: number): Shot | null {
+    let best: Shot | null = null, d = NEAR;
+    for (const s of this.shots) {
+      if (s.state !== 'flies') continue;
+      for (const q of s.shells) { const e = Math.hypot(q.x - x, q.y - y); if (e < d && (q.live || this.justEnded(q))) { d = e; best = s; } }
+    }
+    return best;
+  }
+  /** Shells of earlier ticks do no more harm; those of this one are still in their place in the list. */
+  private justEnded(q: Shell): boolean { return this.c.world.shId[q.slot] === q.id; }
+
+  private event(o: number, blasts: readonly { x: number; y: number; owner: number }[]): void {
+    const w = this.c.world, ev = w.events, me = this.me;
+    const kind = ev[o], x = ev[o + 1]!, y = ev[o + 2]!, a = ev[o + 3]!, b = ev[o + 4]!;
+    const harm = (s: Shot, rig: number): Harm => { let q = s.harm.get(rig); if (!q) s.harm.set(rig, q = { beams: 0, parts: 0, core: 0 }); return q; };
+    /** Whose explosion or shell is nearest: for what is broken without a word about who did it. */
+    const doer = (): number => { let best = -1, d = NEAR; for (const k of blasts) { const e = Math.hypot(k.x - x, k.y - y); if (e < d) { d = e; best = k.owner; } } return best; };
+    const add = <K>(m: Map<K, number>, k: K, n: number): void => { m.set(k, (m.get(k) ?? 0) + n); };
+    if (kind === EV.HIT && ev[o + 6] === me && ev[o + 7] === 0) { const s = this.nearest(x, y); if (s) harm(s, a); }
+    else if (kind === EV.CORE_HIT) {
+      if (ev[o + 6] === me && a !== me) { const s = this.nearest(x, y); if (s) harm(s, a).core += b; }
+      if (a === me) add(this.core, this.causeOfCore(ev[o + 6]!, x, y), b);
+    } else if (kind === EV.SNAP) {
+      const cause = ev[o + 5]!, by = cause === 1 || cause === 2 ? doer() : -1;
+      if (a !== me && by === me) { const s = this.nearest(x, y); if (s) harm(s, a).beams++; }
+      if (a === me) add(this.beams, cause === 4 ? 'ruin' : cause === 0 ? 'load' : cause === 3 ? 'crash' : by >= 0 && by !== me ? `s${w.rigSeat[by]!}` : by === me ? 'own' : 'shot', 1);
+    } else if (kind === EV.PART_LOST && a !== me && doer() === me) { const s = this.nearest(x, y); if (s) harm(s, a).parts++; }
+    else if (kind === EV.SHIELD) { const s = this.nearest(x, y); if (s && s.harm.size === 0) s.stopped = w.dRig[a] === me ? 'stopped by your own dome' : 'stopped by a dome'; }
+    else if (kind === EV.EMP && b === me) {
+      const s = this.nearest(x, y);
+      for (let r = 0; s && r < w.nr; r++) if (r !== me && w.rigAlive[r] !== 0 && x > w.rigX0[r]! - a && x < w.rigX1[r]! + a && y > w.rigY0[r]! - a && y < w.rigY1[r]! + a) { s.stopped = `switched off ${this.name(w.rigSeat[r]!)}`; s.pulse = true; }
+    } else if (kind === EV.FLAK) { const s = this.nearest(x, y); if (s && a !== me) s.stopped = 'shot down in flight'; }
+  }
+
+  private causeOfCore(attacker: number, x: number, y: number): number | string {
+    const w = this.c.world, r = this.c.ruin;
+    if (attacker >= 0 && attacker !== this.me) return w.rigSeat[attacker]!;
+    if (attacker === this.me) return 'own';
+    return x < r.left || x > r.right || y > r.floor ? 'ruin' : 'crash';
+  }
+
+  /** Where the player takes the others to be at this moment. */
+  private targets(): Target[] {
+    const { c, seat } = this, w = c.world, out: Target[] = [];
+    for (let s = 0; s < c.rigOf.length; s++) {
+      const r = c.rigOf[s]!;
+      if (s === seat || r < 0 || w.rigAlive[r] === 0) continue;
+      const k = c.known[seat]?.[s];
+      if (seesNow(c, seat, s)) { const j = w.rigCore[r]!; out.push({ seat: s, x: w.jx[j]!, y: w.jy[j]!, now: true, round: c.before.round, name: this.name(s) }); } else if (k) out.push({ seat: s, x: k.x, y: k.y, now: false, round: k.round, name: this.name(s) });
+    }
+    return out;
+  }
+
+  private finish(s: Shot): void {
+    s.state = 'done';
+    const w = this.c.world, n = s.path.length;
+    let hit = s.pulse, text = s.stopped;
+    const list = [...s.harm].sort((p, q) => Number(p[0] === this.me) - Number(q[0] === this.me) || q[1].core - p[1].core || q[1].beams - p[1].beams);
+    const first = list[0];
+    if (first) {
+      const [rig, d] = first;
+      hit = rig !== this.me;
+      const what = [Math.round(d.core * 100) >= 1 ? `Core ${Math.min(100, Math.round(d.core * 100))}%` : '', d.beams ? count(d.beams, 'beam') : '', d.parts ? count(d.parts, 'part') : ''].filter(Boolean).join(', ');
+      text = `hit ${hit ? this.name(w.rigSeat[rig]!) : 'your own rig'}${what ? `: ${what}` : s.pulse ? ', and switched it off' : ', no beam lost'}`;
+    } else if (!text) {
+      // The shell that came nearest to somebody speaks for all of them.
+      const targets = this.targets(), x0 = s.path[0] ?? 0, y0 = s.path[1] ?? 0;
+      const wide = (w.terrain?.w ?? 1e6) * 4;
+      const kind = s.part === null ? undefined : this.c.rigs[this.seat]!.parts.find(p => p.at === s.part)?.kind, fly = kind && s.shells.length === 1 ? throwOf(kind, w.wind) : null;
+      let d = Infinity;
+      for (const q of s.shells) {
+        const gone = q.x < 0 || q.x > wide || q.y > w.killY;
+        const m = missOf(q.lead && n > 3 ? s.path : [x0, y0, q.x, q.y], targets, q.lead && fly ? { ticks: 2, ax: fly.ax, ay: fly.ay } : null);
+        const e = m ? Math.hypot(q.x - m.x, q.y - m.y) : Infinity;
+        if (gone && !m?.text.startsWith('passes')) { text ||= 'flew off the map'; continue; }
+        if (m && e < d && (e < 2500 || m.text.startsWith('passes'))) { d = e; text = m.hit ? (m.now ? `just missed ${m.name}` : `landed where ${m.name} was`) : m.text.replace(/^passes/, 'passed') + (m.blocked ? ', ground in the way' : ''); }
+      }
+      text ||= `landed ${Math.round(Math.abs((s.path[n - 2] ?? 0) - x0) / 10) * 10} away, nobody in sight`;
+    }
+    s.report = { ...s.report, path: s.path, text, hit };
+  }
+
+  /** One line for each own shot, by time. Shots still in the air at the end are ended where they are. */
+  reports(): ShotReport[] {
+    for (const s of this.shots) if (s.state === 'flies') this.finish(s);
+    return this.shots.map(s => (s.state === 'waits' ? { ...s.report, text: s.at >= COMBAT_TICKS ? '' : 'did not fire' } : s.report)).filter(r => r.text);
+  }
+
+  /** "Core 35% down: Oops 20, the storm 15." and "9 beams gone: 4 to Oops, 3 to the storm, 2 broke under load." Empty: nothing was lost. */
+  losses(): string[] {
+    const storm = this.c.ruin.kind === 'flood' ? 'the water' : 'the storm';
+    const out: string[] = [];
+    // (The last blow often does more than was left of the Core: shares of what there was.)
+    const raw = [...this.core].reduce((n, [, v]) => n + v, 0), had = this.c.rigs[this.seat]?.core ?? 1, fit = raw > had ? had / raw : 1;
+    const core = [...this.core].map(([k, v]) => [k, v * fit] as const).filter(([, v]) => v >= 0.005).sort((p, q) => q[1] - p[1]);
+    if (core.length) {
+      const all = core.reduce((n, [, v]) => n + v, 0), who = (k: number | string): string => (typeof k === 'number' ? this.name(k) : k === 'ruin' ? storm : k === 'own' ? 'your own shots' : 'hard landings');
+      out.push(`Core ${Math.min(100, Math.round(all * 100))}% down: ${core.map(([k, v]) => `${who(k)} ${Math.max(1, Math.round(v * 100))}`).join(', ')}.`);
+    }
+    const beams = [...this.beams].sort((p, q) => q[1] - p[1]);
+    if (beams.length) {
+      const how = (k: string, n: number): string => (k === 'ruin' ? `${n} to ${storm}` : k === 'load' ? `${n} broke under load` : k === 'crash' ? `${n} in falls and crashes` : k === 'own' ? `${n} to your own shots` : k === 'shot' ? `${n} shot off` : `${n} to ${this.name(Number(k.slice(1)))}`);
+      out.push(`${count(beams.reduce((n, [, v]) => n + v, 0), 'beam')} gone: ${beams.map(([k, n]) => how(k, n)).join(', ')}.`);
+    }
+    return out;
+  }
+}
+
+/** "Cannon at 4.0 s" */
+export const shotTitle = (r: ShotReport): string => `${r.gun} at ${seconds(r.at)} s`;

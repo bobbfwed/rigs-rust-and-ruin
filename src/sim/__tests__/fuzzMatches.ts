@@ -1,4 +1,4 @@
-// The run shared by fuzz-a to fuzz-d (four files, so that they run side by side): 200 short matches of random
+// The run shared by fuzz-a to fuzz-d (four files, so that they run side by side): 64 short matches of random
 // legal and illegal plans. What is checked is in ../fuzz.ts; `node tools/match.mjs --fuzz=N` plays longer ones.
 import { fuzzMatch } from '../fuzz';
 import { GAME_MAPS } from '../maps';

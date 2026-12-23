@@ -66,7 +66,7 @@ function readOrder(x: unknown): Order | null {
       const spin = isNum(x.spin) ? Math.max(-100, Math.min(100, Math.round(x.spin))) : 0;
       return spin === 0 ? { t: 'hop', at, angle, power } : { t: 'hop', at, angle, power, spin };
     }
-    case 'tilt': return len !== null && (x.dir === 1 || x.dir === -1) ? { t: 'tilt', at, len, dir: x.dir } : null;
+    case 'tilt': return len !== null && isNum(x.to) ? { t: 'tilt', at, len, to: Math.max(-90, Math.min(90, Math.round(x.to))) + 0 } : null;
     case 'guard': return len !== null && isJointKey(x.part) ? { t: 'guard', at, len, part: x.part } : null;
     case 'overcharge': return angle !== null ? { t: 'overcharge', at, angle } : null;
     case 'eject': return angle !== null ? { t: 'eject', at, angle } : null;

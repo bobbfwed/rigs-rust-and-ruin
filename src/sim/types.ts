@@ -175,10 +175,11 @@ export type Order =
    */
   | { t: 'hop'; at: number; angle: number; power: number; spin?: number }
   /**
-   * Leans the rig, 1 clockwise, -1 counter-clockwise, also while it drives or flies: against a slope or hard
-   * braking, or to stand it up when it lies on its side. Costs jump fuel.
+   * Turns the rig to an angle and holds it there, also while it drives, brakes or flies. `to` in whole degrees
+   * from upright, -90 to 90, clockwise above 0 (`Rehearsal.tilt` counts the other way round); 0 keeps it
+   * upright, or stands it up. Costs jump fuel, see fuel.ts.
    */
-  | { t: 'tilt'; at: number; len: number; dir: -1 | 1 }
+  | { t: 'tilt'; at: number; len: number; to: number }
   /** Digs the feet in: no driving, far less recoil and push. */
   | { t: 'brace'; at: number; len: number }
   /** `fuse`: ticks after the shot at which the shell splits (cluster) or goes off in the air. */

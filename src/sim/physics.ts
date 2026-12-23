@@ -70,12 +70,12 @@
 // - Shells are swept along their whole path of a tick, against beams as the beams moved.
 
 import {
-  BEAM_HALF, BOUNCE, BRACE_GRIP, BRACE_PUSH, CORE_BOUNCE, CORE_HOPS, CORE_HOP_SPEED, CORE_MASS, CORE_R, CORE_TOUGH,
+  BEAM_HALF, BOUNCE, BRACE_GRIP, BRACE_PUSH, CORE_BOUNCE, CORE_HOPS, CORE_HIT_MOST, CORE_HOP_SPEED, CORE_MASS, CORE_R, CORE_TOUGH,
   CRACK_CAP, CRACK_RATE, DOME_HALF, DOME_R, DOME_SOAK, DROWN_DEPTH, DROWN_FACTOR, SHOCK_FREE, SHOCK_RECOVER, CRADLE_HALF, CRADLE_PULL, CRADLE_SPEED, FRICTION_GROUND, FRICTION_RIGS, GRAVITY, GROUND_MASS,
   HOP_FULL_MASS, HOP_SPEED, HOP_SPIN, HOP_SPIN_MASS, HOP_TICKS, IMPACT_DAMAGE, IMPACT_SPEED, JOINT_MASS, JOINT_R, MATERIALS, MAT_CABLE,
   MAT_CRADLE, MAT_REACTIVE, MAX_SPEED, PARTS, PART_THRUSTER, PART_WHEEL, REACTIVE_SPENT, SAMPLE_SPACING, SEAL_FACTOR, SHELLS,
   SLEEP_SPEED, SLEEP_TICKS, STRAIN_AT_BREAK, SUBSTEPS, THRUSTER_PUSH, WEAR_WEAKENS, WHEEL_GRIP, WHEEL_PULL, WHEEL_R,
-  TILT_AIR_RATE, TILT_FAR, TILT_NEAR, TILT_NEAR_RATE, TILT_RATE, TILT_STRENGTH, WHEEL_SPEED, materialIndex, partIndex,
+  TILT_AIR_RATE, TILT_RATE, TILT_STRENGTH, WHEEL_SPEED, materialIndex, partIndex,
 } from './constants';
 import { atan2Deg, cosDeg, hash3, hashArray, hashHex, hashInt, makeHasher, makeRng, rngInt, sinDeg } from './fixed';
 import type { Rng } from './fixed';
@@ -264,7 +264,10 @@ export interface World {
   rigHopPower: Float64Array;
   /** Turning that the jets add in each tick of a hop, radians per second; clockwise above 0. */
   rigHopSpin: Float64Array;
-  /** Leaning: 1 clockwise, -1 counter-clockwise. */
+  /** 1 while a rig is held at an angle, and the angle: degrees from upright, clockwise above 0. See `leanTo`. */
+  rigLean: Uint8Array;
+  rigLeanTo: Int16Array;
+  /** Which way it is turning to get there: 1 clockwise, -1 counter-clockwise, 0 once it is there. */
   rigTilting: Int8Array;
   rigFuel: Int32Array;
   rigDealt: Float64Array;
@@ -413,7 +416,7 @@ export function createWorld(setup: WorldSetup): World {
     rigSealed: new Uint8Array(MAX_RIGS), rigOut: new Uint8Array(MAX_RIGS), rigAlive: new Uint8Array(MAX_RIGS),
     rigDrive: new Int8Array(MAX_RIGS), rigThrottle: new Float64Array(MAX_RIGS), rigBrace: new Uint8Array(MAX_RIGS),
     rigHop: new Int32Array(MAX_RIGS), rigHopX: new Float64Array(MAX_RIGS), rigHopY: new Float64Array(MAX_RIGS),
-    rigHopAngle: new Int16Array(MAX_RIGS), rigHopPower: new Float64Array(MAX_RIGS), rigHopSpin: new Float64Array(MAX_RIGS), rigTilting: new Int8Array(MAX_RIGS),
+    rigHopAngle: new Int16Array(MAX_RIGS), rigHopPower: new Float64Array(MAX_RIGS), rigHopSpin: new Float64Array(MAX_RIGS), rigTilting: new Int8Array(MAX_RIGS), rigLean: new Uint8Array(MAX_RIGS), rigLeanTo: new Int16Array(MAX_RIGS),
     rigFuel: new Int32Array(MAX_RIGS), rigDealt: new Float64Array(MAX_RIGS), rigLand: new Int32Array(MAX_RIGS),
     rigX0: new Float64Array(MAX_RIGS), rigY0: new Float64Array(MAX_RIGS), rigX1: new Float64Array(MAX_RIGS), rigY1: new Float64Array(MAX_RIGS),
     rigKeys: [],
@@ -582,7 +585,7 @@ export function addRig(w: World, rig: Rig): number {
   w.rigSealed[r] = rig.sealed ? 1 : 0;
   w.rigOut[r] = 0;
   w.rigAlive[r] = rig.alive && rig.core > 0 ? 1 : 0;
-  w.rigDrive[r] = 0; w.rigThrottle[r] = 0; w.rigBrace[r] = 0; w.rigHop[r] = 0; w.rigTilting[r] = 0; w.rigFuel[r] = CORE_HOPS; w.rigDealt[r] = 0; w.rigLand[r] = 0;
+  w.rigDrive[r] = 0; w.rigThrottle[r] = 0; w.rigBrace[r] = 0; w.rigHop[r] = 0; w.rigTilting[r] = 0; w.rigLean[r] = 0; w.rigLeanTo[r] = 0; w.rigFuel[r] = CORE_HOPS; w.rigDealt[r] = 0; w.rigLand[r] = 0;
   w.topoDirty = true;
   return r;
 }
@@ -638,9 +641,19 @@ export function setControls(w: World, rig: number, drive: number, brace: boolean
   w.rigBrace[rig] = brace ? 1 : 0;
 }
 
-/** Leans a rig clockwise (1) or counter-clockwise (-1) until told otherwise (0), also while it drives or flies. See `lean`. */
+/**
+ * Turns a rig to an angle (degrees from upright, clockwise above 0) and holds it there until told otherwise
+ * (null), also while it drives or flies. See `lean`.
+ */
+export function leanTo(w: World, rig: number, to: number | null): void {
+  w.rigLean[rig] = to === null ? 0 : 1;
+  w.rigLeanTo[rig] = to === null ? 0 : Math.max(-90, Math.min(90, to));
+  if (to === null) w.rigTilting[rig] = 0;
+}
+
+/** Leans a rig over to the right (1) or left (-1) until told otherwise (0). */
 export function tilt(w: World, rig: number, dir: number): void {
-  w.rigTilting[rig] = dir > 0 ? 1 : dir < 0 ? -1 : 0;
+  leanTo(w, rig, dir > 0 ? 90 : dir < 0 ? -90 : null);
 }
 
 /** Whether a rig touches the ground (or lies still on something). */
@@ -1110,7 +1123,7 @@ function pairPass(w: World): void {
 
 function damageCore(w: World, rig: number, damage: number, attacker: number, x: number, y: number): void {
   if (w.rigAlive[rig] === 0 || damage <= 0) return;
-  const share = (damage * (w.rigSealed[rig] !== 0 ? SEAL_FACTOR : 1)) / CORE_TOUGH;
+  const share = Math.min(CORE_HIT_MOST, damage / CORE_TOUGH) * (w.rigSealed[rig] !== 0 ? SEAL_FACTOR : 1);
   w.rigHp[rig] = w.rigHp[rig]! - share;
   if (attacker >= 0 && attacker !== rig) {
     w.rigDealt[attacker] = w.rigDealt[attacker]! + share * CORE_TOUGH;
@@ -2109,12 +2122,12 @@ function shellPass(w: World): void {
 
 /**
  * Turns the whole piece that a Core belongs to about its centre of mass, without moving that: every joint
- * gets the speed of a rigid turn, so it does not strain the rig. Turns up to `rate` (radians per second,
- * clockwise above 0). Adds at most `push` in this tick and takes away at most `hold` if it turns faster.
- * `bySize`: both are speeds at the distance from the centre that the mass has on average, so a big rig
- * turns as readily for its size as a small one.
+ * gets the speed of a rigid turn, so it does not strain the rig. Brings its turning (radians per second,
+ * clockwise above 0) to between `low` and `high`, by at most `push` in this tick. `bySize`: that is a speed
+ * at the distance from the centre that the mass has on average, so a big rig turns as readily for its size
+ * as a small one.
  */
-function turn(w: World, rig: number, rate: number, push: number, hold: number, bySize: boolean): void {
+function turn(w: World, rig: number, low: number, high: number, push: number, bySize: boolean): void {
   const { jx, jy, jvx, jvy, jm, jw, jBody, jFlags } = w;
   const root = jBody[w.rigCore[rig]!]!;
   const j0 = w.rigJ0[rig]!;
@@ -2137,12 +2150,11 @@ function turn(w: World, rig: number, rate: number, push: number, hold: number, b
   }
   if (inertia < 1e-9) return;
   spin /= inertia;
-  let add = rate > 0 ? rate - spin : spin - rate;
-  const most = (add > 0 ? push : hold) / (bySize ? Math.sqrt(inertia / m) : 1);
+  let add = spin < low ? low - spin : spin > high ? high - spin : 0;
+  const most = push / (bySize ? Math.sqrt(inertia / m) : 1);
   if (add > most) add = most;
   else if (add < -most) add = -most;
   if (add === 0) return;
-  if (rate < 0) add = -add;
   for (let j = j0; j < j1; j++) {
     if ((jFlags[j]! & F_DEAD) !== 0 || jBody[j] !== root || jw[j] === 0) continue;
     jvx[j] = jvx[j]! - add * (jy[j]! - cy);
@@ -2150,22 +2162,56 @@ function turn(w: World, rig: number, rate: number, push: number, hold: number, b
   }
 }
 
+/** Speed of the turn for each degree that is left: it slows down over the last forty degrees and hardly swings past. */
+const LEAN_GAIN = 0.04;
+/** So near, in degrees, it counts as there. */
+const LEAN_THERE = 2;
+/** "Upright" on the ground: so many degrees either way the rig may lean with the slope before it is held. */
+export const UPRIGHT_FREE = 20;
+/** In that range it is only nudged upright, with this share of the strength: too little to lift a wheel off a slope, enough for a tower. */
+const UPRIGHT_NUDGE = 0.12;
+/** The fastest it may swing toward the edge of that range, radians per second: more, and a big rig could not be stopped there. */
+const UPRIGHT_SWING = 0.15;
+
 /**
- * Leans the whole rig over, or stands it up again: strong enough for the biggest, but never fast, so it
- * neither throws a rig nor strains its beams. In the air it turns it a little slower.
+ * Turns the whole rig to its angle and holds it: strong enough for the biggest, but never fast, so it neither
+ * throws a rig nor strains its beams. The same strength brakes whatever else turns it: a slope, the
+ * wheels, a hard landing. In the air it turns a little slower.
+ *
+ * Upright (0) follows the ground: up to UPRIGHT_FREE to either side it leans with the slope, with
+ * only a nudge against it; a swing that would carry it past that is braked in time, and from further over it
+ * is turned back.
  */
 function lean(w: World, rig: number): void {
-  const dir = w.rigTilting[rig]!;
+  w.rigTilting[rig] = 0;
   if (w.rigOut[rig] !== 0) return;
+  // (`rigTilt` counts counter-clockwise.)
+  let off = w.rigLeanTo[rig]! + rigTilt(w, rig);
+  if (off > 180) off -= 360;
+  else if (off <= -180) off += 360;
+  const left = off < 0 ? -off : off;
+  const root = w.jBody[w.rigCore[rig]!]!;
+  const grounded = w.bodyTouch[root] !== 0;
+  const free = w.rigLeanTo[rig] === 0 && grounded ? UPRIGHT_FREE : 0;
+  const there = left <= Math.max(LEAN_THERE, free);
+  if (!there) w.rigTilting[rig] = off > 0 ? 1 : -1;
+  // Asleep where it should be: nothing to do.
+  else if (w.bodyAwake[root] === 0) return;
   wake(w, w.rigCore[rig]!);
+  const most = grounded ? TILT_RATE : TILT_AIR_RATE;
   const push = GRAVITY * TILT_STRENGTH * DT;
-  if (w.bodyTouch[w.jBody[w.rigCore[rig]!]!] === 0) { turn(w, rig, dir * TILT_AIR_RATE, push, 0, true); return; }
-  // What is left to upright, if it is turning that way.
-  const left = rigTilt(w, rig) * dir;
-  const near = left > 0 && left < TILT_FAR;
-  let rate = TILT_RATE;
-  if (near) rate = left <= TILT_NEAR ? TILT_NEAR_RATE : TILT_NEAR_RATE + ((TILT_RATE - TILT_NEAR_RATE) * (left - TILT_NEAR)) / (TILT_FAR - TILT_NEAR);
-  turn(w, rig, dir * rate, push, near ? push : 0, true);
+  // The fastest turns that still stop at the two ends of the range; without one, both are the turn to the angle.
+  const speed = (d: number): number => (d * LEAN_GAIN > most ? most : d * LEAN_GAIN < -most ? -most : d * LEAN_GAIN);
+  let low = speed(off - free);
+  let high = speed(off + free);
+  if (free > 0) {
+    // Back to upright as fast as it likes, away from it only slowly.
+    const back = speed(off);
+    low = Math.max(low, Math.min(0, back) - UPRIGHT_SWING);
+    high = Math.min(high, Math.max(0, back) + UPRIGHT_SWING);
+  }
+  turn(w, rig, low, high, push, true);
+  if (free > 0 && left <= free) turn(w, rig, speed(off), speed(off), push * UPRIGHT_NUDGE, true);
 }
 
 /** Jets, timers, and things that have fallen out of the world. */
@@ -2179,7 +2225,7 @@ function controlPass(w: World): void {
     if (throttle < want) throttle = throttle + THROTTLE_STEP > want ? want : throttle + THROTTLE_STEP;
     else if (throttle > want) throttle = throttle - THROTTLE_STEP < want ? want : throttle - THROTTLE_STEP;
     w.rigThrottle[r] = throttle;
-    if (w.rigTilting[r] !== 0 && w.rigAlive[r] !== 0) lean(w, r);
+    if (w.rigLean[r] !== 0 && w.rigAlive[r] !== 0) lean(w, r);
     if (w.rigHop[r]! <= 0) continue;
     w.rigHop[r] = w.rigHop[r]! - 1;
     if (w.rigAlive[r] === 0 || w.rigOut[r] !== 0) continue;
@@ -2189,7 +2235,7 @@ function controlPass(w: World): void {
     w.bodyAwake[root] = 1;
     w.bodyStill[root] = 0;
     const spin = w.rigHopSpin[r]!;
-    if (spin !== 0) turn(w, r, spin > 0 ? 1e9 : -1e9, spin > 0 ? spin : -spin, 0, false);
+    if (spin !== 0) turn(w, r, spin > 0 ? 1e9 : -1e9, spin > 0 ? 1e9 : -1e9, spin > 0 ? spin : -spin, false);
     for (let j = w.rigJ0[r]!; j < w.rigJ1[r]!; j++) {
       if ((jFlags[j]! & F_DEAD) !== 0 || jBody[j] !== root || w.jw[j] === 0) continue;
       jvx[j] = jvx[j]! + hx;
@@ -2354,6 +2400,8 @@ export function hashWorld(w: World): string {
   hashArray(h, w.rigHop, w.nr * 4);
   hashArray(h, w.rigFuel, w.nr * 4);
   hashArray(h, w.rigTilting, w.nr);
+  hashArray(h, w.rigLean, w.nr);
+  hashArray(h, w.rigLeanTo, w.nr);
   hashArray(h, w.rigSealed, w.nr);
   hashArray(h, w.rigOut, w.nr);
   hashArray(h, w.rigAlive, w.nr);

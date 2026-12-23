@@ -1,4 +1,4 @@
-/* The interface: menu, lobby, stand-in game screen, dialogs. Phone held sideways first; wider screens
+/* The interface: menu, lobby, end of the match, dialogs. Phone held sideways first; wider screens
    get more room. Colours only through the variables in src/app/style.css. */
 
 /* The sky behind everything: one still picture, no filter and no movement, so it costs no battery. */
@@ -53,8 +53,11 @@ h2 { margin-bottom: 8px; }
 .seg { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .seg button { min-height: 44px; min-width: 44px; padding: 0 11px; border-radius: 9px; background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--line); font-weight: 600; font-size: 15px; }
 .seg button.on { background: var(--cool-back); box-shadow: inset 0 0 0 2px var(--cool); }
-.map-sketch { display: none; }
-.map-sketch svg { display: block; width: 100%; height: auto; }
+.map-sketch { display: block; width: 100%; height: auto; border-radius: 6px; background: linear-gradient(#0c1a3c, #1c4a66); }
+.seg.pictures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: 100%; }
+.seg.pictures button { display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 7px 7px 9px; text-align: left; }
+.seg.pictures small { font-size: 13px; font-weight: 500; line-height: 1.25; color: var(--text-2); }
+.settings-summary .map-sketch { max-width: 380px; }
 .stepper { display: inline-flex; align-items: center; gap: 8px; }
 .stepbtn { width: 44px; height: 44px; border-radius: 10px; background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--line); font-size: 22px; font-weight: 700; }
 .val { min-width: 6em; text-align: center; font-variant-numeric: tabular-nums; }
@@ -79,7 +82,7 @@ h2 { margin-bottom: 8px; }
   background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--line);
 }
 .banner { box-shadow: inset 0 0 0 2px var(--warn); }
-.banner-sending { box-shadow: inset 0 0 0 1px var(--line); }
+
 .banner-text { display: flex; align-items: center; gap: 10px; flex: 1 1 300px; }
 .banner-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .error { box-shadow: inset 0 0 0 2px var(--bad); }
@@ -121,11 +124,10 @@ h2 { margin-bottom: 8px; }
 }
 
 /* ---- lobby ---- */
-.lobby-grid, .game-grid { display: grid; gap: 10px; align-items: start; flex: 1 1 auto; }
+.lobby-grid { display: grid; gap: 10px; align-items: start; flex: 1 1 auto; }
 .is-out { opacity: 0.5; }
 @media (min-width: 760px) {
   .lobby-grid { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
-  .game-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }
 .seats, .players { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 8px; }
 .seatcard {
@@ -174,21 +176,10 @@ h2 { margin-bottom: 8px; }
   .swatch .emblem { width: 24px; height: 24px; }
   .settings { gap: 18px; }
   .settings-summary { gap: 16px; font-size: 17px; }
-  .map-sketch { display: block; }
-  .seg.pictures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; width: 100%; }
-  .seg.pictures button { display: flex; flex-direction: column; gap: 6px; padding: 8px 8px 10px; }
-  .settings-summary .map-sketch { max-width: 380px; }
 }
-@media (min-width: 1180px) and (min-height: 860px) { .seg.pictures { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
-/* ---- stand-in game screen ---- */
+/* ---- rows of players ---- */
 .core { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.2; font-variant-numeric: tabular-nums; }
-.stage { display: flex; flex-direction: column; gap: 12px; }
-.phase-line { font-size: 18px; font-weight: 700; }
-.state-lines { list-style: none; color: var(--text-2); font-size: 15px; }
-.plan { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
-.plan-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
-.plan .val { min-width: 3.2em; }
 .wait-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
 
 /* A paused solo match: the bar with Leave stays above the veil. */

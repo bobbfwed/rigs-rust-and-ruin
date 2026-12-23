@@ -6,9 +6,10 @@ import type { LobbyInfo } from '../app/lobby';
 import {
   AWAY_POLICY_LABEL, GRACE_STEPS, colorChoices, durationWords, graceWords, lobbyInfo, lobbySettingLines, planTimeWords, stepValue,
 } from '../app/lobby';
+import { botLabel } from '../session/botLevels';
 import { MAPS } from '../session/maps';
 import type { Room, Seat } from '../session/room';
-import { MAX_PLAYERS, MIN_PLAYERS, PLAN_TIMES, planTimeOf } from '../session/room';
+import { MAX_PLAYERS, MIN_PLAYERS, PLAN_TIMES, planTimeOf, seatBotLevel } from '../session/room';
 import { chatHome } from './chat/chatDock';
 import { connectionBanner, messageStrip, topBar } from './common';
 import { askConfirm } from './confirmDialog';
@@ -68,7 +69,7 @@ function seatCard(ctrl: AppController, room: Room, s: Seat, isHost: boolean): HT
   if (s.kind === 'open') {
     if (isHost) controls.push(actionButton([icon('bot'), 'Add bot'], 'btn btn-quiet', () => ctrl.seatToBot(s.index)));
   } else if (s.kind === 'bot') {
-    notes.push('Bot');
+    notes.push(botLabel(seatBotLevel(s)));
     if (isHost) controls.push(levelPicker(ctrl, s));
     if (isHost && !ctrl.state.solo) controls.push(h('button', { class: 'x', attrs: { 'aria-label': `Open the seat of ${s.name}` }, onclick: () => { void ctrl.openSeat(s.index); } }, icon('cross')));
   } else {
@@ -125,7 +126,7 @@ function settings(ctrl: AppController, room: Room, isHost: boolean): HTMLElement
   };
   return h('div', { class: 'settings' },
     set('Players', 'People and bots', choices('Players', counts, st.playerCount, v => ctrl.configure({ playerCount: v }))),
-    set('Map', MAPS.find(m => m.id === st.map)?.note ?? '', choices('Map', MAPS.map(m => ({ v: m.id, label: m.name, picture: mapSketch(m.id) })), st.map, v => ctrl.configure({ map: v }))),
+    set('Map', 'Where it happens, and how the place shrinks', choices('Map', MAPS.map(m => ({ v: m.id, label: m.name, note: m.note, picture: mapSketch(m.id) })), st.map, v => ctrl.configure({ map: v }))),
     set('Planning time', st.planMs > 0 ? `Round 1: ${durationWords(planTimeOf(st, 1))}` : 'Each round waits until everyone is ready',
       choices('Planning time', PLAN_TIMES.map(v => ({ v, label: planTimeWords(v) })), st.planMs, v => ctrl.configure({ planMs: v }))),
     ctrl.state.solo ? null : set('If a player drops', st.awayPolicy === 'bot' ? 'Until they are back' : 'The match stands still until they are back',

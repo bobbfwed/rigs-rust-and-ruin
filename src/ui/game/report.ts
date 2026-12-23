@@ -57,6 +57,12 @@ export function outText(out: NonNullable<SeatReport['out']>, name: (seat: number
   }
 }
 
+/** "Dent", "Dent and Oops", "Dent, Oops and 2 more". */
+export function listOf(names: readonly string[]): string {
+  if (names.length <= 2) return names.join(' and ');
+  return names.length === 3 ? `${names[0]!}, ${names[1]!} and ${names[2]!}` : `${names[0]!}, ${names[1]!} and ${names.length - 2} more`;
+}
+
 /** Why the money came in: "+300 for the round, +120 from crates". Nothing is left out but zeros. */
 export function incomeText(e: Earned): string {
   const sign = (n: number): string => (n < 0 ? `−${-n}` : `+${n}`);

@@ -218,7 +218,7 @@ describe('the starts', () => {
 });
 
 describe('the safe areas', () => {
-  it('leave the whole map for two rounds, then only shrink, to about half by round 5 and 900 to 1200 in the end', () => {
+  it('leave the whole map for two rounds, then only shrink, to about half by round 5 or 6 and 900 to 1200 in the end', () => {
     for (const map of GAME_MAPS) {
       const plan = map.ruinPlan!;
       expect(plan[0]!.left).toBe(0);
@@ -235,8 +235,8 @@ describe('the safe areas', () => {
       expect(plan[1]).toEqual(plan[0]);
       const last = plan[plan.length - 1]!;
       if (map.ruin === 'storm' || map.ruin === 'crumble') {
-        // (Long Gorge stays open through round 5 and closes later.)
-        const half = map.id === 'longgorge' ? 7 : 4;
+        // (Long Gorge stays open into round 5 and closes later.)
+        const half = map.id === 'longgorge' ? 6 : 4;
         expect((plan[half]!.right - plan[half]!.left) / map.w).toBeGreaterThan(0.45);
         expect((plan[half]!.right - plan[half]!.left) / map.w).toBeLessThan(0.6);
         expect(last.right - last.left).toBeGreaterThanOrEqual(900);
@@ -248,7 +248,7 @@ describe('the safe areas', () => {
         const dry = standable(t, 0, map.w, last.floor);
         expect(dry).toBeGreaterThanOrEqual(900);
         expect(dry).toBeLessThanOrEqual(1200);
-        const half = standable(t, 0, map.w, plan[4]!.floor) / standable(t, 0, map.w, map.h);
+        const half = standable(t, 0, map.w, plan[5]!.floor) / standable(t, 0, map.w, map.h);
         expect(half).toBeGreaterThan(0.4);
         expect(half).toBeLessThan(0.6);
       }

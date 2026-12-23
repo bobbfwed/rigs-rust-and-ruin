@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PARTS, jointKey, partIndex } from '../../../sim/index';
 import type { Order, Rig } from '../../../sim/index';
-import { FINE, ROUND_TICKS, STEP, blocksOf, busyOf, dragLength, fitStart, groupOf, laneOf, lanesOf, roomFrom, seconds, snap, loadedAt, salvoTime } from '../timelineMath';
+import { FINE, ROUND_TICKS, STEP, blocksOf, busyOf, dragLength, fitStart, groupOf, laneOf, lanesOf, leanOf, leanText, roomFrom, seconds, snap, loadedAt, salvoTime } from '../timelineMath';
 import { testMatch } from './helpers';
 
 const none = { parts: [] } as unknown as Rig;
@@ -18,12 +18,17 @@ describe('the timeline', () => {
     const at = (x: number): number => jointKey(x, 0);
     const parts = (['wheel', 'dome', 'cannon', 'cannon', 'mortar'] as const).map((kind, i) => ({ at: at(i), kind, facing: 0, wear: 0 }));
     const lanes = lanesOf({ parts } as unknown as Rig);
-    expect(lanes.map(l => l.name)).toEqual(['Move', 'Lean', 'Cannon 1', 'Cannon 2', 'Mortar', 'Dome', 'Core']);
+    expect(lanes.map(l => l.name)).toEqual(['Move', 'Balance', 'Cannon 1', 'Cannon 2', 'Mortar', 'Dome', 'Core']);
     expect(laneOf({ t: 'fire', at: 0, part: at(2), angle: 0, power: 1 })).toBe(lanes[2]!.id);
-    expect(laneOf({ t: 'tilt', at: 0, len: 9, dir: 1 })).toBe('lean');
-    expect(groupOf({ t: 'tilt', at: 0, len: 9, dir: 1 })).not.toBe(groupOf({ t: 'drive', at: 0, len: 9, dir: 1 }));
+    expect(laneOf({ t: 'tilt', at: 0, len: 9, to: 0 })).toBe('lean');
+    expect(groupOf({ t: 'tilt', at: 0, len: 9, to: 0 })).not.toBe(groupOf({ t: 'drive', at: 0, len: 9, dir: 1 }));
     expect(laneOf({ t: 'hop', at: 0, angle: 0, power: 1 })).toBe('move');
     expect(laneOf({ t: 'eject', at: 0, angle: 0 })).toBe('core');
+  });
+
+  it('turns the direction of the handle into a lean, and snaps to upright', () => {
+    expect([90, 85, 97, 60, 120, 0, 180, 300, 230].map(leanOf)).toEqual([0, 0, 0, 30, -30, 90, -90, 90, -90]);
+    expect([leanText(0), leanText(30), leanText(-5)]).toEqual(['upright', '30° right', '5° left']);
   });
 
   it('knows what gets in whose way', () => {

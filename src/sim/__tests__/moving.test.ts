@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
-  FUEL_TANK, FUEL_THRUSTER, GAME_MAPS, HOP_RELOAD, checkPlan, fuelLeft, fuelNow, fuelTank, jointKey as k, rehearse, standUp, startCombat, stepCombat,
+  FUEL_TANK, FUEL_THRUSTER, GAME_MAPS, HOP_RELOAD, checkPlan, fuelCost, fuelLeft, fuelNow, fuelTank, jointKey as k, rehearse, standUp, startCombat, stepCombat,
 } from '../index';
 import type { Combat, MatchState, Order } from '../index';
 import { ROCK } from '../constants';
 import { cosDeg, sinDeg } from '../fixed';
-import { addRig, createWorld, hop, rigTilt, setControls, step, tilt } from '../physics';
+import { addRig, createWorld, hop, leanTo, rigTilt, setControls, step } from '../physics';
 import type { World } from '../physics';
 import { bigRig, starterRig, towerRig } from '../presets';
 import { blastedStart, roundsToLeave } from '../stuck';
@@ -43,6 +43,33 @@ function lying(rig: Rig, degrees: number): World {
 const RIGS: readonly [string, () => Rig][] = [
   ['the starter rig', (): Rig => starterRig(0, 0, 900)], ['a tower 200 units high', (): Rig => towerRig(0, 0, 900, true)], ['a big rig of 200 beams', (): Rig => bigRig(0, 0, 900)],
 ];
+/** A rig standing on a hill that rises to the right from x = 1000 to 4000 (falls, below 0 degrees), turned to lie along it. */
+function onHill(rig: Rig, degrees: number, x: number): World {
+  const rise = sinDeg(Math.abs(degrees)) / cosDeg(degrees) * (degrees < 0 ? -1 : 1);
+  const top = 600 + Math.max(0, 3000 * rise), end = top - 3000 * rise;
+  const deep = Math.max(top, end) + 1000;
+  const surface = (at: number): number => top - rise * Math.max(0, Math.min(3000, at - 1000));
+  const w = createWorld({
+    terrain: buildTerrain({ id: 'hill', name: '', w: 12000, h: Math.ceil(deep), ruin: 'none', starts: [], pieces: [{ mat: ROCK, top: [0, top, 1000, top, 4000, end, 12000, end], bottom: [0, deep, 12000, deep], rough: 0, skin: 0 }] }, 1, []),
+  });
+  addRig(w, { ...rig, x, y: 0 });
+  const turn = x > 1000 ? degrees : 0;
+  let low = -Infinity;
+  for (let j = 0; j < w.nj; j++) {
+    const dx = w.jx[j]! - x, y = w.jy[j]!;
+    w.jx[j] = x + dx * cosDeg(turn) + y * sinDeg(turn);
+    w.jy[j] = -dx * sinDeg(turn) + y * cosDeg(turn);
+    low = Math.max(low, w.jy[j]! + w.jr[j]! / cosDeg(turn) - surface(w.jx[j]!));
+  }
+  for (let j = 0; j < w.nj; j++) {
+    w.jy[j] = w.jy[j]! - low - 1;
+    w.jpx[j] = w.jsx[j] = w.jx[j]!;
+    w.jpy[j] = w.jsy[j] = w.jy[j]!;
+  }
+  setControls(w, 0, 0, true);
+  for (let i = 0; i < 40; i++) step(w);
+  return w;
+}
 const broken = (w: World): number => w.bBroken.slice(0, w.nb).reduce((n, b) => n + b, 0);
 /** How far the lowest point of the rig is above the floor. */
 function gap(w: World): number {
@@ -67,9 +94,18 @@ describe('jump fuel', () => {
 
   it('can be read at any moment of a plan', () => {
     const rig = flatMatch().rigs[0]!;
-    const list: Order[] = [up(100, 60), { t: 'tilt', at: 300, len: 60, dir: 1 }, up(600, 5)];
+    const list: Order[] = [up(100, 60), { t: 'tilt', at: 300, len: 60, to: 21 }, up(600, 5)];
     expect([0, 100, 101, 300, 301, 700].map((t) => fuelLeft(rig, list, t))).toEqual([100, 100, 40, 40, 30, 10]);
     expect(fuelLeft(rig, list)).toBe(10);
+  });
+
+  it('keeping upright for a whole battle leaves enough for a small hop; leaning over costs more than holding', () => {
+    const s = flatMatch();
+    const hold: Order = { t: 'tilt', at: 0, len: 1200, to: 0 };
+    expect(code(s, hold, up(300, 40))).toBe('ok');
+    expect(code(s, hold, up(300, 50))).toBe('FUEL');
+    expect(fuelCost({ t: 'tilt', at: 0, len: 60, to: -80 })).toBeGreaterThan(3 * fuelCost({ t: 'tilt', at: 0, len: 60, to: 0 }));
+    expect(fuelCost({ t: 'tilt', at: 0, len: 60, to: -80 })).toBe(fuelCost({ t: 'tilt', at: 0, len: 60, to: 80 }));
   });
 
   it('is used up in the battle too, and fresh in the next', () => {
@@ -138,10 +174,10 @@ describe('spin', () => {
 
 describe('leaning', () => {
   for (const [name, make] of RIGS) {
-    it(`takes ${name} from its wheels to seventy degrees, without tearing it or lifting it off the ground`, () => {
+    it(`takes ${name} from its wheels to eighty degrees and holds it there, without tearing it or lifting it off the ground`, () => {
       for (const dir of [1, -1]) {
         const w = lying(make(), 0);
-        tilt(w, 0, dir);
+        leanTo(w, 0, dir * 80);
         let ticks = 0;
         let most = 0;
         let last = rigTilt(w, 0);
@@ -154,6 +190,11 @@ describe('leaning', () => {
         expect(rigTilt(w, 0) * -dir).toBeGreaterThanOrEqual(70);
         // About ninety degrees in a second, a bit more where it falls by itself.
         expect(most).toBeLessThanOrEqual(5);
+        for (let i = 0; i < 300; i++) {
+          step(w);
+          expect(rigTilt(w, 0) * -dir).toBeLessThanOrEqual(85);
+          if (i > 60) expect(rigTilt(w, 0) * -dir).toBeGreaterThanOrEqual(75);
+        }
         expect(broken(w)).toBe(0);
       }
     });
@@ -163,11 +204,13 @@ describe('leaning', () => {
         const w = lying(make(), side);
         const before = broken(w);
         expect(Math.abs(rigTilt(w, 0))).toBeGreaterThan(60);
-        tilt(w, 0, rigTilt(w, 0) > 0 ? 1 : -1);
+        leanTo(w, 0, 0);
         let ticks = 0;
         while (Math.abs(rigTilt(w, 0)) > 4 && ticks++ < 400) step(w);
         expect(ticks).toBeLessThan(240);
-        tilt(w, 0, 0);
+        // No swing past upright.
+        for (let i = 0; i < 60; i++) { step(w); expect(Math.abs(rigTilt(w, 0))).toBeLessThan(12); }
+        leanTo(w, 0, null);
         for (let i = 0; i < 240; i++) step(w);
         expect(Math.abs(rigTilt(w, 0))).toBeLessThan(15);
         expect(broken(w)).toBe(before);
@@ -175,10 +218,63 @@ describe('leaning', () => {
     });
   }
 
+  // Upright follows the ground: rigs climb with it, and do not roll over.
+  const going = (w: World, ticks: number): { most: number; way: number } => {
+    const x = w.jx[w.rigCore[0]!]!;
+    let most = 0;
+    for (let i = 0; i < ticks; i++) { step(w); most = Math.max(most, Math.abs(rigTilt(w, 0))); }
+    return { most, way: w.jx[w.rigCore[0]!]! - x };
+  };
+  const drive = (w: World, hold: boolean): World => { setControls(w, 0, 1, false); if (hold) leanTo(w, 0, 0); return w; };
+
+  it('climbs with the slope at least nine tenths as far as without the balance, and never lies down on it', () => {
+    const climb = (make: () => Rig, degrees: number, hold: boolean): { most: number; way: number } => going(drive(onHill(make(), degrees, 1900), hold), 600);
+    const [starter, tower, big] = RIGS.map(([, make]) => make) as [() => Rig, () => Rig, () => Rig];
+    for (const [make, degrees] of [[starter, 20], [starter, 30], [big, 10], [big, 20]] as const) {
+      const held = climb(make, degrees, true);
+      expect(held.way).toBeGreaterThan(climb(make, degrees, false).way * 0.9);
+      expect(held.way).toBeGreaterThan(900);
+      expect(held.most).toBeLessThan(40);
+    }
+    // A tower falls over backwards at once without it.
+    expect(climb(tower, 10, false).most).toBeGreaterThan(80);
+    const held = climb(tower, 10, true);
+    expect(held.most).toBeLessThan(20);
+    expect(held.way).toBeGreaterThan(200);
+  });
+
+  for (const [name, make] of RIGS) {
+    it(`keeps ${name} on its wheels down a slope of forty degrees, and when it stops hard`, () => {
+      expect(going(drive(onHill(make(), -40, 800), true), 700).most).toBeLessThan(35);
+      const w = drive(lying(make(), 0), true);
+      going(w, 180);
+      setControls(w, 0, 0, true);
+      expect(going(w, 180).most).toBeLessThan(15);
+      // It does not come to rest at the edge of the range, where it would fall as soon as it is let go.
+      leanTo(w, 0, null);
+      expect(going(w, 180).most).toBeLessThan(15);
+    });
+  }
+  it('would roll over there without it', () => {
+    expect(going(drive(onHill(starterRig(0, 0, 0), -40, 800), false), 700).most).toBeGreaterThan(120);
+    const w = drive(lying(bigRig(0, 0, 900), 0), false);
+    going(w, 180);
+    setControls(w, 0, 0, true);
+    expect(going(w, 180).most).toBeGreaterThan(60);
+  });
+
+  it('lands a hop on its wheels, whatever the spin', () => {
+    const w = lying(starterRig(0, 0, 900), 0);
+    hop(w, 0, 60, 100, 40);
+    leanTo(w, 0, 0);
+    for (let i = 0; i < 300; i++) { step(w); expect(Math.abs(rigTilt(w, 0))).toBeLessThan(15); }
+    expect(broken(w)).toBe(0);
+  });
+
   it('does not climb a wall', () => {
     const { x, w } = againstWall();
     const y = w.jy[w.rigCore[0]!]!;
-    tilt(w, 0, 1);
+    leanTo(w, 0, 90);
     setControls(w, 0, 1, false);
     let top = 0;
     for (let i = 0; i < 600; i++) { step(w); top = Math.max(top, y - w.jy[w.rigCore[0]!]!); }
@@ -189,22 +285,24 @@ describe('leaning', () => {
   it('works in the air and while driving, and may overlap with driving in a plan', () => {
     const w = createWorld({ floorY: 90000 });
     addRig(w, starterRig(0, 0, 0));
-    tilt(w, 0, 1);
+    leanTo(w, 0, 90);
     for (let i = 0; i < 60; i++) step(w);
     expect(rigTilt(w, 0)).toBeLessThan(-40);
     expect(rigTilt(w, 0)).toBeGreaterThan(-70);
 
     const s = flatMatch();
-    expect(code(s, { t: 'drive', at: 0, len: 200, dir: 1 }, { t: 'tilt', at: 50, len: 60, dir: -1 })).toBe('ok');
-    expect(code(s, { t: 'tilt', at: 0, len: 60, dir: 1 }, { t: 'tilt', at: 50, len: 60, dir: -1 })).toBe('OVERLAP');
-    expect(code(s, { t: 'tilt', at: 0, len: 900, dir: 1 })).toBe('FUEL');
+    expect(code(s, { t: 'drive', at: 0, len: 200, dir: 1 }, { t: 'tilt', at: 50, len: 60, to: -20 })).toBe('ok');
+    expect(code(s, { t: 'tilt', at: 0, len: 60, to: 20 }, { t: 'tilt', at: 50, len: 60, to: 0 })).toBe('OVERLAP');
+    const got = checkPlan(s, 0, orders({ t: 'tilt', at: 0, len: 60, to: 400 }));
+    expect(got.ok && got.value.orders[0]).toMatchObject({ to: 90 });
     // Leaning back while driving: it still gets there.
-    const run = rehearse(s, 0, orders({ t: 'drive', at: 0, len: 240, dir: 1 }, { t: 'tilt', at: 20, len: 12, dir: -1 }))!;
-    expect(Math.max(...run.tilt)).toBeGreaterThan(5);
+    const run = rehearse(s, 0, orders({ t: 'drive', at: 0, len: 240, dir: 1 }, { t: 'tilt', at: 20, len: 60, to: -20 }))!;
+    expect(Math.max(...run.tilt)).toBeGreaterThan(12);
+    expect(Math.max(...run.tilt)).toBeLessThan(35);
     expect(run.x[run.ticks]! - run.x[0]!).toBeGreaterThan(100);
   });
 
-  it('the plan is told how long to lean so that the rig stops on its wheels', () => {
+  it('the plan is told how long it takes to stand the rig up', () => {
     const s = flatMatch();
     // Thrown over by a hop with spin.
     const fall = [up(30, 60, 60)];
@@ -232,8 +330,9 @@ function againstWall(): { w: World; x: number } {
 
 describe('getting out of a hole', () => {
   it('a rig without money, or only its cradle, is away from ground shot to pieces within four rounds', () => {
-    for (const map of GAME_MAPS) {
-      for (const start of [1, 4]) {
+    // (`node tools/maps.mjs --routes` tries every start of every map.)
+    for (const map of GAME_MAPS.filter((m) => m.id === 'terraces' || m.id === 'shelf')) {
+      for (const start of map.id === 'terraces' ? [1] : [4]) {
         const s = blastedStart(map, start, 25, start === 4)!;
         const right = roundsToLeave(s, 1, 400, 4);
         expect(right > 0 || roundsToLeave(s, -1, 400, 4) > 0, `${map.id} start ${start + 1}`).toBe(true);

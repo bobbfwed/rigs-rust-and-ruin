@@ -30,9 +30,12 @@ export class MotionTrack {
   private old: Growing | null = null;
   private c: Combat | null = null;
   private seat = 0;
+  /** Ticks after which a run ends, for a look at the start only. */
+  private most = Infinity;
 
   /** `fresh`: something was built, so the places kept so far are of another rig. */
-  start(state: MatchState, seat: number, plan: Plan, fresh: boolean): void {
+  start(state: MatchState, seat: number, plan: Plan, fresh: boolean, most = Infinity): void {
+    this.most = most;
     if (fresh) this.old = null;
     else if (this.now && (!this.old || this.now.done || this.now.r.ticks > this.old.r.ticks)) this.old = this.now;
     this.seat = seat;
@@ -57,7 +60,7 @@ export class MotionTrack {
     const c = this.c;
     if (!c || !this.now) return false;
     const until = performance.now() + ms;
-    while (!combatDone(c)) {
+    while (!combatDone(c) && c.tick < this.most) {
       stepCombat(c);
       this.note();
       if (performance.now() >= until) return false;
@@ -76,6 +79,12 @@ export class MotionTrack {
     g.spent.push(c.runs.find(q => q.seat === this.seat)?.spent ?? 0);
     for (const p of g.parts) { p.x.push(w.jx[p.joint]!); p.y.push(w.jy[p.joint]!); }
     g.r.ticks = g.x.length - 1;
+  }
+
+  /** The last place of a finished run, or null. */
+  end(): { x: number; y: number; tilt: number; ticks: number } | null {
+    const g = this.now;
+    return g?.done ? { x: g.x.at(-1)!, y: g.y.at(-1)!, tilt: g.tilt.at(-1)!, ticks: g.r.ticks } : null;
   }
 
   /** The run to take the place at a tick from, or null while there is none. */

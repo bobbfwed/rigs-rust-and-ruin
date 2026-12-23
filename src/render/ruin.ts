@@ -20,6 +20,15 @@ const PX = 0.75;
 
 const BOLT_POINTS = 12;
 
+/** How solid the storm looks to somebody inside it: they must still see their rig and the ground that leads out. */
+const INSIDE = 0.34;
+
+/** How much of the view the wall covers: 0 up to about a tenth, 1 from a third on. That is where one's own rig may stand in it. */
+function inside(f: Frame, side: number, at: number): number {
+  const share = (side === 0 ? at - f.left : f.right - at) / (f.right - f.left);
+  return clamp((share - 0.12) / 0.2, 0, 1);
+}
+
 export class RuinPainter {
   private layers: HTMLCanvasElement[] = [];
   private water: HTMLCanvasElement | null = null;
@@ -157,6 +166,7 @@ export class RuinPainter {
     // From here on x runs into the map from the wall's front, whichever side it is on.
     g.setTransform(K * dir, 0, 0, K, (at - left) * K, -top * K);
     const back = side === 0 ? at - left : right - at;
+    const solid = 1 - (1 - INSIDE) * inside(f, side, at);
     // Whole pixels, so that no line shows where one strip ends and the next begins.
     const h = Math.round(STRIP_H * size * K) / K;
     for (let n = 0; n < 3; n++) {
@@ -164,15 +174,17 @@ export class RuinPainter {
         this.lightning(g, side, size, top, bottom, k, sprites);
         g.globalCompositeOperation = 'source-over';
       }
-      g.globalAlpha = n === 0 ? 0.42 : 1;
-      if (back > FRONT * size) {
+      g.globalAlpha = n === 0 ? 0.42 * solid : solid;
+      // Where the strip begins, on a whole pixel of the screen: the plain dark behind it must meet it exactly.
+      const sway = Math.sin(this.clock * (0.5 + n * 0.17) + n * 2) * 5 * size;
+      const start = (Math.round((at - left) * K * dir + (-FRONT * size + sway) * K) - (at - left) * K * dir) / K;
+      if (back > -start) {
         g.fillStyle = n === 0 ? '#2a1a27' : n === 1 ? '#1b1020' : '#0c070f';
-        g.fillRect(-back - 10, top - 10, back + 10 - FRONT * size + 1, bottom - top + 20);
+        g.fillRect(-back - 10, top - 10, back + 10 + start, bottom - top + 20);
       }
       const scroll = this.clock * (n === 0 ? 34 : n === 1 ? -20 : 11);
-      const sway = Math.sin(this.clock * (0.5 + n * 0.17) + n * 2) * 5 * size;
       let y = top + Math.round((Math.floor((top - scroll) / h) * h + scroll - top) * K) / K;
-      for (; y < bottom; y += h) g.drawImage(this.layers[n]!, -FRONT * size + sway, y, STRIP_W * size, h);
+      for (; y < bottom; y += h) g.drawImage(this.layers[n]!, start, y, STRIP_W * size, h);
     }
     // Dust torn off the front.
     g.globalAlpha = 0.16;
@@ -248,12 +260,13 @@ export class RuinPainter {
     g.setTransform(K * dir, 0, 0, K, (at - left) * K, -top * K);
     const back = side === 0 ? at - left : right - at;
     const soft = Math.max(170, 70 / k);
-    g.globalAlpha = 1;
+    g.globalAlpha = 1 - 0.45 * inside(f, side, at);
     if (back > soft) {
       g.fillStyle = 'rgba(4,4,11,.93)';
       g.fillRect(-back - 10, top - 10, back + 10 - soft + 0.5, bottom - top + 20);
     }
     g.drawImage(this.lost, -soft, top - 10, soft, bottom - top + 20);
+    g.globalAlpha = 1;
     // The crack itself, only where there is ground to crack.
     const step = Math.max(9, 5 / k);
     const from = Math.floor(top / step);

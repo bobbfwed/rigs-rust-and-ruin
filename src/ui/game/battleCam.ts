@@ -10,17 +10,22 @@ export type Follow = 'me' | 'action' | 'free' | number;
 
 /** How long a place stays interesting, in ticks. */
 const MEMORY = 110;
+/** Updates (about sixty a second) without anything near before the camera comes close again. */
+const CALM = 45;
 /** How far around the own rig, or around the action, other things count, in units. */
 const WIDE = 1500, HIGH = 950, OWN = 2600;
 
 export class BattleCam {
   follow: Follow = 'me';
   private spots: { x: number; y: number; r: number; until: number }[] = [];
+  /** Updates since the last thing happened near the rig, and whether the camera has come close to it. */
+  private calm = CALM;
+  private close = false;
   private anchor: { x: number; y: number; until: number } | null = null;
 
   constructor(private readonly cam: Camera, private readonly small: () => boolean) {}
 
-  begin(playing: boolean): void { this.follow = playing ? 'me' : 'action'; this.spots = []; this.anchor = null; }
+  begin(playing: boolean): void { this.follow = playing ? 'me' : 'action'; this.spots = []; this.anchor = null; this.calm = CALM; this.close = false; }
 
   /** After every tick. */
   take(w: World): void {
@@ -47,10 +52,16 @@ export class BattleCam {
       const who = typeof this.follow === 'number' ? followed : mine;
       const [cx, cy] = at(who);
       put(cx, cy, 170);
+      let alone = true;
       const nearby = (x: number, y: number, wide: number): boolean => Math.abs(x - cx) < wide && Math.abs(y - cy) < (wide * HIGH) / WIDE;
-      for (let i = 0; i < w.ns; i++) if (w.shLive[i] !== 0 && w.shY[i]! > -500 && nearby(w.shX[i]!, w.shY[i]!, w.shOwner[i] === who ? OWN : WIDE * 0.7)) put(w.shX[i]!, w.shY[i]!, 60);
-      for (const s of this.spots) if (nearby(s.x, s.y, WIDE)) put(s.x, s.y, s.r);
-      for (let i = 0; i < w.nr; i++) if (i !== who && alive(i) && sees(i)) { const [x, y] = at(i); if (nearby(x, y, WIDE * 0.8)) put(x, y, 110); }
+      for (let i = 0; i < w.ns; i++) if (w.shLive[i] !== 0 && w.shY[i]! > -500 && nearby(w.shX[i]!, w.shY[i]!, w.shOwner[i] === who ? OWN : WIDE * 0.7)) { alone = false; put(w.shX[i]!, w.shY[i]!, 60); }
+      for (const s of this.spots) if (nearby(s.x, s.y, WIDE)) { alone = false; put(s.x, s.y, s.r); }
+      for (let i = 0; i < w.nr; i++) if (i !== who && alive(i) && sees(i)) { const [x, y] = at(i); if (nearby(x, y, WIDE * 0.8)) { alone = false; put(x, y, 110); } }
+      if (alone) {
+        // Nobody near: close to the rig, a little ahead of it, so that the ground it crosses can be seen well.
+        if (this.calm < CALM) { this.calm++; if (this.close) return; } else this.close = true;
+        if (this.close) { c.fitBox(cx - 150 + w.jvx[w.rigCore[who]!]! * 0.9, cy - 125, cx + 150 + w.jvx[w.rigCore[who]!]! * 0.9, cy + 75, 20, this.small() ? 2.1 : 2.9); return; }
+      } else { this.calm = 0; this.close = false; }
     }
     if (!(x1 > x0)) return;
     // Only move when something is about to leave the picture, or there is far too much around it.

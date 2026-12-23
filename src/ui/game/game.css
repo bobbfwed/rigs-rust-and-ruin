@@ -209,6 +209,7 @@ body[data-screen="game"] .toast { bottom: auto; top: calc(58px + env(safe-area-i
 .strip { position: absolute; z-index: 4; left: 50%; transform: translateX(-50%); bottom: calc(4px + var(--sb)); width: min(560px, 60vw); height: 52px; overflow: hidden; pointer-events: none; }
 .pass-list { position: absolute; left: 25%; top: 4px; }
 .pass { position: absolute; height: 21px; display: flex; align-items: center; gap: 4px; padding: 0 7px 0 3px; border-radius: 5px; font-size: 12px; font-weight: 700; white-space: nowrap; color: var(--k-ink); background: var(--k); }
+.pass .in { display: flex; align-items: center; gap: 4px; }
 .game-live .pass .ic { width: 16px; height: 16px; }
 .pass-now { position: absolute; left: 25%; top: 0; bottom: 0; width: 2px; background: var(--text); box-shadow: 0 0 8px var(--cool); }
 
@@ -289,10 +290,72 @@ body[data-screen="game"] .toast { bottom: auto; top: calc(58px + env(safe-area-i
 .moves .fuel { font-size: 12px; font-weight: 600; color: var(--k-hop); }
 .moves .fuel.low { color: var(--text-3); }
 .game-live .btn-dim { opacity: 0.42; }
-.k-leanl, .k-leanr { --k: var(--k-hop); }
+.k-tilt { --k: var(--k-hop); }
 
 /* More money than is carried over to the next round. */
 .money .over-carry { color: #ffb48f; }
 
 /* --- sound: in the game's menu; the row itself is in app.css --- */
 .sheet-body .sound-row { max-width: 360px; margin: 4px 0 12px; }
+
+/* Seven lines and more, with a mouse: flatter ones, so that nearly all of them are in view at once. */
+@media (min-height: 520px) and (pointer: fine) {
+  .dock.many .tl-track { height: 25px; }
+  .dock.many .tl-rows { max-height: min(276px, 31vh); }
+  .dock.many .tl-lab { font-size: 13px; }
+  .dock.many .tl-lab .pic { width: 26px; height: 17px; }
+  .dock.many .tl-lab { gap: 5px; }
+  .dock.many [data-lane-label="lean"] .fuel { display: none; }
+  .dock.many .moves { flex-direction: row; gap: 6px; align-items: baseline; }
+}
+.summary .words:has(+ .saw) { margin-bottom: 2px; }
+.summary .saw { margin: 0 8px 8px; color: var(--text-2); font-size: 14px; }
+
+/* --- the bar of an order: what the rehearsal says about it, and names under the signs --- */
+.card.order { flex-wrap: wrap; row-gap: 2px; }
+.card-note { flex: 1 0 100%; padding: 1px 6px; font-size: 13px; font-weight: 600; line-height: 17px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card.tall .card-note { white-space: normal; max-width: 290px; }
+.card-note.warn { color: var(--bad); }
+.game-live .kinds .btn { flex-direction: column; gap: 0; padding: 0 5px; font-size: 12px; line-height: 13px; min-width: 46px; }
+.game-live .kinds .btn .ic { width: 20px; height: 20px; }
+/* --- jump fuel: one gauge over the names of the lines --- */
+.tl-fuel { display: none; }
+@media (min-height: 520px) {
+  .tl-fuel { position: absolute; z-index: 2; left: 0; top: 0; width: calc(var(--lab) - 6px); height: 17px; padding: 0 6px; display: block; border-radius: 4px; font-size: 12px; font-weight: 700; line-height: 17px; color: var(--text); background: linear-gradient(90deg, color-mix(in srgb, var(--k-hop) 42%, transparent) var(--left), var(--well) var(--left)); }
+  .tl-fuel.low { color: var(--bad); }
+}
+/* --- the ruin is coming --- */
+.note-line.danger { gap: 8px; color: var(--bad); box-shadow: inset 0 0 0 2px var(--bad), 0 6px 20px var(--shadow) !important; background: var(--panel-solid) !important; }
+/* --- summary: the own shots --- */
+.shots { margin-top: 8px; }
+.shots h3 { margin: 0 8px 4px; font-size: 12px; font-weight: 600; color: var(--text-2); }
+.shots ul { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 3px 8px; }
+.shots li { display: flex; gap: 8px; align-items: baseline; padding: 4px 8px; border-radius: 6px; background: var(--panel-2); font-size: 14px; }
+.shots li b { flex: none; font-weight: 600; color: var(--text-2); }
+.shots li.hit { box-shadow: inset 3px 0 0 var(--ok); }
+.help .goal { grid-column: 1 / -1; font-size: 17px; }
+/* --- names on the phone, and the sign that the list goes on --- */
+.money { align-items: flex-start; }
+@media (max-height: 519px) {
+  .side-left { width: 60px; }
+  .side-right { width: 112px; }
+  .hud-top { left: calc(72px + var(--sl)); right: calc(124px + var(--sr)); }
+  .mini { right: calc(124px + var(--sr)); }
+  .tile { min-height: 45px; gap: 0; }
+  .tile .nm { display: block; font-size: 12px; line-height: 12px; font-weight: 600; letter-spacing: -0.02em; color: var(--text); white-space: nowrap; }
+  .tile .pr { font-size: 12px; line-height: 13px; }
+  .tile .pic { height: 18px !important; }
+  .side-right .tiles { padding-bottom: 30px; }
+}
+.more { position: absolute; z-index: 6; right: calc(6px + var(--sr)); bottom: calc(114px + var(--sb)); width: 112px; height: 28px; display: grid; place-items: center; color: var(--cool); pointer-events: none; }
+.game-live .more .ic { width: 20px; height: 20px; animation: more 1.4s ease-in-out infinite alternate; }
+@keyframes more { to { transform: translateY(4px); } }
+@media (prefers-reduced-motion: reduce) { .game-live .more .ic { animation: none; } }
+.aiming .more { opacity: 0; pointer-events: none; }
+.card.order .card-note { width: 0; min-width: 100%; flex: 0 0 100%; }
+.shots { margin: 6px 0 10px; }
+@media (max-height: 519px) {
+  .note-line.danger { padding: 3px 10px !important; font-size: 13px; }
+  .shots ul { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+  .shots li { font-size: 13px; padding: 3px 7px; gap: 6px; }
+}

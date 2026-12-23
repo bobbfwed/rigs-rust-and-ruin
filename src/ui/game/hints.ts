@@ -1,12 +1,12 @@
-// First-time help: five short hints, each pointing at the thing it speaks of. Shown once per device.
+// First-time help: a few short hints, each pointing at the thing it speaks of. Shown once per device.
 
 import { h } from '../dom';
 import { HINTS } from '../lines';
 
 const KEY = 'rrr.hints';
-export type HintId = 'beam' | 'triangle' | 'aim' | 'line' | 'ready';
+export type HintId = 'goal' | 'beam' | 'triangle' | 'aim' | 'line' | 'ready';
 const TEXT: Record<HintId, { title: string; text: string }> = HINTS;
-const ORDER: readonly HintId[] = ['beam', 'triangle', 'aim', 'line', 'ready'];
+const ORDER: readonly HintId[] = ['goal', 'beam', 'triangle', 'aim', 'line', 'ready'];
 
 export class Hints {
   private at: number;

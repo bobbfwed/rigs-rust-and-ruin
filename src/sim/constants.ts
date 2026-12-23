@@ -35,7 +35,7 @@ export const BRACE_PUSH = 0.35;
 export const WHEEL_R = 8;
 export const WHEEL_SPEED = 140;
 /** Pull of one wheel, as the mass it could lift straight up. */
-export const WHEEL_PULL = 120;
+export const WHEEL_PULL = 160;
 export const WHEEL_GRIP = 1.4;
 /** The cradle's feet creep along even with no wheel left. */
 export const CRADLE_SPEED = 36;
@@ -44,7 +44,7 @@ export const CRADLE_PULL = 60;
 export const HOP_SPEED = 250;
 export const HOP_TICKS = 8;
 /** Rigs heavier than this hop lower: the jets have a fixed push. */
-export const HOP_FULL_MASS = 700;
+export const HOP_FULL_MASS = 900;
 /** A full spin of a full hop turns a rig of up to HOP_SPIN_MASS this fast, in radians per second: about one turn in a hop. Heavier ones turn less. */
 export const HOP_SPIN = 5.4;
 export const HOP_SPIN_MASS = 300;
@@ -55,10 +55,6 @@ export const TILT_STRENGTH = 2.6;
 /** How fast a rig turns at most, on the ground and in the air (radians per second). */
 export const TILT_RATE = 1.57;
 export const TILT_AIR_RATE = 1;
-/** Coming up from its side it slows down from TILT_FAR to TILT_NEAR degrees before upright, so that even a tower can be stopped there. */
-export const TILT_FAR = 50;
-export const TILT_NEAR = 15;
-export const TILT_NEAR_RATE = 0.25;
 /** Extra push of one thruster part at full power, as speed given to a mass of 100. */
 export const THRUSTER_PUSH = 260;
 
@@ -66,7 +62,9 @@ export const THRUSTER_PUSH = 260;
 export const CORE_MASS = 30;
 export const CORE_R = 12;
 /** Damage points that destroy a Core. */
-export const CORE_TOUGH = 100;
+export const CORE_TOUGH = 26;
+/** Whatever hits it, no single hit takes more of a whole Core than this. */
+export const CORE_HIT_MOST = 0.25;
 /** A sealed Core takes this share of the damage. */
 export const SEAL_FACTOR = 0.25;
 /** Half the side of the cradle, in grid points. */
@@ -125,13 +123,13 @@ export interface MaterialRow {
 
 /** Order matters: the index is what the physics stores per beam. `cradle` is not for sale. */
 export const MATERIALS: readonly MaterialRow[] = [
-  { id: 'timber', reach: 80, mass: 0.08, pull: 320, squeeze: 320, tough: 30, blast: 1.2, shield: 0.25, thick: 1.5, price: 0.3 },
-  { id: 'steel', reach: 120, mass: 0.24, pull: 1500, squeeze: 1500, tough: 90, blast: 0.7, shield: 0.5, thick: 1.5, price: 0.8 },
-  { id: 'stone', reach: 40, mass: 0.42, pull: 130, squeeze: 2600, tough: 70, blast: 2.5, shield: 0.6, thick: 2.5, price: 0.4 },
+  { id: 'timber', reach: 80, mass: 0.08, pull: 420, squeeze: 420, tough: 30, blast: 1.2, shield: 0.05, thick: 1.5, price: 0.3 },
+  { id: 'steel', reach: 120, mass: 0.24, pull: 1500, squeeze: 1500, tough: 90, blast: 0.7, shield: 0.12, thick: 1.5, price: 0.8 },
+  { id: 'stone', reach: 40, mass: 0.42, pull: 200, squeeze: 2600, tough: 70, blast: 2.5, shield: 0.28, thick: 2.5, price: 0.4 },
   { id: 'cable', reach: 250, mass: 0.012, pull: 520, squeeze: 0, tough: 15, blast: 0.4, shield: 0, thick: 0.35, price: 0.2 },
-  { id: 'plate', reach: 40, mass: 0.3, pull: 260, squeeze: 260, tough: 220, blast: 0.5, shield: 0.75, thick: 2.5, price: 1.1 },
-  { id: 'reactive', reach: 40, mass: 0.3, pull: 220, squeeze: 220, tough: 140, blast: 0.35, shield: 0.4, thick: 2.5, price: 2 },
-  { id: 'cradle', reach: 40, mass: 0.2, pull: 2600, squeeze: 2600, tough: 160, blast: 0.6, shield: 0.5, thick: 1.5, price: 0 },
+  { id: 'plate', reach: 40, mass: 0.3, pull: 450, squeeze: 450, tough: 220, blast: 0.5, shield: 0.32, thick: 2.5, price: 1.1 },
+  { id: 'reactive', reach: 40, mass: 0.3, pull: 360, squeeze: 360, tough: 140, blast: 0.35, shield: 0.3, thick: 2.5, price: 2 },
+  { id: 'cradle', reach: 40, mass: 0.2, pull: 2600, squeeze: 2600, tough: 160, blast: 0.6, shield: 0, thick: 1.5, price: 0 },
 ];
 export const MAT_TIMBER = 0;
 export const MAT_STEEL = 1;
@@ -223,15 +221,15 @@ export interface ShellRow {
 }
 
 export const SHELLS: readonly ShellRow[] = [
-  { id: 'cannon', speed: 840, mass: 1.6, drop: 1, drift: 1, life: 600, hit: 50, pierce: 0, blastR: 34, blastHit: 34, blastPush: 5200, carve: 'blast', carveR: 18, carveLen: 0, chamberR: 0, split: 0, child: '', emp: false, recoil: 1 },
-  { id: 'pellet', speed: 1000, mass: 0.25, drop: 1, drift: 0.5, life: 34, hit: 15, pierce: 0, blastR: 0, blastHit: 0, blastPush: 0, carve: 'blast', carveR: 5, carveLen: 0, chamberR: 0, split: 0, child: '', emp: false, recoil: 1 },
-  { id: 'mortar', speed: 800, mass: 3, drop: 1, drift: 1.2, life: 900, hit: 30, pierce: 0, blastR: 60, blastHit: 52, blastPush: 9000, carve: 'scoop', carveR: 44, carveLen: 0, chamberR: 0, split: 0, child: '', emp: false, recoil: 0.8 },
-  { id: 'drill', speed: 760, mass: 2.6, drop: 1, drift: 0.8, life: 900, hit: 40, pierce: 2, blastR: 46, blastHit: 58, blastPush: 7000, carve: 'bore', carveR: 7, carveLen: 70, chamberR: 26, split: 0, child: '', emp: false, recoil: 1 },
-  { id: 'cluster', speed: 820, mass: 3, drop: 1, drift: 1, life: 900, hit: 30, pierce: 0, blastR: 30, blastHit: 20, blastPush: 3000, carve: 'blast', carveR: 14, carveLen: 0, chamberR: 0, split: 6, child: 'bomblet', emp: false, recoil: 1 },
-  { id: 'bomblet', speed: 0, mass: 0.4, drop: 1, drift: 1.4, life: 600, hit: 12, pierce: 0, blastR: 24, blastHit: 22, blastPush: 2200, carve: 'blast', carveR: 11, carveLen: 0, chamberR: 0, split: 0, child: '', emp: false, recoil: 0 },
+  { id: 'cannon', speed: 840, mass: 1.6, drop: 1, drift: 1, life: 600, hit: 30, pierce: 1, blastR: 72, blastHit: 23, blastPush: 5200, carve: 'blast', carveR: 18, carveLen: 0, chamberR: 0, split: 0, child: '', emp: false, recoil: 1 },
+  { id: 'pellet', speed: 1000, mass: 0.25, drop: 1, drift: 0.5, life: 46, hit: 19, pierce: 1, blastR: 0, blastHit: 0, blastPush: 0, carve: 'blast', carveR: 5, carveLen: 0, chamberR: 0, split: 0, child: '', emp: false, recoil: 1 },
+  { id: 'mortar', speed: 800, mass: 3, drop: 1, drift: 1.2, life: 900, hit: 24, pierce: 1, blastR: 105, blastHit: 60, blastPush: 9000, carve: 'scoop', carveR: 44, carveLen: 0, chamberR: 0, split: 0, child: '', emp: false, recoil: 0.8 },
+  { id: 'drill', speed: 760, mass: 2.6, drop: 1, drift: 0.8, life: 900, hit: 32, pierce: 3, blastR: 90, blastHit: 58, blastPush: 7000, carve: 'bore', carveR: 7, carveLen: 70, chamberR: 26, split: 0, child: '', emp: false, recoil: 1 },
+  { id: 'cluster', speed: 820, mass: 3, drop: 1, drift: 1, life: 900, hit: 26, pierce: 1, blastR: 45, blastHit: 20, blastPush: 3000, carve: 'blast', carveR: 14, carveLen: 0, chamberR: 0, split: 6, child: 'bomblet', emp: false, recoil: 1 },
+  { id: 'bomblet', speed: 0, mass: 0.4, drop: 1, drift: 1.4, life: 600, hit: 12, pierce: 0, blastR: 54, blastHit: 31, blastPush: 2200, carve: 'blast', carveR: 11, carveLen: 0, chamberR: 0, split: 0, child: '', emp: false, recoil: 0 },
   { id: 'emp', speed: 820, mass: 1.2, drop: 1, drift: 1, life: 900, hit: 4, pierce: 0, blastR: 90, blastHit: 0, blastPush: 0, carve: 'none', carveR: 0, carveLen: 0, chamberR: 0, split: 0, child: '', emp: true, recoil: 1 },
-  { id: 'rail', speed: 3000, mass: 1.5, drop: 0.04, drift: 0.05, life: 150, hit: 110, pierce: 4, blastR: 0, blastHit: 0, blastPush: 0, carve: 'slot', carveR: 4, carveLen: 420, chamberR: 0, split: 0, child: '', emp: false, recoil: 2.4 },
-  { id: 'howitzer', speed: 1300, mass: 6, drop: 1, drift: 1.6, life: 1200, hit: 70, pierce: 0, blastR: 110, blastHit: 90, blastPush: 20000, carve: 'blast', carveR: 58, carveLen: 0, chamberR: 0, split: 0, child: '', emp: false, recoil: 1 },
+  { id: 'rail', speed: 3000, mass: 1.5, drop: 0.04, drift: 0.05, life: 150, hit: 120, pierce: 6, blastR: 0, blastHit: 0, blastPush: 0, carve: 'slot', carveR: 4, carveLen: 420, chamberR: 0, split: 0, child: '', emp: false, recoil: 2.4 },
+  { id: 'howitzer', speed: 1300, mass: 6, drop: 1, drift: 1.6, life: 1200, hit: 50, pierce: 2, blastR: 140, blastHit: 95, blastPush: 20000, carve: 'blast', carveR: 58, carveLen: 0, chamberR: 0, split: 0, child: '', emp: false, recoil: 1 },
   // Not for sale: the beam of an overcharged Core.
   { id: 'surge', speed: 3000, mass: 0.6, drop: 0, drift: 0, life: 24, hit: 110, pierce: 6, blastR: 0, blastHit: 0, blastPush: 0, carve: 'slot', carveR: 8, carveLen: 180, chamberR: 0, split: 0, child: '', emp: false, recoil: 0 },
 ];
@@ -271,6 +269,9 @@ export const SUDDEN_ROUND = 10;
 export const LAST_ROUND = 15;
 /** The seal of the Core holds through this round. */
 export const SEALED_ROUNDS = 2;
+/** Later a Core that has lost this share of a whole one in a battle closes its shutters: sealed until that battle is over. Less in the first round after the seal. */
+export const SHUTTER_LOSS = 0.65;
+export const SHUTTER_EARLY = 0.35;
 /** Whoever falls off the map while it holds is hauled back up, for this share of a whole Core. */
 export const HAUL_COST = 0.25;
 /** Strongest wind: this much, more every round, at most. */
@@ -312,7 +313,7 @@ export const REFUND = 0.5;
 /** Mending costs this share of the price of what was worn away. */
 export const MEND_SHARE = 0.6;
 /** Mending the Core: once per round, up to this many of its 100 points, at this price each. */
-export const CORE_MEND_MAX = 10;
+export const CORE_MEND_MAX = 5;
 export const CORE_MEND_PRICE = 12;
 
 // --- money ------------------------------------------------------------------------------------
@@ -341,8 +342,6 @@ export const FUEL_TANK = 100;
 export const FUEL_THRUSTER = 50;
 /** A hop costs its power, but at least this much. */
 export const FUEL_HOP_MIN = 20;
-/** Leaning costs one unit for this many ticks. */
-export const FUEL_TILT_TICKS = 6;
 export const FUSE_MAX = 600;
 /** Shortest bar on the timeline, for driving, bracing and guarding. */
 export const BAR_MIN = 6;
@@ -366,16 +365,16 @@ export const REPAIR_WEAR = 0.35;
 /** How long an EMP shell switches weapons and defences off. */
 export const EMP_TICKS = 360;
 /** What an overcharge costs, in points of the Core. */
-export const SURGE_COST = 15;
+export const SURGE_COST = 4;
 
 // --- ruin: what happens outside the safe area -------------------------------------------------
 /** Damage points per second in round 1, and how much more in every round after it. */
 export const RUIN_BEAM = 2;
 export const RUIN_BEAM_STEP = 0.6;
-export const RUIN_CORE = 1.5;
-export const RUIN_CORE_STEP = 0.7;
+export const RUIN_CORE = 0.3;
+export const RUIN_CORE_STEP = 0.13;
 /** Deeper under water than this, the Core drowns this many times as fast. */
 export const DROWN_DEPTH = 70;
-export const DROWN_FACTOR = 5;
+export const DROWN_FACTOR = 3;
 /** Crumbling ground breaks off in pieces, one every so many ticks. */
 export const CRUMBLE_TICKS = 60;

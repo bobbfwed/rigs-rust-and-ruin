@@ -3,7 +3,7 @@
 // more at the start of a battle, because a rig may have grown while it was planned.
 
 import { CORE_R, CRADLE_HALF, JOINT_R, SAMPLE_SPACING, WHEEL_R, materialIndex, MATERIALS, CORE_MASS } from './constants';
-import { solidAt } from './terrain';
+import { groundGap, solidAt } from './terrain';
 import type { Terrain } from './terrain';
 import { CELL, GRID, jointX, jointY } from './types';
 import type { Rig } from './types';
@@ -115,6 +115,18 @@ function free(t: Terrain, s: Shape, x: number, y: number): boolean {
   return true;
 }
 
+/** At least this far in every direction there is no ground near any point of a rig. */
+function airBelow(t: Terrain, s: Shape, x: number, y: number): number {
+  const { pts } = s;
+  let least = Infinity;
+  for (let i = 0; i < pts.length; i += 3) {
+    const gap = groundGap(t, x + pts[i]!, y + pts[i + 1]!) - pts[i + 2]!;
+    if (gap < least) least = gap;
+    if (least < 2 * LIFT_STEP) return 0;
+  }
+  return least;
+}
+
 /** How far the ground is below a point, up to `most`. */
 function gapBelow(t: Terrain, x: number, y: number, most: number): number {
   for (let d = 0; d < most; d += 2) if (solidAt(t, x, y + d)) return d;
@@ -151,10 +163,10 @@ export function findPlace(t: Terrain, s: Shape, x: number, y: number, others: re
       cy = y - lift;
       if (lift > LIFT_MAX || far + lift * LIFT_COST >= bestCost) return;
     }
-    // Down again until it stands on something.
+    // Down again until it stands on something, through open air in leaps.
     while (free(t, s, cx, cy + LIFT_STEP)) {
-      cy += LIFT_STEP;
-      if (cy + s.top > deep) return;
+      cy += LIFT_STEP * Math.max(1, Math.floor(airBelow(t, s, cx, cy + LIFT_STEP) / LIFT_STEP));
+      if (cy + s.top > deep || far + Math.max(0, cy - y) * DROP_COST >= bestCost) return;
     }
     while (free(t, s, cx, cy + 1)) cy += 1;
     cy = Math.round(cy) + 0;

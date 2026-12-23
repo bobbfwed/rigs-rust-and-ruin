@@ -4,9 +4,9 @@
 import { applyBuild } from './build';
 import { startCombat, stepCombat, standing } from './combat';
 import type { Combat } from './combat';
-import { BAR_MIN, COMBAT_TICKS, FUEL_TILT_TICKS, GRAVITY, PARTS, SHELLS, partIndex, shellIndex } from './constants';
+import { BAR_MIN, COMBAT_TICKS, GRAVITY, PARTS, SHELLS, partIndex, shellIndex } from './constants';
 import { cosDeg, sinDeg } from './fixed';
-import { fuelLeft } from './fuel';
+import { FUEL_HOLD_TICKS, fuelLeft } from './fuel';
 import { groundOf } from './ground';
 import { jointOf, rigTilt } from './physics';
 import { inArc } from './plan';
@@ -87,9 +87,12 @@ export function* rehearseSteps(state: MatchState, seat: number, plan: Plan | nul
   };
 }
 
+/** Ticks a rig is still held once it is up, so that it does not rock back. */
+const SETTLE = 30;
+
 /**
- * The order that stands the rig up at a moment of the plan when it lies on its side: which way, and for how
- * long, so that it stops on its wheels. Null if it does not lie then, or if there is not enough jump fuel left to stand it up.
+ * The order that stands the rig up at a moment of the plan when it lies on its side, and for how long, so that
+ * it comes to stand on its wheels. Null if it does not lie then, or if there is not enough jump fuel left to stand it up.
  */
 export function standUp(state: MatchState, seat: number, plan: Plan, at: number, from: Rehearsal | null = rehearse(state, seat, plan, at + 1)): Extract<Order, { t: 'tilt' }> | null {
   return runSteps(standUpSteps(state, seat, plan, at, from));
@@ -99,12 +102,12 @@ export function* standUpSteps(state: MatchState, seat: number, plan: Plan, at: n
   const lies = from && at <= from.ticks ? from.tilt[at]! : 0;
   if (lies > -30 && lies < 30) return null;
   const orders = plan.orders.filter((o) => o.t !== 'tilt' || o.at + o.len <= at);
-  const most = Math.min(480, COMBAT_TICKS - at, fuelLeft(from!.rig, orders) * FUEL_TILT_TICKS);
+  const most = Math.min(480, COMBAT_TICKS - at, fuelLeft(from!.rig, orders) * FUEL_HOLD_TICKS);
   if (most < BAR_MIN) return null;
-  const order = { t: 'tilt' as const, at, len: most, dir: lies > 0 ? 1 as const : -1 as const };
+  const order = { t: 'tilt' as const, at, len: most, to: 0 };
   const run = yield* rehearseSteps(state, seat, { build: plan.build, orders: [...orders, order] }, at + 480);
   if (!run) return null;
-  for (let t = at + 6; t <= run.ticks; t++) if (run.tilt[t]! > -5 && run.tilt[t]! < 5) return { ...order, len: t - at };
+  for (let t = at + 6; t <= run.ticks; t++) if (run.tilt[t]! > -5 && run.tilt[t]! < 5) return { ...order, len: Math.min(most, t - at + SETTLE) };
   return null;
 }
 

@@ -63,6 +63,9 @@ of `whereabouts`.
 The ground of a state is the map, the seed and `carves`. `groundOf(state)` builds it once and keeps it: read only.
 The carve shape `fall` is a whole side that has broken off (`x` to `x2`, all heights).
 
+The Core's protection (seal of the first rounds, the most that one hit may take, the seal after heavy losses in one
+battle) is in `physics.ts` and `combat.ts`, its numbers in `constants.ts`.
+
 ## Rules between the parts
 - `sim` imports nothing from outside `src/sim`. `bots` import only `sim`. `render` reads a `Combat`
   or a `MatchState` and changes neither.

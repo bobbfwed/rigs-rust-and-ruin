@@ -98,8 +98,9 @@ export class Markers {
   private readonly placed = new Float32Array(32 * 4);
   private readonly shift = new Float32Array(32);
 
-  /** `alpha`: strength; names are left out when `names` is false. */
-  draw(g: Ctx, w: World, rigs: Rigs, f: Frame, alpha: number, names: boolean, padTop: number): void {
+  /** `alpha`: strength; names are left out when `names` is false. `pad`: what panels cover at the edges, in CSS pixels. */
+  draw(g: Ctx, w: World, rigs: Rigs, f: Frame, alpha: number, names: boolean, pad: { readonly padL: number; readonly padT: number; readonly padR: number; readonly padB: number }): void {
+    const padTop = pad.padT;
     if (f.ratio !== this.ratio) {
       this.ratio = f.ratio;
       this.plates.fill(null);
@@ -118,8 +119,8 @@ export class Markers {
       const low = (rigs.boxY1[r]! - f.top) * f.K;
       const off = x < -20 * q || x > W + 20 * q || low < -10 * q || y > Hh + 10 * q;
       const c = this.plate(seat, names && !off);
-      const px = Math.max(4 * q, Math.min(W - c.width - 4 * q, x - c.width / 2));
-      const py = Math.max((padTop + 4) * q, Math.min(Hh - c.height - 4 * q, y - c.height));
+      const px = Math.max((pad.padL + 4) * q, Math.min(W - c.width - (pad.padR + 4) * q, x - c.width / 2));
+      const py = Math.max((padTop + 4) * q, Math.min(Hh - c.height - (pad.padB + 4) * q, y - c.height));
       // Signs that would cover each other are stacked: upward, or downward at the picture's upper edge.
       const h = c.height;
       const dir = py < (padTop + 4) * q + h ? 1 : -1;

@@ -88,10 +88,10 @@ describe('which sound', () => {
     const quiet = run(rest, 300);
     expect(quiet.played.filter((p) => p.id.startsWith('creak') || p.id === 'groan').length).toBe(0);
     const w = floor();
-    // A long arm with a heavy gun at its end.
+    // A long arm with a heavy gun at its end, a little more than timber likes.
     const d = new RigDraft(0, 0, 460);
-    for (let i = 1; i <= 7; i++) d.beam(i * 2, -2, i * 2 + 2, -2).beam(i * 2, 0, i * 2 + 2, 0).beam(i * 2, 0, i * 2 + 2, -2).beam(i * 2 + 2, 0, i * 2 + 2, -2);
-    addRig(w, d.part(16, -2, 'howitzer').rig);
+    for (let i = 1; i <= 9; i++) d.beam(i * 2, -2, i * 2 + 2, -2).beam(i * 2, 0, i * 2 + 2, 0).beam(i * 2, 0, i * 2 + 2, -2).beam(i * 2 + 2, 0, i * 2 + 2, -2);
+    addRig(w, d.part(20, -2, 'howitzer').rig);
     const n = run(w, 120);
     expect(n.played.filter((p) => p.id.startsWith('creak') || p.id === 'groan').length).toBeGreaterThan(0);
   });

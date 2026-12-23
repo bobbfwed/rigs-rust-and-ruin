@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { combatDone, finishCombat, startCombat, stepCombat } from '../../../sim/index';
-import { incomeText, outText, summarize } from '../report';
+import { incomeText, listOf, outText, summarize } from '../report';
 import { testMatch } from './helpers';
 
 describe('the summary of a battle', () => {
@@ -16,6 +16,9 @@ describe('the summary of a battle', () => {
     const out = r.find(x => x.seat === 1)!.out!;
     expect(outText(out, s => ['Ann', 'Bea', 'Cy'][s]!)).toBe('Knocked out by Ann');
     expect(outText({ how: 'fall', by: -1 }, () => '')).toBe('Fell off the map');
+  });
+  it('lists names in a few words', () => {
+    expect([['A'], ['A', 'B'], ['A', 'B', 'C'], ['A', 'B', 'C', 'D', 'E']].map(listOf)).toEqual(['A', 'A and B', 'A, B and C', 'A, B and 3 more']);
   });
   it('tells a rig pulled out of a hole from one hauled back onto the map', () => {
     const before = testMatch(3);

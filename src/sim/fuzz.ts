@@ -41,7 +41,7 @@ function randomOrder(rng: Rng, rig: Rig): Order {
     case 3: return { t: 'brace', at, len };
     case 4: case 5: return { t: 'guard', at, len, part };
     case 6: return { t: 'overcharge', at, angle };
-    case 7: return rngFloat(rng) < 0.2 ? { t: 'eject', at, angle } : { t: 'tilt', at, len, dir: rngFloat(rng) < 0.5 ? -1 : 1 };
+    case 7: return rngFloat(rng) < 0.2 ? { t: 'eject', at, angle } : { t: 'tilt', at, len, to: rngRange(rng, -100, 100) };
     default: return { t: 'fire', at, part, angle, power, ...(rngFloat(rng) < 0.4 ? { fuse: rngRange(rng, 1, 200) } : {}) };
   }
 }

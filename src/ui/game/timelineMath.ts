@@ -29,13 +29,13 @@ export function laneOf(o: Order): LaneId {
   return o.t === 'overcharge' || o.t === 'eject' ? 'core' : 'move';
 }
 
-/** Move first and leaning (which goes on while the rig drives), then every weapon and defence in the order they were bolted on, the Core last. */
+/** Move first and keeping the balance (which goes on while the rig drives), then every weapon and defence in the order they were bolted on, the Core last. */
 export function lanesOf(rig: Rig): Lane[] {
   const parts = rig.parts.filter(p => !NO_ORDERS.has(p.kind)).sort((a, b) => Number(isGuard(a.kind)) - Number(isGuard(b.kind)));
   const count = new Map<PartId, number>();
   for (const p of parts) count.set(p.kind, (count.get(p.kind) ?? 0) + 1);
   const seen = new Map<PartId, number>();
-  const out: Lane[] = [{ id: 'move', name: 'Move' }, { id: 'lean', name: 'Lean' }];
+  const out: Lane[] = [{ id: 'move', name: 'Move' }, { id: 'lean', name: 'Balance' }];
   for (const p of parts) {
     const n = (seen.get(p.kind) ?? 0) + 1;
     seen.set(p.kind, n);
@@ -44,6 +44,16 @@ export function lanesOf(rig: Rig): Lane[] {
   out.push({ id: 'core', name: 'Core' });
   return out;
 }
+
+/** Close to upright, a lean becomes upright. */
+export const UPRIGHT_SNAP = 7;
+/** The lean for a handle in this direction (degrees, 0 right, 90 up): degrees from upright, right above 0. */
+export function leanOf(angle: number): number {
+  let to = 90 - angle;
+  if (to < -180) to += 360;
+  return Math.abs(to) <= UPRIGHT_SNAP ? 0 : Math.max(-90, Math.min(90, to));
+}
+export const leanText = (to: number): string => (to === 0 ? 'upright' : `${Math.abs(to)}° ${to > 0 ? 'right' : 'left'}`);
 
 export const snap = (t: number, step: number): number => Math.round(t / step) * step;
 
