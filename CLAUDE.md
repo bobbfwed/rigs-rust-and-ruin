@@ -91,6 +91,8 @@ and the players see different battles.
   live. Before it: everything committed, `npm run check` passes, version and notes are up to date,
   and after `git fetch origin` the remote `main` is an ancestor of the local one (if not, stop and
   say so). Then `git push --follow-tags origin main`. Never force-push, never `git pull`.
+- **Check exactly what goes out.** Before a push, run the checks on a clean copy of the commit (a `git clone` in the
+  scratch folder), not in the working folder: unfinished work of helpers there hides missing files.
 - Never rewrite or delete history. Never move or delete a tag.
 - Helpers working on parts of a task do not commit and do not touch the version.
 

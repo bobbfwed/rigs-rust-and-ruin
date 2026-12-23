@@ -58,6 +58,21 @@ export const TILT_AIR_RATE = 1;
 /** Extra push of one thruster part at full power, as speed given to a mass of 100. */
 export const THRUSTER_PUSH = 260;
 
+// --- trials: other ways to stay upright and get about (test page only, not in the game) --------
+/** Steady push of a held jet, as the mass it could lift straight up, and the jump fuel it burns per second. */
+export const JET_PUSH = 125;
+export const JET_FUEL = 25;
+/** A track: a wheel that is bigger, heavier and slower, but grips and pulls more. */
+export const TRACK_R = 10;
+export const TRACK_MASS = 14;
+export const TRACK_SPEED = 90;
+export const TRACK_PULL = 320;
+export const TRACK_GRIP = 2.4;
+/** A push-off leg: how many times its length it can grow to, how fast (units per second), and the mass it can lift. */
+export const LEG_REACH = 1.8;
+export const LEG_SPEED = 160;
+export const LEG_PUSH = 600;
+
 // --- the Core ---------------------------------------------------------------------------------
 export const CORE_MASS = 30;
 export const CORE_R = 12;

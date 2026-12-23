@@ -199,5 +199,14 @@ Draw at the end: more Core left, then more rig left, then more damage dealt.
    what is being built: from where the rig will be at that second, found by rehearsing its own plan.
 2. **How does a rig right itself?** The owner wants to try several ideas in play before settling: wheels,
    tracks, the shape of the structure, weapons (recoil), jet add-ons, devices that stand a rig up. Not to be
-   built headlong. Recommendation: every rig has the built-in tilt for now; try small versions of a side
-   jet, a tracked drive and a push-off leg on the test page only, and let the owner choose after feeling them.
+   built headlong. In the game every rig has the built-in balance. Three trials are on the test page only
+   (rigs "Side jets", "Tracks", "Legs"; button "Knock over"), measured on 2026-12-23:
+
+   | | Stands up from its side by its own means | Steepest climb from standing | In the interface it would cost |
+   |---|---|---|---|
+   | Side jets | about 2 s, 35 of 100 fuel | 44° | a timeline line for each jet |
+   | Tracks | cannot | 72° (the same hull on wheels 62°) | one more part, no line |
+   | Push-off legs | about 1.4 s, 6 of 7 times | 36° | a line for each leg and a new kind of beam |
+
+   Recommendation: legs add the most to play (stand up, prop against a slope, small jump, topple a neighbour);
+   jets are second. The owner chooses after feeling them.

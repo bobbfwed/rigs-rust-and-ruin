@@ -37,6 +37,7 @@ The design and the build order are in [PLAN.md](PLAN.md).
 
 ## Release history
 
+- **0.1.02** (23 December 2026): three ways to get back on your feet, to try on the test page.
 - **0.1.01** (23 December 2026): help with aiming, warnings about the storm, rigs that can stay upright, and much better bots.
 - **0.1.00** (22 December 2026): the first real matches, alone against bots or online, on four large maps.
 - **0.0.02** (22 December 2026): the test page has proper touch controls: a stick to drive, a stick to aim and fire.

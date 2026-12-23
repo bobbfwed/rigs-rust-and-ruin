@@ -25,6 +25,8 @@
 //   rigOutcome(world, index, rig)              what is left of a rig, in the form of types.ts
 //   cradleKeys(), jointOf, rigMass             the cradle's eight grid points; small look-ups
 //   addLooseJoint, addLooseBeam, pinJoint      bare trusses for tests and tools
+//   setJet, makeTrack, addLeg, setLeg          trials for the test page only; a world that never calls them
+//                                              computes exactly what it did without them
 //
 // A rig's Core stands at grid point (0, 0). Around it the physics builds the cradle: eight joints at
 // (+-2, +-2), (0, +-2), (+-2, 0) with eight beams around and eight spokes to the Core (material row
@@ -72,10 +74,10 @@
 import {
   BEAM_HALF, BOUNCE, BRACE_GRIP, BRACE_PUSH, CORE_BOUNCE, CORE_HOPS, CORE_HIT_MOST, CORE_HOP_SPEED, CORE_MASS, CORE_R, CORE_TOUGH,
   CRACK_CAP, CRACK_RATE, DOME_HALF, DOME_R, DOME_SOAK, DROWN_DEPTH, DROWN_FACTOR, SHOCK_FREE, SHOCK_RECOVER, CRADLE_HALF, CRADLE_PULL, CRADLE_SPEED, FRICTION_GROUND, FRICTION_RIGS, GRAVITY, GROUND_MASS,
-  HOP_FULL_MASS, HOP_SPEED, HOP_SPIN, HOP_SPIN_MASS, HOP_TICKS, IMPACT_DAMAGE, IMPACT_SPEED, JOINT_MASS, JOINT_R, MATERIALS, MAT_CABLE,
+  HOP_FULL_MASS, HOP_SPEED, HOP_SPIN, HOP_SPIN_MASS, HOP_TICKS, IMPACT_DAMAGE, IMPACT_SPEED, JET_PUSH, JOINT_MASS, JOINT_R, LEG_PUSH, LEG_REACH, LEG_SPEED, MATERIALS, MAT_CABLE,
   MAT_CRADLE, MAT_REACTIVE, MAX_SPEED, PARTS, PART_THRUSTER, PART_WHEEL, REACTIVE_SPENT, SAMPLE_SPACING, SEAL_FACTOR, SHELLS,
   SLEEP_SPEED, SLEEP_TICKS, STRAIN_AT_BREAK, SUBSTEPS, THRUSTER_PUSH, WEAR_WEAKENS, WHEEL_GRIP, WHEEL_PULL, WHEEL_R,
-  TILT_AIR_RATE, TILT_RATE, TILT_STRENGTH, WHEEL_SPEED, materialIndex, partIndex,
+  TILT_AIR_RATE, TILT_RATE, TILT_STRENGTH, TRACK_GRIP, TRACK_MASS, TRACK_PULL, TRACK_R, TRACK_SPEED, WHEEL_SPEED, materialIndex, partIndex,
 } from './constants';
 import { atan2Deg, cosDeg, hash3, hashArray, hashHex, hashInt, makeHasher, makeRng, rngInt, sinDeg } from './fixed';
 import type { Rng } from './fixed';
@@ -97,6 +99,9 @@ export const F_DEBRIS = 8;
 export const F_DEAD = 16;
 /** A stone from ground that came loose. */
 export const F_RUBBLE = 32;
+/** Trials only (see "Trials" below): a wheel that is a track, and a thruster that is burning. */
+export const F_TRACK = 64;
+export const F_JET = 128;
 
 /** Beams of the cradle come first in every rig: 8 around, 8 spokes to the Core. */
 export const CRADLE_BEAMS = 16;
@@ -132,6 +137,11 @@ export const LOST = { SHOT: 1, CRASH: 2, RUIN: 3, FALL: 4 } as const;
 /** Row of World.dealtBy for damage done by running into someone; the rows before it are SHELLS. */
 export const BY_CRASH = SHELLS.length;
 const MAX_DOMES = 64;
+const MAX_LEGS = 64;
+/** Bit of bFlags: a push-off leg. */
+const B_LEG = 8;
+/** How far the length a leg is working toward may be ahead of its real one: this keeps its push smooth. */
+const LEG_LEAD = 0.5;
 
 const DT = 1 / TICK_RATE;
 const H = DT / SUBSTEPS;
@@ -291,6 +301,13 @@ export interface World {
   /** Set while an explosion is worked out: this dome holds part of it off. */
   dHit: Uint8Array;
 
+  // Trials: whether any jet may be burning, and the push-off legs (beam, length when in, 1 while told to be out).
+  jets: boolean;
+  nl: number;
+  lBeam: Int32Array;
+  lBase: Float64Array;
+  lOut: Uint8Array;
+
   ns: number;
   shLive: Uint8Array;
   shKind: Uint8Array;
@@ -426,6 +443,7 @@ export function createWorld(setup: WorldSetup): World {
     nd: 0,
     dOn: new Uint8Array(MAX_DOMES), dRig: new Int16Array(MAX_DOMES), dJoint: new Int32Array(MAX_DOMES), dFace: new Int16Array(MAX_DOMES),
     dLeft: new Float64Array(MAX_DOMES), dHit: new Uint8Array(MAX_DOMES),
+    jets: false, nl: 0, lBeam: new Int32Array(MAX_LEGS), lBase: new Float64Array(MAX_LEGS), lOut: new Uint8Array(MAX_LEGS),
     ns: 0,
     shLive: new Uint8Array(MAX_SHELLS), shKind: new Uint8Array(MAX_SHELLS), shOwner: new Int16Array(MAX_SHELLS),
     shX: new Float64Array(MAX_SHELLS), shY: new Float64Array(MAX_SHELLS), shPX: new Float64Array(MAX_SHELLS), shPY: new Float64Array(MAX_SHELLS),
@@ -654,6 +672,99 @@ export function leanTo(w: World, rig: number, to: number | null): void {
 /** Leans a rig over to the right (1) or left (-1) until told otherwise (0). */
 export function tilt(w: World, rig: number, dir: number): void {
   leanTo(w, rig, dir > 0 ? 90 : dir < 0 ? -90 : null);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Trials: three other ways to right a rig and get about, for the test page. No rule, plan or bot uses them.
+
+/**
+ * Lights (or puts out) the thruster on a joint. While it burns it pushes at its joint along its facing, which
+ * turns with the rig: where it sits decides whether it lifts, pushes or turns. (Fuel is the caller's business.)
+ */
+export function setJet(w: World, rig: number, key: JointKey, on: boolean): boolean {
+  const j = jointOf(w, rig, key);
+  if (j < 0 || w.jPart[j] !== PART_THRUSTER || (w.jFlags[j]! & (F_DEAD | F_DEBRIS)) !== 0) return false;
+  if (on) {
+    w.jFlags[j] = w.jFlags[j]! | F_JET;
+    w.jets = true;
+  } else w.jFlags[j] = w.jFlags[j]! & ~F_JET;
+  return true;
+}
+
+/** Makes the wheel on a joint a track. A few of them side by side make one long track. */
+export function makeTrack(w: World, rig: number, key: JointKey): boolean {
+  const j = jointOf(w, rig, key);
+  if (j < 0 || (w.jFlags[j]! & (F_WHEEL | F_TRACK)) !== F_WHEEL) return false;
+  w.jFlags[j] = w.jFlags[j]! | F_TRACK;
+  w.jr[j] = TRACK_R;
+  w.jm[j] = w.jm[j]! + TRACK_MASS - PARTS[PART_WHEEL]!.mass;
+  w.jw[j] = 1 / w.jm[j]!;
+  return true;
+}
+
+/** Makes the beam between two joints of a rig a push-off leg. Returns its number for `setLeg`, or -1. */
+export function addLeg(w: World, rig: number, ka: JointKey, kb: JointKey): number {
+  const ja = jointOf(w, rig, ka);
+  const jb = jointOf(w, rig, kb);
+  if (w.nl >= MAX_LEGS || ja < 0 || jb < 0) return -1;
+  for (let b = w.rigB0[rig]!; b < w.rigB1[rig]!; b++) {
+    if (!((w.bA[b] === ja && w.bB[b] === jb) || (w.bA[b] === jb && w.bB[b] === ja))) continue;
+    if (w.bBroken[b] !== 0 || (w.bFlags[b]! & B_LEG) !== 0) return -1;
+    const leg = w.nl++;
+    w.bFlags[b] = w.bFlags[b]! | B_LEG;
+    w.lBeam[leg] = b; w.lBase[leg] = w.bLen[b]!; w.lOut[leg] = 0;
+    return leg;
+  }
+  return -1;
+}
+
+/** Tells a leg to grow to LEG_REACH times its length, or to pull in again. It keeps at it until told otherwise. */
+export function setLeg(w: World, leg: number, out: boolean): void {
+  if (leg < 0 || leg >= w.nl) return;
+  w.lOut[leg] = out ? 1 : 0;
+  if (w.topoDirty) rebuildBodies(w);
+  wake(w, w.bA[w.lBeam[leg]!]!);
+}
+
+/**
+ * A leg in one small step: what the beam would do (`dl`, the correction of its length) but never with more
+ * than LEG_PUSH, except at its two ends, where it is a beam like any other. Then moves the length it works toward.
+ */
+function legStep(w: World, b: number, len: number, dl: number, give: number): number {
+  let leg = 0;
+  while (w.lBeam[leg] !== b) leg++;
+  const base = w.lBase[leg]!;
+  const far = base * LEG_REACH;
+  let to = w.bLen[b]! + (w.lOut[leg] !== 0 ? LEG_SPEED : -LEG_SPEED) * H;
+  if (to > len + LEG_LEAD) to = len + LEG_LEAD;
+  else if (to < len - LEG_LEAD) to = len - LEG_LEAD;
+  w.bLen[b] = to < base ? base : to > far ? far : to;
+  const most = LEG_PUSH * GRAVITY * H * H;
+  const push = len < base ? most + (base - len) / give : most;
+  const pull = len > far ? most + (len - far) / give : most;
+  return dl > push ? push : dl < -pull ? -pull : dl;
+}
+
+/** The push of the burning jets, once per tick. */
+function jetPass(w: World): void {
+  w.jets = false;
+  for (let r = 0; r < w.nr; r++) {
+    const live = w.rigAlive[r] !== 0 && w.rigOut[r] === 0;
+    for (let j = w.rigJ0[r]!; j < w.rigJ1[r]!; j++) {
+      const f = w.jFlags[j]!;
+      if ((f & F_JET) === 0) continue;
+      if (!live || (f & (F_DEAD | F_DEBRIS)) !== 0 || w.jPart[j] !== PART_THRUSTER) {
+        w.jFlags[j] = f & ~F_JET;
+        continue;
+      }
+      w.jets = true;
+      wake(w, j);
+      const angle = w.jPartFacing[j]! + rigTilt(w, r);
+      const dv = (JET_PUSH * GRAVITY * DT) / w.jm[j]!;
+      w.jvx[j] = w.jvx[j]! + cosDeg(angle) * dv;
+      w.jvy[j] = w.jvy[j]! - sinDeg(angle) * dv;
+    }
+  }
 }
 
 /** Whether a rig touches the ground (or lies still on something). */
@@ -1170,7 +1281,7 @@ function damagePart(w: World, j: number, damage: number): void {
     emit(w, EV.PART_LOST, w.jx[j]!, w.jy[j]!, w.jRig[j]!, j, kind, 0, 0);
     w.jPart[j] = -1;
     if ((w.jFlags[j]! & F_WHEEL) !== 0) {
-      w.jFlags[j] = w.jFlags[j]! & ~F_WHEEL;
+      w.jFlags[j] = w.jFlags[j]! & ~(F_WHEEL | F_TRACK);
       w.jr[j] = JOINT_R;
     }
   }
@@ -1272,6 +1383,7 @@ function substep(w: World, flip: boolean): void {
   // Beams. The order turns round every small step, so corrections travel both ways through a rig.
   const actB = w.actB;
   const nActB = w.nActB;
+  const legs = w.nl > 0;
   for (let k = 0; k < nActB; k++) {
     const b = actB[flip ? nActB - 1 - k : k]!;
     if (bBroken[b] !== 0) continue;
@@ -1292,6 +1404,7 @@ function substep(w: World, flip: boolean): void {
     if (err > give) dl = -give / (wa + wc + bAlpha[b]!) - (err - give) / (wa + wc);
     else if (err < -give) dl = give / (wa + wc + bAlpha[b]!) - (err + give) / (wa + wc);
     else dl = -err / (wa + wc + bAlpha[b]!);
+    if (legs && (w.bFlags[b]! & B_LEG) !== 0) dl = legStep(w, b, len, dl, wa + wc);
     const s = dl / len;
     jx[a] = jx[a]! - wa * s * dx;
     jy[a] = jy[a]! - wa * s * dy;
@@ -1348,10 +1461,11 @@ function substep(w: World, flip: boolean): void {
     const drive = mine && !braced ? w.rigThrottle[rig]! : 0;
     if ((f & F_WHEEL) !== 0 && drive !== 0) {
       // A driven wheel wants to move along the ground at its own speed, as hard as grip and engine allow.
-      let lim = WHEEL_GRIP * depth;
-      const engine = WHEEL_PULL * GRAVITY * jw[j]! * H * H;
+      const track = (f & F_TRACK) !== 0;
+      let lim = (track ? TRACK_GRIP : WHEEL_GRIP) * depth;
+      const engine = (track ? TRACK_PULL : WHEEL_PULL) * GRAVITY * jw[j]! * H * H;
       if (engine < lim) lim = engine;
-      fix = drive * WHEEL_SPEED * H - slide;
+      fix = drive * (track ? TRACK_SPEED : WHEEL_SPEED) * H - slide;
       if (fix > lim) fix = lim;
       else if (fix < -lim) fix = -lim;
     } else if ((f & (F_FOOT | F_CORE)) !== 0 && drive !== 0 && (f & F_WHEEL) === 0) {
@@ -1363,7 +1477,7 @@ function substep(w: World, flip: boolean): void {
       else if (fix < -lim) fix = -lim;
     } else {
       // A free Core rolls; everything else grips.
-      let mu = (f & F_WHEEL) !== 0 ? WHEEL_GRIP : (f & F_CORE) !== 0 && mine && w.rigOut[rig] !== 0 ? 0.04 : FRICTION_GROUND;
+      let mu = (f & F_WHEEL) !== 0 ? ((f & F_TRACK) !== 0 ? TRACK_GRIP : WHEEL_GRIP) : (f & F_CORE) !== 0 && mine && w.rigOut[rig] !== 0 ? 0.04 : FRICTION_GROUND;
       if (braced) mu *= BRACE_GRIP;
       const lim = mu * depth;
       fix = -slide;
@@ -2217,6 +2331,7 @@ function lean(w: World, rig: number): void {
 /** Jets, timers, and things that have fallen out of the world. */
 function controlPass(w: World): void {
   const { jvx, jvy, jFlags, jBody } = w;
+  if (w.jets) jetPass(w);
   for (let r = 0; r < w.nr; r++) {
     if (w.rigLand[r]! > 0) w.rigLand[r] = w.rigLand[r]! - 1;
     // The engine takes a third of a second to come up to speed: a rig that leaps off the line flips over.
@@ -2413,6 +2528,10 @@ export function hashWorld(w: World): string {
   if (w.nd > 0) {
     hashArray(h, w.dOn, w.nd);
     hashArray(h, w.dLeft, w.nd * 8);
+  }
+  if (w.nl > 0) {
+    hashArray(h, w.lOut, w.nl);
+    hashArray(h, w.bLen, w.nb * 8);
   }
   if (w.terrain) hashArray(h, w.terrain.mat, w.terrain.mat.length);
   return hashHex(h);

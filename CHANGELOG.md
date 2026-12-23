@@ -2,6 +2,12 @@
 
 What changed in each release, for players. Newest first.
 
+## 0.1.02 - 23 December 2026
+
+**Three ways to get back on your feet, to try on the test page.**
+
+- On the test page: rigs with side jets, tracks and push-off legs, a button that knocks a rig over, and a hill to climb.
+
 ## 0.1.01 - 23 December 2026
 
 **You can learn to hit something, stay on your wheels, and meet bots with a character of their own.**
