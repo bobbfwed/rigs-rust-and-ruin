@@ -595,13 +595,124 @@ const PROP_CELLS = 10;
 // How ragged the edge of each shape is, as a share of its radius.
 const RAGGED = [0.12, 0.24, 0.14, 0.05];
 // A round crater in dirt gets sloping sides (loose earth slides in), so wheels can climb out.
-// The sides run at about 32 degrees and meet the round bottom where it has the same slope.
-const SLUMP_REACH = 1.9;
-const SLUMP_SLOPE = 0.62;
-const SLUMP_START = 0.53;
+// The sides run at about 32 degrees (small holes: 24, so that the smallest wheel runs through them) and meet the
+// round bottom where it has the same slope. On a hillside they follow the hill, or its upper side would be a wall.
+// Each: how far the sides reach and where they begin, as shares of the radius, and how steep they are.
+const SLUMP = { reach: 1.9, start: 0.53, slope: 0.62 };
+const SLUMP_SMALL = { reach: 2.44, start: 0.41, slope: 0.45 };
+/** Holes up to this radius are small: cannon, bomblets, pellets. */
+const SMALL_HOLE = 20;
+/** The steepest hillside that the sides follow. */
+const SLUMP_LIE = 0.7;
 
 function shapeIndex(shape: Carve['shape']): number {
   return shape === 'blast' ? 0 : shape === 'bore' ? 1 : shape === 'scoop' ? 2 : 3;
+}
+
+/** The row of the surface in a column near a row: up out of the ground, or down onto it; -1 if there is none within `most` rows. */
+function surfaceRow(t: Terrain, cx: number, cy: number, most: number): number {
+  if (cx < 0 || cx >= t.w) return -1;
+  let y = Math.max(0, Math.min(t.h - 1, cy));
+  const up = t.mat[y * t.w + cx] !== AIR;
+  for (let k = 0; k <= most; k++) {
+    const next = up ? y - 1 : y + 1;
+    if (next < 0 || next >= t.h) return -1;
+    if ((t.mat[next * t.w + cx] === AIR) === up) return up ? y : next;
+    y = next;
+  }
+  return -1;
+}
+
+/** How much the ground falls from left to right over so many units to both sides of a hole; 0 where that cannot be said (in a cave, at a cliff). */
+function lieOf(t: Terrain, c: Carve, wide: number): number {
+  const far = Math.round(wide / CELL);
+  if (far < 1) return 0;
+  const cx = Math.floor(c.x / CELL);
+  const cy = Math.floor(c.y / CELL);
+  const left = surfaceRow(t, cx - far, cy, far);
+  const right = surfaceRow(t, cx + far, cy, far);
+  return left < 0 || right < 0 ? 0 : Math.max(-SLUMP_LIE, Math.min(SLUMP_LIE, (right - left) / (2 * far)));
+}
+
+/** The cells that `sinkRoof` has changed: columns and rows, the last ones not included. Nothing: x0 is not below x1. */
+const sunk = { x0: 0, y0: 0, x1: 0, y1: 0 };
+function noteSunk(x: number, y0: number, y1: number): void {
+  if (x < sunk.x0) sunk.x0 = x;
+  if (x + 1 > sunk.x1) sunk.x1 = x + 1;
+  if (y0 < sunk.y0) sunk.y0 = y0;
+  if (y1 > sunk.y1) sunk.y1 = y1;
+}
+
+/** The roof over a slot sinks in where it is thinner than this many times the radius of the slot: the less, the thinner it is. */
+const ROOF = 8;
+/** The steepest that the rim of its mouth stays, as height per width. */
+const RIM_SLOPE = 0.75;
+/** So many columns to each side, for every unit of the slot's radius, the rim is looked at. */
+const RIM_WIDE = 6;
+
+/**
+ * A slot shot flat into the ground leaves a thin crust over a tunnel mouth, in which a wheel would wedge. Such a roof does not
+ * hold: it sinks into the slot, all the way where it ends, less and less where it gets thicker. So the ground over it
+ * only sags. Through a ridge or a cliff, with much ground above, the slot stays open. What it changed is in `sunk` afterwards.
+ */
+function sinkRoof(t: Terrain, c: Carve, x0: number, x1: number, y1: number): void {
+  const { w, mat } = t;
+  const most = Math.round((c.r * ROOF) / CELL);
+  const sx = c.x2 - c.x;
+  const sy = c.y2 - c.y;
+  const wide = sx < 0 ? -sx : sx;
+  sunk.x0 = w;
+  sunk.y0 = t.h;
+  sunk.x1 = 0;
+  sunk.y1 = 0;
+  if (wide < c.r * 2) return;
+  // How high the slot can be in one column.
+  const high = Math.ceil((c.r * 2 * 1.2 * Math.sqrt(sx * sx + sy * sy)) / wide / CELL) + 2;
+  for (let cx = x0; cx < x1; cx++) {
+    const f = ((cx + 0.5) * CELL - c.x) / sx;
+    if (f < 0 || f > 1) continue;
+    const mid = Math.floor((c.y + sy * f) / CELL);
+    if (mid <= most + 4 || mid >= y1 || mid >= t.h - high - 1 || mat[mid * w + cx] !== AIR) continue;
+    let roof = mid;
+    while (roof > mid - high && mat[(roof - 1) * w + cx] === AIR) roof--;
+    let floor = mid + 1;
+    while (floor < mid + high && mat[floor * w + cx] === AIR) floor++;
+    const gap = floor - roof;
+    // Open to the sky already, or no slot.
+    if (gap > high || mat[(roof - 1) * w + cx] === AIR || mat[floor * w + cx] === AIR) continue;
+    let sky = roof - 1;
+    let firm = false;
+    for (; sky >= 0 && roof - sky <= most + 1; sky--) {
+      const m = mat[sky * w + cx]!;
+      if (m === AIR) break;
+      if (m === GIRDER || m === ANCHOR) firm = true;
+    }
+    const thick = roof - 1 - sky;
+    if (firm || sky < 0 || thick > most || mat[sky * w + cx] !== AIR) continue;
+    const sink = Math.round(gap * (1 - thick / (most + 1)));
+    if (sink < 1) continue;
+    for (let y = floor - 1 - (gap - sink); y > sky; y--) mat[y * w + cx] = y - sink > sky ? mat[(y - sink) * w + cx]! : AIR;
+    noteSunk(cx, sky + 1, floor);
+  }
+  // The rim round the mouth slides in as well, if it is only a step and not the face of a cliff.
+  const from = Math.floor(c.x / CELL);
+  const step = Math.round((c.r * 4) / CELL);
+  for (const dir of [-1, 1]) {
+    let h = surfaceRow(t, from, Math.floor(c.y / CELL), step);
+    for (let k = 1; h >= 0 && k <= c.r * RIM_WIDE; k++) {
+      const cx = from + dir * k;
+      const row = surfaceRow(t, cx, Math.round(h), step);
+      const least = h - RIM_SLOPE;
+      if (row < 0) break;
+      for (let y = row; y < Math.round(least); y++) {
+        const m = mat[y * w + cx]!;
+        if (m === ANCHOR || m === GIRDER) return;
+        mat[y * w + cx] = AIR;
+        noteSunk(cx, y, y + 1);
+      }
+      h = Math.max(row, least);
+    }
+  }
 }
 
 /** Removes the cells of one hole and tidies up. Returns the changed rectangle in t.rx0.. (in cells here). */
@@ -617,20 +728,27 @@ function carveCells(t: Terrain, c: Carve): boolean {
   t.holes++;
   if (!(r > 0)) return false;
   const reach = r * (1 + rag);
+  const slide = r <= SMALL_HOLE ? SLUMP_SMALL : SLUMP;
+  /** How much the ground falls from left to right around the hole. */
+  let lie = 0;
   let ux0: number;
   let ux1: number;
   let uy0: number;
   let uy1: number;
   if (shape === 0) {
-    ux0 = c.x - reach * SLUMP_REACH;
-    ux1 = c.x + reach * SLUMP_REACH;
-    uy0 = c.y - reach;
-    uy1 = c.y + reach;
+    lie = lieOf(t, c, r * slide.reach);
+    const more = (lie < 0 ? -lie : lie) * reach * slide.reach;
+    ux0 = c.x - reach * slide.reach;
+    ux1 = c.x + reach * slide.reach;
+    uy0 = c.y - reach - more;
+    uy1 = c.y + reach + more;
   } else if (shape === 2) {
     ux0 = c.x - reach;
     ux1 = c.x + reach;
-    uy0 = c.y - reach * 0.45;
-    uy1 = c.y + reach * 0.45;
+    lie = lieOf(t, c, r);
+    const more = (lie < 0 ? -lie : lie) * reach;
+    uy0 = c.y - reach * 0.45 - more;
+    uy1 = c.y + reach * 0.45 + more;
   } else {
     ux0 = Math.min(c.x, c.x2) - reach;
     ux1 = Math.max(c.x, c.x2) + reach;
@@ -664,7 +782,8 @@ function carveCells(t: Terrain, c: Carve): boolean {
       if (shape === 0) {
         d = Math.sqrt(dx * dx + dy * dy) / r;
       } else if (shape === 2) {
-        const ey = dy / 0.42;
+        // It lies along the hillside: a level one would leave a wall on its upper side.
+        const ey = (dy - lie * dx) / 0.42;
         d = Math.sqrt(dx * dx + ey * ey) / r;
       } else {
         let f = sl2 > 0 ? (dx * sx + dy * sy) / sl2 : 0;
@@ -680,14 +799,15 @@ function carveCells(t: Terrain, c: Carve): boolean {
         hit = true;
       } else {
         const slump = shape === 0 && m === DIRT;
-        if (d <= give * (1 + rag) || (slump && d <= SLUMP_REACH * (1 + rag))) {
+        if (d <= give * (1 + rag) || (slump && d <= slide.reach * (1 + rag) * 1.3)) {
           const lim = 1 + rag * noise2(cx / lattice, cy / lattice, seed);
           if (d <= give * lim) {
             hit = true;
           } else if (slump) {
             const ax = dx < 0 ? -dx : dx;
             const rr = r * lim;
-            hit = ax >= SLUMP_START * rr && ax <= SLUMP_REACH * rr && dy >= -0.5 * rr && dy <= SLUMP_SLOPE * (SLUMP_REACH * rr - ax);
+            const low = dy - lie * dx;
+            hit = ax >= slide.start * rr && ax <= slide.reach * rr && low >= -0.5 * rr && low <= slide.slope * (slide.reach * rr - ax);
           }
         }
       }
@@ -698,6 +818,17 @@ function carveCells(t: Terrain, c: Carve): boolean {
     }
   }
   if (removed === 0) return false;
+
+  if (shape === 3) {
+    sinkRoof(t, c, x0, x1, y1);
+    // Roof and rim reach further than the slot itself.
+    if (sunk.x0 < sunk.x1) {
+      x0 = Math.min(x0, sunk.x0);
+      y0 = Math.min(y0, sunk.y0);
+      x1 = Math.max(x1, sunk.x1);
+      y1 = Math.max(y1, sunk.y1);
+    }
+  }
 
   // Tidy the edges: nothing thinner than three cells is left standing, and no pit narrower than three.
   x0 = Math.max(0, x0 - 3);

@@ -2,7 +2,7 @@
 // heard. Only reads the simulation. Creates nothing while it runs: wishes are collected in lists by number
 // of the sound, so equal sounds of one tick become a single, slightly louder one.
 
-import { MATERIALS, SHELLS } from '../sim/constants';
+import { GEAR_GYRO, GEAR_JETS, MATERIALS, PARTS, PART_TRACK, SHELLS } from '../sim/constants';
 import { EV, EV_STRIDE, F_DEAD, F_DEBRIS, F_RUBBLE } from '../sim/physics';
 import type { World } from '../sim/physics';
 import { CELL } from '../sim/types';
@@ -60,8 +60,12 @@ export const CREAK_OF = byMaterial({ timber: 'creakTimber', steel: 'creakSteel',
 export const boomOf = (r: number): number => (r <= 38 ? SOUND.boomSmall : r <= 80 ? SOUND.boomMid : SOUND.boomBig);
 const BOOM_R = (r: number): number => (r <= 38 ? 34 : r <= 80 ? 58 : 110);
 
-const LOOPS: readonly number[] = [SOUND.engine, SOUND.wheels, SOUND.tilt, SOUND.dome, SOUND.storm, SOUND.flood, SOUND.wind];
-const ENGINE = 0, WHEELS = 1, TILT = 2, DOME = 3, STORM = 4, FLOOD = 5, WIND = 6;
+const LOOPS: readonly number[] = [SOUND.engine, SOUND.wheels, SOUND.tilt, SOUND.dome, SOUND.storm, SOUND.flood, SOUND.wind, SOUND.tracks];
+const ENGINE = 0, WHEELS = 1, TILT = 2, DOME = 3, STORM = 4, FLOOD = 5, WIND = 6, TRACKS = 7;
+/** Ticks between two looks at what a rig rolls on. */
+const LOOK = 60;
+/** How far a go of the legs has got when they fold away again. */
+const LEGS_BACK = 0.88;
 
 export class BattleSound {
   private world: World | null = null;
@@ -92,6 +96,10 @@ export class BattleSound {
   private readonly fuel = new Int32Array(32);
   private readonly snaps = new Float32Array(32);
   private readonly creakAt = new Int32Array(32);
+  /** What it rolls on: pitch of its wheels (larger ones are lower), and the share of them that are tracks. */
+  private readonly deep = new Float32Array(32).fill(1);
+  private readonly belts = new Float32Array(32);
+  private readonly level = new Float32Array(32);
   private moved = new Float32Array(0);
   private spent = new Uint8Array(0);
   private thunderAt = 0;
@@ -127,11 +135,27 @@ export class BattleSound {
     this.lastAt.fill(-9999);
     this.snaps.fill(0);
     this.creakAt.fill(w.tick + 20);
-    for (let r = 0; r < w.nr; r++) { this.hop[r] = w.tick <= 1 ? 0 : w.rigHop[r]!; this.fuel[r] = w.rigFuel[r]!; }
+    for (let r = 0; r < w.nr; r++) { this.hop[r] = w.tick <= 1 ? 0 : w.rigHop[r]!; this.fuel[r] = w.rigFuel[r]!; this.level[r] = w.tick <= 1 ? 0 : w.rigLevelT[r]!; }
+    this.rolling(w);
     this.moved = new Float32Array(w.jx.length);
     this.spent = new Uint8Array(w.bA.length);
     for (let b = 0; b < w.nb; b++) this.spent[b] = w.bFlags[b]! & 2;
     this.thunderAt = w.tick + 90;
+  }
+
+  private rolling(w: World): void {
+    for (let r = 0; r < w.nr; r++) {
+      let n = 0, sum = 0, tracks = 0;
+      for (let j = w.rigJ0[r]!; j < w.rigJ1[r]!; j++) {
+        const p = w.jPart[j]!;
+        if (p < 0 || !PARTS[p]!.rolls || (w.jFlags[j]! & (F_DEAD | F_DEBRIS)) !== 0) continue;
+        n++;
+        sum += w.jr[j]!;
+        if (p === PART_TRACK) tracks++;
+      }
+      this.belts[r] = n > 0 ? tracks / n : 0;
+      this.deep[r] = n > 0 ? Math.pow((8 * n) / sum, 0.45) : 1;
+    }
   }
 
   /** A sound at a place in the world. If that is in the dark, it comes from its side and one of three distances, whatever the camera looks at. */
@@ -292,6 +316,7 @@ export class BattleSound {
       const fuel = w.rigFuel[r]!;
       if (fuel < this.fuel[r]! && !(unseen && unseen[r] !== 0)) this.ask(ear, SOUND.jet, w.jx[core]!, w.jy[core]!, 0.45, 1.5);
       this.fuel[r] = fuel;
+      this.gear(w, ear, r, unseen);
       if (this.snaps[r] !== 0) this.snaps[r] = Math.abs(this.snaps[r]!) < 0.05 ? 0 : this.snaps[r]! * COLLAPSE_FADE;
     }
     if (this.moved.length < w.jx.length) { const m = new Float32Array(w.jx.length); m.set(this.moved); this.moved = m; }
@@ -307,6 +332,20 @@ export class BattleSound {
       if ((f & F_RUBBLE) !== 0) this.ask(ear, SOUND.stones, w.jx[j]!, w.jy[j]!, Math.min(1, drop / 260));
       else if ((f & F_DEBRIS) !== 0 && !(unseen && w.jRig[j]! >= 0 && unseen[w.jRig[j]!] !== 0)) this.ask(ear, SOUND.clatter, w.jx[j]!, w.jy[j]!, Math.min(1.1, (drop / 300) * Math.sqrt(w.bodyMass[j]! / 40)));
     }
+  }
+
+  /** Side jets light, legs shoot out and fold away. (Jets are heard from afar like a hop.) */
+  private gear(w: World, ear: Ear, r: number, unseen: ArrayLike<number> | null): void {
+    const t = w.rigOut[r] === 0 ? w.rigLevelT[r]! : 0;
+    const was = this.level[r]!;
+    this.level[r] = t;
+    const kind = w.rigGear[r]!;
+    if (kind === GEAR_GYRO || t === was) return;
+    const x = w.jx[w.rigCore[r]!]!, y = w.jy[w.rigCore[r]!]!;
+    if (kind === GEAR_JETS) { if (t > 0 && (was <= 0 || t < was)) this.ask(ear, SOUND.sideJets, x, y, 1); return; }
+    if (unseen && unseen[r] !== 0) return;
+    if (t > 0 && (was <= 0 || t < was)) this.ask(ear, SOUND.legsOut, x, y, 1);
+    else if (was > 0 && was < LEGS_BACK && (t >= LEGS_BACK || t <= 0)) this.ask(ear, SOUND.legsIn, x, y, 1);
   }
 
   /** Beams near their limit creak; the closer, the more often. */
@@ -342,6 +381,7 @@ export class BattleSound {
   }
 
   private endless(w: World, ear: Ear, ruin: Edges | null, unseen: ArrayLike<number> | null): void {
+    if (w.tick % LOOK === 1) this.rolling(w);
     this.lGain.fill(0);
     this.lBest.fill(0);
     for (let r = 0; r < w.nr; r++) {
@@ -351,8 +391,14 @@ export class BattleSound {
       const pull = Math.abs(w.rigThrottle[r]!);
       const speed = Math.sqrt(w.jvx[core]! * w.jvx[core]! + w.jvy[core]! * w.jvy[core]!);
       if (pull > 0.05) this.add(ear, ENGINE, x, y, 0.45 + 0.55 * pull, 0.78 + 0.25 * pull + Math.min(0.45, speed / 330));
-      if (speed > 14 && w.bodyTouch[w.jBody[core]!] !== 0) this.add(ear, WHEELS, x, y, Math.min(1.2, speed / 130), 0.75 + Math.min(0.6, speed / 260));
+      if (speed > 14 && w.bodyTouch[w.jBody[core]!] !== 0) {
+        const belts = w.rigOut[r] === 0 ? this.belts[r]! : 0, deep = w.rigOut[r] === 0 ? this.deep[r]! : 1;
+        if (belts < 1) this.add(ear, WHEELS, x, y, Math.min(1.2, speed / 130) * Math.sqrt(1 - belts), (0.75 + Math.min(0.6, speed / 260)) * deep);
+        if (belts > 0) this.add(ear, TRACKS, x, y, Math.min(1.1, speed / 75) * Math.sqrt(belts), 0.55 + Math.min(0.75, speed / 150));
+      }
       if (w.rigTilting[r] !== 0 && w.rigOut[r] === 0) this.add(ear, TILT, x, y, 1, w.rigTilting[r]! > 0 ? 1 : 0.94);
+      // The gyro hums on softly while it only holds the rig.
+      else if (w.rigGear[r] === GEAR_GYRO && w.rigLevelT[r]! > 0 && w.rigOut[r] === 0) this.add(ear, TILT, x, y, 0.4, 0.88);
     }
     for (let d = 0; d < w.nd; d++) if (w.dOn[d] !== 0 && !(unseen && unseen[w.dRig[d]!] !== 0)) this.add(ear, DOME, w.jx[w.dJoint[d]!]!, w.jy[w.dJoint[d]!]!, 1, 1);
     if (ruin && ruin.kind === 'storm') this.storm(w, ear, ruin);

@@ -5,11 +5,12 @@
 import { PARTS, SHELLS, shellIndex } from './constants';
 import { cosDeg, makeRng, rngRange, sinDeg } from './fixed';
 import { mapById } from './maps';
-import { F_DEAD, F_DEBRIS, addRig, createWorld, eject, explodeAt, fire, hashWorld, hop, launch, setControls, step } from './physics';
+import { F_DEAD, F_DEBRIS, addRig, createWorld, eject, explodeAt, fire, hashWorld, holdLevel, hop, launch, levelOnce, setControls, step } from './physics';
 import type { World } from './physics';
-import { bigRig } from './presets';
+import { bigRig, refit } from './presets';
 import { surfaceBelow } from './terrain';
-import type { Rig } from './types';
+import { jointKey } from './types';
+import type { GearId, PartId, Rig } from './types';
 
 export interface Battle {
   world: World;
@@ -18,8 +19,15 @@ export interface Battle {
   tick: () => void;
 }
 
+const WHEELS: readonly PartId[] = ['wheel', 'bigwheel', 'track', 'giantwheel'];
+const GEAR: readonly GearId[] = ['gyro', 'jets', 'legs'];
+/** With a beam from wheel to wheel on both sides: where they are tracks, that is a belt. */
+const belted = (rig: Rig): Rig => ({ ...rig, beams: [...rig.beams, { a: jointKey(1, 3), b: jointKey(5, 3), mat: 'steel', wear: 0 }, { a: jointKey(-5, 3), b: jointKey(-1, 3), mat: 'steel', wear: 0 }] });
+/** A big rig with another kind of wheels, gear and tuning for every seat. */
+const mixed = (seat: number, x: number, y: number): Rig => refit(belted(bigRig(seat, x, y)), { wheels: WHEELS[seat % 4]!, gear: GEAR[seat % 3]!, engine: seat % 4, tread: (seat >> 1) % 4 });
+
 /** Sets up the battle. `make` builds the rig for a seat at a place; by default a rig of about 200 beams. */
-export function battle(mapId = 'gorge', seed = 20261222, make: (seat: number, x: number, y: number) => Rig = bigRig): Battle {
+export function battle(mapId = 'gorge', seed = 20261222, make: (seat: number, x: number, y: number) => Rig = mixed): Battle {
   const map = mapById(mapId);
   const world = createWorld({ map, seed, wind: 40 });
   const t = world.terrain!;
@@ -49,6 +57,8 @@ export function battle(mapId = 'gorge', seed = 20261222, make: (seat: number, x:
           fire(world, r, part.at, toRight ? up : 180 - up, rngRange(rng, 35, 100), 0);
         }
       }
+      if (now > 60 && (now + r * 70) % 310 === 0) levelOnce(world, r);
+      holdLevel(world, r, (now + r * 70) % 500 < 200);
       if (now > 60 && (now + r * 150) % 600 === 0) hop(world, r, rngRange(rng, 50, 130), rngRange(rng, 50, 100));
     }
     // Now and then one of the heavier shells flies from one rig toward the next.
@@ -73,7 +83,7 @@ export function battle(mapId = 'gorge', seed = 20261222, make: (seat: number, x:
       explodeAt(world, world.jx[core]! + rngRange(rng, -70, 70), world.jy[core]! - rngRange(rng, -30, 150), shellIndex(kinds[r % 3]!), (r + 1) % world.nr);
     }
     // One Core is thrown out half way through: its whole rig is debris from then on, and the Core a loose ball.
-    if (now === 600) eject(world, world.nr - 1, 70);
+    if (now === 600) for (let r = world.nr - 1; r >= 0; r--) if (eject(world, r, 70)) break;
     step(world);
   };
   return { world, rigs, tick };

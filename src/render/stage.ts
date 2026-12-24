@@ -2,6 +2,8 @@
 //
 //   stage.html?scene=battle      a scripted battle with a bit of everything (default)
 //             ?scene=eight       eight rigs of about 200 beams each: the test of speed
+//             ?scene=rolling     wheels of every size, belts, and the three devices at work
+//             ?scene=rollers     eight big rigs on wheels, tracks and devices of all kinds: the same test with those
 //             ?scene=build       the planning screen's drawing
 //             ?scene=parts       every material, part and state side by side
 //   &t=seconds     runs to that moment and stops there, for pictures
@@ -11,16 +13,16 @@
 //
 // Drag to move, wheel to zoom, space to pause.
 
-import { SHELLS, shellIndex } from '../sim/constants';
+import { PARTS, SHELLS, isWheel, partIndex, shellIndex } from '../sim/constants';
 import { cosDeg, sinDeg } from '../sim/fixed';
 import { mapById } from '../sim/maps';
-import { addDome, addRig, breakAway, createWorld, eject, explodeAt, fire, hop, jointOf, launch, noteSurge, restLoads, setControls, step } from '../sim/physics';
+import { addDome, addRig, breakAway, createWorld, eject, explodeAt, fire, holdLevel, hop, jointOf, launch, levelOnce, noteSurge, restLoads, setControls, step } from '../sim/physics';
 import type { World } from '../sim/physics';
 import { RigDraft } from '../sim/presets';
 import { battle } from '../sim/scenarios';
 import { surfaceBelow } from '../sim/terrain';
-import { jointKey, jointY } from '../sim/types';
-import type { MaterialId, PartId, Rig, Ruin, RuinKind } from '../sim/types';
+import { jointKey, jointX, jointY } from '../sim/types';
+import type { GearId, MaterialId, PartId, Rig, Ruin, RuinKind } from '../sim/types';
 import { Renderer, handleDistance } from './index';
 import type { BuildView } from './index';
 
@@ -99,15 +101,52 @@ const MAKERS: ((x: number, y: number) => Rig)[] = [
   rigFrom(7, KEEP, [[-2, -8, 'howitzer', 150], [2, -8, 'cannon', 30], [-5, -6, 'flak', 120]]),
 ];
 
+interface Extras { gear?: GearId; engine?: number; tread?: number }
+const withExtras = (o: Extras) => (d: RigDraft): void => { Object.assign(d.rig, o); };
+/** A simple frame on two legs, for whatever it rolls on. */
+const FRAME: Line[] = [
+  [-2, 2, -6, 4, 'steel'], [-2, 0, -6, 4, 'steel'], [2, 2, 6, 4, 'steel'], [2, 0, 6, 4, 'steel'], [-2, 0, -7, 0, 'steel'], [-7, 0, -6, 4, 'steel'], [2, 0, 7, 0, 'steel'], [7, 0, 6, 4, 'steel'], [-2, -2, -7, 0, 'timber'], [2, -2, 7, 0, 'timber'],
+  [-2, -2, 0, -6, 'timber'], [2, -2, 0, -6, 'timber'],
+];
+const LONG: Line[] = [...FRAME.slice(4), [-2, 2, -6, 4, 'steel'], [2, 2, 6, 4, 'steel'], [-6, 4, -2, 5, 'steel'], [-2, 5, 2, 5, 'steel'], [2, 5, 6, 4, 'steel'], [-2, 2, -2, 5, 'steel'], [2, 2, 2, 5, 'steel'], [-2, 5, 2, 2, 'steel'], [-7, 0, -11, 2, 'steel'], [-11, 2, -6, 4, 'steel'], [7, 0, 11, 2, 'steel'], [11, 2, 6, 4, 'steel']];
+const both = (kind: PartId, at: readonly (readonly [number, number])[]): Bolt[] => at.flatMap(([x, y]) => (x === 0 ? [[x, y, kind, 0] as Bolt] : [[-x, y, kind, 0] as Bolt, [x, y, kind, 0] as Bolt]));
+const GUN: Bolt = [0, -6, 'cannon', 20];
+/** On wheels of three sizes, on two tracks, on a long belt, on two short ones, on a belt that will be cut. */
+const ROLLERS: ((x: number, y: number) => Rig)[] = [
+  rigFrom(0, FRAME, [...both('wheel', [[6, 4]]), GUN], withExtras({ engine: num('engine', 0), tread: num('tread', 0) })),
+  rigFrom(1, FRAME, [...both('bigwheel', [[6, 4]]), GUN], withExtras({ gear: 'jets', engine: num('engine', 1), tread: num('tread', 0) })),
+  rigFrom(2, FRAME, [...both('giantwheel', [[6, 4]]), GUN], withExtras({ gear: 'legs', engine: num('engine', 2), tread: num('tread', 0) })),
+  rigFrom(3, [...FRAME, [-6, 4, 0, 4, 'steel'], [0, 4, 6, 4, 'steel'], [-2, 2, 0, 4, 'steel'], [2, 2, 0, 4, 'steel']], [...both('track', [[6, 4], [0, 4]]), GUN], withExtras({ gear: 'legs', engine: num('engine', 0), tread: num('tread', 0) })),
+  rigFrom(4, LONG, [...both('track', [[11, 2], [6, 4], [2, 5]]), GUN], withExtras({ gear: 'jets', engine: num('engine', 3), tread: num('tread', 2) })),
+  rigFrom(5, FRAME, [...both('track', [[6, 4]]), GUN], withExtras({ engine: num('engine', 0), tread: num('tread', 0) })),
+  rigFrom(6, [...FRAME, [-6, 4, 6, 4, 'steel']], [...both('track', [[6, 4]]), GUN], withExtras({ tread: num('tread', 1) })),
+];
+
+/** Long thin beams and cables, for the build screen with the rig up on the crane. */
+const SPREAD = rigFrom(3, [...FRAME, [-6, 4, 6, 4, 'steel'], [0, -6, 24, -14, 'timber'], [24, -14, 7, 0, 'timber'], [0, -6, -30, -10, 'steel'], [-30, -10, -7, 0, 'steel'], [0, -6, 0, -26, 'steel'], [0, -26, 24, -14, 'cable'], [0, -26, -30, -10, 'cable'], [-6, 4, 0, 14, 'stone'], [6, 4, 0, 14, 'plate']], [...both('bigwheel', [[6, 4]]), [24, -14, 'cannon', 10]], withExtras({ gear: 'legs', engine: 2 }));
+
+/** Turns a rig that has just been added around its Core, in degrees. */
+function lay(world: World, r: number, degrees: number, lift: number): void {
+  const c = world.rigCore[r]!;
+  const cx = world.jx[c]!, cy = world.jy[c]!;
+  const co = cosDeg(degrees), si = sinDeg(degrees);
+  for (let j = world.rigJ0[r]!; j < world.rigJ1[r]!; j++) {
+    const dx = world.jx[j]! - cx, dy = world.jy[j]! - cy;
+    const x = cx + dx * co - dy * si, y = cy - lift + dx * si + dy * co;
+    world.jx[j] = x; world.jpx[j] = x; world.jsx[j] = x;
+    world.jy[j] = y; world.jpy[j] = y; world.jsy[j] = y;
+  }
+}
+
 /** Sets a rig down on the ground below (x, y). */
 function stand(world: World, make: (x: number, y: number) => Rig, x: number, y: number): Rig {
   const probe = make(0, 0);
   let low = 2;
-  let wheel = false;
+  let foot = 3;
   for (const b of probe.beams) low = Math.max(low, jointY(b.a), jointY(b.b));
-  for (const p of probe.parts) if (p.kind === 'wheel' && jointY(p.at) === low) wheel = true;
+  for (const p of probe.parts) if (isWheel(p.kind) && jointY(p.at) === low) foot = Math.max(foot, PARTS[partIndex(p.kind)]!.r);
   const ground = surfaceBelow(world.terrain!, x, y);
-  const rig = make(x, Math.round(ground) - low * 10 - (wheel ? 8 : 3));
+  const rig = make(x, Math.round(ground) - low * 10 - foot);
   addRig(world, rig);
   return rig;
 }
@@ -231,15 +270,74 @@ function eightScene(): Scene {
   return { world: b.world, map: mapId, seed: 20261222, tick, ruin };
 }
 
+/**
+ * One rig after another from left to right. `&drive=1` they all drive, `&at=2` seconds: the devices go to work (rigs lie
+ * on their side then, with `&lay=degrees`) and the beam of the last one's belt is cut.
+ */
+function rollingScene(): Scene {
+  const mapId = q.get('map') ?? 'terraces';
+  const world = createWorld({ map: mapId, seed, wind: 20 });
+  const only = q.has('rig') ? [num('rig', 0)] : ROLLERS.map((_, i) => i);
+  const x0 = num('x', 1000);
+  only.forEach((n, i) => {
+    stand(world, ROLLERS[n]!, x0 + i * num('gap', 260), num('y', 300));
+    if (q.has('lay')) lay(world, i, num('lay', 90), num('lift', 60));
+  });
+  const at = Math.round(num('at', 1) * 60);
+  const drive = num('drive', 0);
+  const tick = (): void => {
+    if (drive !== 0) for (let r = 0; r < world.nr; r++) setControls(world, r, drive > 0 ? 1 : -1, false);
+    if (world.tick === at) {
+      for (let r = 0; r < world.nr; r++) if (q.get('go') !== '0' && !levelOnce(world, r)) holdLevel(world, r, true);
+      for (let r = 0; r < world.nr; r++) {
+        if (only[r] !== 6 || q.get('cut') === '0') continue;
+        const a = jointOf(world, r, jointKey(-6, 4)), b = jointOf(world, r, jointKey(6, 4));
+        for (let k = world.rigB0[r]!; k < world.rigB1[r]!; k++) if (Math.min(world.bA[k]!, world.bB[k]!) === Math.min(a, b) && Math.max(world.bA[k]!, world.bB[k]!) === Math.max(a, b)) world.bBroken[k] = 1;
+      }
+    }
+    step(world);
+  };
+  return { world, map: mapId, seed, tick, ruin: ruinFor(mapId, 'none') };
+}
+
+/** The battle of eight big rigs, each on something else, with every device and step of tuning. */
+function rollersScene(): Scene {
+  const s = eightScene();
+  const kinds: PartId[] = ['bigwheel', 'giantwheel', 'track', 'track', 'bigwheel', 'track', 'giantwheel', 'track'];
+  const w = s.world;
+  for (let r = 0; r < w.nr; r++) {
+    const kind = partIndex(kinds[r % kinds.length]!);
+    for (let j = w.rigJ0[r]!; j < w.rigJ1[r]!; j++) {
+      // (Only for the picture: where a rig has a wheel, or could have had one, it gets the new kind.)
+      const old = w.jPart[j]!;
+      if (old >= 0 ? !PARTS[old]!.rolls : jointY(w.jKey[j]!) < 4 || jointX(w.jKey[j]!) % 4 !== 0) continue;
+      const row = PARTS[kind]!;
+      w.jPart[j] = kind;
+      w.jSpeed[j] = row.rolls!.speed * (1 + 0.15 * (r % 4));
+      w.jPull[j] = row.rolls!.pull;
+      w.jGrip[j] = row.rolls!.grip * (1 + 0.25 * ((r + 1) % 4));
+      w.jr[j] = row.r;
+      w.jFlags[j] = w.jFlags[j]! | 2;
+    }
+    w.rigGear[r] = r % 3;
+  }
+  const { tick } = s;
+  return { ...s, tick: (): void => {
+    if (w.tick % 200 === 60) for (let r = 0; r < w.nr; r++) if (!levelOnce(w, r)) holdLevel(w, r, w.tick % 400 < 200);
+    tick();
+  } };
+}
+
 function buildScene(): Scene {
   const mapId = q.get('map') ?? 'terraces';
   const carves = [{ shape: 'blast' as const, x: 2190, y: 700, r: 17, x2: 2190, y2: 700, n: 5 }];
   const world = createWorld({ map: mapId, seed, carves });
-  const make = MAKERS[num('rig', 0)]!;
+  const make = q.has('spread') ? SPREAD : q.has('roller') ? ROLLERS[num('roller', 3)]! : MAKERS[num('rig', 0)]!;
   const probe = make(0, 0);
   const lowest = Math.max(2, ...probe.beams.map((b) => Math.max(jointY(b.a), jointY(b.b))));
   const x = num('x', 2300);
-  const rig = make(x, Math.round(surfaceBelow(world.terrain!, x, 560)) - lowest * 10 - 8);
+  const foot = Math.max(3, ...probe.parts.filter((p) => isWheel(p.kind) && jointY(p.at) === lowest).map((p) => PARTS[partIndex(p.kind)]!.r));
+  const rig = make(x, Math.round(surfaceBelow(world.terrain!, x, 560)) - lowest * 10 - foot - num('hoist', 0));
   const loads = restLoads(rig).load;
   // This rig is far from its limit at rest. For the picture the loads are scaled up to it.
   let top = 0;
@@ -275,7 +373,9 @@ function buildScene(): Scene {
     joint: mode === 'aim' || mode === 'plain' ? null : from,
     strainLabel: touch ? '98%' : '98%  about to snap',
     aim: gun && mode !== 'plain' && mode !== 'bad' ? { at: gun.at, angle, power, path, label: `${angle}\u00b0  \u00b7  ${power}%`, handle: touch ? 22 : 13 } : null,
+    ...(q.has('ghost') ? { ghost: null, reach: null, ghostPart: { at: jointKey(num('gx', 6), num('gy', 4)), kind: q.get('ghost') as PartId, facing: 0, ok: q.get('ok') !== '0', label: '110' } } : {}),
     ...(q.has('beam') ? { beam: num('beam', 0) } : {}),
+    ...(q.has('hoist') ? { hoist: num('hoist', 0) } : {}),
     finger: touch && mode === 'all' ? { x: 236, y: 170 } : null,
   };
   void handleDistance;
@@ -286,7 +386,7 @@ function buildScene(): Scene {
 function partsScene(): Scene {
   const world = createWorld({ map: 'proving', seed });
   const mats: MaterialId[] = ['timber', 'steel', 'stone', 'cable', 'plate', 'reactive'];
-  const kinds: PartId[] = ['wheel', 'thruster', 'cannon', 'scatter', 'mortar', 'drill', 'railgun', 'cluster', 'howitzer', 'emp', 'flak', 'dome', 'repair'];
+  const kinds: PartId[] = ['wheel', 'thruster', 'cannon', 'scatter', 'mortar', 'drill', 'railgun', 'cluster', 'howitzer', 'emp', 'flak', 'dome', 'repair', 'bigwheel', 'giantwheel', 'track'];
   const seat = num('seat', 0);
   const d = new RigDraft(seat, 1000, 420);
   mats.forEach((m, i) => [0, 0.35, 0.55, 0.8].forEach((w, n) => d.beam(-26 + n * 5, -10 + i * 3, -22 + n * 5, -10 + i * 3 - (n % 2), m, w)));
@@ -297,7 +397,7 @@ function partsScene(): Scene {
 
 // --- running it ------------------------------------------------------------------------------------
 
-const s: Scene = scene === 'eight' ? eightScene() : scene === 'build' ? buildScene() : scene === 'parts' ? partsScene() : battleScene();
+const s: Scene = scene === 'eight' ? eightScene() : scene === 'rolling' ? rollingScene() : scene === 'rollers' ? rollersScene() : scene === 'build' ? buildScene() : scene === 'parts' ? partsScene() : battleScene();
 
 function size(): void {
   renderer.resize(innerWidth, innerHeight, devicePixelRatio || 1);
@@ -338,6 +438,11 @@ if (freeze >= 0) {
     if (i > 0) renderer.advance(1 / 60);
   }
   cam.shake = 0;
+  if (q.has('on')) {
+    const j = s.world.rigCore[num('on', 0)]!;
+    cam.lookAt(s.world.jx[j]! + num('dx', 0), s.world.jy[j]! + num('dy', 0), num('k', 3));
+    cam.snap();
+  }
 }
 
 const debug = document.getElementById('debug')!;

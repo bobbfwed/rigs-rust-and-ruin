@@ -7,9 +7,11 @@
 
 import { MATERIALS, PARTS } from '../sim/constants';
 import type { PartId } from '../sim/types';
+import { BOX_FOOT, BOX_GYRO, BOX_JET, BOX_LEG, BOX_PIPE, BOX_RING, paintFoot, paintGyro, paintJet, paintLeg, paintPipe, paintRing } from './devices';
 import { DARK_METAL, HOT, LANTERN_CORE, OUTLINE, RIM_BRIGHT, SEATS, TEAM, TEAM_GLOW, TEAM_LINE, TEAM_PALE } from './palette';
 import { TAU, context, disc, hash01, line, makeCanvas, mix, rgba, ring, roundRect } from './util';
 import type { Ctx } from './util';
+import { TREADS, WHEEL_KIND, WHEEL_SIZE, WheelSheet, lightBox, wheelLight } from './wheelArt';
 
 /** Pixels per unit of the levels of detail. */
 export const DETAIL: readonly number[] = [1, 2, 4, 8];
@@ -44,30 +46,40 @@ export const R_WARM = R_HEAT + 1;
 const ROWS = R_WARM + 1;
 
 // Pictures.
-export const P_PART = 0; // + row of PARTS
-export const P_WHEEL = PARTS.length;
-export const P_WHEEL_LIGHT = P_WHEEL + 1;
-export const P_MOUNT = P_WHEEL + 2;
-export const P_FOOT = P_WHEEL + 3;
-export const P_JOINT = P_WHEEL + 4; // debris
-export const P_LANTERN = P_WHEEL + 5;
-export const P_CRACK = P_WHEEL + 6; // timber, others
-export const P_SPLIT = P_WHEEL + 8; // timber, others
-export const P_CORE_OUT = P_WHEEL + 10;
-export const P_CRACKED = P_WHEEL + 11; // two stages
-export const P_SEAL = P_WHEEL + 13;
-export const P_STRAP = P_WHEEL + 14;
-export const P_JOINT_TEAM = P_WHEEL + 15; // + seat
+export const P_PART = 0; // + row of PARTS (what rolls is in wheelArt.ts)
+export const P_LIGHT = PARTS.length; // + kind of wheel: small, big, giant
+export const P_MOUNT = P_LIGHT + 3;
+export const P_FOOT = P_LIGHT + 4;
+export const P_JOINT = P_LIGHT + 5; // debris
+export const P_LANTERN = P_LIGHT + 6;
+export const P_CRACK = P_LIGHT + 7; // timber, others
+export const P_SPLIT = P_LIGHT + 9; // timber, others
+export const P_CORE_OUT = P_LIGHT + 11;
+export const P_CRACKED = P_LIGHT + 12; // two stages
+export const P_SEAL = P_LIGHT + 14;
+export const P_STRAP = P_LIGHT + 15;
+// What sits on the cradle (devices.ts).
+export const P_GYRO = P_LIGHT + 16;
+export const P_RING = P_LIGHT + 17;
+export const P_JET = P_LIGHT + 18;
+export const P_LEG = P_LIGHT + 19;
+export const P_LEG_FOOT = P_LIGHT + 20;
+export const P_PIPE = P_LIGHT + 21;
+export const P_JOINT_TEAM = P_LIGHT + 22; // + seat
 export const P_CORE = P_JOINT_TEAM + SEATS; // + seat
 const PICTURES = P_CORE + SEATS;
 
+const DEVICE_BOX = [BOX_GYRO, BOX_RING, BOX_JET, BOX_LEG, BOX_FOOT, BOX_PIPE];
+const DEVICE_ART = [paintGyro, paintRing, paintJet, paintLeg, paintFoot, paintPipe];
+
 /** Boxes of the pictures: left, top, width, height in units around their pivot. */
 function boxOf(id: number): readonly [number, number, number, number] {
-  if (id < P_WHEEL) return [-13, -10.5, 58, 21];
-  if (id === P_WHEEL || id === P_WHEEL_LIGHT) return [-9.5, -9.5, 19, 19];
+  if (id < P_LIGHT) return WHEEL_KIND[id]! >= 0 ? [0, 0, 1, 1] : [-13, -10.5, 58, 21];
+  if (id < P_MOUNT) return lightBox(WHEEL_SIZE[id - P_LIGHT]!);
   if (id === P_MOUNT) return [-6, -6, 12, 12];
   if (id === P_FOOT) return [-6, -4, 12, 8];
   if (id === P_LANTERN) return [-3.5, -1, 7, 13];
+  if (id >= P_GYRO && id < P_JOINT_TEAM) return DEVICE_BOX[id - P_GYRO]!;
   if (id < P_CORE_OUT) return [-4, -5, 8, 10];
   if (id === P_CORE_OUT || id === P_CRACKED || id === P_CRACKED + 1 || id === P_SEAL || id >= P_CORE) return [-17, -17, 34, 34];
   return [-4, -4, 8, 8];
@@ -82,6 +94,7 @@ export class RigSheet {
   private readonly sx = new Float32Array(PICTURES);
   private readonly sy = new Float32Array(PICTURES);
   private readonly box: (readonly [number, number, number, number])[] = [];
+  private readonly rolling: (WheelSheet | null)[] = new Array<null>(TREADS).fill(null);
 
   constructor(level: number) {
     const q = (this.q = DETAIL[level]!);
@@ -144,6 +157,12 @@ export class RigSheet {
     }
   }
 
+  /** The wheels and rollers with so many steps of tread (0 to 3). Made when first asked for. */
+  wheels(step: number): WheelSheet {
+    const n = step > 0 ? Math.min(step, TREADS - 1) : 0;
+    return (this.rolling[n] ??= new WheelSheet(this.q, n));
+  }
+
   private rowHeight(r: number): number {
     return this.rowY[r + 1] ? this.rowY[r + 1]! - this.rowY[r]! - 1 : 4;
   }
@@ -155,9 +174,21 @@ export class RigSheet {
   beam(g: Ctx, row: number, from: number, len: number, fat: number): void {
     const q = this.q;
     const h = row < R_TUBE ? ROW : row < R_GLOW ? TUBE_ROW : row <= R_HEAT ? GLOW_ROW : 4;
-    // Longer than the strip: the strip is stretched.
-    const src = from + len > STRIP ? STRIP - from : len;
-    g.drawImage(this.strips, from * q, this.rowY[row]! * q, src * q, h * q, 0, (-h / 2) * fat, len, h * fat);
+    if (from + len <= STRIP || row >= R_TUBE) {
+      // (Tubes and glows look the same all along: those are stretched.)
+      const src = from + len > STRIP ? STRIP - from : len;
+      g.drawImage(this.strips, from * q, this.rowY[row]! * q, src * q, h * q, 0, (-h / 2) * fat, len, h * fat);
+      return;
+    }
+    // A material longer than its strip: piece after piece, each a little under the next so that no gap shows.
+    let at = from;
+    for (let x = 0; x < len;) {
+      const piece = Math.min(STRIP - at, len - x);
+      const lap = x > 0 ? Math.min(0.5, at) : 0;
+      if (piece > 0.01) g.drawImage(this.strips, (at - lap) * q, this.rowY[row]! * q, (piece + lap) * q, h * q, x - lap, (-h / 2) * fat, piece + lap, h * fat);
+      x += piece;
+      at = 0;
+    }
   }
 
   /** One picture around the canvas's origin, in units. */
@@ -421,7 +452,8 @@ function muzzle(g: Ctx, x: number, w: number, len: number): void {
 }
 
 const PART_ART: Record<PartId, (g: Ctx) => void> = {
-  wheel: () => undefined,
+  // What rolls has pictures of its own.
+  wheel: () => undefined, bigwheel: () => undefined, giantwheel: () => undefined, track: () => undefined,
   thruster: (g) => {
     // Pushes toward +x, so the bell opens toward -x.
     g.fillStyle = OUTLINE;
@@ -704,8 +736,16 @@ function core(g: Ctx, seat: number): void {
 }
 
 function picture(g: Ctx, id: number): void {
-  if (id < P_WHEEL) {
+  if (id < P_LIGHT) {
     PART_ART[PARTS[id]!.id](g);
+    return;
+  }
+  if (id < P_MOUNT) {
+    wheelLight(g, id - P_LIGHT, WHEEL_SIZE[id - P_LIGHT]!);
+    return;
+  }
+  if (id >= P_GYRO && id < P_JOINT_TEAM) {
+    DEVICE_ART[id - P_GYRO]!(g);
     return;
   }
   if (id >= P_CORE) {
@@ -739,43 +779,6 @@ function picture(g: Ctx, id: number): void {
     return;
   }
   switch (id) {
-    case P_WHEEL: {
-      const r = 8;
-      g.fillStyle = OUTLINE;
-      disc(g, 0, 0, r + 0.7);
-      g.fillStyle = '#0c101c';
-      disc(g, 0, 0, r);
-      g.strokeStyle = '#28324e';
-      g.lineWidth = 1.2;
-      g.setLineDash([1.15, 0.944]);
-      ring(g, 0, 0, r - 0.6);
-      g.setLineDash([]);
-      g.fillStyle = '#182036';
-      disc(g, 0, 0, r * 0.66);
-      g.strokeStyle = '#5a6e94';
-      g.lineWidth = 0.8;
-      ring(g, 0, 0, r * 0.66);
-      g.strokeStyle = '#465980';
-      g.lineWidth = 1;
-      for (let i = 0; i < 5; i++) line(g, Math.cos(i * 1.2566) * 1.6, Math.sin(i * 1.2566) * 1.6, Math.cos(i * 1.2566) * 5, Math.sin(i * 1.2566) * 5);
-      g.fillStyle = '#2c3a58';
-      disc(g, 0, 0, 2.1);
-      g.fillStyle = '#a5bad8';
-      for (let i = 0; i < 5; i++) disc(g, Math.cos(0.6 + i * 1.2566) * 1.45, Math.sin(0.6 + i * 1.2566) * 1.45, 0.26);
-      break;
-    }
-    case P_WHEEL_LIGHT:
-      g.strokeStyle = rgba(RIM_BRIGHT, 0.95);
-      g.lineWidth = 0.75;
-      g.beginPath();
-      g.arc(0, 0, 7.6, LA - 1.15, LA + 1.15);
-      g.stroke();
-      g.strokeStyle = rgba(RIM_BRIGHT, 0.5);
-      g.lineWidth = 0.4;
-      g.beginPath();
-      g.arc(0, 0, 5.3, LA - 0.8, LA + 0.8);
-      g.stroke();
-      break;
     case P_MOUNT:
       g.fillStyle = OUTLINE;
       disc(g, 0, 0, 5);

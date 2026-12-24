@@ -6,7 +6,7 @@ import type { FakeBattle } from '../fakeRules';
 import { BATTLE_GRACE_MS, RECORDS_MAX } from '../hostSession';
 import { MAX_BATTLE_TICKS, runBattle } from '../rules';
 import type { GameRules } from '../rules';
-import { ManualScheduler, allReady, join, planOf, rejoin, settle, table, tok, until } from './helpers';
+import { ManualScheduler, allReady, join, newLobby, planOf, rejoin, settle, table, tok, until } from './helpers';
 import { BattleRunner } from '../battleRun';
 
 /** A browser whose arithmetic is off by a little. */
@@ -228,6 +228,26 @@ describe('watching faster', () => {
     expect(zed.runner.rate).toBe(1);
     zed.runner.setRate(2);
     expect(zed.runner.rate).toBe(1);
+  });
+
+  it('with a rig in play only by giving up acting, for this one battle, and to the same end', async () => {
+    const run = async (rate: number): Promise<{ ms: number; hash: string; after: number }> => {
+      const l = await newLobby({ settings: { playerCount: 3, planMs: 0, live: false } });
+      for (const i of [1, 2]) expect((await l.me.setSeat(i, 'bot', 'easy')).ok).toBe(true);
+      expect((await l.me.start()).ok).toBe(true);
+      await allReady([l.me]);
+      const start = l.sched.now();
+      await l.sched.advance(600);
+      if (rate > 1) { l.runner.hasten(rate); expect(l.runner.rate).toBe(rate); }
+      await until(l.host, l.sched, r => r.phase === 'planning');
+      const ms = l.sched.now() - start, hash = JSON.stringify(l.host.room.match);
+      await allReady([l.me]);
+      await l.sched.advance(100);
+      return { ms, hash, after: l.runner.rate };
+    };
+    const plain = await run(1), fast = await run(4);
+    expect(fast.ms).toBeLessThan(plain.ms * 0.8);
+    expect([fast.hash, fast.after]).toEqual([plain.hash, 1]);
   });
 });
 

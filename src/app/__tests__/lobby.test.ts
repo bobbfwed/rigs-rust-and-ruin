@@ -39,9 +39,11 @@ describe('what the lobby still needs', () => {
 describe('settings in words', () => {
   it('lists every setting once with the host\'s own words', () => {
     const st = newLobbyRoom('ABCDE', 'Ann').settings;
-    expect(lobbySettingLines(st).map(l => l.name)).toEqual(['Players', 'Rounds', 'Sides', 'Map', 'Planning time', 'If a player drops']);
+    expect(lobbySettingLines(st).map(l => l.name)).toEqual(['Live battle', 'Players', 'Sides', 'Map', 'Building time', 'If a player drops']);
     const val = (p: Partial<typeof st>, i: number): string => lobbySettingLines({ ...st, ...p })[i]!.value;
-    expect([val({}, 1), val({ live: true }, 1)]).toEqual(['Planned', 'Live: driven by hand']);
+    const planned = lobbySettingLines({ ...st, live: false });
+    expect([planned[0]!.name, planned[4]!.name]).toEqual(['Planned battle', 'Planning time']);
+    expect([val({}, 0), val({ live: false }, 0)]).toEqual(['Drive, aim and fire yourself', 'Plan 20 seconds, then watch']);
     expect([val({}, 2), val({ teams: true }, 2)]).toEqual(['Everyone for themselves', 'Two teams']);
     expect(val({ planMs: 90_000 }, 4)).toBe('90 s (round 1 longer)');
     expect(val({ planMs: 0 }, 4)).toBe('No limit');

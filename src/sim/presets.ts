@@ -1,13 +1,13 @@
 // Ready-made rigs for the tests, the benchmark and the sandbox page. Not part of the game's rules.
 
-import { MATERIALS } from './constants';
+import { MATERIALS, isWheel } from './constants';
 import { cosDeg, makeRng, rngFloat, rngRange, sinDeg } from './fixed';
 import type { Rng } from './fixed';
-import { F_DEAD, addLeg, addRig, makeTrack, rigMass } from './physics';
+import { F_DEAD, rigMass } from './physics';
 import type { World } from './physics';
 import { surfaceBelow } from './terrain';
 import { GRID, jointKey, jointX, jointY } from './types';
-import type { JointKey, MaterialId, PartId, Rig } from './types';
+import type { GearId, MaterialId, PartId, Rig } from './types';
 
 /** Collects beams and parts by grid point and keeps the rules of `Rig` (a < b, one beam per pair). */
 export class RigDraft {
@@ -149,13 +149,13 @@ export function randomRig(seat: number, x: number, y: number, seed: number, beam
     if (Math.abs(bx) > 30 || Math.abs(by) > 30) continue;
     const mat = mats[rngRange(rng, 0, mats.length - 1)]!;
     const len = Math.sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay)) * GRID;
-    const reach = MATERIALS.find((m) => m.id === mat)!.reach;
+    const reach = MATERIALS.find((m) => m.id === mat)!.sound;
     if (len === 0 || len > reach) continue;
     d.beam(ax, ay, bx, by, mat, rngFloat(rng) < 0.15 ? rngFloat(rng) * 0.8 : 0);
     const key = jointKey(bx, by);
     if (!pts.includes(key)) pts.push(key);
   }
-  const kinds: PartId[] = ['wheel', 'wheel', 'thruster', 'cannon', 'mortar', 'scatter', 'howitzer', 'railgun', 'drill', 'cluster'];
+  const kinds: PartId[] = ['wheel', 'bigwheel', 'track', 'track', 'giantwheel', 'thruster', 'cannon', 'mortar', 'scatter', 'howitzer', 'railgun', 'drill', 'cluster'];
   const used = new Set<number>();
   const n = rngRange(rng, 0, 5);
   for (let i = 0; i < n; i++) {
@@ -176,37 +176,6 @@ export function stayedTowerRig(seat: number, x: number, y: number, mat: Material
   }
   rig.beams.push(...d.rig.beams);
   return rig;
-}
-
-// ---------------------------------------------------------------------------------------------
-// Trials for the test page: rigs around a side jet, tracks and push-off legs (see "Trials" in physics.ts).
-// `Rig` cannot say that a wheel is a track or a beam a leg, so what is special about them stands beside it.
-
-export interface Trial {
-  rig: Rig;
-  tracks: JointKey[];
-  /** Thrusters that can be held, by the name of their place. */
-  jets: { name: string; at: JointKey }[];
-  /** Legs by the name of their place; one leg may be several beams to the same foot. */
-  legs: { name: string; beams: [JointKey, JointKey][] }[];
-}
-
-export interface TrialParts {
-  index: number;
-  jets: { name: string; at: JointKey }[];
-  /** For each leg its numbers for `setLeg`. */
-  legs: { name: string; ids: number[] }[];
-}
-
-/** Adds the rig of a trial and makes its wheels tracks and its beams legs. */
-export function addTrial(w: World, trial: Trial): TrialParts {
-  const index = addRig(w, trial.rig);
-  for (const at of trial.tracks) makeTrack(w, index, at);
-  return {
-    index,
-    jets: trial.jets,
-    legs: trial.legs.map((leg) => ({ name: leg.name, ids: leg.beams.map(([a, b]) => addLeg(w, index, a, b)) })),
-  };
 }
 
 /**
@@ -244,60 +213,39 @@ export function layDown(w: World, rig: number, degrees: number): void {
   w.bodyStill[root] = 0;
 }
 
-const both = (kind: PartId, x: number, y: number, left: number, right: number, d: RigDraft): void => { d.part(-x, y, kind, left).part(x, y, kind, right); };
-
-/** The starter rig with four jets: one at each end that lifts it (one alone turns the rig), and two on top that push it sideways. */
-export function jetRig(seat: number, x: number, y: number): Trial {
-  const rig = starterRig(seat, x, y);
-  const d = new RigDraft(seat, x, y);
-  for (const s of [-1, 1]) {
-    d.beam(2 * s, -2, 5 * s, 0).beam(2 * s, 0, 5 * s, 0).beam(4 * s, 3, 5 * s, 0);
-    d.beam(2 * s, -2, 2 * s, -5).beam(0, -2, 2 * s, -5).beam(0, -4, 2 * s, -5);
-  }
-  both('thruster', 5, 0, 90, 90, d);
-  both('thruster', 2, -5, 180, 0, d);
-  rig.beams.push(...d.rig.beams);
-  rig.parts.push(...d.rig.parts);
-  return {
-    rig, tracks: [], legs: [],
-    jets: [
-      { name: 'Left \u2191', at: jointKey(-5, 0) }, { name: 'Right \u2191', at: jointKey(5, 0) },
-      { name: 'Top \u2190', at: jointKey(-2, -5) }, { name: 'Top \u2192', at: jointKey(2, -5) },
-    ],
-  };
+/** The same rig with other wheels (or tracks), tuning or gear. */
+export function refit(rig: Rig, fit: { wheels?: PartId; engine?: number; tread?: number; gear?: GearId }): Rig {
+  const { wheels, ...rest } = fit;
+  return { ...rig, ...rest, parts: rig.parts.map((p) => (wheels && isWheel(p.kind) ? { ...p, kind: wheels } : { ...p })) };
 }
 
-/** A low hull on one long track of eight rollers. */
-export function trackRig(seat: number, x: number, y: number): Trial {
+/** A low hull on one long belt over eight tracks. */
+export function trackRig(seat: number, x: number, y: number): Rig {
   const d = new RigDraft(seat, x, y);
-  const tracks: JointKey[] = [];
   for (const s of [-1, 1]) {
     d.beam(2 * s, 2, 4 * s, 2, 'steel').beam(4 * s, 2, 6 * s, 2, 'steel').beam(6 * s, 2, 8 * s, 2, 'steel');
     d.beam(2 * s, 0, 4 * s, 0, 'steel').beam(4 * s, 0, 4 * s, 2, 'steel').beam(2 * s, 0, 4 * s, 2, 'steel').beam(4 * s, 0, 6 * s, 2, 'steel');
     for (const gx of [1, 3, 5, 7]) {
       d.beam((gx - 1) * s, 2, gx * s, 3, 'steel').beam((gx + 1) * s, 2, gx * s, 3, 'steel');
       if (gx < 7) d.beam(gx * s, 3, (gx + 2) * s, 3, 'steel');
-      d.part(gx * s, 3, 'wheel');
-      tracks.push(jointKey(gx * s, 3));
+      d.part(gx * s, 3, 'track');
     }
   }
   d.beam(-1, 3, 1, 3, 'steel');
   d.beam(-2, -2, 0, -4).beam(2, -2, 0, -4);
   d.part(0, -4, 'cannon', seat % 2 === 0 ? 0 : 180);
-  return { rig: d.rig, tracks, jets: [], legs: [] };
+  return d.rig;
 }
 
-/** The starter rig with a folded arm at each side: a plain beam carries the foot, and the leg swings it out and down. */
-export function legRig(seat: number, x: number, y: number): Trial {
-  const rig = starterRig(seat, x, y);
+/** The long way down: a Core 230 units above its wheels, on braced steel legs of 200 units and more. */
+export function stiltRig(seat: number, x: number, y: number): Rig {
   const d = new RigDraft(seat, x, y);
-  for (const s of [-1, 1]) d.beam(2 * s, -2, 7 * s, -6, 'steel').beam(2 * s, 2, 7 * s, -6, 'steel');
-  rig.beams.push(...d.rig.beams);
-  return {
-    rig, tracks: [], jets: [],
-    legs: [
-      { name: 'Left leg', beams: [[jointKey(-2, -2), jointKey(-7, -6)]] },
-      { name: 'Right leg', beams: [[jointKey(2, -2), jointKey(7, -6)]] },
-    ],
-  };
+  for (const s of [-1, 1]) {
+    d.beam(2 * s, 2, 12 * s, 23, 'steel').beam(2 * s, -2, 12 * s, 23, 'steel').beam(-2 * s, 2, 12 * s, 23, 'steel');
+    d.beam(12 * s, 23, 0, 23, 'steel').beam(2 * s, 2, 0, 23, 'steel');
+    d.part(12 * s, 23, 'wheel');
+  }
+  d.beam(-2, -2, 0, -4).beam(2, -2, 0, -4);
+  d.part(0, 23, 'wheel').part(0, -4, 'cannon', seat % 2 === 0 ? 0 : 180);
+  return d.rig;
 }

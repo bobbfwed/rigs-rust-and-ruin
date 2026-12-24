@@ -1,46 +1,48 @@
 // A rough page for feeling the physics: plain lines and circles, no art. Not part of the game.
 // Open sandbox.html. Keys: A / D drive, W or space hop, B brace, F fire, P pause, . one tick,
-// Q / E lean, U stay upright, 1-8 choose the rig to steer. On a phone: left stick drives and points the hop,
+// T level with the ground, Q / E lean, U stay upright (both only with the gyro), 1-8 choose the rig to steer. On a phone: left stick drives and points the hop,
 // right stick aims and fires, the slider leans the rig as long as it is pulled and gives a hop its spin.
 // Drag to move the view, wheel or + / - to zoom, click to use the tool.
-// K knocks the rig over. Z X C V: what only a trial rig has (its jets while held, its legs out and in).
+// K knocks the rig over. Above the right stick: other wheels or tracks, what sets the rig level, engine and tread.
 //
 // For screenshots and checks the address can set things up:
 //   ?rig=tower&map=flat&run=600       preset, map, ticks to run before the first picture
 //   &blast=cannon:120:-80:300         a blast of that shell at x, y (relative to the first Core) at a tick
 //   &shot=cannon:0:80:300             the first rig fires that way (angle, power) at a tick
 //   &drive=1:60:400                   the first rig drives (direction, from tick, to tick)
+//   &wheels=track&gear=legs&engine=2&tread=1   other wheels, gear and tuning; &level=300 sets it level at a tick
 //   &zoom=2&loads=0&freeze=1          view, load colours off, stop after `run`
 //   ?selftest=1                       runs the fixed battle and leaves its result in window.__rrr
 
-import { DIRT, FUEL_TANK, FUEL_THRUSTER, GIRDER, GRAVITY, JET_FUEL, PARTS, PART_THRUSTER, ROCK, SHELLS, TRACK_R, shellIndex } from '../sim/constants';
+import { DIRT, FUEL_TANK, FUEL_THRUSTER, GEARS, GEAR_GYRO, GEAR_JETS, GEAR_LEGS, GIRDER, GRAVITY, PARTS, ROCK, SHELLS, TUNE_MOST, isWheel, partIndex, shellIndex } from '../sim/constants';
 import { atan2Deg } from '../sim/fixed';
 import { MAPS, mapById } from '../sim/maps';
 import {
-  EV, EV_STRIDE, F_CORE, F_DEAD, F_DEBRIS, F_JET, F_RUBBLE, F_TRACK, F_WHEEL, addRig, createWorld, eject, explodeAt, fire, hashWorld, hop,
-  grounded, launch, leanTo, restLoads, rigTilt, setControls, setJet, setLeg, step,
+  EV, EV_STRIDE, F_CORE, F_DEAD, F_DEBRIS, F_RUBBLE, F_TRACK, F_WHEEL, addRig, createWorld, eject, explodeAt, fire, hashWorld, holdLevel, hop,
+  grounded, launch, leanTo, levelOnce, restLoads, rigTilt, setControls, step,
 } from '../sim/physics';
 import type { World } from '../sim/physics';
-import { addTrial, bigRig, bridgeRig, crawlerRig, jetRig, layDown, legRig, starterRig, towerRig, trackRig } from '../sim/presets';
-import type { Trial, TrialParts } from '../sim/presets';
+import { startingRig } from '../sim/build';
+import { FUEL_HOLD_TICKS } from '../sim/fuel';
+import { bigRig, bridgeRig, crawlerRig, layDown, refit, starterRig, stiltRig, towerRig, trackRig } from '../sim/presets';
 import { runBattle } from '../sim/scenarios';
 import { surfaceBelow } from '../sim/terrain';
 import { CELL, TICK_RATE } from '../sim/types';
-import type { Rig } from '../sim/types';
+import type { GearId, PartId, Rig } from '../sim/types';
 
 type Maker = (seat: number, x: number, y: number) => Rig;
 const goodTower: Maker = (s, x, y): Rig => towerRig(s, x, y, true);
 const badTower: Maker = (s, x, y): Rig => towerRig(s, x, y, false);
-/** `trial`: a rig with something that is not in the game; `try` says what to look for. */
-const PRESETS: Record<string, { name: string; make: Maker[]; trial?: (seat: number, x: number, y: number) => Trial; try?: string }> = {
+/** `try` says what to look for. */
+const PRESETS: Record<string, { name: string; make: Maker[]; try?: string }> = {
   starter: { name: 'Starter', make: [starterRig] },
+  first: { name: 'Rig of round 1', make: [(s, x, y): Rig => ({ ...startingRig(s, 40), x, y })], try: 'Shoot holes into the way and drive through; then with other wheels.' },
   tower: { name: 'Good tower', make: [goodTower] },
   badtower: { name: 'Bad tower (no bracing)', make: [badTower] },
   bridge: { name: 'Bridge', make: [bridgeRig] },
   crawler: { name: 'Crawler', make: [crawlerRig] },
-  jets: { name: 'Side jets', make: [], trial: jetRig, try: 'Knock over, then hold a Top jet until it comes up. Both \u2191 jets nearly lift the rig. Mind the fuel.' },
-  tracks: { name: 'Tracks', make: [], trial: trackRig, try: 'Hill, then drive right. Does it feel surer than the Crawler, or only slower?' },
-  legs: { name: 'Legs', make: [], trial: legRig, try: 'Knock over, then a leg. Both legs at once: a small jump. Legs out before a steep edge: does it stay up?' },
+  tracks: { name: 'Tracks', make: [trackRig], try: 'Hill, then drive right. Does it feel surer than the Crawler, or only slower?' },
+  stilts: { name: 'Long legs', make: [stiltRig], try: 'Knock over, then Level: does it come up from there with every gear?' },
   big: { name: 'Big rig (200 beams)', make: [bigRig] },
   eight: {
     name: 'Eight rigs',
@@ -60,6 +62,10 @@ const toolSel = $<HTMLSelectElement>('tool');
 const whoSel = $<HTMLSelectElement>('who');
 const powerIn = $<HTMLInputElement>('power');
 const gunSel = $<HTMLSelectElement>('guns');
+const wheelSel = $<HTMLSelectElement>('wheels');
+const gearSel = $<HTMLSelectElement>('gear');
+const engineSel = $<HTMLSelectElement>('engine');
+const treadSel = $<HTMLSelectElement>('tread');
 
 for (const [id, p] of Object.entries(PRESETS)) rigSel.add(new Option(p.name, id));
 mapSel.add(new Option('Flat floor', 'flat'));
@@ -68,6 +74,14 @@ toolSel.add(new Option('Move the view', 'pan'));
 for (const s of SHELLS) if (s.id !== 'bomblet' && s.id !== 'pellet') toolSel.add(new Option(`Blast: ${s.id}`, `blast:${s.id}`));
 toolSel.add(new Option("Shoot: the rig's own gun", 'gun'));
 for (const s of SHELLS) if (s.id !== 'bomblet') toolSel.add(new Option(`Shoot: ${s.id}`, `shoot:${s.id}`));
+wheelSel.add(new Option('As built', ''));
+for (const p of PARTS) if (p.rolls) wheelSel.add(new Option({ wheel: 'Wheels', bigwheel: 'Big', giantwheel: 'Giant', track: 'Tracks' }[p.id as string] ?? p.id, p.id));
+for (const g of GEARS) gearSel.add(new Option({ gyro: 'Gyro', jets: 'Jets', legs: 'Legs' }[g.id], g.id));
+for (let i = 0; i <= TUNE_MOST; i++) { engineSel.add(new Option(`Eng ${i}`, String(i))); treadSel.add(new Option(`Trd ${i}`, String(i))); }
+wheelSel.value = params.get('wheels') ?? '';
+gearSel.value = params.get('gear') ?? 'gyro';
+engineSel.value = params.get('engine') ?? '0';
+treadSel.value = params.get('tread') ?? '0';
 rigSel.value = params.get('rig') ?? 'tower';
 mapSel.value = params.get('map') ?? 'proving';
 toolSel.value = params.get('tool') ?? 'blast:cannon';
@@ -92,14 +106,13 @@ const FUEL_FULL = FUEL_TANK;
 let fuel = FUEL_FULL;
 let hopWait = 0;
 let fuelFull = FUEL_FULL;
-/** What only a trial rig has: its jets and legs, which jets are held and which legs are out. */
-let trial: TrialParts | null = null;
-const jetHeld: boolean[] = [];
-const legOut: boolean[] = [];
-/** Ticks since the rig fell over (-1: it stands), how long it has been up again, and whether the built-in balance helped. */
+/** The gyro is switched on to hold the rig level with the ground, and the ticks of it that are not paid for yet; ticks until the next go of jets or legs. */
+let level = false;
+let levelWork = 0;
+let levelWait = 0;
+/** Ticks since the rig fell over (-1: it stands), and how long it has been up again. */
 let fallen = -1;
 let standing = 0;
-let balanced = false;
 /** A try at the hill: the height of the Core at its foot, the most it has gained, and the ticks it took. */
 let climb: { y: number; best: number; ticks: number; over: boolean } | null = null;
 /** The hill of the proving ground: where it begins and ends, and its height. */
@@ -157,8 +170,8 @@ function reset(startX?: number): void {
   rigs = [];
   const t = world.terrain;
   const starts = t ? mapById(mapId).starts : [];
-  const makers = preset.trial ? [preset.trial] : preset.make;
-  trial = null;
+  const makers = preset.make;
+  const fit = { ...(wheelSel.value ? { wheels: wheelSel.value as PartId } : {}), gear: gearSel.value as GearId, engine: Number(engineSel.value), tread: Number(treadSel.value) };
   for (let seat = 0; seat < makers.length; seat++) {
     let x = seat * 420;
     let y = 0;
@@ -167,19 +180,15 @@ function reset(startX?: number): void {
       if (startX !== undefined) x = startX;
       y = surfaceBelow(t, x, starts[seat * 2 + 1]!);
     }
-    const made = makers[seat]!(seat, x, 0);
-    const special = 'rig' in made ? made : null;
-    const rig = 'rig' in made ? made.rig : made;
+    const rig = refit(makers[seat]!(seat, x, 0), fit);
     // Stand it so that its lowest point just touches the ground.
     let low = 20 + 2.5;
-    for (const p of rig.parts) if (p.kind === 'wheel') low = Math.max(low, (Math.floor(p.at / 256) - 128) * 10 + (special?.tracks.includes(p.at) ? TRACK_R : 8));
+    for (const p of rig.parts) if (isWheel(p.kind)) low = Math.max(low, (Math.floor(p.at / 256) - 128) * 10 + PARTS[partIndex(p.kind)]!.r);
     for (const bm of rig.beams) low = Math.max(low, (Math.floor(bm.a / 256) - 128) * 10 + 2.5, (Math.floor(bm.b / 256) - 128) * 10 + 2.5);
     rig.y = Math.round(y - low - 0.5);
     rigs.push(rig);
-    if (special) trial = addTrial(world, special);
-    else addRig(world, rig);
+    addRig(world, rig);
   }
-  showTrial();
   // The hill and the flat are places for one rig.
   $('hill').hidden = $('flat').hidden = makers.length > 1;
   fallen = -1;
@@ -193,6 +202,8 @@ function reset(startX?: number): void {
   fuel = fuelFull;
   hopWait = 0;
   spinning = -1;
+  level = false;
+  levelWait = 0;
   applyControls();
   applyLean();
   flashes.length = 0;
@@ -233,12 +244,15 @@ function script(): void {
     const [angle, power, at] = spec.split(':');
     if (Number(at) === now) hop(world, 0, Number(angle), Number(power));
   }
+  for (const at of params.getAll('level')) if (Number(at) === now) toggleLevel();
 }
 
 function tick(): void {
   script();
-  const burning = burnJets();
-  if (burning === 0) fuel = Math.min(fuelFull, fuel + FUEL_FULL / (20 * TICK_RATE));
+  if (levelWait > 0) levelWait--;
+  if (level && ++levelWork >= FUEL_HOLD_TICKS) { levelWork = 0; fuel--; }
+  if (level && fuel <= 0) toggleLevel();
+  if (!level) fuel = Math.min(fuelFull, fuel + FUEL_FULL / (20 * TICK_RATE));
   if (hopWait > 0) hopWait--;
   if (spinning >= 0 && ++spinning > 15 && grounded(world, who)) { spinning = -1; applyLean(); }
   const t0 = performance.now();
@@ -256,27 +270,16 @@ function tick(): void {
   }
 }
 
-/** Lights the jets that are held while there is fuel, and returns how many burn. */
-function burnJets(): number {
-  if (!trial) return 0;
-  const held = jetHeld.filter(Boolean).length;
-  const lit = fuel > 0;
-  trial.jets.forEach((jet, i) => setJet(world, trial!.index, jet.at, lit && jetHeld[i] === true));
-  if (held > 0) fuel = Math.max(0, fuel - (held * JET_FUEL) / TICK_RATE);
-  return held;
-}
-
 /** Takes the times for the line that says how it went: standing up again, and the hill. */
 function watch(): void {
   if (world.nr === 0 || world.rigOut[who] !== 0) return;
   const lean = Math.abs(rigTilt(world, who));
-  if (fallen < 0 && lean > 60 && grounded(world, who)) { fallen = 0; standing = 0; balanced = false; }
+  if (fallen < 0 && lean > 60 && grounded(world, who)) { fallen = 0; standing = 0; }
   if (fallen >= 0) {
     fallen++;
-    if (upright || pull !== null) balanced = true;
     standing = lean <= UP_TILT ? standing + 1 : 0;
     if (standing >= UP_TICKS) {
-      result = `Up again after ${((fallen - UP_TICKS) / TICK_RATE).toFixed(1)} s, ${balanced ? 'with the built-in balance' : 'by its own means'}.`;
+      result = `Up again after ${((fallen - UP_TICKS) / TICK_RATE).toFixed(1)} s, ${{ gyro: 'with the gyro', jets: 'with the side jets', legs: 'with the push-off legs' }[gearSel.value as GearId]}.`;
       fallen = -1;
     }
   }
@@ -294,7 +297,7 @@ function noteText(): string {
   const parts: string[] = [];
   if (result) parts.push(result);
   if (climb) parts.push(climb.over ? `Over the hill after ${(climb.ticks / TICK_RATE).toFixed(1)} s.` : `Up the hill: ${Math.max(0, climb.best).toFixed(0)} of ${HILL.rise}, ${(climb.ticks / TICK_RATE).toFixed(1)} s.`);
-  if (parts.length === 0) parts.push(`Try: ${PRESETS[rigSel.value]?.try ?? 'Knock over, then Stay upright: how long until it stands? Hill, then drive right: how far up?'}`);
+  if (parts.length === 0) parts.push(`Try: ${PRESETS[rigSel.value]?.try ?? 'Knock over, then Level: how long until it stands? Hill, then drive right: how far up?'}`);
   return parts.join(' ');
 }
 
@@ -308,11 +311,9 @@ function loadColour(load: number): string {
 const MAT_COLOUR = ['#c9a36b', '#9fb0c8', '#b9b3a6', '#e8e2c8', '#6d86a8', '#c86d8a', '#ffd27a'];
 const MAT_WIDTH = [2, 2.4, 3.6, 0.9, 4, 4, 2.6];
 
-/** The belt of a track, the sleeve of a leg, the nozzle and the flame of a jet. */
-function drawTrial(px: (j: number) => number, py: (j: number) => number): void {
-  if (!trial) return;
+/** The belts between tracks, and the jets or legs of a rig that is getting level. */
+function drawGear(px: (j: number) => number, py: (j: number) => number): void {
   const w = world;
-  const gone = (j: number): boolean => (w.jFlags[j]! & F_DEAD) !== 0;
   ctx.strokeStyle = '#d8d2c0';
   ctx.lineWidth = 2;
   for (let b = 0; b < w.nb; b++) {
@@ -321,50 +322,43 @@ function drawTrial(px: (j: number) => number, py: (j: number) => number): void {
     if (w.bBroken[b] || (w.jFlags[a]! & w.jFlags[c]! & F_TRACK) === 0) continue;
     const dx = px(c) - px(a);
     const dy = py(c) - py(a);
-    const r = (TRACK_R - 1) / (Math.hypot(dx, dy) || 1);
+    const r = (w.jr[a]! - 1) / (Math.hypot(dx, dy) || 1);
     ctx.beginPath();
     for (const s of [r, -r]) { ctx.moveTo(px(a) - dy * s, py(a) + dx * s); ctx.lineTo(px(c) - dy * s, py(c) + dx * s); }
     ctx.stroke();
   }
-  const core = w.rigCore[trial.index]!;
-  const far = (j: number): number => Math.hypot(px(j) - px(core), py(j) - py(core));
-  for (let i = 0; i < w.nl; i++) {
-    const b = w.lBeam[i]!;
-    if (w.bBroken[b]) continue;
-    const [a, c] = far(w.bA[b]!) < far(w.bB[b]!) ? [w.bA[b]!, w.bB[b]!] : [w.bB[b]!, w.bA[b]!];
-    // The sleeve stays as long as it is; what sticks out of it is the rod.
-    const share = Math.min(0.85, (0.85 * w.lBase[i]!) / (Math.hypot(px(c) - px(a), py(c) - py(a)) || 1));
-    ctx.strokeStyle = '#ffb45e';
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.moveTo(px(a), py(a));
-    ctx.lineTo(px(a) + (px(c) - px(a)) * share, py(a) + (py(c) - py(a)) * share);
-    ctx.stroke();
-    ctx.fillStyle = '#ffb45e';
-    ctx.fillRect(px(c) - 4, py(c) - 4, 8, 8);
-  }
-  const tilt = rigTilt(w, trial.index);
-  for (const jet of trial.jets) {
-    const j = w.rigKeys[trial.index]!.get(jet.at)!;
-    if (gone(j) || w.jPart[j] !== PART_THRUSTER) continue;
-    // The flame goes the other way than the push.
-    const a = ((w.jPartFacing[j]! + tilt + 180) * Math.PI) / 180;
-    const dx = Math.cos(a);
-    const dy = -Math.sin(a);
-    ctx.strokeStyle = '#ff9d8f';
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.moveTo(px(j), py(j));
-    ctx.lineTo(px(j) + dx * 8, py(j) + dy * 8);
-    ctx.stroke();
-    if ((w.jFlags[j]! & F_JET) === 0) continue;
-    const long = 26 + 6 * Math.random();
-    ctx.fillStyle = '#ffd27a';
-    ctx.beginPath();
-    ctx.moveTo(px(j) + dx * 8 - dy * 4, py(j) + dy * 8 + dx * 4);
-    ctx.lineTo(px(j) + dx * long, py(j) + dy * long);
-    ctx.lineTo(px(j) + dx * 8 + dy * 4, py(j) + dy * 8 - dx * 4);
-    ctx.fill();
+  for (let r = 0; r < w.nr; r++) {
+    if (w.rigLevelT[r] === 0 || w.rigGear[r] === GEAR_GYRO) continue;
+    const core = w.rigCore[r]!;
+    const x = px(core);
+    const y = py(core);
+    if (w.rigGear[r] === GEAR_LEGS) {
+      // From the cradle down to the ground, on both sides.
+      ctx.strokeStyle = '#ffb45e';
+      ctx.lineWidth = 4;
+      for (const s of [-1, 1]) {
+        const t = w.terrain;
+        const foot = t ? surfaceBelow(t, x + s * 34, y) : w.floorY;
+        ctx.beginPath();
+        ctx.moveTo(x + s * 16, y);
+        ctx.lineTo(x + s * 34, foot < 0 ? y + 60 : Math.min(foot, y + 120));
+        ctx.stroke();
+      }
+    } else if (w.rigGear[r] === GEAR_JETS && w.rigLevelDir[r] !== 0) {
+      // One flame above, one below, each against the way its side goes.
+      const a = (-rigTilt(w, r) * Math.PI) / 180;
+      ctx.strokeStyle = '#ffd27a';
+      ctx.lineWidth = 4;
+      for (const s of [-1, 1]) {
+        const jx = x - Math.sin(a) * s * -26;
+        const jy = y + Math.cos(a) * s * -26;
+        const long = (24 + 8 * Math.random()) * -s * w.rigLevelDir[r]!;
+        ctx.beginPath();
+        ctx.moveTo(jx, jy);
+        ctx.lineTo(jx + Math.cos(a) * long, jy + Math.sin(a) * long);
+        ctx.stroke();
+      }
+    }
   }
 }
 
@@ -412,7 +406,7 @@ function draw(alpha: number): void {
     ctx.stroke();
   }
   ctx.globalAlpha = 1;
-  drawTrial(px, py);
+  drawGear(px, py);
   for (let j = 0; j < w.nj; j++) {
     const f = w.jFlags[j]!;
     if (f & F_DEAD) continue;
@@ -575,64 +569,37 @@ function applyControls(): void {
 }
 /** The angle asked for: that of the slider, else upright if that is switched on. In a hop with spin it turns freely. */
 function applyLean(): void {
-  if (world.nr > 0) leanTo(world, who, spinning >= 0 ? null : pull !== null ? Math.round(90 * pull) : upright ? 0 : null);
-  setOn('upright', upright);
-  $('upright').setAttribute('aria-pressed', String(upright));
+  const gyro = gearSel.value === 'gyro';
+  if (world.nr > 0) {
+    leanTo(world, who, spinning >= 0 || !gyro ? null : pull !== null ? Math.round(90 * pull) : upright ? 0 : null);
+    holdLevel(world, who, gyro && level && spinning < 0);
+  }
+  setOn('upright', upright && gyro);
+  setOn('level', level);
+  $('upright').setAttribute('aria-pressed', String(upright && gyro));
+  $('level').setAttribute('aria-pressed', String(level));
+}
+/** Level with the ground: the gyro is switched on and off, jets and legs have one go. */
+function toggleLevel(): void {
+  if (world.nr === 0) return;
+  if (gearSel.value === 'gyro') {
+    level = !level && fuel > 0;
+    applyLean();
+    return;
+  }
+  const row = GEARS.find((g) => g.id === gearSel.value)!;
+  if (levelWait > 0 || fuel < row.fuel || (row.id === 'legs' && !grounded(world, who)) || !levelOnce(world, who)) return;
+  fuel -= row.fuel;
+  levelWait = row.reload;
 }
 /** Steers another rig; the one before is let go. */
 function steer(rig: number): void {
-  if (world.nr > 0) { setControls(world, who, 0, false); leanTo(world, who, null); }
+  if (world.nr > 0) { setControls(world, who, 0, false); leanTo(world, who, null); holdLevel(world, who, false); }
   who = rig;
   spinning = -1;
   listGuns();
   applyControls();
   applyLean();
-}
-// --- the trials ---
-function setHeld(jet: number, on: boolean): void {
-  jetHeld[jet] = on;
-  $(`trial${jet}`).classList.toggle('on', on);
-}
-function putLeg(leg: number, out: boolean): void {
-  if (!trial) return;
-  legOut[leg] = out;
-  for (const id of trial.legs[leg]!.ids) setLeg(world, id, out);
-  $(`trial${leg}`).classList.toggle('on', out);
-  $(`trial${leg}`).setAttribute('aria-pressed', String(out));
-}
-/** Both legs: out if either is still in, else in. */
-function bothLegs(): void {
-  const out = legOut.includes(false);
-  legOut.forEach((_, i) => putLeg(i, out));
-}
-/** Makes the buttons for what this rig alone has: jets burn while they are held, a tap puts a leg out or in. */
-function showTrial(): void {
-  const box = $('trial');
-  box.textContent = '';
-  jetHeld.length = 0;
-  legOut.length = 0;
-  const add = (id: string, text: string): HTMLButtonElement => {
-    const el = document.createElement('button');
-    el.id = id;
-    el.textContent = text;
-    box.append(el);
-    return el;
-  };
-  // The upper jets above the lower ones, as on the rig.
-  const order = trial ? trial.jets.map((_, i) => i).sort((a, b) => Number(trial!.jets[b]!.name.startsWith('Top')) - Number(trial!.jets[a]!.name.startsWith('Top')) || a - b) : [];
-  trial?.jets.forEach(() => jetHeld.push(false));
-  for (const i of order) {
-    const el = add(`trial${i}`, trial!.jets[i]!.name);
-    el.onpointerdown = (e): void => { capture(el, e); setHeld(i, true); };
-    el.onpointerup = el.onpointercancel = el.onlostpointercapture = (): void => setHeld(i, false);
-  }
-  trial?.legs.forEach((leg, i) => {
-    legOut.push(false);
-    const el = add(`trial${i}`, leg.name);
-    el.setAttribute('aria-pressed', 'false');
-    el.onpointerdown = (): void => putLeg(i, !legOut[i]);
-  });
-  if (trial && trial.legs.length > 1) add('trialBoth', 'Both legs').onpointerdown = bothLegs;
 }
 /** Which way it falls next: to the right, then to the left, and so on. */
 let fallTo = 1;
@@ -643,14 +610,13 @@ function knockOver(): void {
   fallTo = -fallTo;
   fallen = 0;
   standing = 0;
-  balanced = false;
   result = '';
 }
 /** A fresh rig on the proving ground: with its front at the foot of the hill, or with a run-up of flat ground. */
 function place(hill: boolean): void {
   mapSel.value = HILL.map;
   const preset = PRESETS[rigSel.value] ?? PRESETS.tower!;
-  const rig = preset.trial ? preset.trial(0, 0, 0).rig : preset.make[0]!(0, 0, 0);
+  const rig = preset.make[0]!(0, 0, 0);
   let front = 20;
   for (const b of rig.beams) front = Math.max(front, ((b.a % 256) - 128) * 10, ((b.b % 256) - 128) * 10);
   reset(hill ? HILL.foot - front - 12 : 250);
@@ -659,6 +625,7 @@ function place(hill: boolean): void {
 $('knock').onclick = knockOver;
 $('hill').onclick = (): void => place(true);
 $('flat').onclick = (): void => place(false);
+for (const sel of [wheelSel, gearSel, engineSel, treadSel]) sel.onchange = (): void => reset();
 
 $('reset').onclick = (): void => reset();
 rigSel.onchange = (): void => reset();
@@ -676,6 +643,7 @@ function toggleBrace(): void { brace = !brace; applyControls(); }
 $('brace').onpointerdown = toggleBrace;
 function toggleUpright(): void { upright = !upright; applyLean(); }
 $('upright').onpointerdown = toggleUpright;
+$('level').onpointerdown = toggleLevel;
 $('zin').onclick = (): void => { zoom = Math.min(8, zoom * 1.25); };
 $('zout').onclick = (): void => { zoom = Math.max(0.1, zoom / 1.25); };
 /** A stick: reports where it is pulled, -1 to 1 each way, and when it is let go. */
@@ -739,10 +707,9 @@ window.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   if (k === 'a' || k === 'arrowleft') { drive = -1; applyControls(); } else if (k === 'd' || k === 'arrowright') { drive = 1; applyControls(); } else if (k === 'w' || k === ' ' || k === 'arrowup') hopNow();
   else if (k === 'b') toggleBrace();
-  else if (k === 'q' || k === 'e') { pull = k === 'q' ? -0.5 : 0.5; applyLean(); } else if (k === 'u') toggleUpright();
+  else if (k === 'q' || k === 'e') { pull = k === 'q' ? -0.5 : 0.5; applyLean(); } else if (k === 'u') toggleUpright(); else if (k === 't') toggleLevel();
   else if (k === 'f') fireOwn();
   else if (k === 'k') knockOver();
-  else if (trial && 'zxcv'.includes(k)) { const i = 'zxcv'.indexOf(k); if (i < trial.jets.length) setHeld(i, true); else if (i < trial.legs.length) putLeg(i, !legOut[i]); else if (trial.legs.length > 1) bothLegs(); }
   else if (k === 'p') $('pause').click();
   else if (k === '.') $('step').click();
   else if (k === 'h') hud.textContent += `\nhash ${hashWorld(world)}`;
@@ -753,9 +720,8 @@ window.addEventListener('keyup', (e) => {
   if ((k === 'a' || k === 'arrowleft') && drive < 0) { drive = 0; applyControls(); }
   if ((k === 'd' || k === 'arrowright') && drive > 0) { drive = 0; applyControls(); }
   if (k === 'q' || k === 'e') { pull = null; applyLean(); }
-  if ('zxcv'.includes(k) && 'zxcv'.indexOf(k) < jetHeld.length) setHeld('zxcv'.indexOf(k), false);
 });
-window.addEventListener('blur', () => { drive = 0; pull = null; applyControls(); applyLean(); jetHeld.forEach((_, i) => setHeld(i, false)); });
+window.addEventListener('blur', () => { drive = 0; pull = null; applyControls(); applyLean(); });
 
 // One pointer drags the view, or uses the tool if it did not move (a click, a tap); two pointers zoom.
 const pointers = new Map<number, { x: number; y: number; moved: number }>();
@@ -808,8 +774,7 @@ probe.state = (): unknown => ({
   drive: world.nr > 0 ? world.rigDrive[who] : 0, brace: world.nr > 0 ? world.rigBrace[who] : 0, out: world.nr > 0 ? world.rigOut[who] : 0,
   hopping: world.nr > 0 ? world.rigHop[who] : 0, map: mapSel.value, rig: rigSel.value, beams: world.nb,
   x: world.nr > 0 ? world.jx[world.rigCore[who]!] : 0, y: world.nr > 0 ? world.jy[world.rigCore[who]!] : 0, snaps, note: noteText(),
-  burning: trial ? trial.jets.filter((jet) => (world.jFlags[world.rigKeys[trial!.index]!.get(jet.at)!]! & F_JET) !== 0).map((jet) => jet.name) : [],
-  legs: Array.from(world.lBase.subarray(0, world.nl), (base, i) => world.bLen[world.lBeam[i]!]! / base), legOut: [...legOut],
+  wheels: wheelSel.value, gear: gearSel.value, level, levelT: world.nr > 0 ? world.rigLevelT[who] : 0, levelWait,
 });
 
 if (params.get('selftest')) {

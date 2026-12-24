@@ -56,12 +56,12 @@ try {
     await t.ev('__app.leave()');
     await sleep(500);
   }
-  await startSolo(t, { planMs: 0, playerCount: 6 }, { hints: true });
+  await startSolo(t, { planMs: 0, playerCount: 6, live: false }, { hints: true });
 
   // --- hints
   await check('the first hint says what it is all about', async () => await t.ev('document.querySelector("[data-hint]")?.dataset.hint') === 'goal' && /last one wins/.test(await t.ev('document.querySelector("[data-hint]").textContent')));
   await check('hint: Next', async () => { await t.press('[data-hint-next]'); return await t.ev('document.querySelector("[data-hint]")?.dataset.hint') === 'beam'; });
-  await check('hint: Skip all, and it is remembered', async () => { await t.press('[data-hint-skip]'); return await t.ev('!document.querySelector("[data-hint]") && localStorage.getItem("rrr.hints")!==null'); });
+  await check('hint: Skip all, and it is remembered', async () => { await t.press('[data-hint-skip]'); return await t.ev('!document.querySelector("[data-hint]") && localStorage.getItem("rrr.hints")!==null && localStorage.getItem("rrr.tips")==="join,lift"'); });
 
   if (touch) await check('long press on the game screen selects nothing', () => held('game'));
 
@@ -76,7 +76,7 @@ try {
   await check('a pull that starts a little beside a joint', async () => {
     const a = await S(), p = await joint(-4, -1), q = lift(await joint(-7, -3)); await t.drag([p[0] - (touch ? 24 : 17), p[1]], [q[0], q[1]]); await sleep(200); const b = await S(); const ok = b.beams === a.beams + 1; if (ok) await t.press('[data-do="undo"]'); return ok || { a: a.beams, b: b.beams, say: b.say };
   });
-  await check('a tap on the money explains the limit', async () => { await t.press('[data-do="money"]'); return /saved/.test((await S()).say); });
+  await check('a tap on the money explains the limit', async () => { await t.press('[data-do="money"]'); return /two rounds.*lost after this round|extra for a poor start/.test((await S()).say); });
   await check('Undo', async () => { const a = await S(); await t.press('[data-do="undo"]'); const b = await S(); return b.beams === a.beams - 1 && b.money > a.money; });
   await check('Redo', async () => { const a = await S(); await t.press('[data-do="redo"]'); return (await S()).beams === a.beams + 1; });
   await wipe();
@@ -267,7 +267,8 @@ try {
     if (s.wear > 0) {
       await check('mend one beam or part', async () => {
         const w = await t.ev('(()=>{const e=__game.ed,c=__game.pic.r.camera,r=e.rig,X=k=>c.toScreenX(r.x+((k&255)-128)*10),Y=k=>c.toScreenY(r.y+((k>>8)-128)*10);const b=r.beams.find(b=>b.wear>0),p=r.parts.find(p=>p.wear>0);return p?[X(p.at),Y(p.at)]:[X(b.a)*.5+X(b.b)*.5,Y(b.a)*.5+Y(b.b)*.5]})()');
-        const a = await S(); await t.tap(...w); await t.press('.card [data-do="mend"]'); const b = await S(); return (b.wear === a.wear - 1 && b.money < a.money) || b;
+        const under = await t.ev(`(()=>{const e=document.elementFromPoint(${w[0]},${w[1]});return e?.closest('button')?.dataset.do??e?.className})()`); if (under !== 'world') return { at: w, under };
+        const a = await S(); await t.tap(...w); /* (A gun brings its aim into the picture, and its bar goes along.) */ await settled(); await t.press('.card [data-do="mend"]'); const b = await S(); return (b.wear === a.wear - 1 && b.money < a.money) || b;
       });
       await home();
       if ((await S()).wear > 0) await check('Mend all', async () => { const a = await S(); await t.press('[data-do="mend-all"]'); const b = await S(); return (b.wear < a.wear && b.money < a.money) || b.say; });

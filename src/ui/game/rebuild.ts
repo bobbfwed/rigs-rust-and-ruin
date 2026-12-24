@@ -1,7 +1,7 @@
 // "Rebuild": puts back what a rig had when the last battle began and has lost since, as far as the money
 // goes. Prices and what is allowed come from the rules (Draft).
 
-import { Draft, jointX, jointY, mendOps } from '../../sim/index';
+import { Draft, isWheel, jointX, jointY, mendOps } from '../../sim/index';
 import type { Beam, BuildOp, Part, Rig } from '../../sim/index';
 
 const beamKey = (b: Pick<Beam, 'a' | 'b'>): string => (b.a < b.b ? `${b.a}:${b.b}` : `${b.b}:${b.a}`);
@@ -30,7 +30,7 @@ export function repairOps(had: Rig | null, now: Rig, round: number): Repair {
   const mend = before - d.rig.credits;
   if (!had) return { ops, mend, rebuild: 0, missing: 0 };
   const lost = lostOf(had, now);
-  const rank = (p: Part): number => (p.kind === 'wheel' ? 0 : p.kind === 'repair' || p.kind === 'thruster' ? 2 : 1);
+  const rank = (p: Part): number => (isWheel(p.kind) ? 0 : p.kind === 'repair' || p.kind === 'thruster' ? 2 : 1);
   const jobs: { rank: number; op: BuildOp }[] = [
     // Armour waits until the guns are back, unless something hangs on it.
     ...lost.beams.map(b => ({ rank: b.mat === 'plate' || b.mat === 'reactive' || b.mat === 'stone' ? 3 : inner(b) <= 4 ? 0 : 2.5, op: { t: 'beam', a: b.a, b: b.b, mat: b.mat } as BuildOp })),

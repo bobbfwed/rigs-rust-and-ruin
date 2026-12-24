@@ -25,6 +25,16 @@ const ART = {
   lock: `<rect x="6" y="11" width="12" height="9" rx="2" fill="currentColor"/>${line('M8.5 11V8a3.5 3.5 0 0 1 7 0v3')}`, cross: line('M6.5 6.5l11 11M17.5 6.5l-11 11', 2.6), check: line('M5 12.5l4.5 4.5L19 7.5', 3),
   salvo: `<circle cx="6" cy="6" r="3" fill="currentColor"/><circle cx="6" cy="18" r="3" fill="currentColor"/>${line('M12 6l7 5M12 18l7-5')}<circle cx="20" cy="12" r="2.4" fill="currentColor"/>`, again: line('M19 12a7 7 0 1 1-2.2-5.1M19 3.5V8h-4.5', 2.2),
   wind: line('M3 9h11a2.5 2.5 0 1 0-2.5-2.5M3 13h15a2.5 2.5 0 1 1-2.5 2.5M3 17h7', 1.9), skip: '<path d="M5 6v12l7-6zM12.5 6v12l7-6z" fill="currentColor"/>',
+  // While building: off the ground on a crane, down again, both sides at once.
+  lift: `${line('M12 2v5M9.4 11.2a2.7 2.7 0 1 0 2.6-4.2', 1.9)}${line('M4 21h16M7.5 17.5 12 13l4.5 4.5', 2.1)}`, lower: line('M12 3v11M7 9.5l5 5 5-5M4 20h16', 2.2),
+  mirror: `${line('M12 3v2.5M12 8v2.5M12 13v2.5M12 18v2.5', 1.8)}${full('M9.4 6v12H2.6z')}${line('M14.8 7.4v9.9l5.6-.1z', 1.7)}`,
+  // Getting about: the steps of engine and tread, setting the rig level, and the three devices for it.
+  engine: `${line('M4 10v7h3l2 2.5h7V17h2.5v1.5H21v-7h-2.5V13H16V9H9L7 10zM10 9V6M14 9V6M8 5.5h8', 1.8)}`,
+  tread: `${line('M5 3v18M19 3v18', 2.4)}${line('M8.4 8.2 12 5l3.6 3.2M8.4 14 12 10.8l3.6 3.2M8.4 19.8 12 16.6l3.6 3.2', 2.4)}`,
+  level: `${line('M2.5 21.3 21.5 16.2', 2.2)}${full('M4.6 10.4 17.4 7l1.2 4.4L5.8 14.8z')}<circle cx="8.4" cy="15.8" r="2.1" fill="currentColor"/><circle cx="16.7" cy="13.6" r="2.1" fill="currentColor"/>`,
+  gyro: `<circle cx="12" cy="12" r="8.6" fill="none" stroke="currentColor" stroke-width="2"/><ellipse cx="12" cy="12" rx="3.6" ry="8.6" fill="none" stroke="currentColor" stroke-width="1.7" transform="rotate(28 12 12)"/><circle cx="12" cy="12" r="2.3" fill="currentColor"/>`,
+  jets: `${full('M4.2 4h5v4.6l1.6 3.4H2.6l1.6-3.4zM14.8 4h5v4.6l1.6 3.4h-8.2l1.6-3.4z')}${line('M4.6 14.8v2.6M6.7 14.8v6M8.8 14.8v2.6M15.2 14.8v2.6M17.3 14.8v6M19.4 14.8v2.6', 1.7)}`,
+  legs: `${line('M4 5h16', 3)}${line('M8 6 5 12.5 7.5 19M16 6l3 6.5L16.5 19', 2.2)}${line('M4.6 20h5.8M13.6 20h5.8', 2.4)}`,
 } as const;
 export type Art = keyof typeof ART;
 

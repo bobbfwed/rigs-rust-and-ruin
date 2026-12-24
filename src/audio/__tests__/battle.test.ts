@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { shellIndex } from '../../sim/constants';
-import { EV, addRig, createWorld, eject, explodeAt, fire, hashWorld, hop, launch, noteCrate, setControls, step, tilt } from '../../sim/physics';
+import { EV, addRig, createWorld, eject, explodeAt, fire, hashWorld, hop, launch, levelOnce, noteCrate, setControls, step, tilt } from '../../sim/physics';
 import type { World } from '../../sim/physics';
 import { RigDraft, bigRig, starterRig, towerRig } from '../../sim/presets';
 import { battle } from '../../sim/scenarios';
@@ -172,6 +172,43 @@ describe('how many and how loud', () => {
     for (let i = 0; i < 50; i++) { if (i === 10) for (let k = 0; k < 5; k++) launch(w, shellIndex('cannon'), 0, -5000, 0, -100, 0, 0); step(w); }
     s.take(w, ear, null, null);
     expect(n.count('cannon')).toBe(0);
+  });
+
+  it('belts clatter, and larger wheels sound lower', () => {
+    const go = (kind: PartId): { n: Notes; rate: number } => {
+      const w = floor();
+      const rig = starterRig(0, 0, 440);
+      for (const p of rig.parts) if (p.kind === 'wheel') p.kind = kind;
+      const r = addRig(w, rig);
+      const n = new Notes();
+      let rate = 0;
+      const level = n.level.bind(n);
+      n.level = (sound: number, gain: number, ...more: number[]): void => { if (sound === SOUND.wheels && gain > 0) rate = Math.max(rate, more[2]!); level(sound, gain); };
+      const s = new BattleSound(n, rndFrom(1));
+      for (let i = 0; i < 160; i++) { setControls(w, r, 1, false); step(w); s.take(w, ear, null, null); }
+      return { n, rate };
+    };
+    const small = go('wheel'), giant = go('giantwheel'), track = go('track');
+    expect(small.n.most.get('wheels')).toBeGreaterThan(0.2);
+    expect(small.n.most.get('tracks') ?? 0).toBe(0);
+    expect(track.n.most.get('tracks')).toBeGreaterThan(0.2);
+    expect(track.n.most.get('wheels') ?? 0).toBe(0);
+    expect(giant.rate).toBeLessThan(small.rate);
+  });
+
+  it('side jets are heard once for each go; legs as they shoot out and as they fold away', () => {
+    const go = (gear: 'jets' | 'legs', unseen: number[]): Notes => {
+      const w = floor();
+      const rig = starterRig(0, 0, 460);
+      rig.gear = gear;
+      const r = addRig(w, rig);
+      return run(w, 200, { unseen, before: (i) => { if (i === 40) levelOnce(w, r); } });
+    };
+    const jets = go('jets', [0]), legs = go('legs', [0]);
+    expect([jets.count('sideJets'), jets.count('legsOut'), jets.count('legsIn')]).toEqual([1, 0, 0]);
+    expect([legs.count('sideJets'), legs.count('legsOut'), legs.count('legsIn')]).toEqual([0, 1, 1]);
+    // Legs in the dark keep quiet.
+    expect(go('legs', [1]).count('legsOut')).toBe(0);
   });
 
   it('a rig hidden in the dark does not give itself away by its engine', () => {

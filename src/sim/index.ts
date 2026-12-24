@@ -7,7 +7,7 @@ export type { Income } from './match';
 export { fuelNow, startCombat, stepCombat, combatDone, combatTicks, standing } from './combat';
 
 // What players do while a battle runs.
-export { coreState, giveLive, guardLeft, jumpReady, loaded } from './combat';
+export { coreState, giveLive, guardLeft, jumpReady, levelReady, levelling, loaded } from './combat';
 export { readLive } from './live';
 
 // Teams.
@@ -16,20 +16,19 @@ export { allied, teamOf, wonBy } from './teams';
 export type { Combat, CombatOptions, Guard } from './combat';
 
 // Jump fuel.
-export { FUEL_HOLD_TICKS, FUEL_LEAN_DEGREES, fuelCost, fuelLeft, fuelTank } from './fuel';
+export { FUEL_HOLD_TICKS, FUEL_LEAN_DEGREES, fuelCost, fuelLeft, fuelTank, levelCost } from './fuel';
 
 // Who sees whom, in the dark.
 export { seesNow, sightRange, whereabouts } from './sight';
 export type { Whereabouts } from './sight';
 
 // Building.
-export { applyBuild, beamLength, beamLimit, beamPrice, beamTargets, canBeam, coreMendCost, Draft, insideReach, mendOps, partName, partPrice, rigWorth } from './build';
-export type { ReachPoint } from './build';
+export { applyBuild, beamLength, beamLimit, beamPrice, canBeam, coreMendCost, Draft, GEAR_NAMES, TUNE_NAMES, gearOf, insideReach, liesOn, mendOps, partName, partPrice, rigWorth, splitOps, splitPoints, tuneCost, tuned } from './build';
 export { cradleKeys, restLoads } from './physics';
 export type { RestResult } from './physics';
 
 // Plans.
-export { checkPlan, inArc, turnBetween, wholeAngle } from './plan';
+export { checkPlan, inArc, swungOver, turnBetween, wholeAngle } from './plan';
 export type { PlanCheck } from './plan';
 export { aimPath, rehearse, rehearseSteps, runSteps, shellPath, standUp, standUpSteps, startRehearsal } from './rehearse';
 export type { Aim, Rehearsal, ShotPath } from './rehearse';

@@ -24,9 +24,9 @@ export function menuView(ctrl: AppController, version: string): View {
     onkeydown: (e) => { if (e.key === 'Enter') nameInput.blur(); },
   });
 
-  const soloBtn = h('button', { class: 'btn btn-quiet big', attrs: { 'data-menu': 'solo' }, onclick: () => { void ctrl.solo(); } },
+  const soloBtn = h('button', { class: 'btn btn-warm big', attrs: { 'data-menu': 'solo' }, onclick: () => { void ctrl.solo(); } },
     icon('bot'), 'Play solo', h('span', { class: 'sub', text: 'against bots' }));
-  const hostBtn = h('button', { class: 'btn btn-warm big', attrs: { 'data-menu': 'host' }, onclick: () => { void ctrl.host(); } },
+  const hostBtn = h('button', { class: 'btn btn-quiet big', attrs: { 'data-menu': 'host' }, onclick: () => { void ctrl.host(); } },
     icon('host'), 'Host a game', h('span', { class: 'sub', text: 'get a room code' }));
 
   // One real input drawn as five boxes.

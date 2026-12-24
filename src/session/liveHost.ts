@@ -33,7 +33,7 @@ const HELD_BACK_MAX = 16;
 /** What an act sets until the next one of the same kind (then only the newest matters), or null for one that happens once. */
 export function holdKey(a: LiveAct): string | null {
   switch (a.t) {
-    case 'steer': case 'drive': case 'brace': case 'lean': return a.t;
+    case 'steer': case 'drive': case 'brace': case 'level': case 'lean': return a.t;
     case 'guard': return `guard ${String(a.part)}`;
     default: return null;
   }
@@ -45,6 +45,7 @@ function letGoOf(a: LiveAct): LiveAct | null {
     case 'steer': return { t: 'steer', x: 0 };
     case 'drive': return { t: 'drive', dir: 0 };
     case 'brace': return { t: 'brace', on: false };
+    case 'level': return { t: 'level', on: false };
     case 'lean': return { t: 'lean', to: null };
     case 'guard': return { t: 'guard', part: a.part, on: false };
     default: return null;
@@ -55,7 +56,7 @@ function atRest(a: LiveAct): boolean {
   switch (a.t) {
     case 'steer': return a.x === 0;
     case 'drive': return a.dir === 0;
-    case 'brace': case 'guard': return !a.on;
+    case 'brace': case 'level': case 'guard': return !a.on;
     case 'lean': return a.to === null;
     default: return true;
   }

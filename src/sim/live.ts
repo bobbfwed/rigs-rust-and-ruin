@@ -23,6 +23,7 @@ export function readLive(raw: unknown): LiveAct | null {
     case 'jump': return isNum(x.angle) && isNum(x.power) ? { t: 'jump', angle: angleOf(x.angle), power: powerOf(x.power) } : null;
     case 'drive': return x.dir === -1 || x.dir === 0 || x.dir === 1 ? { t: 'drive', dir: x.dir === 0 ? 0 : x.dir } : null;
     case 'brace': return typeof x.on === 'boolean' ? { t: 'brace', on: x.on } : null;
+    case 'level': return typeof x.on === 'boolean' ? { t: 'level', on: x.on } : null;
     case 'lean': return x.to === null ? { t: 'lean', to: null } : isNum(x.to) ? { t: 'lean', to: within(x.to, 90) } : null;
     case 'hop': {
       if (!isNum(x.angle) || !isNum(x.power)) return null;

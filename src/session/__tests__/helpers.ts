@@ -173,10 +173,10 @@ export const NAMES = ['Ann', 'Bea', 'Cy', 'Dee', 'Eve', 'Fay', 'Gus', 'Hal'] as 
 
 export interface Table extends Lobby { p: Joined[] }
 
-/** Ann hosts, the others join in order. The match has started unless `start` is false. */
+/** Ann hosts, the others join in order. The match has started unless `start` is false. Planned rounds, unless the test says live. */
 export async function table(players: number, settings: Partial<RoomSettings> = {}, opts: Partial<HostOptions> & { start?: boolean; join?: JoinOptions } = {}): Promise<Table> {
   const { start = true, join: joinOpts, ...hostOpts } = opts;
-  const l = await newLobby({ ...hostOpts, settings: { playerCount: players, ...settings } });
+  const l = await newLobby({ ...hostOpts, settings: { playerCount: players, live: false, ...settings } });
   const p: Joined[] = [];
   for (const name of NAMES.slice(1, players)) { p.push(join(l.host, name, tok(name), joinOpts)); await settle(); }
   if (start) {

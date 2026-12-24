@@ -122,9 +122,18 @@ export class BattleRunner<B = unknown> {
     if (this.pace === 1 && this.battle && info && Math.abs(this.clock(info) - info.lag - this.ticks) < SAME_CLOCK) this.from = { at: info.at, ticks: -info.lag };
     else this.goOn(this.ticks);
   }
-  private playing(): boolean {
+  private playing(battle = this.id): boolean {
     const { room, seat } = this.client;
-    return !!room && seat !== null && stillIn(room, seat);
+    return !!room && seat !== null && stillIn(room, seat) && this.gaveUp !== battle;
+  }
+  /** The battle in which this player gave up acting to see the rest of it faster. */
+  private gaveUp: string | null = null;
+  /** The own rig is still in play, but the player only watches from now on: the rest of this battle at this speed. */
+  hasten(rate: number): void {
+    if (!this.battle || this.id === null) return;
+    this.gaveUp = this.id;
+    this.client.giveUpActing(this.id);
+    this.setRate(rate);
   }
   /** From now on, by the host's clock as it is now, the battle goes on from this tick. */
   private goOn(ticks: number): void { if (this.battle) this.from = { at: this.client.hostNow(), ticks }; }
@@ -182,7 +191,7 @@ export class BattleRunner<B = unknown> {
     const room = this.client.room;
     const info = room?.phase === 'battle' ? room.battle : null;
     if (!room || !info) { if (this.battle) { this.stop(); this.emit(); } return; }
-    if (this.pace !== 1 && this.playing()) this.setRate(1);
+    if (this.pace !== 1 && this.playing(info.id)) this.setRate(1);
     if (info.id === this.id) {
       // Another player has taken over as host in the middle of the battle: it goes on where it is, by the new clock.
       // (Whoever was behind the old one still catches up.)

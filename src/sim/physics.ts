@@ -19,6 +19,8 @@
 //   wearOutside(world, left, right, floor, beamPoints, corePoints)   the ruin at work outside an area
 //   addDome(world, rig, joint) -> dome         a shield; switched and turned through dOn and dFace
 //   rigTilt(world, rig)                        how far the cradle has turned, in whole degrees
+//   leanTo(world, rig, to), holdLevel(world, rig, on)   the gyro: to an angle, or level with the ground, kept until changed
+//   levelOnce(world, rig)                      one go of the side jets or push-off legs, whichever the rig has
 //   step(world)                                one tick (1 / TICK_RATE seconds)
 //   hashWorld(world) -> string                 a hash of everything; equal in every browser
 //   restLoads(rig) -> { load, moved, stable }  settles one rig alone on a flat floor and returns the
@@ -26,8 +28,6 @@
 //   rigOutcome(world, index, rig)              what is left of a rig, in the form of types.ts
 //   cradleKeys(), jointOf, rigMass             the cradle's eight grid points; small look-ups
 //   addLooseJoint, addLooseBeam, pinJoint      bare trusses for tests and tools
-//   setJet, makeTrack, addLeg, setLeg          trials for the test page only; a world that never calls them
-//                                              computes exactly what it did without them
 //
 // A rig's Core stands at grid point (0, 0). Around it the physics builds the cradle: eight joints at
 // (+-2, +-2), (0, +-2), (+-2, 0) with eight beams around and eight spokes to the Core (material row
@@ -42,7 +42,7 @@
 //                 bRig owner. A beam is debris if its joints carry F_DEBRIS.
 //   shells (ns):  shLive, shX, shY, shPX, shPY, shKind (row of SHELLS), shOwner
 //   rigs (nr):    rigCore (joint index of the Core), rigHp 0..1, rigSealed (2: shells do nothing to it), rigOut (Core out of the
-//                 cradle), rigAlive, rigDealt, and rigB0 + CRADLE_BEAMS = index of rig.beams[0]
+//                 cradle), rigAlive, rigDealt, rigGear (row of GEARS), rigLevelT (0, or how far getting level has got: 0..1), rigLevelDir (-1, 0, 1: which way it turns), and rigB0 + CRADLE_BEAMS = index of rig.beams[0]
 //   domes (nd):   dOn, dRig, dJoint (its middle), dFace (degrees), dLeft (points it can still swallow);
 //                 radius DOME_R, DOME_HALF degrees to each side of dFace
 //   events of the last tick (and of anything done since the tick before it): nev entries of
@@ -69,22 +69,24 @@
 //   (flexing, swinging), and a piece standing on the ground a little of its rocking. Both only
 //   take energy out; flying and tumbling as a whole are untouched.
 // - A piece that has not moved for three quarters of a second sleeps until something disturbs it.
-// - Wheels touch the ground through a soft tyre, so all of them carry weight and keep their grip.
+// - Wheels touch the ground through a soft tyre with a shock absorber, so all of them carry weight, keep their
+//   grip, and run through a hole instead of bouncing out of it. Tracks whose joints share a beam are one belt.
 // - Shells are swept along their whole path of a tick, against beams as the beams moved.
 
 import {
   BEAM_HALF, BOUNCE, BRACE_GRIP, BRACE_PUSH, CORE_BOUNCE, CORE_HIT_MOST, CORE_JUMP_SPEED, CORE_MASS, CORE_R, CORE_ROLL_GRIP, CORE_ROLL_PUSH, CORE_ROLL_SPEED, CORE_TOUGH,
   CRACK_CAP, CRACK_RATE, DOME_HALF, DOME_R, DOME_SOAK, DROWN_DEPTH, DROWN_FACTOR, SHOCK_FREE, SHOCK_RECOVER, CRADLE_HALF, CRADLE_PULL, CRADLE_SPEED, FRICTION_GROUND, FRICTION_RIGS, GRAVITY, GROUND_MASS,
-  HOP_FULL_MASS, HOP_SPEED, HOP_SPIN, HOP_SPIN_MASS, HOP_TICKS, IMPACT_DAMAGE, IMPACT_SPEED, JET_PUSH, JOINT_MASS, JOINT_R, LEG_PUSH, LEG_REACH, LEG_SPEED, MATERIALS, MAT_CABLE,
-  MAT_CRADLE, MAT_REACTIVE, MAX_SPEED, PARTS, PART_THRUSTER, PART_WHEEL, REACTIVE_SPENT, SAMPLE_SPACING, SEAL_FACTOR, SHELLS,
-  SLEEP_SPEED, SLEEP_TICKS, STRAIN_AT_BREAK, SUBSTEPS, THRUSTER_PUSH, WEAR_WEAKENS, WHEEL_GRIP, WHEEL_PULL, WHEEL_R,
-  TILT_AIR_RATE, TILT_RATE, TILT_STRENGTH, TRACK_GRIP, TRACK_MASS, TRACK_PULL, TRACK_R, TRACK_SPEED, WHEEL_SPEED, materialIndex, partIndex,
+  HOP_FULL_MASS, HOP_SPEED, HOP_SPIN, HOP_SPIN_MASS, HOP_TICKS, IMPACT_DAMAGE, IMPACT_SPEED, JOINT_MASS, JOINT_R, MATERIALS, MAT_CABLE,
+  MAT_CRADLE, MAT_REACTIVE, MAX_SPEED, PARTS, PART_THRUSTER, REACTIVE_SPENT, SAMPLE_SPACING, SEAL_FACTOR, SHELLS,
+  SLEEP_SPEED, SLEEP_TICKS, STRAIN_AT_BREAK, SUBSTEPS, THRUSTER_PUSH, WEAR_WEAKENS,
+  ENGINE_PULL, ENGINE_SPEED, GEARS, GEAR_GYRO, GEAR_JETS, JETS_TICKS, LEGS_TICKS, PART_TRACK, TREAD_GRIP, TREAD_PULL,
+  TILT_AIR_RATE, TILT_RATE, TILT_STRENGTH, gearIndex, materialIndex, partIndex, pullLeft, squeezeLeft,
 } from './constants';
 import { atan2Deg, cosDeg, hash3, hashArray, hashHex, hashInt, makeHasher, makeRng, rngInt, sinDeg } from './fixed';
 import type { Rng } from './fixed';
 import { fallAway } from './ground';
 import { mapById } from './maps';
-import { buildTerrain, carveTerrain, density, groundGap, rayGround } from './terrain';
+import { buildTerrain, carveTerrain, density, groundGap, rayGround, surfaceBelow } from './terrain';
 import type { MapDef, Terrain } from './terrain';
 import { CELL, GRID, TICK_RATE, jointKey, jointX, jointY } from './types';
 import type { Beam, Carve, JointKey, Part, Rig } from './types';
@@ -100,9 +102,8 @@ export const F_DEBRIS = 8;
 export const F_DEAD = 16;
 /** A stone from ground that came loose. */
 export const F_RUBBLE = 32;
-/** Trials only (see "Trials" below): a wheel that is a track, and a thruster that is burning. */
+/** A wheel that is a track. */
 export const F_TRACK = 64;
-export const F_JET = 128;
 
 /** Beams of the cradle come first in every rig: 8 around, 8 spokes to the Core. */
 export const CRADLE_BEAMS = 16;
@@ -138,11 +139,11 @@ export const LOST = { SHOT: 1, CRASH: 2, RUIN: 3, FALL: 4 } as const;
 /** Row of World.dealtBy for damage done by running into someone; the rows before it are SHELLS. */
 export const BY_CRASH = SHELLS.length;
 const MAX_DOMES = 64;
-const MAX_LEGS = 64;
-/** Bit of bFlags: a push-off leg. */
-const B_LEG = 8;
-/** How far the length a leg is working toward may be ahead of its real one: this keeps its push smooth. */
-const LEG_LEAD = 0.5;
+/** Bit of bFlags: a beam between two tracks, which carries one belt from the one to the other. */
+const B_BELT = 8;
+/** ... one that ends at a wheel or a track, and how much it damps: this many times what its spring does to a stretch of the same size within a small step. */
+const B_STRUT = 16;
+const STRUT_DAMP = 8;
 
 const DT = 1 / TICK_RATE;
 const H = DT / SUBSTEPS;
@@ -161,9 +162,19 @@ const RUBBLE_LIFE = 420;
 const INNER_FRICTION = 0.03;
 /** How much of full throttle the engine gains or loses per tick. */
 const THROTTLE_STEP = 0.05;
-/** How far a tyre gives before the wheel is hard on the ground, and how soft it is over that distance. */
-const TYRE_GIVE = 3;
+/** How far a tyre gives before the wheel is hard on the ground: a share of its radius, at most TYRE_MOST; and how soft it is over that distance. */
+const TYRE_GIVE = 0.375;
+const TYRE_MOST = 4;
 const TYRE_SOFT = 40;
+/**
+ * How hard it resists being pressed in fast (force per unit of speed): the shock absorber. Without it a rig that met the far
+ * side of a small hole was thrown up like a steel ball, came down on its nose, and that was what held rigs up.
+ */
+const TYRE_DAMP = 10000;
+/** The cradle takes up this share of the engine's kick, which lifts the nose of a rig. All of it, and wheels in front lose their footing. */
+const KICK_TAKEN = 0.5;
+/** Pull of one contact point of a belt, as a share of that of a track. */
+const BELT_PULL = 0.25;
 /** Turning (radians per second) that a piece standing on the ground loses each tick. */
 const SPIN_GRIND = 0.0025;
 
@@ -205,6 +216,10 @@ export interface World {
   jPart: Int8Array;
   jPartWear: Float32Array;
   jPartFacing: Int16Array;
+  /** For a wheel or a track, tuning included: how fast it drives, its pull (as the mass it could lift) and its grip. */
+  jSpeed: Float32Array;
+  jPull: Float32Array;
+  jGrip: Float32Array;
   jLife: Int32Array;
   /** The connected piece a joint belongs to: index of its lowest joint. */
   jBody: Int32Array;
@@ -215,6 +230,8 @@ export interface World {
   bodyMass: Float64Array;
   // Centre, its speed and the turning rate of each piece, for the inner friction.
   bodyCx: Float64Array; bodyCy: Float64Array; bodyVx: Float64Array; bodyVy: Float64Array; bodySpin: Float64Array; bodyInertia: Float64Array;
+  /** What the pull of the wheels did in this tick to turn the piece (nose up or down). */
+  bodyKick: Float64Array;
   bodyAwake: Uint8Array;
   bodyStill: Int32Array;
   bodyHot: Uint8Array;
@@ -268,6 +285,8 @@ export interface World {
   rigDrive: Int8Array;
   /** Where the engine is between full back (-1) and full ahead (1): it follows rigDrive smoothly. */
   rigThrottle: Float64Array;
+  /** The way the cradle points (from its left to its right side), while the engine runs. */
+  rigAx: Float64Array; rigAy: Float64Array;
   rigBrace: Uint8Array;
   rigHop: Int32Array;
   rigHopX: Float64Array; rigHopY: Float64Array;
@@ -280,6 +299,23 @@ export interface World {
   rigLeanTo: Int16Array;
   /** Which way it is turning to get there: 1 clockwise, -1 counter-clockwise, 0 once it is there. */
   rigTilting: Int8Array;
+  /** What sets the rig level (row of GEARS). */
+  rigGear: Uint8Array;
+  /** 0 at rest, else how far the go of the jets or legs has got, 0 to 1, or 1 while the gyro holds the rig level. */
+  rigLevelT: Float64Array;
+  /** The way it is turned: -1 to the left (counter-clockwise), 1 to the right, 0 not at all. */
+  rigLevelDir: Int8Array;
+  /** 1 while the gyro is to hold it level; ticks into a go of the jets or legs, 0 for none. */
+  rigLevel: Uint8Array;
+  rigLevelAt: Int32Array;
+  /** Of a go of the legs: the tick of it since which they set the rig down again, or 0. */
+  rigLevelDown: Int32Array;
+  /** For how many ticks in a row the rig has stood still at the end of a go. */
+  rigLevelStill: Int32Array;
+  /** The slope of the ground under it (or where it comes down), degrees, clockwise above 0; only kept while asked for. */
+  rigSlope: Int16Array;
+  /** 1 if that is less than the ground has, because the rig could not stand on it. */
+  rigSlopeCut: Uint8Array;
   /** Jumps of a Core that is out, counted downward from 0 (for the sound). */
   rigFuel: Int32Array;
   /** 1 once a Core that is out is steered, and how: -1 (left) to 1. */
@@ -309,13 +345,6 @@ export interface World {
   dLeft: Float64Array;
   /** Set while an explosion is worked out: this dome holds part of it off. */
   dHit: Uint8Array;
-
-  // Trials: whether any jet may be burning, and the push-off legs (beam, length when in, 1 while told to be out).
-  jets: boolean;
-  nl: number;
-  lBeam: Int32Array;
-  lBase: Float64Array;
-  lOut: Uint8Array;
 
   ns: number;
   shLive: Uint8Array;
@@ -347,6 +376,8 @@ export interface World {
   gs: Int32Array; nGS: number;
   cDepth: Float64Array; cNx: Float64Array; cNy: Float64Array; cVn: Float64Array;
   pairP: Int32Array; pairB: Int32Array; pairSide: Int8Array; pairHit: Uint8Array; nPair: number;
+  /** The largest radius of any joint so far. */
+  widest: number;
   cellStart: Int32Array; cellFill: Int32Array; cellItems: Int32Array;
   cand: Int32Array; candX: Float64Array; candY: Float64Array; candD: Float64Array;
 }
@@ -369,11 +400,12 @@ function needJoints(w: World, n: number): void {
   w.jw = grown(w.jw, n); w.jm = grown(w.jm, n); w.jr = grown(w.jr, n);
   w.jFlags = grown(w.jFlags, n); w.jRig = grown(w.jRig, n); w.jKey = grown(w.jKey, n);
   w.jPart = grown(w.jPart, n); w.jPartWear = grown(w.jPartWear, n); w.jPartFacing = grown(w.jPartFacing, n);
+  w.jSpeed = grown(w.jSpeed, n); w.jPull = grown(w.jPull, n); w.jGrip = grown(w.jGrip, n);
   w.jLife = grown(w.jLife, n); w.jBody = grown(w.jBody, n);
   w.bodyX0 = grown(w.bodyX0, n); w.bodyY0 = grown(w.bodyY0, n); w.bodyX1 = grown(w.bodyX1, n); w.bodyY1 = grown(w.bodyY1, n);
   w.bodySpeed = grown(w.bodySpeed, n); w.bodyMass = grown(w.bodyMass, n);
   w.bodyCx = grown(w.bodyCx, n); w.bodyCy = grown(w.bodyCy, n); w.bodyVx = grown(w.bodyVx, n); w.bodyVy = grown(w.bodyVy, n);
-  w.bodySpin = grown(w.bodySpin, n); w.bodyInertia = grown(w.bodyInertia, n);
+  w.bodySpin = grown(w.bodySpin, n); w.bodyInertia = grown(w.bodyInertia, n); w.bodyKick = grown(w.bodyKick, n);
   w.bodyAwake = grown(w.bodyAwake, n); w.bodyStill = grown(w.bodyStill, n); w.bodyHot = grown(w.bodyHot, n);
   w.bodyTouch = grown(w.bodyTouch, n); w.bodyMoved = grown(w.bodyMoved, n);
   w.roots = grown(w.roots, n);
@@ -420,11 +452,12 @@ export function createWorld(setup: WorldSetup): World {
     jw: new Float64Array(J), jm: new Float64Array(J), jr: new Float32Array(J),
     jFlags: new Uint8Array(J), jRig: new Int16Array(J), jKey: new Int32Array(J),
     jPart: new Int8Array(J), jPartWear: new Float32Array(J), jPartFacing: new Int16Array(J),
+    jSpeed: new Float32Array(J), jPull: new Float32Array(J), jGrip: new Float32Array(J),
     jLife: new Int32Array(J), jBody: new Int32Array(J),
     bodyX0: new Float64Array(J), bodyY0: new Float64Array(J), bodyX1: new Float64Array(J), bodyY1: new Float64Array(J),
     bodySpeed: new Float64Array(J), bodyMass: new Float64Array(J),
     bodyCx: new Float64Array(J), bodyCy: new Float64Array(J), bodyVx: new Float64Array(J), bodyVy: new Float64Array(J),
-    bodySpin: new Float64Array(J), bodyInertia: new Float64Array(J),
+    bodySpin: new Float64Array(J), bodyInertia: new Float64Array(J), bodyKick: new Float64Array(J),
     bodyAwake: new Uint8Array(J), bodyStill: new Int32Array(J), bodyHot: new Uint8Array(J),
     bodyTouch: new Uint8Array(J), bodyMoved: new Float64Array(J),
     roots: new Int32Array(J), nroot: 0,
@@ -440,9 +473,11 @@ export function createWorld(setup: WorldSetup): World {
     rigJ0: new Int32Array(MAX_RIGS), rigJ1: new Int32Array(MAX_RIGS), rigB0: new Int32Array(MAX_RIGS), rigB1: new Int32Array(MAX_RIGS),
     rigCore: new Int32Array(MAX_RIGS), rigHp: new Float64Array(MAX_RIGS),
     rigSealed: new Uint8Array(MAX_RIGS), rigOut: new Uint8Array(MAX_RIGS), rigAlive: new Uint8Array(MAX_RIGS),
-    rigDrive: new Int8Array(MAX_RIGS), rigThrottle: new Float64Array(MAX_RIGS), rigBrace: new Uint8Array(MAX_RIGS),
+    rigDrive: new Int8Array(MAX_RIGS), rigThrottle: new Float64Array(MAX_RIGS), rigAx: new Float64Array(MAX_RIGS).fill(1), rigAy: new Float64Array(MAX_RIGS), rigBrace: new Uint8Array(MAX_RIGS),
     rigHop: new Int32Array(MAX_RIGS), rigHopX: new Float64Array(MAX_RIGS), rigHopY: new Float64Array(MAX_RIGS),
     rigHopAngle: new Int16Array(MAX_RIGS), rigHopPower: new Float64Array(MAX_RIGS), rigHopSpin: new Float64Array(MAX_RIGS), rigTilting: new Int8Array(MAX_RIGS), rigLean: new Uint8Array(MAX_RIGS), rigLeanTo: new Int16Array(MAX_RIGS),
+    rigGear: new Uint8Array(MAX_RIGS), rigLevelT: new Float64Array(MAX_RIGS), rigLevelDir: new Int8Array(MAX_RIGS), rigLevel: new Uint8Array(MAX_RIGS),
+    rigLevelAt: new Int32Array(MAX_RIGS), rigLevelDown: new Int32Array(MAX_RIGS), rigLevelStill: new Int32Array(MAX_RIGS), rigSlope: new Int16Array(MAX_RIGS), rigSlopeCut: new Uint8Array(MAX_RIGS),
     rigSteered: new Uint8Array(MAX_RIGS), rigRoll: new Float64Array(MAX_RIGS), rigTeam: new Int8Array(MAX_RIGS).fill(-1),
     rigFuel: new Int32Array(MAX_RIGS), rigDealt: new Float64Array(MAX_RIGS), rigLand: new Int32Array(MAX_RIGS),
     rigX0: new Float64Array(MAX_RIGS), rigY0: new Float64Array(MAX_RIGS), rigX1: new Float64Array(MAX_RIGS), rigY1: new Float64Array(MAX_RIGS),
@@ -454,7 +489,6 @@ export function createWorld(setup: WorldSetup): World {
     nd: 0,
     dOn: new Uint8Array(MAX_DOMES), dRig: new Int16Array(MAX_DOMES), dJoint: new Int32Array(MAX_DOMES), dFace: new Int16Array(MAX_DOMES),
     dLeft: new Float64Array(MAX_DOMES), dHit: new Uint8Array(MAX_DOMES),
-    jets: false, nl: 0, lBeam: new Int32Array(MAX_LEGS), lBase: new Float64Array(MAX_LEGS), lOut: new Uint8Array(MAX_LEGS),
     ns: 0,
     shLive: new Uint8Array(MAX_SHELLS), shKind: new Uint8Array(MAX_SHELLS), shOwner: new Int16Array(MAX_SHELLS),
     shX: new Float64Array(MAX_SHELLS), shY: new Float64Array(MAX_SHELLS), shPX: new Float64Array(MAX_SHELLS), shPY: new Float64Array(MAX_SHELLS),
@@ -467,7 +501,7 @@ export function createWorld(setup: WorldSetup): World {
     actJ: new Int32Array(J), nActJ: 0, actB: new Int32Array(B), nActB: 0,
     gj: new Int32Array(J), nGJ: 0, gs: new Int32Array(B), nGS: 0,
     cDepth: new Float64Array(J), cNx: new Float64Array(J), cNy: new Float64Array(J), cVn: new Float64Array(J),
-    pairP: new Int32Array(MAX_PAIRS), pairB: new Int32Array(MAX_PAIRS), pairSide: new Int8Array(MAX_PAIRS), pairHit: new Uint8Array(MAX_PAIRS), nPair: 0,
+    pairP: new Int32Array(MAX_PAIRS), pairB: new Int32Array(MAX_PAIRS), pairSide: new Int8Array(MAX_PAIRS), pairHit: new Uint8Array(MAX_PAIRS), nPair: 0, widest: 0,
     cellStart: new Int32Array(4098), cellFill: new Int32Array(4098), cellItems: new Int32Array(4096),
     cand: new Int32Array(192), candX: new Float64Array(192), candY: new Float64Array(192), candD: new Float64Array(192),
   };
@@ -493,7 +527,7 @@ function newJoint(w: World, rig: number, key: number, x: number, y: number): num
   w.jvx[j] = 0; w.jvy[j] = 0;
   w.jm[j] = JOINT_MASS; w.jw[j] = 1 / JOINT_MASS; w.jr[j] = JOINT_R;
   w.jFlags[j] = 0; w.jRig[j] = rig; w.jKey[j] = key;
-  w.jPart[j] = -1; w.jPartWear[j] = 0; w.jPartFacing[j] = 0; w.jLife[j] = 0;
+  w.jPart[j] = -1; w.jPartWear[j] = 0; w.jPartFacing[j] = 0; w.jLife[j] = 0; w.jSpeed[j] = 0; w.jPull[j] = 0; w.jGrip[j] = 0;
   w.jBody[j] = j; w.bodyAwake[j] = 1; w.bodyStill[j] = 0;
   return j;
 }
@@ -504,10 +538,10 @@ function newBeam(w: World, rig: number, a: number, b: number, mat: number, len: 
   const row = MATERIALS[mat]!;
   w.bA[i] = a; w.bB[i] = b; w.bLen[i] = len; w.bMat[i] = mat;
   w.bWear[i] = wear; w.bLoad[i] = 0; w.bFast[i] = 0; w.bShock[i] = 0; w.bRaw[i] = 0; w.bLam[i] = 0;
-  w.bPull[i] = row.pull * GRAVITY;
-  w.bSqueeze[i] = row.squeeze * GRAVITY;
+  w.bPull[i] = row.pull * GRAVITY * pullLeft(row, len);
+  w.bSqueeze[i] = row.squeeze * GRAVITY * squeezeLeft(row, len);
   // Stretch = STRAIN_AT_BREAK of its length at the breaking load; stored ready for the small step.
-  const strong = Math.max(row.pull, row.squeeze) * GRAVITY;
+  const strong = Math.max(w.bPull[i]!, w.bSqueeze[i]!);
   w.bAlpha[i] = (STRAIN_AT_BREAK * len) / strong / (H * H);
   w.bGive[i] = 2 * STRAIN_AT_BREAK * len;
   const dead = wear >= 1 || len <= 0 || a === b;
@@ -584,6 +618,8 @@ export function addRig(w: World, rig: Rig): number {
   for (const beam of rig.beams) {
     newBeam(w, r, joint(beam.a), joint(beam.b), materialIndex(beam.mat), span(beam.a, beam.b), beam.wear, 0);
   }
+  const engine = rig.engine ?? 0;
+  const tread = rig.tread ?? 0;
   for (const part of rig.parts) {
     const j = joint(part.at);
     const kind = partIndex(part.kind);
@@ -591,16 +627,31 @@ export function addRig(w: World, rig: Rig): number {
     w.jPartWear[j] = part.wear;
     w.jPartFacing[j] = part.facing;
     w.jm[j] = w.jm[j]! + PARTS[kind]!.mass;
-    if (kind === PART_WHEEL) {
-      w.jFlags[j] = w.jFlags[j]! | F_WHEEL;
-      w.jr[j] = WHEEL_R;
+    const { rolls } = PARTS[kind]!;
+    if (rolls) {
+      w.jFlags[j] = w.jFlags[j]! | (kind === PART_TRACK ? F_WHEEL | F_TRACK : F_WHEEL);
+      w.jr[j] = PARTS[kind]!.r;
+      w.jSpeed[j] = rolls.speed * (1 + ENGINE_SPEED * engine);
+      w.jPull[j] = rolls.pull * (1 + ENGINE_PULL * engine + TREAD_PULL * tread);
+      w.jGrip[j] = rolls.grip * (1 + TREAD_GRIP * tread);
     }
   }
+  // (Contact points along it, close enough for a belt to have no gap, were made with the beam.)
+  for (let b = b0; b < w.nb; b++) {
+    const fa = w.jFlags[w.bA[b]!]!;
+    const fb = w.jFlags[w.bB[b]!]!;
+    if ((fa & fb & F_TRACK) !== 0) w.bFlags[b] = w.bFlags[b]! | B_BELT;
+    if (((fa | fb) & F_WHEEL) !== 0) w.bFlags[b] = w.bFlags[b]! | B_STRUT;
+  }
+  const gear = gearIndex(rig.gear);
+  w.rigGear[r] = gear;
+  w.jm[core] = w.jm[core]! + GEARS[gear]!.mass;
   // Its box is known at once, so a shell or a blast finds the rig even before the first tick.
   w.rigX0[r] = Infinity; w.rigY0[r] = Infinity; w.rigX1[r] = -Infinity; w.rigY1[r] = -Infinity;
   for (let j = j0; j < w.nj; j++) {
     w.jw[j] = 1 / w.jm[j]!;
     const rad = w.jr[j]!;
+    if (rad > w.widest) w.widest = rad;
     if (w.jx[j]! - rad < w.rigX0[r]!) w.rigX0[r] = w.jx[j]! - rad;
     if (w.jx[j]! + rad > w.rigX1[r]!) w.rigX1[r] = w.jx[j]! + rad;
     if (w.jy[j]! - rad < w.rigY0[r]!) w.rigY0[r] = w.jy[j]! - rad;
@@ -614,7 +665,7 @@ export function addRig(w: World, rig: Rig): number {
   w.rigSealed[r] = rig.sealed ? 1 : 0;
   w.rigOut[r] = 0;
   w.rigAlive[r] = rig.alive && rig.core > 0 ? 1 : 0;
-  w.rigDrive[r] = 0; w.rigThrottle[r] = 0; w.rigBrace[r] = 0; w.rigHop[r] = 0; w.rigTilting[r] = 0; w.rigLean[r] = 0; w.rigLeanTo[r] = 0; w.rigFuel[r] = 0; w.rigSteered[r] = 0; w.rigRoll[r] = 0; w.rigTeam[r] = -1; w.rigDealt[r] = 0; w.rigLand[r] = 0;
+  w.rigDrive[r] = 0; w.rigThrottle[r] = 0; w.rigBrace[r] = 0; w.rigHop[r] = 0; w.rigTilting[r] = 0; w.rigLean[r] = 0; w.rigLeanTo[r] = 0; w.rigLevelT[r] = 0; w.rigLevelDir[r] = 0; w.rigLevel[r] = 0; w.rigLevelAt[r] = 0; w.rigLevelDown[r] = 0; w.rigLevelStill[r] = 0; w.rigSlope[r] = 0; w.rigSlopeCut[r] = 0; w.rigFuel[r] = 0; w.rigSteered[r] = 0; w.rigRoll[r] = 0; w.rigTeam[r] = -1; w.rigDealt[r] = 0; w.rigLand[r] = 0;
   w.topoDirty = true;
   return r;
 }
@@ -680,102 +731,25 @@ export function leanTo(w: World, rig: number, to: number | null): void {
   if (to === null) w.rigTilting[rig] = 0;
 }
 
+/** The gyro at work: turns a rig level with the ground under it (or that it will come down on) and holds it so until told otherwise. */
+export function holdLevel(w: World, rig: number, on: boolean): void {
+  w.rigLevel[rig] = on ? 1 : 0;
+}
+
+/** One go of the jets or the push-off legs of a rig, see `jetsGo` and `legsGo`. False: it has none, or they are at it. (Fuel, footing and reload are the rules' business.) */
+export function levelOnce(w: World, rig: number): boolean {
+  if (w.rigAlive[rig] === 0 || w.rigOut[rig] !== 0 || w.rigGear[rig] === GEAR_GYRO || w.rigLevelAt[rig] !== 0) return false;
+  if (w.topoDirty) rebuildBodies(w);
+  w.rigLevelAt[rig] = 1;
+  w.rigLevelDown[rig] = 0;
+  w.rigLevelStill[rig] = 0;
+  wake(w, w.rigCore[rig]!);
+  return true;
+}
+
 /** Leans a rig over to the right (1) or left (-1) until told otherwise (0). */
 export function tilt(w: World, rig: number, dir: number): void {
   leanTo(w, rig, dir > 0 ? 90 : dir < 0 ? -90 : null);
-}
-
-// ---------------------------------------------------------------------------------------------
-// Trials: three other ways to right a rig and get about, for the test page. No rule, plan or bot uses them.
-
-/**
- * Lights (or puts out) the thruster on a joint. While it burns it pushes at its joint along its facing, which
- * turns with the rig: where it sits decides whether it lifts, pushes or turns. (Fuel is the caller's business.)
- */
-export function setJet(w: World, rig: number, key: JointKey, on: boolean): boolean {
-  const j = jointOf(w, rig, key);
-  if (j < 0 || w.jPart[j] !== PART_THRUSTER || (w.jFlags[j]! & (F_DEAD | F_DEBRIS)) !== 0) return false;
-  if (on) {
-    w.jFlags[j] = w.jFlags[j]! | F_JET;
-    w.jets = true;
-  } else w.jFlags[j] = w.jFlags[j]! & ~F_JET;
-  return true;
-}
-
-/** Makes the wheel on a joint a track. A few of them side by side make one long track. */
-export function makeTrack(w: World, rig: number, key: JointKey): boolean {
-  const j = jointOf(w, rig, key);
-  if (j < 0 || (w.jFlags[j]! & (F_WHEEL | F_TRACK)) !== F_WHEEL) return false;
-  w.jFlags[j] = w.jFlags[j]! | F_TRACK;
-  w.jr[j] = TRACK_R;
-  w.jm[j] = w.jm[j]! + TRACK_MASS - PARTS[PART_WHEEL]!.mass;
-  w.jw[j] = 1 / w.jm[j]!;
-  return true;
-}
-
-/** Makes the beam between two joints of a rig a push-off leg. Returns its number for `setLeg`, or -1. */
-export function addLeg(w: World, rig: number, ka: JointKey, kb: JointKey): number {
-  const ja = jointOf(w, rig, ka);
-  const jb = jointOf(w, rig, kb);
-  if (w.nl >= MAX_LEGS || ja < 0 || jb < 0) return -1;
-  for (let b = w.rigB0[rig]!; b < w.rigB1[rig]!; b++) {
-    if (!((w.bA[b] === ja && w.bB[b] === jb) || (w.bA[b] === jb && w.bB[b] === ja))) continue;
-    if (w.bBroken[b] !== 0 || (w.bFlags[b]! & B_LEG) !== 0) return -1;
-    const leg = w.nl++;
-    w.bFlags[b] = w.bFlags[b]! | B_LEG;
-    w.lBeam[leg] = b; w.lBase[leg] = w.bLen[b]!; w.lOut[leg] = 0;
-    return leg;
-  }
-  return -1;
-}
-
-/** Tells a leg to grow to LEG_REACH times its length, or to pull in again. It keeps at it until told otherwise. */
-export function setLeg(w: World, leg: number, out: boolean): void {
-  if (leg < 0 || leg >= w.nl) return;
-  w.lOut[leg] = out ? 1 : 0;
-  if (w.topoDirty) rebuildBodies(w);
-  wake(w, w.bA[w.lBeam[leg]!]!);
-}
-
-/**
- * A leg in one small step: what the beam would do (`dl`, the correction of its length) but never with more
- * than LEG_PUSH, except at its two ends, where it is a beam like any other. Then moves the length it works toward.
- */
-function legStep(w: World, b: number, len: number, dl: number, give: number): number {
-  let leg = 0;
-  while (w.lBeam[leg] !== b) leg++;
-  const base = w.lBase[leg]!;
-  const far = base * LEG_REACH;
-  let to = w.bLen[b]! + (w.lOut[leg] !== 0 ? LEG_SPEED : -LEG_SPEED) * H;
-  if (to > len + LEG_LEAD) to = len + LEG_LEAD;
-  else if (to < len - LEG_LEAD) to = len - LEG_LEAD;
-  w.bLen[b] = to < base ? base : to > far ? far : to;
-  const most = LEG_PUSH * GRAVITY * H * H;
-  const push = len < base ? most + (base - len) / give : most;
-  const pull = len > far ? most + (len - far) / give : most;
-  return dl > push ? push : dl < -pull ? -pull : dl;
-}
-
-/** The push of the burning jets, once per tick. */
-function jetPass(w: World): void {
-  w.jets = false;
-  for (let r = 0; r < w.nr; r++) {
-    const live = w.rigAlive[r] !== 0 && w.rigOut[r] === 0;
-    for (let j = w.rigJ0[r]!; j < w.rigJ1[r]!; j++) {
-      const f = w.jFlags[j]!;
-      if ((f & F_JET) === 0) continue;
-      if (!live || (f & (F_DEAD | F_DEBRIS)) !== 0 || w.jPart[j] !== PART_THRUSTER) {
-        w.jFlags[j] = f & ~F_JET;
-        continue;
-      }
-      w.jets = true;
-      wake(w, j);
-      const angle = w.jPartFacing[j]! + rigTilt(w, r);
-      const dv = (JET_PUSH * GRAVITY * DT) / w.jm[j]!;
-      w.jvx[j] = w.jvx[j]! + cosDeg(angle) * dv;
-      w.jvy[j] = w.jvy[j]! - sinDeg(angle) * dv;
-    }
-  }
 }
 
 /** Whether a rig touches the ground (or lies still on something). */
@@ -815,6 +789,11 @@ export function hop(w: World, rig: number, angle: number, power: number, spin = 
   w.rigHop[rig] = HOP_TICKS;
   w.rigHopX[rig] = cosDeg(angle) * dv;
   w.rigHopY[rig] = -sinDeg(angle) * dv;
+  // What the side jets have just given it upward counts toward the hop.
+  if (w.rigGear[rig] === GEAR_JETS && w.rigLevelAt[rig]! > 0 && w.rigLevelAt[rig]! <= JETS_TICKS) {
+    const risen = Math.min(JETS_LIFT, -w.bodyVy[w.jBody[core]!]!);
+    if (risen > 0) w.rigHopY[rig] = Math.min(0, w.rigHopY[rig]! + risen / HOP_TICKS);
+  }
   w.rigHopAngle[rig] = Math.round(angle);
   w.rigHopPower[rig] = p;
   const turn = mass > HOP_SPIN_MASS ? HOP_SPIN_MASS / mass : 1;
@@ -1004,6 +983,8 @@ function bodyPass(w: World): void {
     if (root === j) {
       bodyX0[j] = Infinity; bodyY0[j] = Infinity; bodyX1[j] = -Infinity; bodyY1[j] = -Infinity;
       bodySpeed[j] = 0; bodyMass[j] = 0; bodyHot[j] = 0; bodyMoved[j] = 0; w.bodyTouch[j] = 0;
+      // Its centre is needed within the tick (see `noteKick`), also in the first one of a rig or of a piece that has just come off.
+      w.bodyCx[j] = 0; w.bodyCy[j] = 0; w.bodyKick[j] = 0;
       roots[nroot++] = j;
     }
     const x = jx[j]!;
@@ -1021,7 +1002,10 @@ function bodyPass(w: World): void {
     if (y + rad > bodyY1[root]!) bodyY1[root] = y + rad;
     const v2 = jvx[j]! * jvx[j]! + jvy[j]! * jvy[j]!;
     if (v2 > bodySpeed[root]!) bodySpeed[root] = v2;
-    bodyMass[root] = bodyMass[root]! + w.jm[j]!;
+    const m = w.jm[j]!;
+    bodyMass[root] = bodyMass[root]! + m;
+    w.bodyCx[root] = w.bodyCx[root]! + m * x;
+    w.bodyCy[root] = w.bodyCy[root]! + m * y;
     const rig = w.jRig[j]!;
     if (rig >= 0) {
       if (x - rad < w.rigX0[rig]!) w.rigX0[rig] = x - rad;
@@ -1034,6 +1018,10 @@ function bodyPass(w: World): void {
   let slept = false;
   for (let i = 0; i < nroot; i++) {
     const root = roots[i]!;
+    if (bodyMass[root]! > 0) {
+      w.bodyCx[root] = w.bodyCx[root]! / bodyMass[root]!;
+      w.bodyCy[root] = w.bodyCy[root]! / bodyMass[root]!;
+    }
     // Stillness is judged by what a whole tick moved, not by the speed of the last small step: a
     // joint that trembles by a thousandth of a unit between small steps is at rest.
     const moved = Math.sqrt(bodyMoved[root]!) * TICK_RATE;
@@ -1124,7 +1112,7 @@ function workLists(w: World): void {
     const x = jx[a]! + (jx[c]! - jx[a]!) * f;
     const y = jy[a]! + (jy[c]! - jy[a]!) * f;
     const body = jBody[a]!;
-    const reach = 10 + (bodyHot[body] !== 0 ? fastest : bodySpeed[body]!) * DT * 1.5;
+    const reach = 10 + ((w.bFlags[b]! & B_BELT) !== 0 ? jr[a]! : 0) + (bodyHot[body] !== 0 ? fastest : bodySpeed[body]!) * DT * 1.5;
     if (y + reach > floorY || (t !== null && groundGap(t, x, y) < reach)) w.gs[g++] = s;
   }
   w.nGS = g;
@@ -1175,7 +1163,8 @@ function pairPass(w: World): void {
     if (bodySpeed[r]! > fastest) fastest = bodySpeed[r]!;
   }
   if (!(gx1 >= gx0)) return;
-  const pad = 20 + Math.min(60, 2 * fastest * DT);
+  // (Never less than `addPair` looks for: the biggest wheel reaches further than a joint.)
+  const pad = Math.max(20, w.widest + 6) + Math.min(60, 2 * fastest * DT);
   gx0 -= pad; gy0 -= pad; gx1 += pad; gy1 += pad;
   let cell = 48;
   let cols = Math.floor((gx1 - gx0) / cell) + 1;
@@ -1213,8 +1202,18 @@ function pairPass(w: World): void {
       const cx1 = Math.floor(((ax > bx ? ax : bx) + pad - gx0) / cell);
       const cy0 = Math.floor(((ay < by ? ay : by) - pad - gy0) / cell);
       const cy1 = Math.floor(((ay > by ? ay : by) + pad - gy0) / cell);
+      // A long slanting beam has a big box but touches only the cells along it: the others are left out.
+      const long = cx1 - cx0 > 2 && cy1 - cy0 > 2;
+      const ex = bx - ax;
+      const ey = by - ay;
+      const off = pad + cell * 0.7072;
+      const most = off * off * (ex * ex + ey * ey);
       for (let cy = cy0 < 0 ? 0 : cy0; cy <= cy1 && cy < rows; cy++) {
         for (let cx = cx0 < 0 ? 0 : cx0; cx <= cx1 && cx < cols; cx++) {
+          if (long) {
+            const side = ex * (gy0 + (cy + 0.5) * cell - ay) - ey * (gx0 + (cx + 0.5) * cell - ax);
+            if (side * side > most) continue;
+          }
           const ci = cy * cols + cx;
           if (pass === 0) start[ci] = start[ci]! + 1;
           else { items[fill[ci]!] = b; fill[ci] = fill[ci]! + 1; }
@@ -1223,7 +1222,8 @@ function pairPass(w: World): void {
     }
   }
   const items = w.cellItems;
-  for (let j = 0; j < w.nj; j++) {
+  // (With the list full, the rest is left out: the same ones everywhere, because the order is fixed.)
+  for (let j = 0; j < w.nj && w.nPair < MAX_PAIRS; j++) {
     if ((jFlags[j]! & F_DEAD) !== 0) continue;
     const body = jBody[j]!;
     if (bodyHot[body] === 0) continue;
@@ -1235,7 +1235,7 @@ function pairPass(w: World): void {
   // Between rigs, the points along a beam matter only on long beams: on a short one the two joints
   // at its ends are near enough to stop anything from slipping through.
   const { bLen } = w;
-  for (let s = 0; s < w.ns2; s++) {
+  for (let s = 0; s < w.ns2 && w.nPair < MAX_PAIRS; s++) {
     const b = w.sBeam[s]!;
     if (bBroken[b] !== 0 || bLen[b]! < PAIR_SAMPLE_MIN) continue;
     const a = bA[b]!;
@@ -1339,12 +1339,12 @@ function probeGround(w: World, x: number, y: number, r: number): number {
     }
     if (bv <= 0) return best;
     let g = Math.sqrt(bgx * bgx + bgy * bgy);
-    if (g < 0.1) return density(t, x, y) > 20 ? -1 : best;
+    if (g < 0.1) return deeper(w, x, y, r, best);
     // The rim point that reaches furthest into the ground.
     const v = density(t, x + (bgx / g) * r, y + (bgy / g) * r);
     if (v <= 0) return best;
     g = Math.sqrt(t.gx * t.gx + t.gy * t.gy);
-    if (g < 0.1) return density(t, x, y) > 20 ? -1 : best;
+    if (g < 0.1) return deeper(w, x, y, r, best);
     const d = (v - 12.5) / (g < 1.2 ? 1.2 : g);
     if (d > best) { best = d; hitNx = -t.gx / g; hitNy = -t.gy / g; }
     return best;
@@ -1356,6 +1356,19 @@ function probeGround(w: World, x: number, y: number, r: number): number {
   const g = Math.sqrt(g2);
   const d = (v - 12.5) / (g < 1.2 ? 1.2 : g) + r;
   if (d > best) { best = d; hitNx = -t.gx / g; hitNy = -t.gy / g; }
+  return best;
+}
+/** The edge of the ground is so thick, in units: a rim further in than that no longer feels which way is out. */
+const EDGE = 5;
+/** For a wheel whose rim is that deep: the same question for the part of it further in. */
+function deeper(w: World, x: number, y: number, r: number, best: number): number {
+  if (density(w.terrain!, x, y) > 20) return -1;
+  const nx = hitNx;
+  const ny = hitNy;
+  const d = probeGround(w, x, y, r - EDGE);
+  if (d > 0 && d + EDGE > best) return d + EDGE;
+  hitNx = nx;
+  hitNy = ny;
   return best;
 }
 const D = 0.7071067811865476;
@@ -1381,8 +1394,29 @@ function impact(w: World, k: number, impulse: number, x: number, y: number): voi
   damageBeam(w, b, damage, rigP, 3, x, y);
 }
 
+/** What the ground pushes a wheel out in one small step: `deep` it is in the ground, by `into` it came nearer in this step; `light` is 1 / mass. */
+function tyre(deep: number, r: number, light: number, into: number): number {
+  const give = r * TYRE_GIVE < TYRE_MOST ? r * TYRE_GIVE : TYRE_MOST;
+  const soft = deep < give ? deep : give;
+  let out = (soft * light) / (light + TYRE_SOFT) + (deep - soft);
+  if (into > 0) {
+    const c = TYRE_DAMP * H * light;
+    out += (into * c) / (1 + c);
+    if (out > deep) out = deep;
+  }
+  return out;
+}
+
+/** Adds what the engine's pull at a point (an impulse along x and y) does to turn the rig, for `frictionPass`. */
+function noteKick(w: World, rig: number, root: number, x: number, y: number, px: number, py: number): void {
+  const ax = w.rigAx[rig]!;
+  const ay = w.rigAy[rig]!;
+  // Only the part along the rig: a wheel that climbs lifts its own end.
+  w.bodyKick[root] = w.bodyKick[root]! + (px * ax + py * ay) * ((x - w.bodyCx[root]!) * ay - (y - w.bodyCy[root]!) * ax);
+}
+
 function substep(w: World, flip: boolean): void {
-  const { jx, jy, jsx, jsy, jvx, jvy, jw, jr, jFlags, jRig, bA, bB, bLen, bMat, bLam, bAlpha, bGive, bBroken, jBody, bodyAwake, bodyTouch } = w;
+  const { jx, jy, jsx, jsy, jvx, jvy, jw, jr, jFlags, jRig, bA, bB, bLen, bMat, bLam, bAlpha, bGive, bBroken, bFlags, jBody, bodyAwake, bodyTouch, jSpeed, jPull, jGrip } = w;
   const actJ = w.actJ;
   const nActJ = w.nActJ;
   const gh = GRAVITY * H;
@@ -1407,10 +1441,11 @@ function substep(w: World, flip: boolean): void {
     jy[j] = y + vy * H;
   }
 
+  // (The load test of the build screen looks for the resting shape: dampers would only make that take longer.)
+  const struts = !w.calm;
   // Beams. The order turns round every small step, so corrections travel both ways through a rig.
   const actB = w.actB;
   const nActB = w.nActB;
-  const legs = w.nl > 0;
   for (let k = 0; k < nActB; k++) {
     const b = actB[flip ? nActB - 1 - k : k]!;
     if (bBroken[b] !== 0) continue;
@@ -1430,8 +1465,15 @@ function substep(w: World, flip: boolean): void {
     let dl: number;
     if (err > give) dl = -give / (wa + wc + bAlpha[b]!) - (err - give) / (wa + wc);
     else if (err < -give) dl = give / (wa + wc + bAlpha[b]!) - (err + give) / (wa + wc);
-    else dl = -err / (wa + wc + bAlpha[b]!);
-    if (legs && (w.bFlags[b]! & B_LEG) !== 0) dl = legStep(w, b, len, dl, wa + wc);
+    else {
+      dl = -err / (wa + wc + bAlpha[b]!);
+      // A strut that carries a wheel is a shock absorber: it does not spring back after a knock.
+      if (struts && (bFlags[b]! & B_STRUT) !== 0) {
+        const px = jsx[c]! - jsx[a]!;
+        const py = jsy[c]! - jsy[a]!;
+        dl = -(err + STRUT_DAMP * (len - Math.sqrt(px * px + py * py))) / ((wa + wc) * (1 + STRUT_DAMP) + bAlpha[b]!);
+      }
+    }
     const s = dl / len;
     jx[a] = jx[a]! - wa * s * dx;
     jy[a] = jy[a]! - wa * s * dy;
@@ -1471,8 +1513,7 @@ function substep(w: World, flip: boolean): void {
     if ((f & F_WHEEL) !== 0) {
       // A wheel has a tyre: the first units of sinking in are taken up softly, like a spring. All
       // wheels of a rig then stay on the ground and share its weight, instead of taking turns.
-      const soft = depth < TYRE_GIVE ? depth : TYRE_GIVE;
-      depth = (soft * jw[j]!) / (jw[j]! + TYRE_SOFT) + (depth - soft);
+      depth = tyre(depth, rad, jw[j]!, w.calm ? 0 : (jsx[j]! - x) * nx + (jsy[j]! - y) * ny);
     }
     if (depth > GROUND_PUSH) depth = GROUND_PUSH;
     x += nx * depth;
@@ -1488,13 +1529,14 @@ function substep(w: World, flip: boolean): void {
     const drive = mine && !braced ? w.rigThrottle[rig]! : 0;
     if ((f & F_WHEEL) !== 0 && drive !== 0) {
       // A driven wheel wants to move along the ground at its own speed, as hard as grip and engine allow.
-      const track = (f & F_TRACK) !== 0;
-      let lim = (track ? TRACK_GRIP : WHEEL_GRIP) * depth;
-      const engine = (track ? TRACK_PULL : WHEEL_PULL) * GRAVITY * jw[j]! * H * H;
+      let lim = jGrip[j]! * depth;
+      const engine = jPull[j]! * GRAVITY * jw[j]! * H * H;
       if (engine < lim) lim = engine;
-      fix = drive * (track ? TRACK_SPEED : WHEEL_SPEED) * H - slide;
+      fix = drive * jSpeed[j]! * H - slide;
       if (fix > lim) fix = lim;
       else if (fix < -lim) fix = -lim;
+      const p = (fix * INV_H) / jw[j]!;
+      noteKick(w, rig, jBody[j]!, x, y, tx * p, ty * p);
     } else if ((f & F_CORE) !== 0 && mine && w.rigSteered[rig] !== 0) {
       // A steered Core rolls up to its speed the more briskly the further it is from it: so it is slower uphill.
       const roll = w.rigRoll[rig]!;
@@ -1517,7 +1559,7 @@ function substep(w: World, flip: boolean): void {
       else if (fix < -lim) fix = -lim;
     } else {
       // A free Core rolls; everything else grips.
-      let mu = (f & F_WHEEL) !== 0 ? ((f & F_TRACK) !== 0 ? TRACK_GRIP : WHEEL_GRIP) : (f & F_CORE) !== 0 && mine && w.rigOut[rig] !== 0 ? 0.04 : FRICTION_GROUND;
+      let mu = (f & F_WHEEL) !== 0 ? jGrip[j]! : (f & F_CORE) !== 0 && mine && w.rigOut[rig] !== 0 ? 0.04 : FRICTION_GROUND;
       if (braced) mu *= BRACE_GRIP;
       const lim = mu * depth;
       fix = -slide;
@@ -1546,24 +1588,39 @@ function substep(w: World, flip: boolean): void {
     const g = 1 - f;
     const x = jx[a]! * g + jx[c]! * f;
     const y = jy[a]! * g + jy[c]! * f;
-    let depth = probeGround(w, x, y, BEAM_HALF);
+    // A belt is round, soft and driven like the tracks at its two ends.
+    const belt = (bFlags[b]! & B_BELT) !== 0 && (jFlags[a]! & jFlags[c]! & F_TRACK) !== 0;
+    let depth = probeGround(w, x, y, belt ? jr[a]! : BEAM_HALF);
     if (depth <= 0) continue;
-    if (depth > GROUND_PUSH) depth = GROUND_PUSH;
     const nx = hitNx;
     const ny = hitNy;
     const wa = jw[a]! * g;
     const wc = jw[c]! * f;
     const den = wa * g + wc * f;
     if (den <= 0) continue;
+    const mx0 = (jx[a]! - jsx[a]!) * g + (jx[c]! - jsx[c]!) * f;
+    const my0 = (jy[a]! - jsy[a]!) * g + (jy[c]! - jsy[c]!) * f;
+    if (belt) depth = tyre(depth, jr[a]!, den, w.calm ? 0 : -(mx0 * nx + my0 * ny));
+    if (depth > GROUND_PUSH) depth = GROUND_PUSH;
     const tx = -ny;
     const ty = nx;
-    const slide = ((jx[a]! - jsx[a]!) * g + (jx[c]! - jsx[c]!) * f + nx * depth) * tx + ((jy[a]! - jsy[a]!) * g + (jy[c]! - jsy[c]!) * f + ny * depth) * ty;
+    const slide = (mx0 + nx * depth) * tx + (my0 + ny * depth) * ty;
     const rig = jRig[a]!;
-    const mu = rig >= 0 && w.rigBrace[rig] !== 0 ? FRICTION_GROUND * BRACE_GRIP : FRICTION_GROUND;
-    let fix = -slide;
-    const lim = mu * depth;
+    const braced = rig >= 0 && w.rigBrace[rig] !== 0;
+    const grip = belt ? jGrip[a]! : FRICTION_GROUND;
+    const drive = belt && !braced && (jFlags[a]! & F_DEBRIS) === 0 ? w.rigThrottle[rig]! : 0;
+    let fix = drive * jSpeed[a]! * H - slide;
+    let lim = (braced ? grip * BRACE_GRIP : grip) * depth;
+    if (drive !== 0) {
+      const engine = jPull[a]! * BELT_PULL * GRAVITY * den * H * H;
+      if (engine < lim) lim = engine;
+    }
     if (fix > lim) fix = lim;
     else if (fix < -lim) fix = -lim;
+    if (drive !== 0) {
+      const p = (fix * INV_H) / den;
+      noteKick(w, rig, jBody[a]!, x, y, tx * p, ty * p);
+    }
     const mx = (nx * depth + tx * fix) / den;
     const my = (ny * depth + ty * fix) / den;
     bodyTouch[jBody[a]!] = 1;
@@ -1730,6 +1787,8 @@ function frictionPass(w: World): void {
   const { roots, jx, jy, jvx, jvy, jm, jw, jBody, jFlags, bodyAwake, bodyMass, bodyCx, bodyCy, bodyVx, bodyVy, bodySpin, bodyInertia } = w;
   for (let i = 0; i < w.nroot; i++) {
     const r = roots[i]!;
+    bodyVx[r] = 0; bodyVy[r] = 0; bodySpin[r] = 0; bodyInertia[r] = 0;
+    if (bodyAwake[r] === 0) continue;
     bodyCx[r] = 0; bodyCy[r] = 0; bodyVx[r] = 0; bodyVy[r] = 0; bodySpin[r] = 0; bodyInertia[r] = 0;
   }
   const nj = w.nj;
@@ -1746,7 +1805,7 @@ function frictionPass(w: World): void {
   for (let i = 0; i < w.nroot; i++) {
     const r = roots[i]!;
     const m = bodyMass[r]!;
-    if (m <= 0) continue;
+    if (m <= 0 || bodyAwake[r] === 0) continue;
     bodyCx[r] = bodyCx[r]! / m; bodyCy[r] = bodyCy[r]! / m; bodyVx[r] = bodyVx[r]! / m; bodyVy[r] = bodyVy[r]! / m;
   }
   for (let j = 0; j < nj; j++) {
@@ -1761,17 +1820,19 @@ function frictionPass(w: World): void {
   }
   // A piece that stands on the ground also loses a fixed bit of its turning every tick (its feet
   // grind): this stops a tall rig from rocking to and fro for half a minute, and hardly slows one
-  // that topples. Kept in bodyInertia from here on.
+  // that topples. The cradle also takes up a part of the engine's kick. Both are kept in bodyInertia from here on.
   for (let i = 0; i < w.nroot; i++) {
     const r = roots[i]!;
     const spin = bodyInertia[r]! > 1e-9 ? bodySpin[r]! / bodyInertia[r]! : 0;
     let grind = 0;
+    const kick = bodyInertia[r]! > 1e-9 ? (KICK_TAKEN * w.bodyKick[r]!) / bodyInertia[r]! : 0;
+    w.bodyKick[r] = 0;
     if (w.bodyTouch[r] !== 0 && spin !== 0) {
       grind = spin > 0 ? -SPIN_GRIND : SPIN_GRIND;
       if (grind * grind > spin * spin) grind = -spin;
     }
     bodySpin[r] = spin;
-    bodyInertia[r] = grind;
+    bodyInertia[r] = grind - kick;
   }
   for (let j = 0; j < nj; j++) {
     if ((jFlags[j]! & F_DEAD) !== 0 || jw[j] === 0) continue;
@@ -2322,6 +2383,8 @@ const LEAN_GAIN = 0.04;
 const LEAN_THERE = 2;
 /** "Upright" on the ground: so many degrees either way the rig may lean with the slope before it is held. */
 export const UPRIGHT_FREE = 20;
+/** The same for "level with the ground", where the slope is known. */
+const LEVEL_FREE = 5;
 /** In that range it is only nudged upright, with this share of the strength: too little to lift a wheel off a slope, enough for a tower. */
 const UPRIGHT_NUDGE = 0.12;
 /** The fastest it may swing toward the edge of that range, radians per second: more, and a big rig could not be stopped there. */
@@ -2336,17 +2399,14 @@ const UPRIGHT_SWING = 0.15;
  * only a nudge against it; a swing that would carry it past that is braked in time, and from further over it
  * is turned back.
  */
-function lean(w: World, rig: number): void {
+function lean(w: World, rig: number, to: number, free: number): void {
   w.rigTilting[rig] = 0;
   if (w.rigOut[rig] !== 0) return;
-  // (`rigTilt` counts counter-clockwise.)
-  let off = w.rigLeanTo[rig]! + rigTilt(w, rig);
-  if (off > 180) off -= 360;
-  else if (off <= -180) off += 360;
+  const off = degreesOff(w, rig, to);
   const left = off < 0 ? -off : off;
   const root = w.jBody[w.rigCore[rig]!]!;
   const grounded = w.bodyTouch[root] !== 0;
-  const free = w.rigLeanTo[rig] === 0 && grounded ? UPRIGHT_FREE : 0;
+  if (!grounded) free = 0;
   const there = left <= Math.max(LEAN_THERE, free);
   if (!there) w.rigTilting[rig] = off > 0 ? 1 : -1;
   // Asleep where it should be: nothing to do.
@@ -2368,10 +2428,300 @@ function lean(w: World, rig: number): void {
   if (free > 0 && left <= free) turn(w, rig, speed(off), speed(off), push * UPRIGHT_NUDGE, true);
 }
 
+/** How far a rig has to turn to lie at an angle (both clockwise above 0), -179 to 180. */
+function degreesOff(w: World, rig: number, to: number): number {
+  // (`rigTilt` counts counter-clockwise.)
+  const off = to + rigTilt(w, rig);
+  return off > 180 ? off - 360 : off <= -180 ? off + 360 : off;
+}
+
+/** The ground is level with a rig at most this steep. */
+const LEVEL_MOST = 45;
+/** Every so many ticks the ground under a rig is looked at anew. */
+const SLOPE_EVERY = 4;
+
+/** Height of the ground at x, looked for from y: down, or up if that is inside the ground. */
+function groundAt(w: World, x: number, y: number): number {
+  const t = w.terrain;
+  let g = Infinity;
+  if (t !== null) {
+    let from = y;
+    for (let k = 0; k < 24 && density(t, x, from) > 12.5; k++) from -= 6;
+    const s = surfaceBelow(t, x, from);
+    if (s >= 0) g = s;
+  }
+  return g < w.floorY ? g : w.floorY;
+}
+
+/**
+ * The slope of the ground from one end of a rig to the other, in degrees, clockwise above 0: how it stands when it is
+ * level. In the air: of the ground that it will come down on. The ends are those of its lower half, as it was built.
+ */
+function slopeUnder(w: World, rig: number): number {
+  const core = w.rigCore[rig]!;
+  const root = w.jBody[core]!;
+  let left = -CRADLE_HALF * GRID;
+  let right = CRADLE_HALF * GRID;
+  for (let j = w.rigJ0[rig]!; j < w.rigJ1[rig]!; j++) {
+    if ((w.jFlags[j]! & F_DEAD) !== 0 || w.jBody[j] !== root || jointY(w.jKey[j]!) < 0) continue;
+    const at = jointX(w.jKey[j]!) * GRID;
+    if (at < left) left = at;
+    if (at > right) right = at;
+  }
+  let x = w.jx[core]!;
+  let y = w.jy[core]!;
+  if (w.bodyTouch[root] === 0 && w.bodyAwake[root] !== 0) {
+    const t = w.terrain;
+    let vy = w.bodyVy[root]!;
+    for (let k = 0; k < 45; k++) {
+      vy += GRAVITY / 15;
+      const ny = y + vy / 15;
+      const nx = x + w.bodyVx[root]! / 15;
+      if (ny + CORE_R > w.floorY || (t !== null && density(t, nx, ny + CORE_R) > 12.5)) break;
+      x = nx;
+      y = ny;
+    }
+  }
+  const mid = groundAt(w, x, y);
+  if (mid === Infinity) return 0;
+  // The highest ground of the outer third of each end: a narrow hole there does not count.
+  const end = (to: number): number => {
+    let top = Infinity;
+    for (let k = 3; k <= 5; k++) top = Math.min(top, groundAt(w, x + (to * k) / 5, y));
+    // An end that hangs over a drop stands on nothing: there the ground goes on as in the middle.
+    return top > mid - 2 * (to < 0 ? -to : to) && top < mid + 2 * (to < 0 ? -to : to) ? top : mid;
+  };
+  const a = atan2Deg(end(right) - end(left), right - left);
+  const slope = a > 180 ? a - 360 : a;
+  return slope > LEVEL_MOST ? LEVEL_MOST : slope < -LEVEL_MOST ? -LEVEL_MOST : slope;
+}
+
+/** Share of the way from its centre of mass to the foot below it that a rig may use up when it is set down on a slope. */
+const STAND_SHARE = 0.75;
+
+/**
+ * The slope a rig is set level with by jets or legs, which let go of it afterwards: only as far as it stands there by itself,
+ * with its weight well inside its footing. Beyond that it is set more upright. Degrees, clockwise above 0.
+ */
+function safeSlope(w: World, rig: number, slope: number): number {
+  if (slope === 0) return 0;
+  const root = w.jBody[w.rigCore[rig]!]!;
+  let m = 0;
+  let cx = 0;
+  let cy = 0;
+  let low = -Infinity;
+  for (let j = w.rigJ0[rig]!; j < w.rigJ1[rig]!; j++) {
+    if ((w.jFlags[j]! & F_DEAD) !== 0 || w.jBody[j] !== root) continue;
+    // (In the shape it was built in, y down.)
+    const x = jointX(w.jKey[j]!) * GRID;
+    const y = jointY(w.jKey[j]!) * GRID;
+    m += w.jm[j]!;
+    cx += w.jm[j]! * x;
+    cy += w.jm[j]! * y;
+    if (y + w.jr[j]! > low) low = y + w.jr[j]!;
+  }
+  if (m <= 0) return slope;
+  cx /= m;
+  cy /= m;
+  // The foot on the lower side.
+  const dir = slope > 0 ? 1 : -1;
+  let foot = 0;
+  for (let j = w.rigJ0[rig]!; j < w.rigJ1[rig]!; j++) {
+    if ((w.jFlags[j]! & F_DEAD) !== 0 || w.jBody[j] !== root || jointY(w.jKey[j]!) * GRID + w.jr[j]! < low - 6) continue;
+    const reach = (jointX(w.jKey[j]!) * GRID - cx) * dir;
+    if (reach > foot) foot = reach;
+  }
+  const most = atan2Deg(foot * STAND_SHARE, Math.max(1, low - cy));
+  return slope * dir > most ? most * dir : slope;
+}
+
+/** What turns a rig in this tick: the angle it is told to hold, else the gear that sets it level with the ground. */
+function levelPass(w: World, r: number): void {
+  const go = w.rigLevelAt[r]!;
+  const hold = w.rigLevel[r] !== 0 && w.rigLean[r] === 0;
+  w.rigLevelT[r] = 0;
+  w.rigLevelDir[r] = 0;
+  if (w.rigOut[r] !== 0) { w.rigLevelAt[r] = 0; w.rigTilting[r] = 0; return; }
+  if (w.rigLean[r] !== 0) lean(w, r, w.rigLeanTo[r]!, w.rigLeanTo[r] === 0 ? UPRIGHT_FREE : 0);
+  if (go === 0 && !hold) return;
+  if (go === 1 || w.tick % SLOPE_EVERY === r % SLOPE_EVERY) {
+    const slope = slopeUnder(w, r);
+    w.rigSlope[r] = hold ? slope : safeSlope(w, r, slope);
+    w.rigSlopeCut[r] = w.rigSlope[r] === slope ? 0 : 1;
+  }
+  if (hold) {
+    lean(w, r, w.rigSlope[r]!, LEVEL_FREE);
+    w.rigLevelT[r] = 1;
+    w.rigLevelDir[r] = w.rigTilting[r]!;
+    return;
+  }
+  const jets = w.rigGear[r] === GEAR_JETS;
+  const all = jets ? JETS_TICKS : LEGS_TICKS;
+  w.rigLevelT[r] = go < all ? go / all : 1;
+  const done = jets ? jetsGo(w, r, go) : legsGo(w, r, go);
+  w.rigLevelAt[r] = done || go >= GO_MOST ? 0 : go + 1;
+}
+
+/** Adds the same speed to every joint of the piece a Core belongs to: it moves the rig without straining it. */
+function push(w: World, rig: number, vx: number, vy: number): void {
+  const root = w.jBody[w.rigCore[rig]!]!;
+  for (let j = w.rigJ0[rig]!; j < w.rigJ1[rig]!; j++) {
+    if ((w.jFlags[j]! & F_DEAD) !== 0 || w.jBody[j] !== root || w.jw[j] === 0) continue;
+    w.jvx[j] = w.jvx[j]! + vx;
+    w.jvy[j] = w.jvy[j]! + vy;
+  }
+}
+
+/**
+ * Turns a rig toward level in a go of its gear and says how many degrees are left. `most`: the fastest turn, radians per
+ * second, and `tip`: the fastest that its far ends may move, so that a big rig comes round more slowly and stays whole.
+ */
+function turnLevel(w: World, rig: number, most: number, tip: number, strength: number): number {
+  const off = degreesOff(w, rig, w.rigSlope[rig]!);
+  const dx = w.rigX1[rig]! - w.rigX0[rig]!;
+  const dy = w.rigY1[rig]! - w.rigY0[rig]!;
+  const round = tip / Math.max(1, Math.sqrt(dx * dx + dy * dy) * 0.5);
+  const fast = round < most ? round : most;
+  const want = off * GO_GAIN > fast ? fast : off * GO_GAIN < -fast ? -fast : off * GO_GAIN;
+  w.rigLevelDir[rig] = off > LEAN_THERE ? 1 : off < -LEAN_THERE ? -1 : 0;
+  turn(w, rig, want, want, GRAVITY * strength * DT, true);
+  return off < 0 ? -off : off;
+}
+
+/** Speed of the turn of a go for each degree that is left. */
+const GO_GAIN = 0.1;
+/** So near level, in degrees, a rig is set down; so near, and turning no faster than this, it is let go: a tower falls from more. */
+const GO_LEVEL = 6;
+const GO_STANDS = 2;
+const GO_STILL = 0.12;
+const GO_STEADY = 8;
+const GO_PATIENCE = 30;
+/** No go lasts longer than this, in ticks. */
+const GO_MOST = 150;
+/** Whether a piece stands on the ground, that many degrees from level, and does not turn any more. Nearly so is enough after a while (`over`: ticks more than it should take; -1 where the ground lets it stand). */
+function stands(w: World, rig: number, left: number, over: number): boolean {
+  const root = w.jBody[w.rigCore[rig]!]!;
+  const spin = w.bodySpin[root]!;
+  if (over > GO_PATIENCE && left <= GO_LEVEL && w.bodyTouch[root] !== 0) return true;
+  // For a moment in a row: a tall rig that sways stands level now and then, too.
+  const still = left <= GO_STANDS && spin < GO_STILL && spin > -GO_STILL && w.bodyTouch[root] !== 0;
+  w.rigLevelStill[rig] = still ? w.rigLevelStill[rig]! + 1 : 0;
+  return w.rigLevelStill[rig]! >= GO_STEADY;
+}
+
+/** The jets: how fast they turn a rig and its ends at most, how hard, and the small lift at the start that gives it room to turn. */
+const JETS_RATE = 5;
+const JETS_TIP = 300;
+const JETS_STRENGTH = 4;
+const JETS_LIFT = 90;
+const JETS_LIFT_TICKS = 6;
+
+/**
+ * The side jets snap the rig round, on the ground or in the air, with a small lift, and steady it until it stands.
+ * Returns whether they are done.
+ */
+function jetsGo(w: World, rig: number, tick: number): boolean {
+  const core = w.rigCore[rig]!;
+  wake(w, core);
+  if (tick <= JETS_LIFT_TICKS && w.rigHop[rig] === 0) {
+    // Up to that speed and no further: they are no second hop.
+    const more = JETS_LIFT + w.bodyVy[w.jBody[core]!]!;
+    if (more > 0) push(w, rig, 0, -Math.min(more, JETS_LIFT / JETS_LIFT_TICKS));
+  }
+  const left = turnLevel(w, rig, JETS_RATE, JETS_TIP, JETS_STRENGTH);
+  return tick >= JETS_TICKS && stands(w, rig, left, w.rigSlopeCut[rig] !== 0 ? tick - JETS_TICKS : -1);
+}
+
+/** The legs: how fast they turn a rig and its ends, how hard, how high and how fast they raise it, how fast they set it down. */
+const LEGS_RATE = 2.6;
+const LEGS_TIP = 200;
+const LEGS_STRENGTH = 4;
+const LEGS_UP = 40;
+const LEGS_SPEED = 90;
+const LEGS_DOWN = 60;
+/** They push with three times the weight of a rig of up to this mass; heavier ones rise more slowly, or not at all. */
+const LEGS_MASS = 1200;
+const LEGS_FORCE = 3;
+/** With the engine running they walk: so fast, and so hard (as a share of the weight). That is the way out of a shaft. */
+const LEGS_WALK = 80;
+const LEGS_STRIDE = 0.8;
+
+/** So far below the lowest point of a rig its legs reach: as high as they raise it, and some more for a slope or the edge of a hole. */
+const LEGS_LONG = LEGS_UP + 20;
+/** How far to each side of the Core they stand. */
+const LEGS_WIDE = 30;
+
+/**
+ * How far the lowest point of a rig is above the ground that its legs could stand on (below 0: it is down in a hole), up to
+ * three times LEGS_LONG: that is ground out of reach.
+ */
+function clearance(w: World, rig: number): number {
+  const core = w.rigCore[rig]!;
+  const root = w.jBody[core]!;
+  let low = -Infinity;
+  let lowX = 0;
+  for (let j = w.rigJ0[rig]!; j < w.rigJ1[rig]!; j++) {
+    if ((w.jFlags[j]! & F_DEAD) !== 0 || w.jBody[j] !== root) continue;
+    if (w.jy[j]! + w.jr[j]! > low) { low = w.jy[j]! + w.jr[j]!; lowX = w.jx[j]!; }
+  }
+  const far = 3 * LEGS_LONG;
+  const t = w.terrain;
+  /** From the height of the Core down (where that is already in the ground: from there). */
+  const above = (x: number): number => {
+    if (t !== null) for (let y = w.jy[core]!; y < low + far && y < w.floorY; y += 4) if (density(t, x, y) > 12.5) return y - low;
+    return w.floorY - low < far ? w.floorY - low : far;
+  };
+  let least = above(lowX);
+  // The ground beside the Core counts, too, but on a slope it lies higher or lower than under the lowest point.
+  for (let k = -1; k <= 1; k++) {
+    const x = w.jx[core]! + k * LEGS_WIDE;
+    const g = above(x) + (x < lowX ? lowX - x : x - lowX);
+    if (g < least) least = g;
+  }
+  return least;
+}
+
+/**
+ * The push-off legs raise the rig off the ground, turn it there and set it down again; with the engine running they carry
+ * it that way meanwhile. Returns whether they are done.
+ */
+function legsGo(w: World, rig: number, tick: number): boolean {
+  const core = w.rigCore[rig]!;
+  const root = w.jBody[core]!;
+  wake(w, core);
+  // They push against ground, or not at all.
+  const up = clearance(w, rig);
+  if (up > 2 * LEGS_LONG) return true;
+  const left = turnLevel(w, rig, LEGS_RATE, LEGS_TIP, LEGS_STRENGTH);
+  if (up > LEGS_LONG) return false;
+  if (w.rigLevelDown[rig] === 0 && left <= GO_LEVEL && (up > LEGS_UP - 4 || tick >= LEGS_TICKS - 30)) w.rigLevelDown[rig] = tick;
+  const down = w.rigLevelDown[rig]!;
+  const mass = w.bodyMass[root]!;
+  const force = LEGS_FORCE * GRAVITY * DT * (mass > LEGS_MASS ? LEGS_MASS / mass : 1);
+  let rise = (LEGS_UP - up) * 5;
+  if (down !== 0) rise = -LEGS_DOWN;
+  else if (up < 0 && rise > 2 * LEGS_SPEED) rise = 2 * LEGS_SPEED;
+  else if (up >= 0 && rise > LEGS_SPEED) rise = LEGS_SPEED;
+  else if (rise < -LEGS_SPEED) rise = -LEGS_SPEED;
+  // They push, they do not pull. (Gravity takes its share of the speed within the tick.)
+  let dy = -rise - w.bodyVy[root]! - GRAVITY * DT;
+  if (dy > 0) dy = 0;
+  else if (dy < -force) dy = -force;
+  let dx = 0;
+  if (w.rigThrottle[rig] !== 0) {
+    const most = LEGS_STRIDE * GRAVITY * DT;
+    dx = w.rigThrottle[rig]! * LEGS_WALK - w.bodyVx[root]!;
+    if (dx * w.rigThrottle[rig]! < 0) dx = 0;
+    else if (dx > most) dx = most;
+    else if (dx < -most) dx = -most;
+  }
+  push(w, rig, dx, dy);
+  return down !== 0 && tick > down + 6 && stands(w, rig, left, w.rigSlopeCut[rig] !== 0 ? tick - down - 30 : -1);
+}
+
 /** Jets, timers, and things that have fallen out of the world. */
 function controlPass(w: World): void {
   const { jvx, jvy, jFlags, jBody } = w;
-  if (w.jets) jetPass(w);
   for (let r = 0; r < w.nr; r++) {
     if (w.rigLand[r]! > 0) w.rigLand[r] = w.rigLand[r]! - 1;
     // The engine takes a third of a second to come up to speed: a rig that leaps off the line flips over.
@@ -2380,7 +2730,16 @@ function controlPass(w: World): void {
     if (throttle < want) throttle = throttle + THROTTLE_STEP > want ? want : throttle + THROTTLE_STEP;
     else if (throttle > want) throttle = throttle - THROTTLE_STEP < want ? want : throttle - THROTTLE_STEP;
     w.rigThrottle[r] = throttle;
-    if (w.rigLean[r] !== 0 && w.rigAlive[r] !== 0) lean(w, r);
+    if (throttle !== 0) {
+      const a = jointOf(w, r, jointKey(-CRADLE_HALF, 0));
+      const b = jointOf(w, r, jointKey(CRADLE_HALF, 0));
+      const dx = w.jx[b]! - w.jx[a]!;
+      const dy = w.jy[b]! - w.jy[a]!;
+      const l = Math.sqrt(dx * dx + dy * dy);
+      w.rigAx[r] = l > 0 ? dx / l : 1;
+      w.rigAy[r] = l > 0 ? dy / l : 0;
+    }
+    if (w.rigAlive[r] !== 0) levelPass(w, r);
     if (w.rigHop[r]! <= 0) continue;
     w.rigHop[r] = w.rigHop[r]! - 1;
     if (w.rigAlive[r] === 0 || w.rigOut[r] !== 0) continue;
@@ -2559,6 +2918,12 @@ export function hashWorld(w: World): string {
   hashArray(h, w.rigTilting, w.nr);
   hashArray(h, w.rigLean, w.nr);
   hashArray(h, w.rigLeanTo, w.nr);
+  hashArray(h, w.rigLevel, w.nr);
+  hashArray(h, w.rigLevelAt, w.nr * 4);
+  hashArray(h, w.rigLevelDown, w.nr * 4);
+  hashArray(h, w.rigLevelStill, w.nr * 4);
+  hashArray(h, w.rigSlope, w.nr * 2);
+  hashArray(h, w.rigSlopeCut, w.nr);
   hashArray(h, w.rigSealed, w.nr);
   hashArray(h, w.rigOut, w.nr);
   hashArray(h, w.rigAlive, w.nr);
@@ -2570,10 +2935,6 @@ export function hashWorld(w: World): string {
   if (w.nd > 0) {
     hashArray(h, w.dOn, w.nd);
     hashArray(h, w.dLeft, w.nd * 8);
-  }
-  if (w.nl > 0) {
-    hashArray(h, w.lOut, w.nl);
-    hashArray(h, w.bLen, w.nb * 8);
   }
   if (w.terrain) hashArray(h, w.terrain.mat, w.terrain.mat.length);
   return hashHex(h);
@@ -2616,7 +2977,7 @@ export function rigOutcome(w: World, index: number, rig: Rig): RigOutcome {
     const src = rig.beams[i]!;
     // Reactive plate without its charge shows it by its wear, and stays so until it is mended.
     const wear = Math.max((w.bFlags[b]! & 2) !== 0 ? REACTIVE_SPENT : 0, Math.round(w.bWear[b]! * 1000) / 1000);
-    out.beams.push({ a: src.a, b: src.b, mat: src.mat, wear: Math.min(0.999, wear) });
+    out.beams.push({ a: src.a, b: src.b, mat: src.mat, wear: Math.min(0.999, wear), ...(src.line ? { line: src.line } : {}) });
   }
   for (const part of rig.parts) {
     const j = jointOf(w, index, part.at);

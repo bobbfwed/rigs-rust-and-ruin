@@ -364,8 +364,8 @@ describe('alone, and with bots', () => {
   });
 
   it('whatever is held goes back to rest when a seat changes hands, and when a new host takes over', async () => {
-    const holds: LiveAct[] = [{ t: 'brace', on: true }, { t: 'guard', part: 7 as never, on: true }, { t: 'guard', part: 9 as never, on: true }, { t: 'lean', to: 90 }];
-    const rest: LiveAct[] = [{ t: 'brace', on: false }, { t: 'guard', part: 7 as never, on: false }, { t: 'guard', part: 9 as never, on: false }, { t: 'lean', to: null }];
+    const holds: LiveAct[] = [{ t: 'brace', on: true }, { t: 'guard', part: 7 as never, on: true }, { t: 'guard', part: 9 as never, on: true }, { t: 'lean', to: 90 }, { t: 'level', on: true }];
+    const rest: LiveAct[] = [{ t: 'brace', on: false }, { t: 'guard', part: 7 as never, on: false }, { t: 'guard', part: 9 as never, on: false }, { t: 'lean', to: null }, { t: 'level', on: false }];
     let made = 0;
     const bracing: GameRules<FakeBattle> = { ...fakeRules, liveBot: () => { made++; let first = true; return { think: (): LiveAct[] => { const acts = first ? holds : []; first = false; return acts; } }; } };
     const t = await battle(3, { rules: bracing });
@@ -385,7 +385,7 @@ describe('alone, and with bots', () => {
     // The new host's bot is a new one, too.
     const host = await takeOver(t.host, t.p[1]!, [], { rules: bracing });
     await t.sched.advance(100);
-    expect(acts(host).slice(-8)).toEqual([...rest, ...holds]);
+    expect(acts(host).slice(-(rest.length + holds.length))).toEqual([...rest, ...holds]);
   });
 
   it('two people and a bot: the same battle for both', async () => {

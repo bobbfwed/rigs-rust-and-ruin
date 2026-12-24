@@ -1,0 +1,124 @@
+// The parts of the hands that need no page: what the mouse means, how much of a flight is shown, the stick, the first hints.
+import { describe, expect, it } from 'vitest';
+import { TICK_RATE } from '../../../sim/index';
+import { HandHints } from '../handHints';
+import { helpParts } from '../helpText';
+import { AIM_SECONDS, LimitWord, beyond, firstStretch, mouseAim } from '../liveAim';
+import { STICK_R, Thumb, stickSide, stickTrail } from '../stick';
+
+describe('aiming with the mouse', () => {
+  it('gives the direction from the gun, and by its distance the power', () => {
+    expect(mouseAim(800, 450, 900, 350, 1600, 900)!.angle).toBeCloseTo(45);
+    expect(mouseAim(800, 450, 700, 450, 1600, 900)!.angle).toBeCloseTo(180);
+    const at = (d: number): number => mouseAim(800, 450, 800 + d, 450, 1600, 900)!.power;
+    expect([at(20), at(340), at(600)]).toEqual([10, 100, 100]);
+    expect(at(180)).toBeGreaterThan(at(120));
+    expect(mouseAim(800, 450, 803, 450, 1600, 900)).toBeNull();
+  });
+  it('reaches full power inside the window wherever the gun stands, in every direction', () => {
+    for (const [x, y] of [[800, 450], [60, 450], [1590, 880], [5, 5], [300, 880]] as const) for (let a = 0; a < 360; a += 5) {
+      // Out along that direction until the mouse is at the edge of the window.
+      const r = (a * Math.PI) / 180;
+      let best = 0, mx = x, my = y;
+      while (mx >= 0 && my >= 0 && mx < 1600 && my < 900) { best = Math.max(best, mouseAim(x, y, mx, my, 1600, 900)?.power ?? 0); mx += Math.cos(r) * 2; my -= Math.sin(r) * 2; }
+      // (Right in the corner there is no way out to speak of.)
+      if (Math.hypot(mx - x, my - y) > 12) expect([x, y, a, best]).toEqual([x, y, a, 100]);
+    }
+  });
+});
+
+describe('the first stretch of the flight', () => {
+  it('is no longer than the constant says, fades out, and does not tell where the shell lands', () => {
+    const path: number[] = [];
+    for (let i = 0; i < 300; i++) path.push(i * 5, i);
+    const s = firstStretch(path);
+    expect(s.length).toBeLessThanOrEqual(AIM_SECONDS * TICK_RATE + 1);
+    expect(s.length).toBeGreaterThan(20);
+    expect(s[0]).toBe(1);
+    expect(s.at(-1)!).toBeLessThan(0.3);
+    for (let i = 1; i < s.length; i++) expect(s[i]!).toBeLessThan(s[i - 1]!);
+  });
+  it('is short for a railgun as well', () => {
+    const path: number[] = [];
+    for (let i = 0; i < 100; i++) path.push(i * 50, 0);
+    expect(firstStretch(path).length * 50).toBeLessThan(700);
+  });
+});
+
+it('"turns no further" is said for two seconds, and not again while the rig only rocks', () => {
+  const l = new LimitWord(), said: boolean[] = [];
+  expect([beyond(90, 90.4), beyond(359, 1), beyond(40, 60)]).toEqual([false, true, true]);
+  expect(l.say(0, false)).toBe(false);
+  for (let t = 100; t <= 4000; t += 100) said.push(l.say(t, true));
+  expect(said.filter(Boolean).length).toBe(20);
+  // Free for a moment only: nothing. Free for longer: it is said anew.
+  l.say(4100, false);
+  expect(l.say(4300, true)).toBe(false);
+  for (let t = 4400; t <= 5600; t += 100) l.say(t, false);
+  expect(l.say(5700, true)).toBe(true);
+});
+
+describe('the driving stick', () => {
+  it('rests in the middle, and does not flutter at the edge of that', () => {
+    expect([stickSide(8, 0), stickSide(14, 0), stickSide(20, 0), stickSide(-20, 0)]).toEqual([0, 0, 1, -1]);
+    expect([stickSide(13, 1), stickSide(9, 1), stickSide(-13, 1), stickSide(-20, 1)]).toEqual([1, 0, 0, -1]);
+  });
+  it('goes on driving when the page had let go of everything while the thumb stayed on it', () => {
+    const down = new Set<string>(), hands = { hold: (what: string, on: boolean): void => { if (on) down.add(what); else down.delete(what); }, holds: (what: string): boolean => down.has(what) };
+    const t = new Thumb(hands, 'finger1', 100, 60);
+    t.move(130);
+    expect([...down]).toEqual(['right']);
+    // The window has lost the focus.
+    down.clear();
+    t.move(132);
+    expect([...down]).toEqual(['right']);
+    t.move(60);
+    expect([...down]).toEqual(['left']);
+    t.move(100 - STICK_R + 2);
+    t.up();
+    expect([...down]).toEqual([]);
+  });
+  it('comes along with a thumb that goes further, so that turning round is near', () => {
+    expect([stickTrail(100, 120), stickTrail(100, 200), stickTrail(100, 0)]).toEqual([100, 200 - STICK_R, STICK_R]);
+  });
+});
+
+describe('the hints of the first live battle', () => {
+  const store = (start?: string): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> => { let v = start ?? null; return { getItem: (): string | null => v, setItem: (_, s): void => { v = s; }, removeItem: (): void => { v = null; } }; };
+  const idle = { drive: false, fire: false, hop: false };
+  it('come one at a time, and each goes once it is done', () => {
+    const s = store(), h = new HandHints(s);
+    let t = 0;
+    const run = (ms: number, doing: Partial<typeof idle>): void => { for (let i = 0; i < ms; i += 20) h.look(t += 20, { ...idle, ...doing }); };
+    expect(h.step).toBe('drive');
+    run(1000, {});
+    expect(h.step).toBe('drive');
+    run(700, { drive: true });
+    expect(h.step).toBe('fire');
+    // Hopping before its turn counts too.
+    run(40, { hop: true });
+    expect(h.step).toBe('fire');
+    run(500, { fire: true });
+    expect(h.step).toBeNull();
+    expect(new HandHints(s).step).toBeNull();
+    h.again();
+    expect([h.step, new HandHints(s).step]).toEqual(['drive', 'drive']);
+  });
+  it('do not stand there for ever, and what was not reached comes in the next battle', () => {
+    const s = store(), h = new HandHints(s);
+    for (let t = 0; t < 15000; t += 50) h.look(t, idle);
+    expect(h.step).toBe('fire');
+    expect(new HandHints(s).step).toBe('fire');
+  });
+  it('come again for whoever learned the keys before they were changed, and never without storage', () => {
+    expect(new HandHints(store('1')).step).toBe('drive');
+    expect(new HandHints(null).step).toBeNull();
+  });
+});
+
+it('the help speaks of the battle of this match', () => {
+  const text = (live: boolean): string => JSON.stringify(helpParts(live));
+  expect(text(true)).toContain('Space or left button');
+  expect(text(true)).not.toContain('timeline');
+  expect(text(false)).toContain('timeline');
+});

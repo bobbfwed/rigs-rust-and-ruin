@@ -3,6 +3,7 @@
 // trimmed, and anything a page would trip over (a match without rigs, a battle without plans) refused.
 // Whether a MatchState makes sense as a game is the rules' business; here only its shape is checked.
 
+import { GEARS, TUNE_MOST } from '../sim/constants';
 import type { LiveInput, MatchState, Plan } from '../sim/types';
 import { betsOf } from './bets';
 import { isBotLevel } from './botLevels';
@@ -29,13 +30,19 @@ function numbers(x: Obj, keys: readonly string[]): boolean {
   return keys.every(k => isNum(x[k]));
 }
 
+/** (The line of a beam with joints is read as a pair wherever one can be joined.) */
+const isBeam = (b: unknown): boolean => isObj(b) && (b.line === undefined || (Array.isArray(b.line) && b.line.length === 2 && b.line.every(k => isInt(k) && k >= 0 && k < 65536)));
+
+/** What a rig is fitted with, if anything: a device that exists, and whole steps of what can be tuned. */
+const isFitted = (r: Obj): boolean => (r.gear === undefined || GEARS.some(g => g.id === r.gear)) && [r.engine, r.tread].every(n => n === undefined || (isInt(n) && n >= 0 && n <= TUNE_MOST));
+
 /** Whether `x` has the shape of a MatchState with `seats` rigs. */
 export function isMatchState(x: unknown, seats: number): x is MatchState {
   if (!isObj(x) || x.v !== 1 || !isStr(x.map, 40) || !numbers(x, ['seed', 'round', 'winner', 'wind']) || typeof x.over !== 'boolean') return false;
   if (!Array.isArray(x.rigs) || x.rigs.length !== seats || !Array.isArray(x.carves) || x.carves.length > MAX_LIST) return false;
   const rigsOk = x.rigs.every((r: unknown, i) => isObj(r) && r.seat === i && typeof r.alive === 'boolean' && typeof r.sealed === 'boolean'
     && numbers(r, ['x', 'y', 'core', 'credits', 'outRound', 'damageDealt'])
-    && Array.isArray(r.beams) && r.beams.length <= MAX_LIST && r.beams.every(isObj)
+    && Array.isArray(r.beams) && r.beams.length <= MAX_LIST && r.beams.every(isBeam) && isFitted(r)
     && Array.isArray(r.parts) && r.parts.length <= MAX_LIST && r.parts.every(isObj));
   if (!rigsOk || !x.carves.every(c => isObj(c) && numbers(c, ['x', 'y', 'r', 'x2', 'y2', 'n']))) return false;
   if (x.teams !== undefined && !(Array.isArray(x.teams) && x.teams.length === seats && x.teams.every(t => t === 0 || t === 1))) return false;

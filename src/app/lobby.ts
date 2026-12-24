@@ -94,9 +94,11 @@ export const graceWords = (ms: number): string => (ms <= 0 ? 'At once' : `After 
 /** What happens when a player drops (the host's buttons). */
 export const AWAY_POLICY_LABEL: Record<RoomSettings['awayPolicy'], string> = { bot: 'A bot takes over', wait: 'Wait for the player' };
 
-/** The kind of rounds and the sides, as the host's buttons show them and what they mean. */
-export const ROUNDS_LABEL = { planned: 'Planned', live: 'Live' } as const;
-export const ROUNDS_NOTE = { planned: 'Plan it, then watch', live: 'Drive and fire by hand' } as const;
+/** The kind of battle and the sides, as the host's buttons show them and what they mean. */
+export const BATTLE_LABEL = { live: 'Live battle', planned: 'Planned battle' } as const;
+export const BATTLE_NOTE = { live: 'Drive, aim and fire yourself', planned: 'Plan 20 seconds, then watch' } as const;
+/** In live rounds there is nothing to plan between the battles: that time is for building. */
+export const timeLabel = (st: Pick<RoomSettings, 'live'>): string => (st.live ? 'Building time' : 'Planning time');
 export const SIDES_LABEL = { alone: 'Everyone for themselves', teams: 'Two teams' } as const;
 
 /** One line of the settings as a player who cannot change them sees it. */
@@ -105,11 +107,11 @@ export interface SettingLine { readonly name: string; readonly value: string }
 /** The room's settings as "name: value" lines, for everyone in the lobby but the host. */
 export function lobbySettingLines(st: RoomSettings): SettingLine[] {
   return [
+    { name: BATTLE_LABEL[st.live ? 'live' : 'planned'], value: BATTLE_NOTE[st.live ? 'live' : 'planned'] },
     { name: 'Players', value: String(st.playerCount) },
-    { name: 'Rounds', value: st.live ? `${ROUNDS_LABEL.live}: driven by hand` : ROUNDS_LABEL.planned },
     { name: 'Sides', value: st.teams ? SIDES_LABEL.teams : SIDES_LABEL.alone },
     { name: 'Map', value: mapName(st.map) },
-    { name: 'Planning time', value: st.planMs > 0 ? `${planTimeWords(st.planMs)} (round 1 longer)` : planTimeWords(0) },
+    { name: timeLabel(st), value: st.planMs > 0 ? `${planTimeWords(st.planMs)} (round 1 longer)` : planTimeWords(0) },
     { name: 'If a player drops', value: st.awayPolicy === 'bot' ? `${AWAY_POLICY_LABEL.bot} ${graceWords(st.awayGraceMs).toLowerCase()}` : AWAY_POLICY_LABEL.wait },
   ];
 }

@@ -95,12 +95,12 @@ export function newWorld(hubOpts: MemoryHubOptions = {}, extra: Partial<OnlineOp
 
 /**
  * A table in the first planning phase: seat 0 hosts, seats 1..n-1 join, everyone is ready, the host starts.
- * Returns once every client holds the started room.
+ * Returns once every client holds the started room. Planned rounds, unless the test says live.
  */
 export async function playingTable(players: number, settings: Partial<RoomSettings> = {}, hubOpts: MemoryHubOptions = {}, extra: Partial<OnlineOptions> = {}): Promise<World> {
   const w = newWorld(hubOpts, extra);
   const host = await settled(w, OnlineRoom.host(w.opts(0)));
-  const cfg = await settled(w, host.client.configure({ playerCount: players, ...settings }));
+  const cfg = await settled(w, host.client.configure({ playerCount: players, live: false, ...settings }));
   if (!cfg.ok) throw new Error(cfg.error.message);
   const rooms = [host];
   for (let i = 1; i < players; i++) rooms.push(await settled(w, OnlineRoom.join({ ...w.opts(i), code: host.code })));

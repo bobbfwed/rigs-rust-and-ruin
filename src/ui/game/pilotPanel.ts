@@ -3,12 +3,14 @@
 
 import { append, h, morph } from '../dom';
 import type { Child } from '../dom';
-import { loaded } from '../../sim/index';
+import { levelCost, loaded } from '../../sim/index';
+import { GEAR_TITLE } from './fitPanel';
 import type { Combat, JointKey, PartId } from '../../sim/index';
 import { art } from './pictures';
 import type { Art } from './pictures';
 import { HOP_LEAST, gauges, hasGun, kindOf } from './pilot';
 import type { Hold, Pilot } from './pilot';
+import { STICK_R, Thumb } from './stick';
 import { tilePicture } from './tileArt';
 import { isGuard, isWeapon, lanesOf } from './timelineMath';
 
@@ -21,8 +23,13 @@ export const gunPicture = (kind: PartId): string => tilePicture(kind, 30, 20);
 /** Radius of the aiming pad; near its middle the power is least. */
 const PAD = 62;
 
+/** The middle of the stick at rest, from the left and lower edge of its field. */
+const REST = 66;
+
 export class PilotPanel {
   readonly el = h('div', { class: 'pilot', hidden: true });
+  /** The field of the driving stick on a phone: the stick comes to where the thumb lands in it. */
+  private readonly stick = h('div', { class: 'pilot-stick', hidden: true, attrs: { 'data-do': 'stick', role: 'slider', 'aria-label': 'Drive' } }, h('span', null, art('left'), art('right'), h('b')));
   private readonly left = h('div', { class: 'pilot-left' });
   private readonly right = h('div', { class: 'pilot-right' });
   private readonly act = h('div', { class: 'pilot-act' });
@@ -36,7 +43,7 @@ export class PilotPanel {
 
   constructor(private readonly p: Pilot, private readonly host: PilotHost) {
     this.right.append(this.act, this.pad);
-    this.el.append(this.left, this.row, this.right);
+    this.el.append(this.stick, this.left, this.row, this.right);
     this.el.addEventListener('pointerdown', e => this.down(e));
     // (On the window: a button may be gone, or the finger beside it, when it is let go.)
     const on = (type: 'pointerup' | 'pointercancel', fn: (e: PointerEvent) => void): void => { window.addEventListener(type, fn); this.off.push(() => window.removeEventListener(type, fn)); };
@@ -66,7 +73,8 @@ export class PilotPanel {
     if (!b || e.button === 2) return;
     e.preventDefault();
     this.host.back();
-    if (!b.dataset.hold && b !== this.pad) {
+    const by = `finger${e.pointerId}`;
+    if (!b.dataset.hold && b !== this.pad && b !== this.stick) {
       // Pressed only: it counts if the finger is let go on it. (If the row is pulled along instead, the browser cancels it.)
       const id = b.dataset.do!;
       this.fingers.set(e.pointerId, { up: (q) => { if (q && document.elementFromPoint(q.clientX, q.clientY)?.closest<HTMLElement>('[data-do]')?.dataset.do === id) this.run(id); } });
@@ -75,8 +83,20 @@ export class PilotPanel {
     try { b.setPointerCapture(e.pointerId); } catch { /* a made-up event of a test */ }
     const hold = b.dataset.hold as Hold | undefined;
     if (hold) {
-      this.p.hold(hold, true);
-      this.fingers.set(e.pointerId, { up: () => this.p.hold(hold, false) });
+      this.p.hold(hold, true, by);
+      this.fingers.set(e.pointerId, { up: () => this.p.hold(hold, false, by) });
+    } else if (b === this.stick) {
+      const box = this.stick.getBoundingClientRect(), rim = REST - 4;
+      // It comes to the thumb, but never leaves the screen.
+      const thumb = new Thumb(this.p, by, Math.max(box.left + rim, e.clientX), box.left + rim);
+      const y = Math.max(box.top + rim, Math.min(box.bottom - rim, e.clientY));
+      const at = (x: number): void => {
+        thumb.move(x);
+        // (Drawn no further right than this, or it would slip under the buttons beside it.)
+        this.showStick(Math.min(thumb.mid - box.left, REST + 14), box.bottom - y, x - thumb.mid, thumb.side);
+      };
+      at(e.clientX);
+      this.fingers.set(e.pointerId, { up: () => { thumb.up(); this.showStick(); }, move: (q) => { at(q.clientX); this.host.changed(); } });
     } else if (b === this.pad) {
       const at = (q: PointerEvent): void => {
         const r = this.pad.getBoundingClientRect(), dx = q.clientX - (r.left + r.width / 2), dy = q.clientY - (r.top + r.height / 2), d = Math.hypot(dx, dy);
@@ -98,9 +118,10 @@ export class PilotPanel {
     const g = gauges(c, seat), rig = c.rigs[seat]!;
     const guns = p.mode === 'rig' ? rig.parts.filter(q => isWeapon(q.kind)) : [], load = guns.map(q => (hasGun(c, seat, q.at) ? Math.round(loaded(c, seat, q.at) * 20) : -20));
     const near = this.host.danger(), lesson = p.mode === 'rig' ? this.host.lesson() : null;
-    const key = [near ? `${near.text}${near.dir}` : '', p.mode, small, [...p.held].join(), p.upright, p.lying, lesson, p.guards, p.guns.join(), p.armed('eject'), p.armed('surge'), Math.round(g.jump * 20), Math.round(g.guard / 30), g.fuel, load.join(), Math.round(g.core * 50)].join('|');
+    const key = [near ? `${near.text}${near.dir}` : '', p.mode, small, [...p.held].join(), p.levelOn, p.lying || p.stuck, Math.round(g.level * 20), g.levelling, lesson, p.guards, p.guns.join(), p.armed('eject'), p.armed('surge'), Math.round(g.jump * 20), Math.round(g.guard / 30), g.fuel, load.join(), Math.round(g.core * 50)].join('|');
     const aims = p.mode === 'rig' && this.host.touch;
     this.pad.hidden = !aims;
+    this.stick.hidden = !this.host.touch || (p.mode !== 'rig' && p.mode !== 'core');
     if (aims) this.showPad();
     if (key === this.key) return;
     this.key = key;
@@ -113,16 +134,17 @@ export class PilotPanel {
       this.runs.set(id, run);
       return h('button', { class: `pbtn p-small ${cls}${pressed ? ' down' : ''}`, attrs: { 'data-do': id, 'aria-label': name, 'aria-pressed': String(pressed) } }, art(a), h('small', { text: name }), keys ? h('kbd', { text: k }) : null);
     };
-    const eject = press('eject', 'eject', p.armed('eject') ? 'Eject? Press again' : 'Eject', p.mode === 'rig' ? 'X' : 'E', () => this.host.eject(), `throw-out${p.armed('eject') ? ' armed' : ''}`);
+    const eject = press('eject', 'eject', p.armed('eject') ? 'Eject? Press again' : 'Eject', 'X', () => this.host.eject(), `throw-out${p.armed('eject') ? ' armed' : ''}`);
     const put = (el: HTMLElement, ...kids: Child[]): void => { const n = el.cloneNode(false) as HTMLElement; append(n, kids); morph(el, n); };
     if (p.mode === 'eject') { put(this.left); put(this.row); put(this.act, eject); return; }
     if (p.mode === 'core') {
-      put(this.left, hold('left', 'left', 'Left', 'A', 'big'), hold('right', 'right', 'Right', 'D', 'big'));
+      put(this.left, keys ? [hold('left', 'left', 'Left', 'A', 'big'), hold('right', 'right', 'Right', 'D', 'big')] : null);
       put(this.row, h('div', { class: 'bars' }, this.warn(near), this.bar('Core', g.core, `${Math.round(g.core * 100)}%`)));
       put(this.act, hold('jump', 'hop', g.jump >= 1 ? 'Jump' : 'wait', 'Space', `big loads${g.jump < 1 ? ' wait' : ''}`, g.jump));
       return;
     }
-    put(this.left, h('div', { class: 'pair' }, hold('jump', 'hop', 'Hop', 'Space', `big${g.fuel < HOP_LEAST ? ' wait' : ''}`), hold('brace', 'brace', 'Brace', 'S')), h('div', { class: 'pair' }, hold('left', 'left', 'Left', 'A', 'big'), hold('right', 'right', 'Right', 'D', 'big')));
+    const hop = hold('jump', 'hop', 'Hop', 'W', `big${g.fuel < HOP_LEAST ? ' wait' : ''}`), brace = hold('brace', 'brace', 'Brace', 'S', keys ? '' : 'big');
+    put(this.left, keys ? [h('div', { class: 'pair' }, hop, brace), h('div', { class: 'pair' }, hold('left', 'left', 'Left', 'A', 'big'), hold('right', 'right', 'Right', 'D', 'big'))] : [hop, brace]);
     const names = new Map(lanesOf(rig).filter(l => l.part).map(l => [l.part!.at, l.name]));
     const guards = rig.parts.some(q => isGuard(q.kind));
     put(this.row,
@@ -131,12 +153,27 @@ export class PilotPanel {
       h('div', { class: 'pilot-tools scrolls-x' },
         guns.map((q, i) => this.gun(c, seat, q.at, names.get(q.at) ?? '', i + 1, load[i]! / 20)),
         guns.length > 1 ? press('all-guns', 'salvo', 'All', '0', () => p.pick(c, seat, null), '', p.guns.length === guns.length) : null,
-        press('upright', 'upright', p.lying && g.fuel > 0 ? (p.upright ? 'Getting up' : 'Stand up') : 'Upright', 'T', () => p.setUpright(!p.upright), p.lying && !p.upright && g.fuel > 0 ? 'calls' : '', p.upright),
+        this.level(g, levelCost(rig), press),
+        // (Only the gyro can lean.)
+        p.gear === 'gyro' ? [hold('leanl', 'leanl', 'Lean', 'Q', 'p-small'), hold('leanr', 'leanr', 'Lean', 'E', 'p-small')] : null,
         guards ? press('guards', 'guard', g.guard > 0 ? `Shield ${Math.ceil(g.guard / 60)} s` : 'Used up', 'F', () => p.setGuards(c, seat, !p.guards), g.guard > 0 ? '' : 'wait', p.guards) : null,
         press('surge', 'overcharge', p.armed('surge') ? 'Press again' : 'Overcharge', 'R', () => this.host.surge(), p.armed('surge') ? 'armed' : '')));
     this.more();
     // (Eject has a place of its own: it must be there however many guns there are.)
-    put(this.act, eject, this.host.touch ? hold('fire', 'fire', 'Fire', '', 'big fire') : null);
+    put(this.act, eject, hold('fire', 'fire', 'Fire', 'Space', 'big fire'));
+  }
+
+  /** Level with the ground, by the device of this rig: how far it has loaded, and what it costs. It calls when the rig lies or is stuck. */
+  private level(g: ReturnType<typeof gauges>, cost: number, press: (id: string, a: Art, name: string, k: string, run: () => void, cls?: string, pressed?: boolean) => HTMLElement): HTMLElement {
+    const p = this.p, once = p.gear !== 'gyro', dry = once ? g.fuel < cost : g.fuel <= 0, busy = g.levelling && (once || p.levelOn);
+    const name = busy && p.lying ? 'Getting up' : busy && once ? 'Working' : p.levelOn ? 'Holds level' : dry ? 'No fuel' : g.level < 1 ? 'Loading' : 'Level';
+    const calls = (p.lying || p.stuck) && !busy && !p.levelOn && g.level >= 1;
+    const b = press('level', p.gear, name, 'T', () => p.level(), `loads${calls ? ' calls' : ''}${g.level < 1 || dry ? ' wait' : ''}`, p.levelOn || busy);
+    b.style.setProperty('--ring', `${Math.round(g.level * 100)}%`);
+    b.dataset.gear = p.gear;
+    b.setAttribute('aria-label', `${name}: ${GEAR_TITLE[p.gear]}${cost && once ? `, ${cost} fuel` : ''}`);
+    if (once && cost && name === 'Level') b.children[1]!.textContent = `Level, ${cost}`;
+    return b;
   }
 
   private warn(near: { text: string; dir: -1 | 0 | 1 } | null): HTMLElement | null {
@@ -151,6 +188,14 @@ export class PilotPanel {
     if (lost) return h('button', { class: 'pbtn p-small gun lost', disabled: true, attrs: { 'aria-label': `${name}, lost` } }, h('i', { class: 'pic', style: `background-image:url(${gunPicture(kindOf(c, seat, at)!)})` }), h('small', { text: 'lost' }));
     return h('button', { class: `pbtn p-small gun loads${on ? ' down' : ''}${ready < 1 ? ' wait' : ''}`, style: `--ring:${Math.round(ready * 100)}%`, attrs: { 'data-do': `gun-${at}`, 'aria-label': `${name}${ready < 1 ? ', loading' : ''}`, 'aria-pressed': String(on) } },
       h('i', { class: 'pic', style: `background-image:url(${gunPicture(kindOf(c, seat, at)!)})` }), h('small', { text: name }), this.host.touch ? null : h('kbd', { text: String(n) }));
+  }
+
+  /** The stick under the thumb; without numbers: at rest. */
+  private showStick(x = REST, up = REST, dx = 0, side = 0): void {
+    const base = this.stick.firstElementChild as HTMLElement, knob = base.lastElementChild as HTMLElement;
+    base.style.left = `${x.toFixed(1)}px`; base.style.bottom = `${up.toFixed(1)}px`;
+    knob.style.transform = `translateX(${Math.max(-STICK_R, Math.min(STICK_R, dx)).toFixed(1)}px)`;
+    base.className = side < 0 ? 'to-l' : side > 0 ? 'to-r' : '';
   }
 
   private showPad(): void {

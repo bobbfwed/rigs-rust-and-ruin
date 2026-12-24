@@ -62,7 +62,7 @@ export class Film {
     let domes = NONE;
     if (w.nd > 0) { domes = new Float32Array(w.nd * 3); for (let d = 0; d < w.nd; d++) { domes[d * 3] = w.dOn[d]!; domes[d * 3 + 1] = w.dFace[d]!; domes[d * 3 + 2] = w.dLeft[d]!; } }
     const core = w.rigCore[r]!, root = w.jBody[core]!, tilt = rigTilt(w, r);
-    const rig = Float32Array.of(w.rigAlive[r]!, w.rigOut[r]!, w.rigHp[r]!, w.rigThrottle[r]!, w.rigHop[r]!, w.rigHopX[r]!, w.rigHopY[r]!, w.rigHopPower[r]!, w.rigTilting[r]!, w.bodyTouch[root]!, w.shSerial, w.rigX0[r]!, w.rigY0[r]!, w.rigX1[r]!, w.rigY1[r]!);
+    const rig = Float32Array.of(w.rigAlive[r]!, w.rigOut[r]!, w.rigHp[r]!, w.rigThrottle[r]!, w.rigHop[r]!, w.rigHopX[r]!, w.rigHopY[r]!, w.rigHopPower[r]!, w.rigTilting[r]!, w.bodyTouch[root]!, w.shSerial, w.rigX0[r]!, w.rigY0[r]!, w.rigX1[r]!, w.rigY1[r]!, w.rigLevelT[r]!, w.rigLevelDir[r]!);
     const events = tick > 0 && w.nev > 0 ? w.events.slice(0, w.nev * EV_STRIDE) : null;
     this.carves = w.newCarves;
     this.shots.push({ joints, flags, load, broken, rig, rubble, shells, domes, events, carves: w.newCarves.length });
@@ -159,6 +159,7 @@ export class FilmStage {
     w.rigAlive[0] = q[0]!; w.rigOut[0] = q[1]!; w.rigHp[0] = q[2]!; w.rigThrottle[0] = q[3]!; w.rigHop[0] = q[4]!; w.rigHopX[0] = q[5]!; w.rigHopY[0] = q[6]!; w.rigHopPower[0] = q[7]!; w.rigTilting[0] = q[8]!;
     w.bodyTouch[w.jBody[w.rigCore[0]!]!] = q[9]!;
     w.rigX0[0] = q[11]!; w.rigY0[0] = q[12]!; w.rigX1[0] = q[13]!; w.rigY1[0] = q[14]!;
+    w.rigLevelT[0] = q[15]!; w.rigLevelDir[0] = q[16]!;
     w.shSerial = q[10]!;
     w.ns = s.shells.length / SHELL;
     for (let i = 0; i < w.ns; i++) {

@@ -7,7 +7,7 @@ import { clockText, listNames } from '../../app/lobby';
 import { planningWaitsFor, stillIn } from '../../session/room';
 import type { Room } from '../../session/room';
 import type { BattleRunner } from '../../session/battleRun';
-import { CELL, CORE_MEND_MAX, FLAK_SHOTS, MATERIALS, PARTS, SHELLS, WHEEL_R, allied, combatTicks, coreMendCost, incomeForecast, materialIndex, partIndex, seesNow, shellIndex, shellPath, teamOf, whereabouts } from '../../sim/index';
+import { CELL, CORE_MEND_MAX, MATERIALS, PARTS, SHELLS, allied, combatTicks, coreMendCost, incomeForecast, loaded, materialIndex, partIndex, seesNow, shellIndex, shellPath, teamOf, whereabouts } from '../../sim/index';
 import type { BuildOp, Combat, MatchState, MaterialId, Order, PartId, Rig, Ruin } from '../../sim/index';
 import { chatSlot } from '../chat/chatDock';
 import { connectionBanner, messageStrip } from '../common';
@@ -21,11 +21,16 @@ import { HINTS, line } from '../lines';
 import type { LineKind } from '../lines';
 import { BattleCam } from './battleCam';
 import { Dock, KIND_NAME, artOf, nameOf } from './dock';
-import { Editor, MATS, NOBODY, MAT_NAME, MOVES, kindOf } from './editor';
+import { Editor, HIGH_MOST, HIGH_STEP, MATS, NOBODY, MAT_NAME, MOVES, kindOf } from './editor';
 import type { OrderKind, Tool } from './editor';
 import { FilmStage, filmWords } from './film';
+import { strengthOf, strengthText } from './building';
+import { fitGear, fitPanel, fitTiles } from './fitPanel';
+import type { FitHost, FitId } from './fitPanel';
+import { HAND_TEXT, HandHints } from './handHints';
+import { helpParts } from './helpText';
 import { Hints } from './hints';
-import type { HintId } from './hints';
+import type { HintId, TipId } from './hints';
 import { worldX, worldY } from './hit';
 import { drawCrates, drawLastSeen } from './marks';
 import { MiniMap } from './miniMap';
@@ -37,6 +42,7 @@ import type { Who } from './picture';
 import { art } from './pictures';
 import type { Art } from './pictures';
 import { bodyOf, fly } from './hopAim';
+import { LimitWord, beyond, drawLiveAim, drawStretch, mouseAim } from './liveAim';
 import { Pilot, gunNow, kindOf as gunKind } from './pilot';
 import type { Hold } from './pilot';
 import { PilotPanel, gunPicture } from './pilotPanel';
@@ -47,7 +53,7 @@ import type { Drag, Press } from './pointer';
 import type { Box } from './labels';
 import { ShotLog, shotTitle } from './shotLog';
 import type { ShotReport } from './shotLog';
-import { pauseAfter, sendsNow } from './sending';
+import { handsOff, pauseAfter, sendsNow } from './sending';
 import { heardText, incomeText, listOf, outText, summarize } from './report';
 import type { SeatReport } from './report';
 import { sound } from './sound';
@@ -56,17 +62,18 @@ import { soundRow } from '../soundRow';
 import { isMaterial, tilePicture } from './tileArt';
 import { PART_NAME, ROUND_TICKS, STEP, isGuard, isWeapon, laneOf, lanesOf, leanText, salvoTime, seconds } from './timelineMath';
 
-const SHOP: readonly PartId[] = ['wheel', 'cannon', 'scatter', 'thruster', 'mortar', 'flak', 'repair', 'drill', 'cluster', 'emp', 'dome', 'railgun', 'howitzer'];
+const SHOP: readonly PartId[] = ['wheel', 'bigwheel', 'giantwheel', 'track', 'cannon', 'scatter', 'thruster', 'mortar', 'flak', 'repair', 'drill', 'cluster', 'emp', 'dome', 'railgun', 'howitzer'];
 const TIP: Record<MaterialId | PartId, string> = {
   timber: 'Light and cheap, but weak.', steel: 'Long and strong both ways. Heavy.', stone: 'Very strong when squeezed, weak when pulled.',
   cable: 'Very long. Only holds when pulled.', plate: 'Armour: soaks up hits, poor as a frame.', reactive: 'Swallows one explosion.',
-  wheel: 'Rolls. More wheels pull harder.', thruster: 'Makes hops higher.', cannon: 'A good arc and a round crater.', scatter: 'Short range, seven pellets.',
+  wheel: 'Light and quick. Gets over small shell holes only.', bigwheel: 'Rolls through wider holes. Heavier, so hops are shorter.',
+  giantwheel: 'Nearly nothing stops it. Very heavy, and a big target.', track: 'Climbs steepest, but is slow. Two that share a beam make one belt.', thruster: 'Makes hops higher.', cannon: 'A good arc and a round crater.', scatter: 'Short range, seven pellets.',
   mortar: 'High over walls, wide crater.', flak: 'Shoots down shells while it is on, but never a railgun\'s.', repair: 'Mends what is near it after each battle.',
   drill: 'Bores in and goes off deep down.', cluster: 'Splits above the target.', emp: 'Switches off guns and shields.', dome: 'A shield toward one side while it is on. EMP goes through.',
   railgun: 'Straight through a ridge. Kicks hard.', howitzer: 'Very far, a huge crater.',
 };
 /** Names that fit under a small picture. */
-const SHORT: Partial<Record<Tool, string>> = { repair: 'Repair', reactive: 'React.', cut: 'Remove' };
+const SHORT: Partial<Record<Tool, string>> = { bigwheel: 'Big', giantwheel: 'Giant', repair: 'Repair', reactive: 'React.', cut: 'Remove' };
 const SHORT_KIND: Partial<Record<OrderKind, string>> = { left: 'Left', right: 'Right' };
 const NEXT: Record<Ruin['kind'], string> = { storm: 'STORM NEXT ROUND', crumble: 'BREAKS OFF NEXT ROUND', flood: 'WATER NEXT ROUND', none: 'STORM NEXT ROUND' };
 const nextText = (r: Ruin): string | null => (r.next.left === r.left && r.next.right === r.right && r.next.floor === r.floor ? null : NEXT[r.kind]);
@@ -74,18 +81,25 @@ const nextText = (r: Ruin): string | null => (r.next.left === r.left && r.next.r
 type PanelId = 'none' | 'people' | 'help';
 interface Summary { before: MatchState; after: MatchState; rows: SeatReport[]; words: string; saw: string; heard: string; shots: readonly ShotReport[]; losses: readonly string[] }
 
-/** The button that a key holds down in a battle. */
-function holdKey(code: string): Hold | null {
+/** The button that a key holds down in a battle; a loose Core (`core`) has no guns, so Space jumps too. */
+function holdKey(code: string, core: boolean): Hold | null {
   switch (code) {
     case 'KeyA': case 'ArrowLeft': return 'left';
     case 'KeyD': case 'ArrowRight': return 'right';
-    case 'Space': case 'KeyW': case 'ArrowUp': return 'jump';
+    case 'Space': return core ? 'jump' : 'fire';
+    case 'KeyW': case 'ArrowUp': return 'jump';
     case 'KeyS': case 'ArrowDown': return 'brace';
     case 'KeyQ': return 'leanl';
     case 'KeyE': return 'leanr';
     default: return null;
   }
 }
+
+const FALLS = /^Falls over at [\d.]+ s(?::\s*)?/;
+/** The bar that is chosen makes the rig fall over: a ghost in the picture shows where, with the time. */
+const fallsIn = (ed: Editor): boolean => { const t = ed.item?.o.t; return (t === 'drive' || t === 'tilt') && FALLS.test(ed.verdict()?.text ?? ''); };
+/** What is to be said about it besides: "Balance would hold it". */
+const withoutFall = (text: string): string => { const rest = text.replace(FALLS, ''); return rest ? rest.charAt(0).toUpperCase() + rest.slice(1) : ' '; };
 
 export class GameScreen {
   readonly el: HTMLElement;
@@ -116,6 +130,9 @@ export class GameScreen {
   private readonly row = h('div', { class: 'float-row' });
   private readonly strip = h('div', { class: 'strip panel', attrs: { 'data-panel': 'strip' }, hidden: true });
   private readonly cardHost = h('div', { class: 'card-host' });
+  /** The panel "Drive" or "Level" beside the shop, while it is open. */
+  private readonly fitHost = h('div', { class: 'fit-host' });
+  private fitOpen: FitId | null = null;
   private readonly notes = h('div', { class: 'notes' });
   private readonly sheet = h('div', { class: 'sheet-host' });
   private readonly toast = h('div', { class: 'say', attrs: { role: 'status', 'aria-live': 'polite' }, hidden: true });
@@ -156,6 +173,7 @@ export class GameScreen {
   private dense = false;
   /** The material stays chosen from round to round. */
   private lastTool: MaterialId | null = null;
+  private mirrored = false;
   private stripFor: Combat | null = null;
   private pads = { l: 0, t: 0, r: 0, b: 0 };
   private cardPad = 0;
@@ -184,10 +202,10 @@ export class GameScreen {
     this.pilot = new Pilot(act => this.ctrl.live(act), () => performance.now());
     this.panelOf = new PilotPanel(this.pilot, {
       touch: this.touch, seat: (): number => this.ctrl.mySeat ?? -1, battle: (): Combat | null => (this.battleRuns() ? this.battle : null), changed: (): void => { this.lastTouch = performance.now(); },
-      eject: (): void => this.eject(), surge: (): void => { this.pilot.twice('surge', Math.round(this.pilot.aim.angle)); }, danger: (): ReturnType<GameScreen['fleeing']> => this.fleeing(), lesson: (): string | null => this.lessonText(), back: (): void => { if (this.cam.follow !== 'me') { this.cam.follow = 'me'; this.dirty = true; } },
+      eject: (): void => this.eject(), surge: (): void => { this.pilot.twice('surge', Math.round(this.pilot.aim.angle)); }, danger: (): ReturnType<GameScreen['fleeing']> => this.fleeing(), lesson: (): string | null => this.lesson, back: (): void => { this.unfocus(); if (this.cam.follow !== 'me') { this.cam.follow = 'me'; this.dirty = true; } },
     });
     const turn = h('div', { class: 'turn' }, h('p', { text: 'Turn your phone sideways to play.' }));
-    this.el.append(this.pic.canvas, this.shade, this.left, this.right, this.more, this.row, this.mini.el, this.dock.el, this.strip, this.panelOf.el, this.top, this.stray, this.cardHost, this.hints.el, this.notes, this.feed, this.sheet, this.toast, turn);
+    this.el.append(this.pic.canvas, this.shade, this.left, this.right, this.more, this.row, this.mini.el, this.dock.el, this.strip, this.panelOf.el, this.top, this.stray, this.cardHost, this.fitHost, this.hints.el, this.notes, this.feed, this.sheet, this.toast, turn);
     this.wire();
     this.raf = requestAnimationFrame(this.frame);
   }
@@ -201,9 +219,11 @@ export class GameScreen {
   say(text: string): void {
     this.toast.textContent = text;
     this.toast.hidden = false;
+    this.dirty = true; // (a first hint makes room for it: never two at once)
     clearTimeout(this.toastTimer);
-    this.toastTimer = window.setTimeout(() => { this.toast.hidden = true; }, 1600 + text.length * 32);
+    this.toastTimer = window.setTimeout(() => this.unsay(), 1600 + text.length * 32);
   }
+  private unsay(): void { clearTimeout(this.toastTimer); if (!this.toast.hidden) { this.toast.hidden = true; this.dirty = true; } }
 
   private mayEdit(): boolean {
     const o = this.ctrl.state.online;
@@ -218,11 +238,12 @@ export class GameScreen {
     listen(this.right, 'scroll', () => this.moreParts());
     listen(window, 'resize', () => { this.sizeDirty = true; });
     listen(window, 'keydown', e => this.key(e as KeyboardEvent));
-    listen(window, 'keyup', (e) => { const k = e as KeyboardEvent; if (k.key === 'Shift') this.shift = false; const held = holdKey(k.code); if (held) this.pilot.hold(held, false); });
-    listen(window, 'blur', () => { this.shift = false; this.pilot.release(); });
-    listen(this.pic.canvas, 'pointermove', (e) => { const p = e as PointerEvent; if (p.pointerType === 'mouse') this.aimAt(p.clientX, p.clientY); });
+    listen(window, 'keyup', e => this.keyUp(e as KeyboardEvent));
+    listen(window, 'blur', () => { this.shift = false; this.letGo(); });
+    // (Also over the buttons: the mouse aims wherever it is.)
+    listen(window, 'pointermove', (e) => { const p = e as PointerEvent; if (p.pointerType !== 'mouse') return; this.mouse = { x: p.clientX, y: p.clientY }; if (this.ed && !this.battleShown() && this.ed.hover(p.clientX, p.clientY, p.target === this.pic.canvas)) this.lastTouch = performance.now(); });
     listen(this.el, 'pointerdown', e => { this.shift = (e as PointerEvent).shiftKey; });
-    listen(document, 'visibilitychange', () => { if (document.hidden) { this.send(true); this.pilot.release(); } });
+    listen(document, 'visibilitychange', () => { if (document.hidden) { this.send(true); this.letGo(); } });
   }
 
   dispose(): void {
@@ -290,7 +311,8 @@ export class GameScreen {
     if (key === this.planKey) {
       // The plan kept by the host may arrive a moment after the room (a page opened again).
       const d = client.draft;
-      if (this.ed && this.ed.model.version === 0 && this.ed.model.empty && d && d.build.length + d.orders.length > 0) this.startEditor(state, seat!);
+      // (The hand may be on something already: that was for the rig without it.)
+      if (this.ed && this.ed.model.version === 0 && this.ed.model.empty && d && d.build.length + d.orders.length > 0) { this.ptr.cancel(); this.startEditor(state, seat!); }
       return;
     }
     this.planKey = key;
@@ -348,6 +370,7 @@ export class GameScreen {
       walls: (lasting): readonly Box[] => { const r = this.cardHost.firstElementChild?.getBoundingClientRect(), w = this.walls(lasting); return r?.width ? [...w, { left: r.left, top: r.top, right: r.right, bottom: r.bottom }] : w; }, nameOf: (s): string => this.room.seats[s]?.name ?? '', colorOf: (s): number => this.colorOf(s), had: (): Rig | null => (this.hadFor(state) ? this.had : null), shots: (): readonly ShotReport[] => (this.hadFor(state) ? this.shots : []),
     });
     if (old) { this.ed.tool = old; this.ed.mat = old; }
+    this.ed.mirror = this.mirrored;
     this.sceneKey = '';
   }
 
@@ -360,7 +383,9 @@ export class GameScreen {
     const now = performance.now();
     if (now - this.wallsAt < 150) return lasting ? this.wallList.filter(b => !b.passing) : this.wallList;
     this.wallsAt = now;
-    this.wallList = [...this.el.querySelectorAll('.side, .dock, .hud-top > *:not(.gap), .float-row > *, .mini, .note-line, .say, .hint-box, .feed')].flatMap((el) => {
+    this.wallList = [...this.el.querySelectorAll('.side, .fit, .dock, .hud-top > *:not(.gap), .float-row > *, .mini, .note-line, .say, .hint-box, .feed')].flatMap((el) => {
+      // (The row of buttons goes away on a phone while an order is set: what is not seen is in nobody's way.)
+      if (el.parentElement === this.row && this.row.style.visibility === 'hidden') return [];
       const r = el.getBoundingClientRect();
       return r.width > 0 && r.height > 0 ? [{ left: r.left, top: r.top, right: r.right, bottom: r.bottom, passing: el.matches('.say, .feed') }] : [];
     });
@@ -399,11 +424,15 @@ export class GameScreen {
       this.told = c.lostAt.map(() => 0);
       this.feed.hidden = true;
     }
+    // (What was said while building is of no use any more, and would lie over the battle.)
     this.hints.el.replaceChildren();
+    if (!again) this.unsay();
+    this.fast = false;
     this.sizeDirty = true;
     this.pic.r.camera.speed = 2.2;
     this.pilot.begin(c, this.ctrl.mySeat ?? -1);
-    if (!again) this.cam.hands = null;
+    // (The Ready button may still have the focus, and Space would press whatever stands there now. The mouse aims once it moves.)
+    if (!again) { this.cam.hands = null; this.mouse = null; this.unfocus(); }
     if (this.rush) this.ctrl.skipBattle();
   }
 
@@ -445,7 +474,8 @@ export class GameScreen {
     if (!this.ed || this.readyBy > 0) return;
     const on = this.room.seats[this.ed.seat]?.ready;
     if (!on) {
-      this.ptr.cancel();
+      // What is in the hand and may be built there is built.
+      if (this.ed.placing) this.ptr.finish(); else this.ptr.cancel();
       const left = this.ctrl.msLeft(this.room.deadline) ?? Infinity;
       if (this.ed.correcting && left > 1500) { this.readyBy = performance.now() + 1200; this.ed.head.toStart(); this.changed(); return; }
     }
@@ -580,6 +610,8 @@ export class GameScreen {
     // (No planKey: the next round is here, but `update` has not seen it yet. The battle stays in the picture.)
     if (this.battle && (this.room.phase === 'battle' || this.summary || this.planKey === '')) this.playBattle(dt);
     else this.playPlan(now, dt);
+    // The time is up in a moment: the beam in the hand still counts.
+    if (this.ed?.placing && this.room.phase === 'planning' && !this.ctrl.paused && handsOff(this.ctrl.msLeft(this.room.deadline))) this.ptr.finish();
     this.send();
   };
 
@@ -594,9 +626,9 @@ export class GameScreen {
 
   /** To the end of the battle. While the player steers, that means giving it up: asked first. */
   private skip(): void {
-    const go = (): void => { this.gaveUp = this.battleKey; this.pilot.release(); this.ctrl.skipBattle(); this.changed(); };
+    const go = (): void => { this.gaveUp = this.battleKey; this.letGo(); this.ctrl.skipBattle(); this.changed(); };
     if (!this.flying) { go(); return; }
-    this.pilot.release();
+    this.letGo();
     const key = this.battleKey;
     askConfirm({ question: 'Give up steering this round?', confirmLabel: 'Give up and skip', stillValid: () => this.flying && this.battleKey === key, onConfirm: go });
   }
@@ -608,16 +640,24 @@ export class GameScreen {
     if (!this.battleRuns()) { if (p.mode !== 'none') { p.pause(); this.dirty = true; } this.cam.hands = null; this.panelOf.render(this.small()); return; }
     const armed = p.guns.length > 0;
     if (p.look(c, seat)) { this.remark('Your Core is loose: steer it!'); this.cam.follow = 'me'; this.near = null; }
-    if (p.mode !== was) { this.dirty = true; this.sizeDirty = true; if (was === 'none' && p.mode === 'rig' && this.handsIn !== this.battleKey) { this.handsIn = this.battleKey; this.cam.follow = 'me'; this.near = null; this.teachHands(); } }
+    if (p.mode !== was) { this.dirty = true; this.sizeDirty = true; if (was === 'none' && p.mode === 'rig' && this.handsIn !== this.battleKey) { this.handsIn = this.battleKey; this.cam.follow = 'me'; this.near = null; } }
+    this.aimNow(c);
+    this.teachHands();
     if (armed && p.mode === 'rig' && !p.guns.length) this.remark('No gun is left');
+    if (p.stuck && p.smallWheels && this.stuckTold !== c.before.seed) { this.stuckTold = c.before.seed; this.remark('Stuck on small wheels. The shop has bigger ones.', 6000); }
     if (p.mode === 'rig' || p.mode === 'core') {
-      const a = (p.aim.angle * Math.PI) / 180, far = p.mode === 'rig' ? (this.small() ? 70 : 130) + p.aim.power * 1.6 : 0;
-      this.cam.hands = { loose: p.mode === 'core', near: this.near, x: Math.cos(a) * far + p.side * 40, y: -Math.sin(a) * far * 0.35 };
+      // It looks ahead to where the player aims. With the mouse that goes by the place of the mouse, not by the aim:
+      // the aim changes when the picture moves, and the two would chase each other.
+      const a = (p.aim.angle * Math.PI) / 180, far = p.mode === 'rig' ? (this.small() ? 70 : 130) + p.aim.power * 1.6 : 0, m = p.mode === 'rig' ? this.mouse : null, k = this.pic.r.camera.tk;
+      const ahead = m ? { x: ((m.x - this.W / 2) * 0.3) / k, y: ((m.y - this.H / 2) * 0.22) / k } : { x: Math.cos(a) * far, y: -Math.sin(a) * far * 0.35 };
+      this.cam.hands = { loose: p.mode === 'core', near: this.near, x: ahead.x + p.side * 40, y: ahead.y };
       this.pic.r.camera.speed = 4;
     } else this.cam.hands = null;
     this.panelOf.render(this.small());
     void w;
   }
+  /** Seed of the match in which bigger wheels have been mentioned. */
+  private stuckTold = -1;
   /** The edge of the ruin is near, or one is in it: which way to go. */
   private fleeing(): { text: string; dir: -1 | 0 | 1 } | null {
     const c = this.battle, r = c?.rigOf[this.ctrl.mySeat ?? -1] ?? -1;
@@ -651,27 +691,15 @@ export class GameScreen {
     setTimeout(next, 300);
   }
 
-  private teachHands(): void {
-    try { if (localStorage.getItem('rrr.hands')) return; } catch { return; }
-    this.lesson = { shown: 0, last: performance.now(), drove: false, fired: false };
-    this.sizeDirty = true;
-  }
   /** How the hands work, above their buttons in the first live battle: no other message comes there. */
-  private lesson: { shown: number; last: number; drove: boolean; fired: boolean } | null = null;
-  /** Every frame. It goes when it has been read: after 14 seconds, or after 7 once the player drives and fires. */
-  private lessonText(): string | null {
-    const l = this.lesson;
-    if (!l) return null;
-    const now = performance.now(), p = this.pilot;
-    l.shown += Math.min(100, now - l.last); l.last = now;
-    l.drove ||= p.side !== 0; l.fired ||= p.held.has('fire');
-    if (l.shown > (l.drove && l.fired ? 7000 : 14000)) {
-      this.lesson = null;
-      this.sizeDirty = true;
-      try { localStorage.setItem('rrr.hands', '1'); } catch { /* then it comes again next time */ }
-      return null;
-    }
-    return this.touch ? 'Left thumb: drive and hop. Right thumb: aim and fire.' : 'A and D drive, hold Space to hop. The mouse aims and fires.';
+  private readonly handHints = new HandHints(((): Storage | null => { try { return localStorage; } catch { return null; } })());
+  private lesson: string | null = null;
+  private teachHands(): void {
+    const p = this.pilot, l = this.handHints, on = p.mode === 'rig';
+    if (on) l.look(performance.now(), { drive: p.side !== 0, fire: p.held.has('fire'), hop: p.held.has('jump') });
+    const text = on && l.step ? HAND_TEXT[this.touch ? 'touch' : 'keys'][l.step] : null;
+    if ((text === null) !== (this.lesson === null)) this.sizeDirty = true;
+    this.lesson = text;
   }
 
   /** Out of its cradle, up and a little toward where it will be safe. */
@@ -683,17 +711,34 @@ export class GameScreen {
     this.pilot.twice('eject', Math.round(90 - Math.max(-22, Math.min(22, to / 30))));
   }
 
-  /** The mouse aims from the chosen gun; the further away, the more power. */
-  private aimAt(x: number, y: number): void {
-    const c = this.battle, p = this.pilot;
-    if (!c || p.mode !== 'rig' || !this.battleRuns()) return;
-    const seat = this.ctrl.mySeat ?? -1, g = p.guns.length ? gunNow(c, seat, p.guns[0]!, p.aim.angle) : null, cam = this.pic.r.camera;
-    if (!g) return;
-    const dx = x - cam.toScreenX(g.x), dy = y - cam.toScreenY(g.y), d = Math.hypot(dx, dy);
-    if (d > 8) p.aim = { angle: ((Math.atan2(-dy, dx) * 180) / Math.PI + 360) % 360, power: Math.max(10, Math.min(100, ((d - 30) / 330) * 100)) };
+  /** Where the mouse is, once it has moved in this battle. */
+  private mouse: { x: number; y: number } | null = null;
+  /** Every frame: from the chosen gun toward the mouse, also while the rig moves and the mouse does not; the further away, the more power. */
+  private aimNow(c: Combat): void {
+    const p = this.pilot, m = this.mouse;
+    if (!m || p.mode !== 'rig' || !p.guns.length) return;
+    const g = gunNow(c, this.ctrl.mySeat ?? -1, p.guns[0]!, p.aim.angle), cam = this.pic.r.camera;
+    // (Without the shaking of the picture: that must not move the aim.)
+    const a = g && mouseAim((g.x - cam.x) * cam.k + this.W / 2, (g.y - cam.y) * cam.k + this.H / 2, m.x, m.y, this.W, this.H);
+    if (a) p.aim = a;
   }
 
-  /** Where the shells would go now, and the hop that is being charged. */
+  /** The keys that are down, and what each of them holds: what it was pressed for is what it lets go. */
+  private readonly keysDown = new Map<string, Hold>();
+  private keyUp(e: KeyboardEvent): void {
+    if (e.key === 'Shift') this.shift = false;
+    const held = this.keysDown.get(e.code);
+    if (!held) return;
+    this.keysDown.delete(e.code);
+    this.pilot.hold(held, false, e.code);
+    e.preventDefault(); // (some browsers press a button with the focus when Space is let go)
+  }
+  private letGo(): void { this.keysDown.clear(); this.pilot.release(); }
+  /** Nothing on the page has the focus: the keys belong to the battle. */
+  private unfocus(): void { const a = document.activeElement; if (a instanceof HTMLElement && a !== document.body) a.blur(); }
+
+  private readonly limitWord = new LimitWord();
+  /** The arrow of the aim with the first bit of the flight, and the hop that is being charged. */
   private drawHands(g: CanvasRenderingContext2D, c: Combat): void {
     const p = this.pilot, seat = this.ctrl.mySeat ?? -1, cam = this.pic.r.camera, w = c.world, r = c.rigOf[seat] ?? -1;
     if (p.mode !== 'rig' || r < 0 || !w.terrain) return;
@@ -707,37 +752,40 @@ export class GameScreen {
       const q = gunNow(c, seat, k, p.aim.angle), shell = q && PARTS[partIndex(gunKind(c, seat, k)!)]!.shell;
       if (!q || !shell) return;
       const a = (q.angle * Math.PI) / 180, kind = shellIndex(shell), path = shellPath(w.terrain!, w.wind, kind, q.x + Math.cos(a) * (q.r + 3), q.y - Math.sin(a) * (q.r + 3), q.angle, Math.round(p.aim.power), SHELLS[kind]!.split > 0 ? 70 : 0).points;
-      dots(path, i ? 'rgba(255,226,180,.35)' : 'rgba(255,226,180,.85)', SHELLS[kind]!.speed > 2000 ? 1 : 2);
+      drawStretch(g, path, x => cam.toScreenX(x), y => cam.toScreenY(y), i === 0);
       this.pic.r.aimGun(r, k, q.angle, 0.3);
-      if (i) return;
-      const x = cam.toScreenX(path[path.length - 2]!), y = cam.toScreenY(path[path.length - 1]!);
-      g.strokeStyle = '#ffd9a0'; g.lineWidth = 1.8;
-      g.beginPath(); g.arc(x, y, 7, 0, 7); g.moveTo(x - 11, y); g.lineTo(x + 11, y); g.moveTo(x, y - 11); g.lineTo(x, y + 11); g.stroke();
     });
+    const off = p.guns[0] === undefined ? null : gunNow(c, seat, p.guns[0], p.aim.angle), words = this.limitWord.say(performance.now(), off !== null && beyond(p.aim.angle, off.angle));
+    const first = p.guns[0], q = first === undefined ? null : gunNow(c, seat, first, p.aim.angle);
+    if (q) drawLiveAim(g, { x: cam.toScreenX(q.x), y: cam.toScreenY(q.y), angle: q.angle, wanted: p.aim.angle, mid: q.mid, half: q.half, power: p.aim.power, ready: loaded(c, seat, first!), small: this.small(), words, W: this.W, H: this.H });
     const h = p.charge;
     if (h) {
       const j = w.rigCore[r]!, path: number[] = [w.jx[j]!, w.jy[j]!];
-      fly(w.terrain, bodyOf(c.rigs[seat]!, rigMass(w, r), WHEEL_R), { x: w.jx[j]!, y: w.jy[j]!, vx: w.jvx[j]!, vy: 0, tilt: rigTilt(w, r) }, h.angle, h.power, path);
+      fly(w.terrain, bodyOf(c.rigs[seat]!, rigMass(w, r)), { x: w.jx[j]!, y: w.jy[j]!, vx: w.jvx[j]!, vy: 0, tilt: rigTilt(w, r) }, h.angle, h.power, path);
       dots(path, 'rgba(190,240,150,.95)', 1);
     }
   }
 
-  /** Which button a key stands for right now, or null. (Letting go counts always: holdKey.) */
+  /** Which button a key stands for right now, or null. */
   private holdOf(e: KeyboardEvent): Hold | null {
     if (e.ctrlKey || e.metaKey || e.altKey || !this.flying) return null;
-    const k = holdKey(e.code);
+    const k = holdKey(e.code, this.pilot.mode === 'core');
     return this.pilot.mode === 'rig' || k === 'left' || k === 'right' || k === 'jump' ? k : null;
   }
   /** Keys of the battle. True if it was one. */
   private handKey(e: KeyboardEvent): boolean {
     const held = this.holdOf(e), p = this.pilot, c = this.battle, seat = this.ctrl.mySeat ?? -1;
-    if (held) { if (!e.repeat) { this.cam.follow = 'me'; p.hold(held, true); } return true; }
+    if (held) {
+      // (Left or right may have been down since before the battle.)
+      if (!e.repeat || ((held === 'left' || held === 'right') && !this.keysDown.has(e.code))) { this.cam.follow = 'me'; this.keysDown.set(e.code, held); p.hold(held, true, e.code); }
+      return true;
+    }
     if (!c || !this.battleRuns() || e.repeat || e.ctrlKey || e.metaKey) return false;
-    if ((p.mode === 'eject' && e.code === 'KeyE') || (p.mode === 'rig' && e.code === 'KeyX')) { this.eject(); return true; }
+    if ((p.mode === 'eject' || p.mode === 'rig') && e.code === 'KeyX') { this.eject(); return true; }
     if (p.mode !== 'rig') return false;
     if (e.code === 'KeyF') { p.setGuards(c, seat, !p.guards); return true; }
     if (e.code === 'KeyR') { p.twice('surge', Math.round(p.aim.angle)); return true; }
-    if (e.code === 'KeyT') { p.setUpright(!p.upright); return true; }
+    if (e.code === 'KeyT') { p.level(); return true; }
     const n = /^Digit(\d)$/.exec(e.code)?.[1];
     if (n === undefined) return false;
     const guns = c.rigs[seat]!.parts.filter(q => isWeapon(q.kind)), g = guns[Number(n) - 1];
@@ -756,6 +804,13 @@ export class GameScreen {
     // Faster than it happens only when nobody steers any more; else Skip waits for the others.
     const hurry = live && run.mayHurry, waits = live && run.hurrying && !hurry;
     if (hurry !== this.hurry || waits !== this.waits) { this.hurry = hurry; this.waits = waits; this.dirty = true; }
+    // (Offered only once it has been quiet for a moment, so that the button does not come and go.)
+    const calm = live && !run.hurrying && this.nothingToCome(c);
+    if (!calm || c.tick < this.calmFrom) this.calmFrom = c.tick;
+    const idle = calm && c.tick - this.calmFrom >= 40;
+    if (idle !== this.idle) { this.idle = idle; this.dirty = true; }
+    // (Somebody comes into sight, or a shell: that is worth seeing as it happens.)
+    if (this.fast && !calm) { this.fast = false; run.hasten(1); this.dirty = true; }
     if (late) return; // catching up: the picture waits
     if (this.missed) { this.missed = false; this.pic.r.catchUp(c.world); }
     const seat = this.ctrl.mySeat ?? -1;
@@ -794,7 +849,7 @@ export class GameScreen {
       // (After the page's own word that the match begins, and not over something the player is busy with: the money field says it too.)
       if (extra && this.extraTold !== state.seed) {
         this.extraTold = state.seed;
-        setTimeout(() => { if (this.el.isConnected && this.ed && this.room.match?.round === 1 && this.panel === 'none' && !this.ed.card && !this.ptr.drag && !this.ed.head.shown) this.say(`A poor start: ${extra} extra to spend`); }, 5000);
+        setTimeout(() => { if (this.el.isConnected && this.ed && this.room.match?.round === 1 && this.panel === 'none' && !this.ed.card && !this.ptr.drag && !this.ed.head.shown && !this.hints.current) this.say(`A poor start: ${extra} extra to spend`); }, 5000);
       }
       if (!back) { if (ed) ed.greet(this.zoom); else this.overview(state); this.pic.r.camera.snap(); }
     }
@@ -903,13 +958,16 @@ export class GameScreen {
       return { move: (x, y): void => { this.pan(x - x0, y - y0); x0 = x; y0 = y; }, up: () => undefined, cancel: () => undefined, pans: true };
     };
     this.lastTouch = performance.now();
+    if (this.fitOpen) { this.fitOpen = null; this.dirty = true; }
     if (this.ed && !this.battleShown()) return this.ed.press(p, button, pan);
     if (this.flying && this.pilot.mode === 'rig') {
       // In a live battle the left button fires for as long as it is down; a finger on the picture does nothing (two zoom).
       if (p.touch || button === 2) return null;
-      this.aimAt(p.x0, p.y0);
-      this.pilot.hold('fire', true);
-      return { move: (x, y): void => this.aimAt(x, y), up: (): void => this.pilot.hold('fire', false), cancel: (): void => this.pilot.hold('fire', false) };
+      const up = (): void => this.pilot.hold('fire', false, 'mouse');
+      this.mouse = { x: p.x0, y: p.y0 };
+      this.aimNow(this.battle!);
+      this.pilot.hold('fire', true, 'mouse');
+      return { move: () => undefined, up, cancel: up };
     }
     return button === 2 ? null : pan();
   }
@@ -984,6 +1042,7 @@ export class GameScreen {
       case '?': this.panel = this.panel === 'help' ? 'none' : 'help'; done(); return;
       case 'Escape':
         if (this.panel !== 'none') this.panel = 'none';
+        else if (this.fitOpen) this.fitOpen = null;
         else if (this.summary) this.closeSummary();
         else if (this.ptr.drag) this.ptr.cancel();
         else if (ed?.head.shown && !ed.item) ed.head.toStart();
@@ -992,6 +1051,7 @@ export class GameScreen {
         return;
       default:
     }
+    if (ed && !this.battleShown() && (k === 'l' || k === 'pageup' || k === 'pagedown')) { if (k === 'l') ed.toggleLift(); else ed.lift(k === 'pageup' ? HIGH_STEP / 2 : -HIGH_STEP / 2); done(); return; }
     if (k === 'm') { this.toggleView(); done(); }
     else if (k >= '1' && k <= '6' && ed && this.mayEdit()) { this.lastTool = MATS[Number(k) - 1]!; ed.pickTool(this.lastTool); done(); }
   }
@@ -1024,7 +1084,7 @@ export class GameScreen {
     this.pic.resize(w, hh, window.devicePixelRatio || 1);
     // With little height beside the timeline the parts stand closer together, so that all of them stay in view.
     this.dockTop = this.dock.el.hidden ? hh : this.dock.el.getBoundingClientRect().top;
-    this.dense = !this.small() && this.dockTop - 96 < 610;
+    this.dense = !this.small() && this.dockTop - 96 < 790;
     this.el.classList.toggle('dense', this.dense);
     const wasB = this.pads.b, wasL = this.pads.l;
     this.hud();
@@ -1036,7 +1096,8 @@ export class GameScreen {
       l: l ? l.right + 6 : 8,
       r: r && small ? w - r.left + 6 : 8,
       t: small ? 6 : (t?.bottom ?? 0) + 6,
-      b: d ? hh - d.top + 6 : s ? hh - s.top + 6 : low || 8,
+      // (The row of buttons counts, too, but on a phone with a timeline there is no room to spare.)
+      b: (d ? hh - d.top + 6 : s ? hh - s.top + 6 : low || 8) + (this.ed && !this.battleShown() && !this.summary && !(small && d) ? this.row.offsetHeight + 6 : 0),
     };
     const c = this.pic.r.camera;
     this.el.style.setProperty('--dockh', `${hh - (d ?? s ?? { top: hh }).top + 20}px`);
@@ -1050,7 +1111,7 @@ export class GameScreen {
     const ed = planning ? this.ed : null;
     const me = this.ctrl.mySeat === null ? undefined : room.seats[this.ctrl.mySeat];
     const editing = this.mayEdit();
-    const aim = !!ed?.aiming && this.small();
+    const aim = (!!ed?.aiming || !!ed?.placing) && this.small();
     this.el.classList.toggle('aiming', aim);
     this.el.classList.toggle('planning', ed !== null);
     this.el.classList.toggle('summing', this.summary !== null);
@@ -1063,13 +1124,16 @@ export class GameScreen {
     this.left.hidden = !ed;
     this.right.hidden = !ed;
     if (!ed) this.more.hidden = true;
-    if (ed) this.renderShop(ed, editing);
+    if (ed) this.renderShop(ed, editing); else this.fitOpen = null;
+    put(this.fitHost, ed && this.fitOpen ? fitPanel(this.fitting(ed, editing)) : null);
+    this.el.classList.toggle('live-build', ed?.live === true);
     const wasDock = this.dock.el.hidden, wasStrip = this.strip.hidden;
     // (Live rounds have no orders: the picture has that room.)
     this.dock.el.hidden = !ed || ed.live;
     if (ed && !ed.live) this.dock.render(ed, !editing);
     if (ed?.live) this.readyPictures(ed);
     this.hints.skip = ed?.live ? ['aim', 'line'] : [];
+    this.hints.live = ed?.live === true;
     this.el.classList.toggle('flying', this.flying);
     // (Once the Core is out, the rest of the rig is scrap and does nothing of what was planned.)
     this.strip.hidden = !(room.phase === 'battle' && this.battle && this.pilot.mode !== 'core' && this.battle.runs.some(r => r.seat === this.ctrl.mySeat && r.orders.length > 0));
@@ -1090,7 +1154,8 @@ export class GameScreen {
     }
     this.renderNotes(room, me?.autopilot === true, put);
     this.renderSheet(room, put);
-    this.hints.render(editing && this.panel === 'none' && !this.ptr.drag && !ed?.card && this.ed?.armed === null);
+    this.hints.offer = ed && editing ? this.tipsFor(ed) : [];
+    this.hints.render(editing && this.toast.hidden && !this.fitOpen && this.panel === 'none' && !this.ptr.drag && !ed?.card && this.ed?.armed === null);
     if (editing) this.teach();
   }
 
@@ -1106,7 +1171,7 @@ export class GameScreen {
     const wind = h('span', { class: 'pill panel wind', attrs: { 'data-panel': 'wind', 'aria-label': m.wind === 0 ? 'No wind' : `Wind ${Math.abs(m.wind)} to the ${m.wind > 0 ? 'right' : 'left'}` } },
       h('small', { text: 'Wind' }), h('b', null, m.wind === 0 ? '0' : [art(m.wind > 0 ? 'right' : 'left'), String(Math.abs(m.wind))]));
     const clock = h('span', { class: 'pill panel clock-pill', attrs: { 'data-panel': 'clock', role: 'timer' } },
-      h('small', { text: planning ? `Round ${m.round}` : `Battle ${room.phase === 'finished' ? this.battleBefore?.round ?? m.round : m.round}` }), h('b', { attrs: { 'data-clock': '' }, text: this.clockShown }));
+      h('small', { attrs: { 'data-kind': m.live ? 'live' : 'planned' }, text: planning ? `Round ${m.round}${m.live ? ', live' : small ? '' : ', planned'}` : `Battle ${room.phase === 'finished' ? this.battleBefore?.round ?? m.round : m.round}` }), h('b', { attrs: { 'data-clock': '' }, text: this.clockShown }));
     const chat = this.ctrl.chatAvailable ? chatSlot('game') : null;
     const menu = this.button('menu', 'Menu', () => { this.panel = this.panel === 'none' ? 'people' : 'none'; this.changed(); }, { text: null, id: 'menu' });
     if (ed) {
@@ -1115,15 +1180,15 @@ export class GameScreen {
       const waits = planningWaitsFor(room).filter(s => s !== ed.seat);
       const extra = m.round === 1 ? m.rigs[ed.seat]!.extra ?? 0 : 0;
       put(this.top,
-        h('button', { class: 'pill panel money', attrs: { 'data-panel': 'money', 'data-do': 'money', 'aria-label': `Money: ${ed.model.rig.credits}` }, onclick: () => this.say(extra ? `${extra} of this is extra for a poor start. The players' list shows who else got some. At most ${f.carry} can be saved.` : `At most two rounds' pay can be saved: ${f.carry} now. Whatever is above that is gone after the round.`) }, extra ? h('small', { text: small ? `${extra} extra` : `Money, ${extra} extra for a poor start` }) : over ? h('small', { class: 'over-carry', text: small ? `Saves ${f.carry}` : `Savings limit ${f.carry}: spend the rest` }) : h('small', { text: small ? 'Money' : `Money, +${f.base + f.balance} after this round` }), h('b', { attrs: { 'data-money': '' }, text: String(ed.model.rig.credits) })),
+        h('button', { class: 'pill panel money', attrs: { 'data-panel': 'money', 'data-do': 'money', 'aria-label': `Money: ${ed.model.rig.credits}` }, onclick: () => this.say(extra ? `${extra} of this is extra for a poor start. The players' list shows who else got some. At most ${f.carry} can be saved; whatever is above that is lost after this round.` : `You can save at most two rounds' pay: ${f.carry} now. Money above that is lost after this round, so better spend it.`) }, extra ? h('small', { text: small ? `${extra} extra` : `Money, ${extra} extra for a poor start` }) : over ? h('small', { class: 'over-carry', text: small ? (this.W < 760 ? `Money, keeps ${f.carry}` : `Money: over ${f.carry} is lost`) : `Money. Above ${f.carry} is lost after this round` }) : h('small', { text: small ? 'Money' : `Money, +${f.base + f.balance} after this round` }), h('b', { attrs: { 'data-money': '' }, text: String(ed.model.rig.credits) })),
         clock, wind,
-        small ? null : h('span', { class: 'pill panel legend', attrs: { 'data-panel': 'legend' } }, h('small', { text: ed.stable ? 'Load on the beams' : 'This rig does not stand still' }), h('i', { class: 'scale' }), h('span', { class: 'ends' }, h('small', { text: 'calm' }), h('small', { text: 'snaps' }))),
+        small ? null : h('span', { class: 'pill panel legend', attrs: { 'data-panel': 'legend' } }, h('small', { text: 'Load on the beams' }), h('i', { class: 'scale' }), h('span', { class: 'ends' }, h('small', { text: 'calm' }), h('small', { text: 'snaps' }))),
         h('span', { class: 'gap' }),
         small ? null : playerStrip(room, this.ctrl.mySeat, m.rigs.map(r => (r.alive ? r.core : -1)), [], null, this.W - 1070, s => this.look(s)),
         [
           this.button('undo', 'Undo', () => ed.undo(), { text: null, id: 'undo', off: !editing || !ed.model.canUndo }),
           this.button('redo', 'Redo', () => ed.redo(), { text: null, id: 'redo', off: !editing || !ed.model.canRedo })],
-        h('button', { class: `btn ${ready ? 'btn-quiet' : 'btn-warm'} ready`, disabled: !editing && !ready, attrs: { 'data-do': 'ready' }, onclick: () => this.ready() }, ready ? 'Not ready' : this.readyBy > 0 ? 'Working it out' : 'Ready', ready && waits.length && !small ? h('small', { text: `waiting for ${waits.length}` }) : null),
+        h('button', { class: `btn ${ready ? 'btn-quiet' : 'btn-warm'} ready`, disabled: !editing && !ready, attrs: { 'data-do': 'ready' }, onclick: () => this.ready() }, ready ? 'Not ready' : this.readyBy > 0 ? 'Working it out' : 'Ready', small ? null : ready && waits.length ? h('small', { text: `waiting for ${waits.length}` }) : ready ? null : h('small', { text: m.live ? 'then you drive' : 'then you watch' })),
         chat, menu);
       return;
     }
@@ -1136,11 +1201,32 @@ export class GameScreen {
       this.summary ? null : playerStrip(room, this.ctrl.mySeat, core, bare, typeof this.cam.follow === 'number' ? this.cam.follow : null, small ? 9999 : this.W - 430, s => this.look(s)),
       h('span', { class: 'gap' }),
       this.outTools(room),
+      this.idle || this.fast ? this.button('play', this.fast ? 'Back to normal speed' : 'Nothing more is planned and nobody is in sight: watch the rest faster', () => this.faster(), { id: 'faster', text: small ? '4x' : this.fast ? 'Normal speed' : 'Watch faster', pressed: this.fast, cls: this.fast ? 'btn-on' : 'btn-warm' }) : null,
       room.phase === 'battle' && this.runner?.running && !this.rush ? this.button('skip', 'Skip to the end', () => this.skip(), { text: small ? null : 'Skip', id: 'skip' }) : null,
       chat, menu);
     if (fight) this.coreShown = core.map(x => Math.ceil(x * 100)).join() + bare.join();
   }
   private coreShown = '';
+
+  /** A planned battle in which nothing is left to come for the own rig, and whether the player watches the rest of it faster. */
+  private idle = false;
+  private calmFrom = 0;
+  private fast = false;
+  private faster(): void {
+    this.fast = !this.fast;
+    this.runner?.hasten(this.fast ? 4 : 1);
+    if (this.fast) this.say('Until somebody comes into sight. (No Eject any more in this battle.)');
+    this.changed();
+  }
+  /** Every frame. Only where nobody else has to be waited for: one's own rig stands or rolls, all orders are done, nobody is seen, no shell is in the air. */
+  private nothingToCome(c: Combat): boolean {
+    const seat = this.ctrl.mySeat, w = c.world, run = c.runs.find(r => r.seat === seat), r = seat === null ? -1 : c.rigOf[seat] ?? -1;
+    if (c.before.live || seat === null || !run || r < 0 || w.rigAlive[r] === 0 || w.rigOut[r] !== 0 || (!this.fast && combatTicks(c.before) - c.tick < 150)) return false;
+    if (this.room.seats.some(s => s.index !== seat && s.kind === 'human' && s.connected && stillIn(this.room, s.index))) return false;
+    if (run.orders.some(o => o.at + ('len' in o ? o.len : 0) > c.tick)) return false;
+    for (let i = 0; i < w.ns; i++) if (w.shLive[i] !== 0 && this.pic.r.eyes.shell(i)) return false;
+    return !c.rigOf.some((q, s) => q >= 0 && s !== seat && w.rigAlive[q] !== 0 && !allied(c.before, seat, s) && seesNow(c, seat, s));
+  }
 
   /** For somebody who is out: twice as fast, and to the end of the match if only bots still play. */
   private outTools(room: Room): Child {
@@ -1153,6 +1239,23 @@ export class GameScreen {
     ];
   }
 
+  /** What the tiles and panels of Drive and Level need, and what they do. */
+  private fitting(ed: Editor, editing: boolean): FitHost {
+    return {
+      model: ed.model, editing, open: this.fitOpen,
+      toggle: (id): void => { this.fitOpen = this.fitOpen === id ? null : id; if (this.fitOpen) { ed.armed = null; ed.clear(); } this.changed(); },
+      tune: (what): void => { ed.build({ t: 'tune', what }); this.changed(); },
+      gear: (to): void => {
+        if (!this.mayEdit()) return;
+        const r = fitGear(ed.model, to);
+        if (r.text) this.say(r.text);
+        sound.ui(r.ok ? 'part' : 'refused');
+        if (r.ok) ed.refresh();
+        this.changed();
+      },
+    };
+  }
+
   private renderShop(ed: Editor, editing: boolean): void {
     const small = this.small(), tight = small || this.dense;
     const round = ed.state.round;
@@ -1160,7 +1263,7 @@ export class GameScreen {
     const tile = (kind: Tool, price: string, dear: boolean, from: number): HTMLElement => {
       const name = kind === 'cut' ? 'Remove' : isMaterial(kind) ? MAT_NAME[kind] : PART_NAME[kind];
       const locked = from > round;
-      const w = small ? 42 : this.dense ? 56 : 76, hh = small ? 24 : this.dense ? 20 : isMaterial(kind) ? 20 : 27;
+      const w = small ? 42 : this.dense ? 56 : 76, hh = small ? 24 : this.dense ? 20 : isMaterial(kind) ? 20 : 24;
       const b = h('button', {
         class: `tile${ed.tool === kind ? ' on' : ''}${dear ? ' dear' : ''}${locked ? ' locked' : ''}`, disabled: !editing,
         attrs: { 'data-tool': kind, 'aria-label': `${name}, ${locked ? `from round ${from}` : price}`, 'aria-pressed': String(ed.tool === kind) },
@@ -1168,21 +1271,23 @@ export class GameScreen {
           if (locked) { this.say(`${name}: for sale from round ${from}. ${TIP[kind as PartId]}`); return; }
           if (small && kind !== 'cut') this.say(`${name}. ${TIP[kind]}`);
           else if (small) this.say('Tap what should go');
+          this.fitOpen = null;
           ed.pickTool(kind);
           if (isMaterial(kind)) this.lastTool = kind;
         },
       }, kind === 'cut' ? art('bin', 'ic binic') : h('i', { class: 'pic', style: `width:${w}px;height:${hh}px;background-image:url(${tilePicture(kind, w, hh)})` }),
-      h('span', { class: 'nm', text: tight ? SHORT[kind] ?? name : name }), h('span', { class: 'pr' }, locked ? [art('lock'), `R${from}`] : price));
+      h('span', { class: 'nm', text: tight || kind === 'giantwheel' || kind === 'repair' ? SHORT[kind] ?? name : name }), h('span', { class: 'pr' }, locked ? [art('lock'), `R${from}`] : price));
       if (kind !== 'cut' && !isMaterial(kind) && !locked) on(b, 'pointerdown', e => this.tileDown(e as PointerEvent, kind));
       return b;
     };
     const mats = this.left.cloneNode(false) as HTMLElement;
+    const fits = h('div', { class: 'tiles fits' }, fitTiles(this.fitting(ed, editing)));
     append(mats, [tight ? null : h('h2', null, 'Beams', h('small', { text: 'per metre' })),
       h('div', { class: 'tiles' }, MATS.map(k => { const row = MATERIALS[materialIndex(k)]!; return tile(k, String(Math.round(row.price * 100) / 10), false, 1); })),
-      small ? null : [this.dense ? null : h('h2', null, 'Parts'), h('div', { class: 'tiles parts' }, this.partTiles(tile, money)), h('p', { class: 'tip' }, ed.tool === 'cut' ? [h('b', { text: 'Remove' }), 'Tap a beam or a part. What is new gives all its money back, the rest half.'] : [h('b', { text: isMaterial(ed.tool) ? MAT_NAME[ed.tool] : PART_NAME[ed.tool] }), TIP[ed.tool]])]]);
+      small ? null : [this.dense ? null : h('h2', null, 'Whole rig'), fits, this.dense ? null : h('h2', null, 'Parts'), h('div', { class: 'tiles parts' }, this.partTiles(tile, money)), h('p', { class: 'tip' }, ed.tool === 'cut' ? [h('b', { text: 'Remove' }), 'Tap a beam or a part. What is new gives all its money back, the rest half.'] : [h('b', { text: isMaterial(ed.tool) ? MAT_NAME[ed.tool] : PART_NAME[ed.tool] }), TIP[ed.tool]])]]);
     morph(this.left, mats);
     const parts = this.right.cloneNode(false) as HTMLElement;
-    if (small) append(parts, [h('div', { class: 'tiles parts' }, this.partTiles(tile, money))]);
+    if (small) append(parts, [fits, h('div', { class: 'tiles parts' }, this.partTiles(tile, money))]);
     const top = this.right.scrollTop;
     morph(this.right, parts);
     this.right.scrollTop = top;
@@ -1234,6 +1339,12 @@ export class GameScreen {
       }
     } else if (ed) {
       if (ed.view !== 'rig') items.push(this.button('rig', 'My rig', () => { ed.clear(); ed.showRig(); this.changed(); }, { id: 'view', cls: 'btn-cool' }));
+      if (editing) {
+        // On a crane, to build under it: only in this picture. It is set down by itself when it matters.
+        if (!ed.highest) items.push(this.button('lift', ed.hangs ? 'Lift the rig higher' : 'Lift the rig off the ground, to build under it', () => { ed.lift(HIGH_STEP); this.changed(); }, { id: 'lift', text: ed.hangs ? (small ? null : 'Higher') : small && !ed.live ? null : 'Lift' }));
+        if (ed.hangs) items.push(this.button('lower', 'Set the rig down', () => { ed.lift(-HIGH_MOST); this.changed(); }, { id: 'lower', text: small ? 'Down' : 'Set down', cls: 'btn-on' }));
+        items.push(this.button('mirror', 'Build on both sides at once', () => { ed.mirror = this.mirrored = !ed.mirror; this.say(ed.mirror ? 'What you build on one side appears on the other, too' : 'Each side by itself again'); this.changed(); }, { id: 'mirror', text: small ? null : 'Mirror', pressed: ed.mirror, cls: ed.mirror ? 'btn-on' : 'btn-quiet' }));
+      }
       if (ed.owned && (ed.item || ed.sel?.t === 'part')) items.push(this.button('fire', 'Bring what is chosen into the picture', () => { ed.showAim(); this.changed(); }, { id: 'aim-view', text: small ? null : 'Aim', cls: 'btn-cool' }));
       const fix = editing ? ed.repair() : null;
       if (fix && (fix.ops.length || fix.missing)) {
@@ -1253,7 +1364,8 @@ export class GameScreen {
       if (last.length) items.push(this.button('copy', 'Copy last round\'s orders', () => { const n = ed.model.takeOrders(last); this.say(n === last.length ? 'Last round\'s orders are back' : n ? `${n} of ${last.length} orders still fit` : 'None of them fits any more'); ed.refresh(); this.changed(); }, { id: 'copy', text: small ? 'Last orders' : 'Copy last round\'s orders' }));
     }
     // What the plan does to the rig, to be read without playing it.
-    const words = ed && !this.battleShown() && ed.model.items.length ? filmWords(ed.track.film(0)?.film.marks ?? []) : null;
+    // (When it falls over during the bar that is chosen, the picture says so right where it happens.)
+    const words = ed && !this.battleShown() && ed.model.items.length && !fallsIn(ed) ? filmWords(ed.track.film(0)?.film.marks ?? []) : null;
     if (words && ed) items.push(h('button', { class: `btn plan-word${words.bad ? ' bad' : ''}`, attrs: { 'data-do': 'plan-word' }, onclick: () => { ed.head.put(words.at); this.changed(); } }, h('span', { text: words.text })));
     if (!this.summary) items.unshift(this.button('map', this.mini.open ? 'Hide the overview' : 'Show the overview', () => { this.mini.toggle(); this.changed(); }, { id: 'mini', text: null, pressed: this.mini.open, cls: this.mini.open ? 'btn-on' : 'btn-quiet' }));
     // (On a phone the window with the far end of a shot takes its place while that is being aimed.)
@@ -1262,7 +1374,11 @@ export class GameScreen {
     this.el.classList.toggle('mapped', !this.mini.el.hidden);
     put(this.row, ...items);
     this.row.style.bottom = `${this.dock.el.hidden ? (this.strip.hidden ? 10 : this.strip.offsetHeight + 12) : this.dock.el.offsetHeight + (small ? 5 : 20)}px`;
-    this.row.style.left = `${this.left.hidden ? 10 : this.left.getBoundingClientRect().right + 8}px`;
+    const rowLeft = this.left.hidden ? 10 : this.left.getBoundingClientRect().right + 8;
+    this.row.style.left = `${rowLeft}px`;
+    const rowEnd = small && !this.right.hidden ? this.right.getBoundingClientRect().left : this.W;
+    // (On a phone with a timeline they stay left of the rig, one line above the other: a wheel under a button cannot be tapped.)
+    this.row.style.maxWidth = `${small && ed && !ed.live ? Math.max(100, (rowLeft + rowEnd) / 2 - 84 - rowLeft) : rowEnd - rowLeft - 8}px`;
     void room;
   }
 
@@ -1290,7 +1406,8 @@ export class GameScreen {
     put(this.cardHost, card);
     this.placeCard();
     // On a phone the bar of an order lies over the row of buttons: no slivers of them beside it.
-    this.row.style.visibility = card && ed && this.small() && ed.item ? 'hidden' : '';
+    // While something is in the hand they make room, too.
+    this.row.style.visibility = (card && ed && this.small() && ed.item) || ed?.busyHand ? 'hidden' : '';
   }
 
   private placeCard(): void {
@@ -1344,7 +1461,7 @@ export class GameScreen {
     const kind = kindOf(o);
     const kinds: readonly ('left' | 'right')[] = ed.lane === 'move' ? MOVES : [];
     const change = (patch: Parameters<Editor['changeOrder']>[0]): void => { ed.changeOrder(patch); };
-    const v = ed.verdict();
+    const told = ed.verdict(), v = told && fallsIn(ed) ? { ...told, text: withoutFall(told.text) } : told;
     return h('div', { class: 'card panel order', attrs: { 'data-panel': 'card', 'data-card': 'order' } },
       h('p', { class: `card-note${v?.bad ? ' warn' : ''}`, attrs: { 'data-verdict': '' }, text: v?.text ?? (ed.thinking ? 'Working it out…' : ' ') }),
       kinds.length ? h('span', { class: 'kinds' }, kinds.map(k => this.button(k, KIND_NAME[k], () => { ed.changeKind(k); this.changed(); }, { text: SHORT_KIND[k] ?? KIND_NAME[k], id: `kind-${k}`, pressed: k === kind, cls: k === kind ? 'btn-on' : 'btn-quiet' }))) : null,
@@ -1374,27 +1491,29 @@ export class GameScreen {
     const m = ed.model;
     /** "12" to pay or "+5" back, and whether it can be done. */
     const price = (...ops: BuildOp[]): { text: string; ok: boolean } => { const q = m.quote(...ops); return q.ok ? { text: q.cost > 0 ? String(q.cost) : `+${-q.cost}`, ok: true } : { text: '', ok: false }; };
+    /** The same for what is done on both sides, if Mirror is on. */
+    const both = (op: BuildOp): { text: string; ok: boolean; sides: string } => { const q = ed.priceOf(op); return q ? { text: q.cost > 0 ? String(q.cost) : `+${-q.cost}`, ok: true, sides: q.both ? ', both sides' : q.only ? ', this side only' : '' } : { text: '', ok: false, sides: '' }; };
     const title = (name: string, more: string): HTMLElement => h('div', { class: 'card-title' }, h('b', { text: name }), h('small', { text: more }));
     const frame = (...c: Child[]): HTMLElement => h('div', { class: 'card panel tall', attrs: { 'data-panel': 'card', 'data-card': s!.t } }, c);
     if (s?.t === 'beam') {
       const b = ed.beam(s.a, s.b);
       if (!b) return null;
       const load = Math.abs(ed.loads[ed.rig.beams.indexOf(b)] ?? 0);
-      const cut = price({ t: 'cut', a: s.a, b: s.b }), mend = price({ t: 'mend', a: s.a, b: s.b });
-      return frame(title(MAT_NAME[b.mat], `load ${Math.round(load * 100)}%${b.wear > 0 ? `, ${Math.round(b.wear * 100)}% worn` : ''}`),
+      const cut = both({ t: 'cut', a: s.a, b: s.b }), mend = price({ t: 'mend', a: s.a, b: s.b });
+      return frame(title(MAT_NAME[b.mat], `load ${Math.round(load * 100)}%${strengthOf(b.mat, b.a, b.b).squeeze < 0.995 ? `, ${strengthText(b.mat, b.a, b.b)} at this length` : ''}${b.wear > 0 ? `, ${Math.round(b.wear * 100)}% worn` : ''}${cut.sides}`),
         h('div', { class: 'card-row' },
           h('span', { class: 'swaps' }, MATS.map((k) => {
-            const q = k === b.mat ? null : price({ t: 'beam', a: s.a, b: s.b, mat: k });
-            return h('button', { class: `tile${k === b.mat ? ' on' : ''}${q && !q.ok ? ' dear' : ''}`, attrs: { 'data-swap': k, 'aria-label': `${MAT_NAME[k]}${q?.ok ? `, ${q.text}` : ''}`, 'aria-pressed': String(k === b.mat) }, onclick: () => { if (k !== b.mat && ed.build({ t: 'beam', a: s.a, b: s.b, mat: k })) { ed.sel = { t: 'beam', a: s.a, b: s.b }; ed.card = true; } } },
+            const q = k === b.mat ? null : both({ t: 'beam', a: s.a, b: s.b, mat: k });
+            return h('button', { class: `tile${k === b.mat ? ' on' : ''}${q && !q.ok ? ' dear' : ''}`, attrs: { 'data-swap': k, 'aria-label': `${MAT_NAME[k]}${q?.ok ? `, ${q.text}${q.sides}` : ''}`, 'aria-pressed': String(k === b.mat) }, onclick: () => { if (k !== b.mat && ed.alter({ t: 'beam', a: s.a, b: s.b, mat: k })) { ed.sel = { t: 'beam', a: s.a, b: s.b }; ed.card = true; } } },
               h('i', { class: 'pic', style: `width:40px;height:20px;background-image:url(${tilePicture(k, 40, 20)})` }), h('span', { class: 'pr', text: q ? (q.ok ? q.text : 'no') : 'now' }));
           })),
           mend.ok ? this.button('mend', `Mend for ${mend.text}`, () => ed.build({ t: 'mend', a: s.a, b: s.b }), { text: mend.text, id: 'mend' }) : null,
-          this.button('bin', 'Remove', () => ed.removeSelected(), { text: cut.text, id: 'remove', cls: 'btn-bad' })));
+          this.button('bin', `Remove${cut.sides}`, () => ed.removeSelected(), { text: cut.text, id: 'remove', cls: 'btn-bad' })));
     }
     if (s?.t === 'part') {
       const p = ed.part(s.at);
       if (!p) return null;
-      const cut = price({ t: 'unpart', at: s.at }), mend = price({ t: 'mend', a: s.at });
+      const cut = both({ t: 'unpart', at: s.at }), mend = price({ t: 'mend', a: s.at });
       const lane = lanesOf(ed.rig).find(l => l.id === `p${s.at}`);
       return frame(title(lane?.name ?? PART_NAME[p.kind], p.wear > 0 ? `${Math.round(p.wear * 100)}% worn` : TIP[p.kind]),
         isWeapon(p.kind) && !ed.live && !ed.targets().length ? h('p', { class: 'card-note', text: NOBODY }) : null,
@@ -1402,7 +1521,7 @@ export class GameScreen {
           isWeapon(p.kind) && !ed.live ? this.button('fire', 'Add a shot', () => { const id = ed.addOrder('fire', `p${s.at}`, 60); if (id !== null) { ed.selectOrder(id); ed.refresh(); } this.changed(); }, { id: 'add-shot' }) : null,
           isGuard(p.kind) && !ed.live ? this.button('guard', 'Switch on', () => { const id = ed.addOrder('guard', `p${s.at}`, 60); if (id !== null) { ed.selectOrder(id); ed.changeOrder({ len: 240 }); ed.refresh(); } this.changed(); }, { id: 'add-guard' }) : null,
           mend.ok ? this.button('mend', `Mend for ${mend.text}`, () => ed.build({ t: 'mend', a: s.at }), { text: mend.text, id: 'mend' }) : null,
-          this.button('bin', 'Remove', () => ed.removeSelected(), { text: cut.text, id: 'remove', cls: 'btn-bad' })));
+          this.button('bin', `Remove${cut.sides}`, () => ed.removeSelected(), { text: cut.text, id: 'remove', cls: 'btn-bad' })));
     }
     if (s?.t === 'core') {
       const cost = coreMendCost(ed.rig);
@@ -1473,7 +1592,7 @@ export class GameScreen {
     let body: Child = null;
     if (this.ctrl.paused) {
       body = h('div', { class: 'veil pause-veil' }, h('div', { class: 'panel pause-box', attrs: { role: 'dialog', 'aria-label': 'Match paused', 'data-panel': 'pause' } },
-        h('h2', { text: 'Match paused' }), h('p', { text: 'The page was hidden while your planning time was running. Resume starts the time again in full.' }),
+        h('h2', { text: 'Match paused' }), h('p', { text: `The page was hidden while your ${room.match?.live ? 'building' : 'planning'} time was running. Resume starts the time again in full.` }),
         h('div', { class: 'card-row' }, h('button', { class: 'btn btn-warm btn-xl', attrs: { 'data-game': 'resume' }, onclick: () => this.ctrl.resume() }, art('play'), 'Resume'), this.leaveButton())));
     } else if (this.panel === 'people') {
       body = h('div', { class: 'sheet panel', attrs: { role: 'dialog', 'aria-label': 'Menu', 'data-panel': 'sheet', 'data-sheet': 'people' } },
@@ -1500,33 +1619,10 @@ export class GameScreen {
   }
 
   private helpSheet(x: HTMLElement): HTMLElement {
-    const touch: [string, string][] = [
-      ['Pull from a joint', 'A new beam. Or tap the joint, then the point it should reach.'],
-      ['Tap a beam or part', 'Another material, mend it, or take it off.'],
-      ['Pull a part from the side', 'Bolts it onto a joint. Or choose it, then tap the joint.'],
-      ['Tap a gun, pull its handle', 'Aims it. The dots are its flight; at their end stands by how much it misses whoever is known there. The broken line is as far as the gun throws at all.'],
-      ['"If its flak misses it"', `A flak gun in sight covers that place. Fire several guns at once: it stops one or two of them, and after ${FLAK_SHOTS} shots it is empty. A railgun it cannot stop. An EMP shell that gets through switches it off, and no dome holds EMP.`],
-      ['Look at the last shots', 'After a battle the summary says where each one went, and their paths can be shown. Correct, and fire again.'],
-      ['Tap a line of the timeline', 'A shot or a hop at that second. Pull on Move to drive, on Brace to stand fast, also over a drive.'],
-      ['Pull along the seconds', 'Shows your rig at that moment of the plan: where it is, what has broken. Play runs from there, up to four times as fast. Nothing is used up by it.'],
-      ['Fire all', 'A shot for every loaded weapon at once, from the playhead on. Guns of one kind are then aimed together; "All" in the bar of a shot switches that on and off.'],
-      ['Repeat, in the bar of a shot', 'The same shot again and again until the battle ends, as fast as the gun loads.'],
-      ['Tap a hop, pull the pale rig', 'To where you want to land. Pull the top of the arc up to get over a wall, and the turning grip to land at an angle, or after a somersault. Longer hops take more jump fuel.'],
-      ['Pull on the Balance line', 'Keeps the rig from falling over on hills, when it brakes or lands, and stands it up if it fell. On a slope it leans along a little. Pull its handle to lean it over instead. Uses jump fuel, like hops; driving needs none.'],
-      ['Arrows on the overview', 'Shots were heard from that side, by somebody you cannot see. Three arrows are near, one is very far.'],
-      ['Eject, during the battle', 'Throws your Core out of a rig that is lost: press it twice. A Core that is out, also one that was torn out, is steered by you: left, right, and small jumps. Roll it to where it is safe.'],
-      ['Live rounds', 'No plan: you drive, hop, aim and fire yourself while the battle runs. Hold Hop for a longer jump. Fire goes on for as long as it is held. The guns, the jump fuel and the shields have the same limits as in planned rounds.'],
-      ['Drag beside the rig, two fingers', 'Move and zoom the view. It stays where you put it; Aim and My rig bring things back into the picture.'],
-    ];
-    const keys: [string, string][] = [
-      ['Space', 'Play the plan, and pause'], ['Arrows', 'Move a chosen hop; else the view'], ['1 to 6', 'Material'], ['Ctrl Z, Ctrl Y', 'Undo, redo'], ['Delete', 'Remove what is selected'], ['Right click', 'Remove a beam or part'],
-      ['Shift while dragging', 'Tenths of a second on the timeline'], ['+ and −', 'Zoom the view'], ['M', 'My rig, wide view'], ['Esc', 'Let go, close'], ['?', 'This list'],
-      ['E, in a battle', 'Eject the Core (twice)'], ['A, D, Space', 'Steer a loose Core, or a rig in live rounds'], ['Q, E, S, T', 'Live: lean, brace, stay upright'], ['Mouse, 1 to 9, 0', 'Live: aim and fire, choose guns, all guns'], ['F, R, X', 'Live: shields, overcharge, eject'],
-    ];
-    const list = (items: [string, string][]): HTMLElement => h('dl', { class: 'help-list' }, items.map(([k, v]) => h('div', null, h('dt', { text: k }), h('dd', { text: v }))));
+    const parts = helpParts(this.room.match?.live === true);
     return h('div', { class: 'sheet panel', attrs: { role: 'dialog', 'aria-label': 'How to play', 'data-panel': 'sheet', 'data-sheet': 'help' } },
-      h('div', { class: 'sheet-head' }, h('h2', { text: 'How to play' }), h('button', { class: 'btn btn-quiet', attrs: { 'data-do': 'hints-again' }, onclick: () => { this.hints.again(); this.panel = 'none'; this.changed(); } }, 'Show the first hints again'), x),
-      h('div', { class: 'scrolls sheet-body help' }, h('p', { class: 'goal' }, h('b', { text: HINTS.goal.text })), list(touch), list(keys)));
+      h('div', { class: 'sheet-head' }, h('h2', { text: 'How to play' }), h('button', { class: 'btn btn-quiet', attrs: { 'data-do': 'hints-again' }, onclick: () => { this.hints.again(); this.handHints.again(); this.panel = 'none'; this.changed(); } }, 'Show the first hints again'), x),
+      h('div', { class: 'scrolls sheet-body help' }, h('p', { class: 'goal' }, h('b', { text: HINTS.goal.text })), parts.map(p => h('div', { class: p.keys ? 'keys' : '' }, h('h3', { text: p.title }), h('dl', { class: 'help-list' }, p.lines.map(([k, v]) => h('div', null, h('dt', { text: k }), h('dd', { text: v }))))))));
   }
 
   private summarySheet(room: Room, s: Summary): HTMLElement {
@@ -1536,8 +1632,8 @@ export class GameScreen {
     const lost = (r: SeatReport): string => [r.beamsLost ? `${r.beamsLost} ${r.beamsLost === 1 ? 'beam' : 'beams'}` : '', r.partsLost ? `${r.partsLost} ${r.partsLost === 1 ? 'part' : 'parts'}` : ''].filter(Boolean).join(', ') || 'nothing';
     return h('div', { class: 'sheet panel summary', attrs: { role: 'dialog', 'aria-label': `After round ${s.before.round}`, 'data-panel': 'sheet', 'data-sheet': 'summary' } },
       h('div', { class: 'sheet-head' }, h('h2', { text: `After round ${s.before.round}` }),
-        room.deadline !== null ? h('span', { class: 'sheet-clock' }, h('small', { text: 'Planning runs' }), h('b', { attrs: { 'data-clock': '' }, text: this.clockShown })) : null,
-        h('button', { class: 'btn btn-warm', attrs: { 'data-do': 'close-summary' }, onclick: () => this.closeSummary() }, room.phase === 'finished' ? 'To the result' : this.ed ? `Plan round ${s.after.round}` : 'Watch on')),
+        room.deadline !== null ? h('span', { class: 'sheet-clock' }, h('small', { text: s.before.live ? 'Building time' : 'Planning time' }), h('b', { attrs: { 'data-clock': '' }, text: this.clockShown })) : null,
+        h('button', { class: 'btn btn-warm', attrs: { 'data-do': 'close-summary' }, onclick: () => this.closeSummary() }, room.phase === 'finished' ? 'To the result' : this.ed ? `${s.before.live ? 'Build for' : 'Plan'} round ${s.after.round}` : 'Watch on')),
       h('div', { class: 'scrolls sheet-body' },
         mine?.out ? h('p', { class: 'why fell', attrs: { 'data-fell': mine.out.how } }, h('b', { text: `${outText(mine.out, name)}. ` }), s.losses.join(' ')) : null,
         h('p', { class: 'words', text: s.words }),
@@ -1609,16 +1705,26 @@ export class GameScreen {
     const el = (q: string): { x: number; y: number } | null => { const r = this.el.querySelector(q)?.getBoundingClientRect(); return r && r.width ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; };
     const rig = ed.rig;
     if (id === 'ready') return el('[data-do="ready"]');
+    if (id === 'lift') return el('[data-do="lift"]');
+    if (id === 'join') { const op = [...ed.model.build].reverse().find(b => b.t === 'beam'), b = op?.t === 'beam' ? op : rig.beams[0]; return b ? { x: c.toScreenX((worldX(rig, b.a) + worldX(rig, b.b)) / 2), y: c.toScreenY((worldY(rig, b.a) + worldY(rig, b.b)) / 2) } : null; }
     if (id === 'line') { const r = this.dock.el.getBoundingClientRect(); return { x: r.left + r.width * 0.4, y: r.top + 6 }; }
     if (id === 'aim') { const g = rig.parts.find(p => isWeapon(p.kind)); return g ? { x: c.toScreenX(worldX(rig, g.at)), y: c.toScreenY(worldY(rig, g.at)) } : el('[data-tool="cannon"]'); }
     if (id === 'beam') { const b = rig.beams.reduce((p, q) => (worldX(rig, q.b) > worldX(rig, p) ? q.b : p), rig.beams[0]?.b ?? 0); return b ? { x: c.toScreenX(worldX(rig, b)), y: c.toScreenY(worldY(rig, b)) } : null; }
     return { x: c.toScreenX(rig.x), y: c.toScreenY(rig.y) };
   }
 
+  /** What would be of use to know now: joining once a beam has been built, lifting once something larger is to go under the rig. */
+  private tipsFor(ed: Editor): TipId[] {
+    const beams = ed.model.build.filter(b => b.t === 'beam').length, big = ed.tool === 'bigwheel' || ed.tool === 'giantwheel' || ed.tool === 'track';
+    return [...(beams > 0 ? ['join' as const] : []), ...(big || beams > 3 || ed.state.round > 1 ? ['lift' as const] : [])];
+  }
+
   /** Doing what a hint says is as good as reading it. */
   private teach(): void {
     const m = this.ed!.model;
     if (m.build.some(b => b.t === 'beam')) this.hints.did('beam');
+    if (m.build.some(b => b.t === 'split')) this.hints.did('join');
+    if (this.ed!.hangs) this.hints.did('lift');
     if (m.items.some(i => i.o.t === 'fire')) this.hints.did('aim');
     if (m.items.length > 1) this.hints.did('line');
   }

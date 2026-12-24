@@ -2,7 +2,7 @@
 // try the result under its own weight before it is handed in.
 
 import {
-  Draft, MATERIALS, PARTS, beamLength, coreMendCost, materialIndex, partIndex, partPrice, restLoads,
+  Draft, GEARS, MATERIALS, PARTS, REFUND, beamLength, beamPrice, coreMendCost, gearOf, isWheel, materialIndex, partIndex, partPrice, restLoads, tuneCost,
 } from '../sim/index';
 import type { Beam, BuildOp, MatchState, MaterialId, PartId, Rig } from '../sim/index';
 import { rngFloat } from '../sim/fixed';
@@ -17,6 +17,8 @@ export interface Thrift {
   cheap: boolean;
   /** How often it tries the rig under load and mends the drawing. */
   tests: number;
+  /** Share of the money of a round that it gives at most for wheels, tuning and what sets it level. */
+  under: number;
 }
 
 export interface Built {
@@ -71,7 +73,7 @@ export function* buildRig(state: MatchState, seat: number, plan: Drawing, thrift
   const cab = new Set(plan.bays[0]!.beams.map((l) => l.a * 65536 + l.b));
   const worth = (b: Beam): number => b.wear + (cab.has(b.a * 65536 + b.b) ? 1 : 0);
   const jobs = [
-    ...draft.rig.parts.filter((p) => p.wear > 0.3).map((p) => ({ need: p.wear + (p.kind === 'wheel' ? 1.5 : 0.8), op: { t: 'mend', a: p.at } as BuildOp })),
+    ...draft.rig.parts.filter((p) => p.wear > 0.3).map((p) => ({ need: p.wear + (isWheel(p.kind) ? 1.5 : 0.8), op: { t: 'mend', a: p.at } as BuildOp })),
     ...draft.rig.beams.filter((b) => b.wear > 0.25).map((b) => ({ need: worth(b), op: { t: 'mend', a: b.a, b: b.b } as BuildOp })),
   ].map((j, i) => ({ ...j, i })).sort((p, q) => q.need - p.need || p.i - q.i);
   for (const j of jobs) {
@@ -80,14 +82,16 @@ export function* buildRig(state: MatchState, seat: number, plan: Drawing, thrift
   }
 
   const material = (mat: MaterialId, a: number, b: number): MaterialId =>
-    thrift.cheap && mat === 'steel' && !cab.has(a * 65536 + b) && beamLength(a, b) <= MATERIALS[materialIndex('timber')]!.reach ? 'timber' : mat;
+    thrift.cheap && mat === 'steel' && !cab.has(a * 65536 + b) && beamLength(a, b) <= MATERIALS[materialIndex('timber')]!.sound ? 'timber' : mat;
   const most = Math.max(2, Math.round(Math.min(plan.guns * thrift.guns, 1 + round * 1.25 * thrift.guns)));
   const fit = (f: Fitting): void => {
     if (draft.partAt(f.at) || !draft.has(f.at)) return;
     // The side away from everybody gets its weapons later.
     if ('kind' in f) {
       const dear = f.kind !== 'wheel' && gunsOf(draft.rig) < Math.min(3, most);
-      if (!dear && left() >= partPrice(f.kind)) add({ t: 'part', at: f.at, kind: f.kind, facing: restFacing(f.kind, f.kind === 'thruster' && f.side !== 0 ? f.side : side) });
+      // Another wheel is one like those it has, or it would stand crooked.
+      const kind = f.kind === 'wheel' ? draft.rig.parts.find((p) => isWheel(p.kind))?.kind ?? 'wheel' : f.kind;
+      if (!dear && left() >= partPrice(kind)) add({ t: 'part', at: f.at, kind, facing: restFacing(kind, kind === 'thruster' && f.side !== 0 ? f.side : side) });
       return;
     }
     if (gunsOf(draft.rig) >= most) return;
@@ -102,7 +106,7 @@ export function* buildRig(state: MatchState, seat: number, plan: Drawing, thrift
   const lay = (i: number): boolean => {
     const missing = plan.bays[i]!.beams.filter((l) => !draft.beamAt(l.a, l.b));
     let cost = 0;
-    for (const l of missing) cost += Math.max(1, Math.round(beamLength(l.a, l.b) * MATERIALS[materialIndex(material(l.mat, l.a, l.b))]!.price));
+    for (const l of missing) cost += beamPrice(material(l.mat, l.a, l.b), l.a, l.b);
     // A new bay whole or not at all; one that was shot to pieces as far as the money goes.
     if (cost > left() && i > stage) return false;
     let whole = true;
@@ -115,6 +119,40 @@ export function* buildRig(state: MatchState, seat: number, plan: Drawing, thrift
   for (let i = 0; i <= stage; i++) lay(i);
   const by = (list: readonly Fitting[]): Fitting[] => [...list].sort((p, q) => Number(q.side === side) - Number(p.side === side));
   for (let i = 0; i <= stage; i++) for (const f of by(plan.bays[i]!.fittings)) fit(f);
+  // What it gets about on: once it has two weapons, for a share of its money.
+  const outfit = (purseUnder: number): void => {
+    if (gunsOf(draft.rig) < 2 || round < 2) return;
+    const had = ops.length;
+    let spent = 0;
+    const wheels = draft.rig.parts.filter((p) => isWheel(p.kind));
+    const kind = plan.under.wheels.find((k) => PARTS[partIndex(k)]!.from <= round);
+    if (kind && wheels.length > 0 && wheels.some((p) => p.kind !== kind)) {
+      const swap = wheels.filter((p) => p.kind !== kind);
+      const cost = swap.reduce((n, p) => n + partPrice(kind) - Math.floor(partPrice(p.kind) * (1 - p.wear) * REFUND), 0);
+      // All of them or none. (They are a big piece of money: it may save for them a little.)
+      if (cost <= left() && cost <= purseUnder * 1.6) {
+        for (const p of swap) { add({ t: 'unpart', at: p.at }); add({ t: 'part', at: p.at, kind, facing: 0 }); }
+        spent += cost;
+        if (!fits(draft.rig)) {
+          const again = ops.splice(0).slice(0, had);
+          draft = new Draft(old, round);
+          for (const op of again) add(op);
+          spent = 0;
+        }
+      }
+    }
+    const gear = GEARS.find((g) => g.id === plan.under.gear)!;
+    if (state.live && gearOf(draft.rig).id !== gear.id && spent + gear.price <= purseUnder && gear.price <= left() && add({ t: 'gear', to: gear.id })) spent += gear.price;
+    const have = { engine: draft.rig.engine ?? 0, tread: draft.rig.tread ?? 0 };
+    for (const what of plan.under.tune) {
+      if (have[what] > 0) { have[what]--; continue; }
+      const cost = tuneCost(draft.rig, what);
+      if (cost === 0 || spent + cost > purseUnder || cost > left() || !add({ t: 'tune', what })) break;
+      spent += cost;
+    }
+  };
+  // (In a planned round, where every way is rehearsed first, weapons are worth more: there only what is left over.)
+  if (state.live) outfit(purse * thrift.under);
   for (let i = stage + 1; i < plan.bays.length; i++) {
     // One bay in ten rounds would be a poor show: it always builds before it saves for weapons.
     const had = ops.length;
@@ -128,7 +166,8 @@ export function* buildRig(state: MatchState, seat: number, plan: Drawing, thrift
     }
     for (const f of by(plan.bays[i]!.fittings)) fit(f);
   }
-  // Whatever is left over makes the frame stronger.
+  // Whatever is left over goes into what it gets about on, and makes the frame stronger.
+  if (left() > 200) outfit(left() * 0.7);
   if (left() > 250) {
     for (const b of [...draft.rig.beams]) {
       if (left() < 120) break;

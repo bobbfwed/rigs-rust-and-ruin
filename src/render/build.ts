@@ -2,22 +2,25 @@
 // points a new beam can reach, the beam being drawn, the aim of a gun with its path. Drawing only: what
 // is shown comes from the caller, who also decides what is allowed.
 
-import { MATERIALS, MAT_CABLE, MAT_CRADLE, PARTS, PART_WHEEL, materialIndex, partIndex } from '../sim/constants';
+import { GEAR_GYRO, MATERIALS, MAT_CABLE, MAT_CRADLE, PARTS, PART_TRACK, REACH_DOWN, REACH_SIDE, REACH_UP, gearIndex, materialIndex, partIndex } from '../sim/constants';
 import { cradleKeys } from '../sim/physics';
 import { GRID, jointKey, jointX, jointY } from '../sim/types';
 import type { JointKey, MaterialId, PartId, Rig } from '../sim/types';
+import { Chains, drawBelt } from './belts';
 import type { Ground } from './ground';
+import { Sway, drawHoist } from './hoist';
 import type { Lights } from './lights';
 import { FONT, MOON_X, MOON_Y, SEAT_COLOR, loadColor } from './palette';
 import {
-  P_FOOT, P_JOINT_TEAM, P_LANTERN, P_MOUNT, P_PART, P_WHEEL, P_WHEEL_LIGHT, R_GLOW, R_TUBE, THICK, detailFor,
+  P_FOOT, P_JOINT_TEAM, P_LANTERN, P_LIGHT, P_MOUNT, P_PART, R_GLOW, R_TUBE, THICK, detailFor,
 } from './rigArt';
-import { MIN_BEAM_PX, outlineBeams } from './rigs';
+import { MIN_BEAM_PX, cableSag, outlineBeams, wheelScale } from './rigs';
 import type { Frame, Rigs } from './rigs';
 import { G_COOL, G_HOT, G_LANTERN, G_SEAT, G_WHITE } from './sprites';
 import type { Sprites } from './sprites';
 import { TAU, clamp, hash01, line, roundRect } from './util';
 import type { Ctx } from './util';
+import { WHEEL_KIND, W_TRACK } from './wheelArt';
 
 /** Everything the planning screen may ask for. Leave out what is not wanted. Angles as in `Part.facing`. */
 export interface BuildView {
@@ -25,12 +28,17 @@ export interface BuildView {
   rig: Rig;
   /** Load of each of rig.beams: 0 calm, 1 (or -1) breaking. Null: no load colours. */
   loads?: ArrayLike<number> | null;
-  /** The circle of points a beam from this joint can reach; `radius` in units. */
-  reach?: { from: JointKey; radius: number } | null;
-  /** The beam being drawn. */
+  /**
+   * The circle of points a beam from this joint can reach; `radius` in units. Up to `sound` it has its full strength.
+   * `near`: where the hand is, in the world: only the points around it are drawn.
+   */
+  reach?: { from: JointKey; radius: number; sound?: number; near?: { x: number; y: number } | null } | null;
+  /** The beam being drawn, and its mirror image. */
   ghost?: { a: JointKey; b: JointKey; mat: MaterialId; ok: boolean; label?: string } | null;
-  /** The part being placed. */
+  ghostTwin?: BuildView['ghost'];
+  /** The part being placed, and its mirror image. */
   ghostPart?: { at: JointKey; kind: PartId; facing: number; ok: boolean; label?: string } | null;
+  ghostPartTwin?: BuildView['ghostPart'];
   /** Marked joint (key) and marked beam (index in rig.beams). */
   joint?: JointKey | null;
   beam?: number | null;
@@ -46,6 +54,8 @@ export interface BuildView {
   finger?: { x: number; y: number } | null;
   /** Supports under a rig that does not stand on the ground yet: from the underside of a joint down to the ground. */
   jacks?: readonly { x: number; y0: number; y1: number }[];
+  /** How far the rig is lifted off the ground, in units (its `y` is where it hangs, so already up there). It then hangs from a crane. */
+  hoist?: number;
 }
 
 /** World distance of the aim handle from its gun for a power of 0 to 100. */
@@ -103,6 +113,21 @@ function jack(g: Ctx, x: number, y0: number, y1: number): void {
 }
 const SOLID: number[] = [];
 
+/** A gusset plate: it covers the bend where two halves of a beam meet. */
+function plate(g: Ctx, x: number, y: number, ux: number, uy: number): void {
+  g.save();
+  g.transform(ux, uy, -uy, ux, x, y);
+  g.beginPath();
+  g.moveTo(-6.4, -1.5); g.lineTo(-3.6, -2.9); g.lineTo(3.6, -2.9); g.lineTo(6.4, -1.5); g.lineTo(6.4, 1.5); g.lineTo(3.6, 2.9); g.lineTo(-3.6, 2.9); g.lineTo(-6.4, 1.5); g.closePath();
+  g.fillStyle = '#3d4d70'; g.fill();
+  g.strokeStyle = '#0a0e1c'; g.lineWidth = 0.8; g.stroke();
+  g.fillStyle = '#8496b2';
+  g.beginPath();
+  for (const [px, py] of [[-4.7, 0], [4.7, 0]] as const) { g.moveTo(px + 0.6, py); g.arc(px, py, 0.6, 0, TAU); }
+  g.fill();
+  g.restore();
+}
+
 export class BuildPainter {
   private readonly rigs: Rigs;
   private readonly sprites: Sprites;
@@ -123,6 +148,15 @@ export class BuildPainter {
   private part: number[] = [];
   private facing: number[] = [];
   private lantern = -1;
+  /** Plates over the joints where a beam that was split is bent a little: x, y, and the way it ran. */
+  private plates: number[] = [];
+  private readonly sway = new Sway();
+  /** How high above the cradle something is built over it: the crane's hook stays above that. */
+  private over = 0;
+  private readonly chains = new Chains();
+  // The belt a new track or beam would make, drawn over the rig.
+  private readonly ghostChain = new Chains();
+  private readonly look = { k: 1, run: 0, step: 0, swing: 0, big: 1 };
 
   constructor(rigs: Rigs, sprites: Sprites) {
     this.rigs = rigs;
@@ -159,6 +193,23 @@ export class BuildPainter {
       const j = joint(p.at);
       this.part[j] = partIndex(p.kind);
       this.facing[j] = p.facing;
+    }
+    const tracks: number[] = [];
+    this.part.forEach((p, j) => { if (p === PART_TRACK) tracks.push(j); });
+    const links = this.a.map((_, i) => i).filter((i) => this.part[this.a[i]!] === PART_TRACK && this.part[this.b[i]!] === PART_TRACK);
+    this.chains.find(tracks, tracks.length, links.map((i) => this.a[i]!), links.map((i) => this.b[i]!), new Uint8Array(links.length), links.length);
+    this.over = 0;
+    for (let j = 0; j < this.x.length; j++) if (Math.abs(this.x[j]! - rig.x) < 32) this.over = Math.max(this.over, rig.y - 20 - this.y[j]!);
+    this.plates = [];
+    const halves = new Map<number, string>();
+    for (const b of rig.beams) {
+      if (!b.line) continue;
+      const [p, q] = b.line, dx = jointX(q) - jointX(p), dy = jointY(q) - jointY(p), len = Math.hypot(dx, dy), name = `${p}:${q}`;
+      for (const k of [b.a, b.b]) {
+        const off = Math.abs(dx * (jointY(k) - jointY(p)) - dy * (jointX(k) - jointX(p))) / len;
+        if (halves.get(k) === name && off > 0.12) this.plates.push(rig.x + jointX(k) * GRID, rig.y + jointY(k) * GRID, dx / len, dy / len);
+        halves.set(k, name);
+      }
     }
     const n = this.a.length;
     this.hull = new Uint8Array(n);
@@ -198,8 +249,22 @@ export class BuildPainter {
     s.draw(g, G_COOL, rig.x, rig.y - 10, 150, 105);
     g.globalCompositeOperation = 'source-over';
     g.globalAlpha = 1;
+    const hoist = Math.max(0, view.hoist ?? 0);
+    this.sway.step(hoist, dt);
+    // Within the first few units the hook comes down and takes hold.
+    if (hoist > 0) drawHoist(g, rig.x, rig.y - 20, Math.min(1, hoist / 14), this.sway.x, Math.min(130, this.over + 40), Math.max(200, rig.y - top + 60));
     if (view.jacks) for (const j of view.jacks) jack(g, j.x, j.y0, j.y1);
-    if (view.reach) this.reach(g, view.reach.from, view.reach.radius, rig, ground, k);
+    // Belts and what is fixed under the cradle lie behind the beams, as in the battle.
+    const big = Math.max(1, 0.8 / k);
+    this.look.k = k;
+    this.look.big = wheelScale(W_TRACK, big);
+    this.look.step = rig.tread ?? 0;
+    for (let i = 0; i < this.chains.n; i++) drawBelt(g, K, left, top, art.wheels(this.look.step), x, y, this.chains, i, this.look);
+    const gear = gearIndex(rig.gear);
+    const cx = (rig.x - left) * K, cy = (rig.y - top) * K;
+    this.rigs.fittings(g, art, cx, cy, K, 0, gear, rig.engine ?? 0, false);
+    world();
+    if (view.reach) this.reach(g, view.reach, rig, k);
 
     // Load colours: an aura around each beam, cold to hot.
     const loads = view.loads ?? null;
@@ -213,10 +278,6 @@ export class BuildPainter {
         if (worst < 0 || v > Math.abs(loads[this.from[worst]!] ?? 0)) worst = i;
         const load = Math.min(1, v);
         const t = Math.max(THICK[this.mat[i]!]!, MIN_BEAM_PX / k);
-        const ax = x[this.a[i]!]!;
-        const ay = y[this.a[i]!]!;
-        const bx = x[this.b[i]!]!;
-        const by = y[this.b[i]!]!;
         const w = Math.max(0.55 + load * 0.95, 1.1 / k);
         g.strokeStyle = loadColor(load);
         if (load > 0.5) {
@@ -224,12 +285,12 @@ export class BuildPainter {
           g.globalCompositeOperation = 'lighter';
           g.globalAlpha = (0.14 + 0.36 * (load - 0.5)) * pulse;
           g.lineWidth = t + w * 6.5;
-          line(g, ax, ay, bx, by);
+          this.stroke(g, i, n, loads);
           g.globalCompositeOperation = 'source-over';
         }
         g.globalAlpha = 0.55 + 0.45 * load;
         g.lineWidth = t + w * (this.mat[i] === MAT_CABLE ? 1.1 : 2);
-        line(g, ax, ay, bx, by);
+        this.stroke(g, i, n, loads);
       }
       g.globalAlpha = 1;
     }
@@ -239,10 +300,10 @@ export class BuildPainter {
         g.lineCap = 'round';
         g.strokeStyle = 'rgba(214,246,240,.95)';
         g.lineWidth = THICK[this.mat[i]!]! + 4 / k + 1;
-        line(g, x[this.a[i]!]!, y[this.a[i]!]!, x[this.b[i]!]!, y[this.b[i]!]!);
+        this.stroke(g, i, this.from[i]!, loads);
         g.strokeStyle = '#0a1224';
         g.lineWidth = THICK[this.mat[i]!]! + 1.6 / k + 0.8;
-        line(g, x[this.a[i]!]!, y[this.a[i]!]!, x[this.b[i]!]!, y[this.b[i]!]!);
+        this.stroke(g, i, this.from[i]!, loads);
       }
     }
     for (let pass = 0; pass < 3; pass++) {
@@ -262,7 +323,9 @@ export class BuildPainter {
           const face = uy * MOON_X - ux * MOON_Y;
           const flip = face < 0 ? -1 : 1;
           const fat = Math.max(1, (mat === MAT_CABLE ? 1.5 : MIN_BEAM_PX) / (THICK[mat]! * k));
-          this.rigs.beam(g, art, f, ax, ay, ux, uy, flip, len, mat, face * flip > 0.5, fat, hash01(i, 5) * 60, n >= 0 ? rig.beams[n]!.wear : 0);
+          const sag = mat === MAT_CABLE ? this.sag(len, n, loads) : 0;
+          if (sag * k > 0.7) this.rigs.cable(g, art, f, ax, ay, dx, dy, sag, fat, hash01(i, 5) * 60);
+          else this.rigs.beam(g, art, f, ax, ay, ux, uy, flip, len, mat, face * flip > 0.5, fat, hash01(i, 5) * 60, n >= 0 ? rig.beams[n]!.wear : 0);
           if (loads && n >= 0 && mat !== MAT_CABLE) {
             const v = Math.min(1, Math.abs(loads[n] ?? 0));
             if (v > 0.3) {
@@ -285,6 +348,8 @@ export class BuildPainter {
     g.globalAlpha = 1;
     g.globalCompositeOperation = 'source-over';
 
+    world();
+    for (let i = 0; i < this.plates.length; i += 4) plate(g, this.plates[i]!, this.plates[i + 1]!, this.plates[i + 2]!, this.plates[i + 3]!);
     // Parts and joints.
     for (let j = 1; j < x.length; j++) this.jointAt(g, f, j, seat, view);
     if (this.lantern >= 0) {
@@ -301,7 +366,8 @@ export class BuildPainter {
       g.globalAlpha = 1;
       g.globalCompositeOperation = 'source-over';
     }
-    this.rigs.core(g, art, (rig.x - left) * K, (rig.y - top) * K, K, seat, rig.core, rig.sealed, false, 0, 0, false, seat);
+    if (gear === GEAR_GYRO) this.rigs.gyro(g, art, cx, cy, K, 0, 0.4, 0);
+    this.rigs.core(g, art, cx, cy, K, seat, rig.core, rig.sealed, false, 0, 0, false, seat);
     world();
     g.globalCompositeOperation = 'lighter';
     for (let j = 1; j < x.length; j++) {
@@ -312,7 +378,9 @@ export class BuildPainter {
     g.globalAlpha = 1;
     g.globalCompositeOperation = 'source-over';
     if (view.joint !== null && view.joint !== undefined) this.mark(g, rig.x + jointX(view.joint) * GRID, rig.y + jointY(view.joint) * GRID, k);
+    if (view.ghostTwin) this.ghost(g, f, view.ghostTwin, rig, k);
     if (view.ghost) this.ghost(g, f, view.ghost, rig, k);
+    if (view.ghostPartTwin) this.ghostPart(g, f, view.ghostPartTwin, rig, k);
     if (view.ghostPart) this.ghostPart(g, f, view.ghostPart, rig, k);
     if (loads && worst >= 0 && Math.abs(loads[this.from[worst]!] ?? 0) > 0.85) this.strain(g, f, worst, view.strainLabel ?? '', k);
     if (view.aim) this.aim(g, f, view.aim, rig, ground, k);
@@ -328,6 +396,19 @@ export class BuildPainter {
     }
   }
 
+  private sag(len: number, beam: number, loads: ArrayLike<number> | null): number {
+    return cableSag(len, loads && beam >= 0 ? (loads[beam] ?? 0) : 0);
+  }
+  /** A stroke along a beam; along a cable as it hangs. */
+  private stroke(g: Ctx, i: number, beam: number, loads: ArrayLike<number> | null): void {
+    const ax = this.x[this.a[i]!]!, ay = this.y[this.a[i]!]!, bx = this.x[this.b[i]!]!, by = this.y[this.b[i]!]!;
+    const sag = this.mat[i] === MAT_CABLE ? this.sag(Math.sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay)), beam, loads) : 0;
+    g.beginPath();
+    g.moveTo(ax, ay);
+    g.quadraticCurveTo((ax + bx) / 2, (ay + by) / 2 + 2 * sag, bx, by);
+    g.stroke();
+  }
+
   private jointAt(g: Ctx, f: Frame, j: number, seat: number, view: BuildView): void {
     const { K, left, top, ratio } = f;
     const k = K / ratio;
@@ -337,13 +418,17 @@ export class BuildPainter {
     const ex = (this.x[j]! - left) * K;
     const ey = (this.y[j]! - top) * K;
     const p = this.part[j]!;
-    if (p === PART_WHEEL) {
-      const c = Math.cos(j) * S;
-      const s = Math.sin(j) * S;
-      g.setTransform(c, s, -s, c, ex, ey);
-      art.put(g, P_WHEEL);
-      g.setTransform(S, 0, 0, S, ex, ey);
-      art.put(g, P_WHEEL_LIGHT);
+    const kind = p >= 0 ? WHEEL_KIND[p]! : -1;
+    if (kind >= 0) {
+      if (kind !== W_TRACK) {
+        const q = K * wheelScale(kind, big);
+        const c = Math.cos(j) * q;
+        const s = Math.sin(j) * q;
+        g.setTransform(c, s, -s, c, ex, ey);
+        art.wheels(view.rig.tread ?? 0).put(g, kind);
+        g.setTransform(q, 0, 0, q, ex, ey);
+        art.put(g, P_LIGHT + kind);
+      }
       g.setTransform(S * 0.8, 0, 0, S * 0.8, ex, ey);
       art.put(g, P_JOINT_TEAM + seat);
       return;
@@ -380,9 +465,18 @@ export class BuildPainter {
     art.put(g, P_MOUNT);
   }
 
-  private reach(g: Ctx, from: JointKey, radius: number, rig: Rig, ground: Ground | null, k: number): void {
-    const fx = rig.x + jointX(from) * GRID;
-    const fy = rig.y + jointY(from) * GRID;
+  private reach(g: Ctx, at: NonNullable<BuildView['reach']>, rig: Rig, k: number): void {
+    const { radius } = at, sound = at.sound ?? radius, near = at.near ?? null;
+    const fx = rig.x + jointX(at.from) * GRID;
+    const fy = rig.y + jointY(at.from) * GRID;
+    g.save();
+    // Nothing is built outside the building area: no circle and no points there.
+    g.beginPath();
+    g.rect(rig.x - (REACH_SIDE + 0.5) * GRID, rig.y - (REACH_UP + 0.5) * GRID, (2 * REACH_SIDE + 1) * GRID, (REACH_UP + REACH_DOWN + 1) * GRID);
+    g.clip();
+    g.strokeStyle = 'rgba(160,228,232,.5)';
+    g.lineWidth = Math.max(0.7, 2.4 / k);
+    g.stroke();
     g.fillStyle = 'rgba(127,214,220,.05)';
     g.beginPath();
     g.arc(fx, fy, radius, 0, TAU);
@@ -391,24 +485,38 @@ export class BuildPainter {
     g.lineWidth = Math.max(0.35, 1.2 / k);
     g.setLineDash(DASH);
     g.stroke();
-    g.setLineDash(SOLID);
-    const n = Math.floor(radius / GRID);
-    const r = Math.max(0.55, 1.25 / k);
-    // Far away points come closer together than a finger or an eye can use: then only every second one.
-    g.fillStyle = 'rgba(196,238,240,.62)';
-    g.beginPath();
-    for (let dy = -n; dy <= n; dy++) {
-      for (let dx = -n; dx <= n; dx++) {
-        const d = Math.sqrt(dx * dx + dy * dy) * GRID;
-        if (d > radius + 0.01 || d < 1) continue;
-        const px = fx + dx * GRID;
-        const py = fy + dy * GRID;
-        if (ground && ground.solid(px, py)) continue;
-        g.moveTo(px + r, py);
-        g.arc(px, py, r, 0, TAU);
-      }
+    // Up to here at full strength.
+    if (sound < radius) {
+      g.fillStyle = 'rgba(127,214,220,.06)';
+      g.beginPath();
+      g.arc(fx, fy, sound, 0, TAU);
+      g.fill();
+      g.strokeStyle = 'rgba(160,228,232,.38)';
+      g.stroke();
     }
-    g.fill();
+    g.setLineDash(SOLID);
+    // The points: those around the hand, fading out from it; without one, those within the sound length. (In the ground too:
+    // the rig is lifted onto whatever is built there.)
+    const mx = near ? near.x : fx, my = near ? near.y : fy;
+    const wide = near ? Math.max(45, 90 / k) : sound;
+    const gx = Math.round((mx - fx) / GRID), gy = Math.round((my - fy) / GRID), n = Math.ceil(wide / GRID);
+    const r = Math.max(0.55, 1.25 / k);
+    g.fillStyle = 'rgb(196,238,240)';
+    for (let ring = 0; ring < (near ? 3 : 1); ring++) {
+      g.globalAlpha = near ? [0.8, 0.45, 0.2][ring]! : 0.55;
+      const from = near ? (wide * ring) / 3 : 0, to = near ? (wide * (ring + 1)) / 3 : wide + 0.01;
+      g.beginPath();
+      for (let y = gy - n; y <= gy + n; y++) {
+        for (let x = gx - n; x <= gx + n; x++) {
+          const px = fx + x * GRID, py = fy + y * GRID, d = Math.hypot(px - mx, py - my);
+          if (d < from || d >= to || Math.hypot(x, y) * GRID > radius + 0.01 || (x === 0 && y === 0)) continue;
+          g.moveTo(px + r, py);
+          g.arc(px, py, r, 0, TAU);
+        }
+      }
+      g.fill();
+    }
+    g.globalAlpha = 1;
     g.strokeStyle = 'rgba(186,240,240,.85)';
     g.lineWidth = Math.max(0.35, 1.3 / k);
     g.beginPath();
@@ -420,6 +528,7 @@ export class BuildPainter {
       g.arc(this.x[j]!, this.y[j]!, 4.2, 0, TAU);
     }
     g.stroke();
+    g.restore();
   }
 
   private mark(g: Ctx, x: number, y: number, k: number): void {
@@ -451,6 +560,11 @@ export class BuildPainter {
     const t = Math.max(THICK[mat]!, MIN_BEAM_PX / k);
     const flip = uy * MOON_X - ux * MOON_Y < 0 ? -1 : 1;
     g.globalAlpha = gh.ok ? 0.72 : 0.3;
+    // A beam between two tracks gives them one belt.
+    if (gh.ok && this.isTrack(gh.a) && this.isTrack(gh.b)) {
+      this.ghostChain.find([0, 1], 2, [0], [1], [0], 1);
+      drawBelt(g, K, left, top, this.rigs.sheet(detailFor(K)).wheels(rig.tread ?? 0), [ax, bx], [ay, by], this.ghostChain, 0, this.look);
+    }
     this.rigs.beam(g, this.rigs.sheet(detailFor(K)), f, ax, ay, ux, uy, flip, len, mat, true, t / THICK[mat]!, 7, 0);
     g.globalAlpha = 1;
     g.setTransform(ux * K, uy * K, -uy * K, ux * K, (ax - left) * K, (ay - top) * K);
@@ -487,6 +601,11 @@ export class BuildPainter {
     if (gh.label) this.tag(g, f, bx, by, 0, -24, gh.label, gh.ok ? '#ffd9a0' : '#ff9a88', 'center');
   }
 
+  private isTrack(at: JointKey): boolean {
+    const j = this.keys.indexOf(at);
+    return j >= 0 && this.part[j] === PART_TRACK;
+  }
+
   private ghostPart(g: Ctx, f: Frame, p: NonNullable<BuildView['ghostPart']>, rig: Rig, k: number): void {
     const { K, left, top } = f;
     const x = rig.x + jointX(p.at) * GRID;
@@ -494,10 +613,12 @@ export class BuildPainter {
     const n = partIndex(p.kind);
     const art = this.rigs.sheet(detailFor(K));
     g.globalAlpha = p.ok ? 0.75 : 0.35;
-    if (n === PART_WHEEL) {
+    const kind = WHEEL_KIND[n]!;
+    if (kind === W_TRACK) this.ghostTrack(g, f, p.at, rig);
+    else if (kind >= 0) {
       g.setTransform(K, 0, 0, K, (x - left) * K, (y - top) * K);
-      art.put(g, P_WHEEL);
-      art.put(g, P_WHEEL_LIGHT);
+      art.wheels(rig.tread ?? 0).put(g, kind);
+      art.put(g, P_LIGHT + kind);
     } else this.gun(g, f, n, x, y, p.facing, 1);
     g.globalAlpha = 1;
     g.setTransform(K, 0, 0, K, -left * K, -top * K);
@@ -513,6 +634,23 @@ export class BuildPainter {
       line(g, x - r * 0.7, y - r * 0.7, x + r * 0.7, y + r * 0.7);
     }
     if (p.label) this.tag(g, f, x, y - r, 0, -18, p.label, p.ok ? '#ffd9a0' : '#ff9a88', 'center');
+  }
+
+  /** A track on a joint, with the belts it would share with the tracks it is joined to. */
+  private ghostTrack(g: Ctx, f: Frame, at: JointKey, rig: Rig): void {
+    const x = [rig.x + jointX(at) * GRID], y = [rig.y + jointY(at) * GRID];
+    const j = this.keys.indexOf(at);
+    const ends: number[] = [];
+    if (j >= 0) for (let i = 0; i < this.a.length; i++) {
+      const to = this.a[i] === j ? this.b[i]! : this.b[i] === j ? this.a[i]! : -1;
+      if (to < 0 || this.part[to] !== PART_TRACK) continue;
+      ends.push(x.length);
+      x.push(this.x[to]!);
+      y.push(this.y[to]!);
+    }
+    const c = this.ghostChain;
+    c.find(x.map((_, i) => i), x.length, ends.map(() => 0), ends, new Uint8Array(ends.length), ends.length);
+    for (let i = 0; i < c.n; i++) drawBelt(g, f.K, f.left, f.top, this.rigs.sheet(detailFor(f.K)).wheels(rig.tread ?? 0), x, y, c, i, this.look);
   }
 
   /** The beam that will go first: it crackles, and a line leads to its label. */

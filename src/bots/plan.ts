@@ -19,7 +19,7 @@ import { meets, openLine, volley } from './gunner';
 import type { Aimer, Foe, Pose } from './gunner';
 import { RUN_UP, hopTo, ride } from './pilot';
 import type { Ride } from './pilot';
-import { HOP, floorsOf, nodeUnder, reachFrom, wayTo } from './ways';
+import { HOP, floorsOf, nodeUnder, outlineOf, reachFrom, wayTo } from './ways';
 import type { Legs, Reach, Way } from './ways';
 
 export type BotLevel = 'easy' | 'medium' | 'hard';
@@ -41,17 +41,17 @@ interface Skill {
 
 const SKILLS: Readonly<Record<BotLevel, Skill>> = {
   easy: {
-    thrift: { guns: 0.55, spend: 0.65, cheap: true, tests: 1 },
+    thrift: { guns: 0.55, spend: 0.65, cheap: true, tests: 1, under: 0.2 },
     aim: { angle: 14, power: 15, fires: 0.42, clever: false, leads: 0, tries: 160 },
     work: 45000, rides: 1, balance: false, dodge: 0.15, whim: 260, ahead: 3,
   },
   medium: {
-    thrift: { guns: 0.85, spend: 0.8, cheap: false, tests: 2 },
+    thrift: { guns: 0.85, spend: 0.8, cheap: false, tests: 2, under: 0.35 },
     aim: { angle: 8, power: 9, fires: 0.6, clever: false, leads: 0.2, tries: 240 },
     work: 60000, rides: 2, balance: true, dodge: 0.4, whim: 90, ahead: 6,
   },
   hard: {
-    thrift: { guns: 1.2, spend: 1, cheap: false, tests: 4 },
+    thrift: { guns: 1.2, spend: 1, cheap: false, tests: 4, under: 0.4 },
     aim: { angle: 1.2, power: 1.2, fires: 1, clever: true, leads: 0.25, tries: 600 },
     work: 130000, rides: 4, balance: true, dodge: 0.85, whim: 25, ahead: 8,
   },
@@ -171,7 +171,7 @@ function spots(state: MatchState, seat: number, rig: Rig, reach: Reach, legs: Le
   const wantsMove = fight && rngFloat(rng) < skill.dodge;
   for (let n = 0; n < f.x.length; n += 1) {
     const cost = reach.cost[n]!;
-    if (cost === Infinity || (n % 2 === 1 && n !== reach.start)) continue;
+    if (cost === Infinity || (n !== reach.start && (n % 2 === 1 || reach.fits[n] === 2))) continue;
     const x = f.x[n]!;
     const y = f.y[n]! - legs.tall * 0.3;
     const bad = outside(next, x, y, margin);
@@ -240,7 +240,8 @@ function massOf(rig: Rig): number {
   return m;
 }
 
-export function legsOf(rig: Rig, shape: Shape): Legs {
+/** `whole`: with its outline, for a way that nobody tries out before it is driven. */
+export function legsOf(rig: Rig, shape: Shape, whole = false): Legs {
   const mass = massOf(rig);
   const jets = { mass, facing: rig.parts.filter((p) => p.kind === 'thruster').map((p) => p.facing) };
   const known = new Map<number, boolean>();
@@ -253,7 +254,7 @@ export function legsOf(rig: Rig, shape: Shape): Legs {
     }
     return can;
   };
-  return { tall: shape.bottom - shape.top, half: Math.max(shape.right, -shape.left), hop, drop: mass > 900 ? 170 : 260 };
+  return { tall: shape.bottom - shape.top, half: Math.max(shape.right, -shape.left), hop, drop: mass > 900 ? 170 : 260, ...(whole ? { outline: outlineOf(shape) } : {}) };
 }
 
 /** Whether the way to where the last rounds will be fought leads over gaps. */

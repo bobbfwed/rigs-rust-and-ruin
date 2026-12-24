@@ -5,7 +5,7 @@
 // "mass units". Strength is given as the mass a beam can carry under gravity, which is easy to
 // picture; the physics multiplies it by GRAVITY to get a force.
 
-import type { MaterialId, PartId } from './types';
+import type { GearId, MaterialId, PartId } from './types';
 
 /** Downward acceleration, units per second squared. */
 export const GRAVITY = 360;
@@ -58,21 +58,6 @@ export const TILT_AIR_RATE = 1;
 /** Extra push of one thruster part at full power, as speed given to a mass of 100. */
 export const THRUSTER_PUSH = 260;
 
-// --- trials: other ways to stay upright and get about (test page only, not in the game) --------
-/** Steady push of a held jet, as the mass it could lift straight up, and the jump fuel it burns per second. */
-export const JET_PUSH = 125;
-export const JET_FUEL = 25;
-/** A track: a wheel that is bigger, heavier and slower, but grips and pulls more. */
-export const TRACK_R = 10;
-export const TRACK_MASS = 14;
-export const TRACK_SPEED = 90;
-export const TRACK_PULL = 320;
-export const TRACK_GRIP = 2.4;
-/** A push-off leg: how many times its length it can grow to, how fast (units per second), and the mass it can lift. */
-export const LEG_REACH = 1.8;
-export const LEG_SPEED = 160;
-export const LEG_PUSH = 600;
-
 // --- the Core ---------------------------------------------------------------------------------
 export const CORE_MASS = 30;
 export const CORE_R = 12;
@@ -121,11 +106,15 @@ export const SLEEP_TICKS = 45;
 
 export interface MaterialRow {
   id: MaterialId | 'cradle';
+  /** Up to this length, in units, a beam has its full strength and its plain price. The computer players build no longer ones. */
+  sound: number;
   /** Longest beam, in units. */
   reach: number;
+  /** Beyond `sound` the price of a unit doubles with every so many units more. */
+  dearer: number;
   /** Mass per unit of length. */
   mass: number;
-  /** Mass it carries when pulled, and when squeezed. */
+  /** Mass it carries when pulled, and when squeezed, up to its sound length. */
   pull: number;
   squeeze: number;
   /** Damage points to destroy it. */
@@ -136,20 +125,43 @@ export interface MaterialRow {
   shield: number;
   /** Half thickness seen by a shell: thin things are hard to hit. */
   thick: number;
-  /** Price per unit of length. */
+  /** Price per unit of length, up to the sound length. */
   price: number;
 }
 
 /** Order matters: the index is what the physics stores per beam. `cradle` is not for sale. */
 export const MATERIALS: readonly MaterialRow[] = [
-  { id: 'timber', reach: 80, mass: 0.08, pull: 420, squeeze: 420, tough: 30, blast: 1.2, shield: 0.05, thick: 1.5, price: 0.3 },
-  { id: 'steel', reach: 120, mass: 0.24, pull: 1500, squeeze: 1500, tough: 90, blast: 0.7, shield: 0.12, thick: 1.5, price: 0.8 },
-  { id: 'stone', reach: 40, mass: 0.42, pull: 200, squeeze: 2600, tough: 70, blast: 2.5, shield: 0.28, thick: 2.5, price: 0.4 },
-  { id: 'cable', reach: 250, mass: 0.012, pull: 520, squeeze: 0, tough: 15, blast: 0.4, shield: 0, thick: 0.35, price: 0.2 },
-  { id: 'plate', reach: 40, mass: 0.3, pull: 450, squeeze: 450, tough: 220, blast: 0.5, shield: 0.32, thick: 2.5, price: 1.1 },
-  { id: 'reactive', reach: 40, mass: 0.3, pull: 360, squeeze: 360, tough: 140, blast: 0.35, shield: 0.3, thick: 2.5, price: 2 },
-  { id: 'cradle', reach: 40, mass: 0.2, pull: 2600, squeeze: 2600, tough: 160, blast: 0.6, shield: 0, thick: 1.5, price: 0 },
+  { id: 'timber', sound: 80, reach: 240, dearer: 62, mass: 0.08, pull: 420, squeeze: 420, tough: 30, blast: 1.2, shield: 0.05, thick: 1.5, price: 0.3 },
+  { id: 'steel', sound: 120, reach: 360, dearer: 93, mass: 0.24, pull: 1500, squeeze: 1500, tough: 90, blast: 0.7, shield: 0.12, thick: 1.5, price: 0.8 },
+  { id: 'stone', sound: 40, reach: 120, dearer: 31, mass: 0.42, pull: 200, squeeze: 2600, tough: 70, blast: 2.5, shield: 0.28, thick: 2.5, price: 0.4 },
+  { id: 'cable', sound: 250, reach: 600, dearer: 135, mass: 0.012, pull: 520, squeeze: 0, tough: 15, blast: 0.4, shield: 0, thick: 0.35, price: 0.2 },
+  { id: 'plate', sound: 40, reach: 120, dearer: 31, mass: 0.3, pull: 450, squeeze: 450, tough: 220, blast: 0.5, shield: 0.32, thick: 2.5, price: 1.1 },
+  { id: 'reactive', sound: 40, reach: 120, dearer: 31, mass: 0.3, pull: 360, squeeze: 360, tough: 140, blast: 0.35, shield: 0.3, thick: 2.5, price: 2 },
+  { id: 'cradle', sound: 40, reach: 40, dearer: 31, mass: 0.2, pull: 2600, squeeze: 2600, tough: 160, blast: 0.6, shield: 0, thick: 1.5, price: 0 },
 ];
+/** Share of its strength when pulled that a beam of three times its sound length has lost. */
+export const LONG_PULL_LOSS = 0.25;
+/** What is left of a beam's strength when it is squeezed: a long one buckles, by the square of its length. What only holds when pulled cannot buckle. */
+export function squeezeLeft(row: MaterialRow, len: number): number {
+  return len <= row.sound || row.squeeze === 0 ? 1 : (row.sound * row.sound) / (len * len);
+}
+/** The same for pulling: only a little less. A cable loses nothing. */
+export function pullLeft(row: MaterialRow, len: number): number {
+  return len <= row.sound || row.squeeze === 0 ? 1 : 1 - (LONG_PULL_LOSS * (len / row.sound - 1)) / 2;
+}
+/** 2 to the power of 1/2, 1/4, 1/8 ...: square roots are the same in every browser, powers are not. */
+const ROOTS: readonly number[] = ((): number[] => { const out: number[] = []; for (let r = 2, i = 0; i < 12; i++) { r = Math.sqrt(r); out.push(r); } return out; })();
+/** How many times the plain price a unit of a beam this long costs: 1 up to the sound length, then it grows exponentially. */
+export function dearness(row: MaterialRow, len: number): number {
+  let n = Math.max(0, len - row.sound) / row.dearer;
+  let out = 1;
+  for (; n >= 1; n--) out *= 2;
+  for (const r of ROOTS) {
+    n *= 2;
+    if (n >= 1) { out *= r; n--; }
+  }
+  return out;
+}
 export const MAT_TIMBER = 0;
 export const MAT_STEEL = 1;
 export const MAT_STONE = 2;
@@ -179,10 +191,12 @@ export interface PartRow {
   reload: number;
   /** For weapons: the shell it fires (a row of SHELLS). */
   shell?: string;
+  /** For what rolls: units per second, pull as the mass it could lift straight up, and grip. */
+  rolls?: { speed: number; pull: number; grip: number };
 }
 
 export const PARTS: readonly PartRow[] = [
-  { id: 'wheel', mass: 6, tough: 60, price: 40, r: WHEEL_R, from: 1, arc: 0, reload: 0 },
+  { id: 'wheel', mass: 6, tough: 60, price: 40, r: WHEEL_R, from: 1, arc: 0, reload: 0, rolls: { speed: WHEEL_SPEED, pull: WHEEL_PULL, grip: WHEEL_GRIP } },
   { id: 'thruster', mass: 8, tough: 40, price: 90, r: 5, from: 1, arc: 0, reload: 0 },
   { id: 'cannon', mass: 20, tough: 80, price: 120, r: 6, from: 1, arc: 60, reload: 240, shell: 'cannon' },
   { id: 'scatter', mass: 14, tough: 60, price: 80, r: 6, from: 1, arc: 75, reload: 150, shell: 'pellet' },
@@ -195,9 +209,50 @@ export const PARTS: readonly PartRow[] = [
   { id: 'flak', mass: 16, tough: 50, price: 150, r: 6, from: 2, arc: 0, reload: 0 },
   { id: 'dome', mass: 22, tough: 60, price: 250, r: 6, from: 3, arc: 0, reload: 0 },
   { id: 'repair', mass: 18, tough: 40, price: 180, r: 6, from: 2, arc: 0, reload: 0 },
+  // What rolls. A small wheel runs through the holes of cannons, scattergun and bomblets. The bigger ones are for the rest, and each
+  // has its price besides the money (measured with `node tools/holes.mjs --steps`: steepest climb of the first rig on them):
+  // - big: 58 degrees instead of 46, and out of a howitzer crater. Stands taller, so it tips sooner; easier to hit.
+  // - giant: 64 degrees, and mostly out of two craters in one. A target of 44 across, twice as heavy as the big one, late and dear.
+  // - track: 62 degrees, up to 72 with a good tread, and nothing gets caught between two that share a beam. Two thirds of the speed.
+  { id: 'bigwheel', mass: 14, tough: 90, price: 90, r: 14, from: 1, arc: 0, reload: 0, rolls: { speed: 150, pull: 340, grip: 1.6 } },
+  { id: 'giantwheel', mass: 32, tough: 150, price: 190, r: 22, from: 3, arc: 0, reload: 0, rolls: { speed: 160, pull: 650, grip: 1.8 } },
+  { id: 'track', mass: 14, tough: 110, price: 110, r: 11, from: 2, arc: 0, reload: 0, rolls: { speed: 95, pull: 340, grip: 2.4 } },
 ];
+export const isWheel = (id: PartId): boolean => PARTS.some((p) => p.id === id && p.rolls !== undefined);
+
+/** Devices that set a rig level (`GearId`). `fuel` for one go, `reload` in ticks from one go to the next, `mass` on the Core. */
+export interface GearRow { id: GearId; price: number; mass: number; fuel: number; reload: number }
+// Reasons: the gyro is slow and burns fuel all the while, but it alone holds a rig (also leaning) while it drives
+// and flies. Jets need a good part of the tank for one go and cannot hold it, but are round in under a second, also in the
+// air. Legs are free and get a rig out of a hole that its wheels do not leave, but only from the ground, seldom, and they weigh.
+export const GEARS: readonly GearRow[] = [
+  { id: 'gyro', price: 0, mass: 0, fuel: 0, reload: 0 },
+  { id: 'jets', price: 120, mass: 6, fuel: 40, reload: 120 },
+  { id: 'legs', price: 160, mass: 30, fuel: 0, reload: 300 },
+];
+export const GEAR_GYRO = 0;
+export const GEAR_JETS = 1;
+export const GEAR_LEGS = 2;
+/** How long the gyro holds the rig level for one order of a plan, and how long a go of the jets and of the legs takes, in ticks. */
+export const GYRO_TICKS = 150;
+export const JETS_TICKS = 40;
+export const LEGS_TICKS = 90;
+/** Steps of the engine and the tread, and what the first, second and third cost. */
+export const TUNE_MOST = 3;
+export const TUNE_PRICES: readonly number[] = [120, 200, 300];
+/** What one step of the engine adds to speed and pull, and one of the tread to grip (and pull), as shares of a wheel without any. */
+export const ENGINE_SPEED = 0.15;
+export const ENGINE_PULL = 0.25;
+export const TREAD_GRIP = 0.25;
+/** ... and to pull: small wheels do not slip on a steep slope, they stall there, so grip alone would do nothing for them. */
+export const TREAD_PULL = 0.2;
+export function gearIndex(id: GearId | undefined): number {
+  for (let i = 0; i < GEARS.length; i++) if (GEARS[i]!.id === id) return i;
+  return 0;
+}
 export const PART_WHEEL = 0;
 export const PART_THRUSTER = 1;
+export const PART_TRACK = 15;
 
 export function partIndex(id: PartId): number {
   for (let i = 0; i < PARTS.length; i++) if (PARTS[i]!.id === id) return i;
@@ -297,6 +352,15 @@ export const SEALED_ROUNDS = 2;
 /** Later a Core that has lost this share of a whole one in a battle closes its shutters: sealed until that battle is over. Less in the first round after the seal. */
 export const SHUTTER_LOSS = 0.65;
 export const SHUTTER_EARLY = 0.35;
+/** The same in a live battle, up to the first round after the seal and later: it is twice as long, and everybody corrects their shots. */
+export const SHUTTER_LIVE_EARLY = 0.25;
+export const SHUTTER_LIVE = 0.4;
+/**
+ * And with only two in a live match, in the first round after the seal and later: every battle is a duel then, with nobody else to
+ * shoot at. In 160 matches of bots 41% were over by round 4 without this and 24% with it.
+ */
+export const SHUTTER_TWO_EARLY = 0.2;
+export const SHUTTER_TWO = 0.25;
 /** Whoever falls off the map while it holds is hauled back up, for this share of a whole Core. */
 export const HAUL_COST = 0.25;
 /** Strongest wind: this much, more every round, at most. */
@@ -331,7 +395,9 @@ export const WINCH_UP = 300;
 /** How far a rig may reach from its Core, in grid points: to each side, up, and down. */
 export const REACH_SIDE = 30;
 export const REACH_UP = 40;
-export const REACH_DOWN = 12;
+export const REACH_DOWN = 26;
+/** A joint can be made in a beam at a grid point up to this many grid steps beside it: it is then bent by that much. Half a step: so every step along a beam has a point. */
+export const SPLIT_OFF = 0.5;
 /** Beams a rig may have: this many in round 1, more every round, at most. */
 export const BEAMS_START = 80;
 export const BEAMS_STEP = 20;

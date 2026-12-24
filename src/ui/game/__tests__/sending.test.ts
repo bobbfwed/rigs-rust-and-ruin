@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pauseAfter, sendsNow } from '../sending';
+import { handsOff, pauseAfter, sendsNow } from '../sending';
 
 describe('sending the plan while it is made', () => {
   it('waits for the hand to let go, but not when the time runs out', () => {
@@ -12,5 +12,8 @@ describe('sending the plan while it is made', () => {
     expect(sendsNow({ ...at, now: 800, drag: false, left: 2500 })).toBe(false);
     expect(pauseAfter(2000)).toBeLessThan(pauseAfter(20_000));
     expect(pauseAfter(null)).toBe(pauseAfter(20_000));
+  });
+  it('takes what is in the hand as let go just before the end, never without a limit', () => {
+    expect([handsOff(null), handsOff(5000), handsOff(300), handsOff(-5)]).toEqual([false, false, true, true]);
   });
 });

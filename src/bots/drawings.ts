@@ -7,7 +7,7 @@ import { MATERIALS, materialIndex } from '../sim/constants';
 import { rngFloat, rngRange } from '../sim/fixed';
 import type { Rng } from '../sim/fixed';
 import { jointKey } from '../sim/types';
-import type { JointKey, MaterialId, PartId } from '../sim/types';
+import type { GearId, JointKey, MaterialId, PartId, TuneId } from '../sim/types';
 
 export type Character = 'crawler' | 'tower' | 'hopper' | 'broadside' | 'scavenger' | 'bastion' | 'gantry';
 export const CHARACTERS: readonly Character[] = ['crawler', 'tower', 'hopper', 'broadside', 'scavenger', 'bastion', 'gantry'];
@@ -19,8 +19,19 @@ export type Fitting = { at: JointKey; side: -1 | 0 | 1 } & ({ slot: Slot } | { k
 export interface Line { a: JointKey; b: JointKey; mat: MaterialId }
 export interface Bay { beams: Line[]; fittings: Fitting[] }
 
+/** What it gets about on. */
+export interface Undercarriage {
+  /** Kinds of wheels, the best first: it goes over to the first one that is for sale and that it can afford for all of them. */
+  wheels: readonly PartId[];
+  /** Steps of engine and tread in the order in which it buys them. */
+  tune: readonly TuneId[];
+  /** What sets it level (in live rounds; in a plan it counts on the gyro). */
+  gear: GearId;
+}
+
 export interface Drawing {
   character: Character;
+  under: Undercarriage;
   bays: Bay[];
   /** Weapons it likes for each kind of place, with their weight. */
   taste: Readonly<Record<Slot, readonly (readonly [PartId, number])[]>>;
@@ -39,10 +50,10 @@ const PARTS: Readonly<Record<string, Slot | PartId>> = {
 };
 const SLOTS: ReadonlySet<string> = new Set(['light', 'arc', 'heavy', 'emp']);
 
-/** The material, or a longer one where it does not reach. */
+/** The material, or one that holds over a longer way where it would buckle. */
 function fit(mat: MaterialId, a: JointKey, b: JointKey): MaterialId {
   const long = beamLength(a, b);
-  const reaches = (m: MaterialId): boolean => MATERIALS[materialIndex(m)]!.reach >= long;
+  const reaches = (m: MaterialId): boolean => MATERIALS[materialIndex(m)]!.sound >= long;
   return reaches(mat) || mat === 'cable' ? mat : reaches('timber') ? 'timber' : 'steel';
 }
 
@@ -280,7 +291,20 @@ const MAKE: Readonly<Record<Character, (rng: Rng) => string[]>> = { crawler, tow
 
 type Taste = Drawing['taste'];
 const taste = (light: Taste['light'], arc: Taste['arc'], heavy: Taste['heavy']): Taste => ({ light, arc, heavy, emp: [['emp', 1]] });
-const WAYS: Readonly<Record<Character, Omit<Drawing, 'character' | 'bays'>>> = {
+const UNDER: Readonly<Record<Character, Undercarriage>> = {
+  // Long and low: nothing gets caught under a belt, and the legs are for what even that does not climb.
+  crawler: { wheels: ['track'], tune: ['tread', 'engine', 'engine', 'tread'], gear: 'legs' },
+  // It would fall as soon as anything let go of it.
+  tower: { wheels: ['bigwheel'], tune: ['engine'], gear: 'gyro' },
+  hopper: { wheels: ['bigwheel'], tune: ['engine', 'engine', 'tread', 'engine'], gear: 'jets' },
+  broadside: { wheels: ['giantwheel', 'bigwheel'], tune: ['engine', 'tread', 'engine'], gear: 'gyro' },
+  // Whatever was to be had: see `drawing`.
+  scavenger: { wheels: ['bigwheel'], tune: ['tread', 'engine'], gear: 'jets' },
+  bastion: { wheels: ['track'], tune: ['engine', 'engine'], gear: 'legs' },
+  gantry: { wheels: ['giantwheel'], tune: ['engine'], gear: 'gyro' },
+};
+
+const WAYS: Readonly<Record<Character, Omit<Drawing, 'character' | 'bays' | 'under'>>> = {
   crawler: { near: 180, far: 520, guns: 9, hops: 0.3, crates: 1, taste: taste([['cannon', 1.5], ['scatter', 3], ['railgun', 0.6]], [['drill', 2], ['cluster', 2], ['mortar', 0.7]], [['railgun', 1]]) },
   tower: { near: 500, far: 950, guns: 8, hops: 0, crates: 0.4, taste: taste([['cannon', 1.6], ['emp', 0.3], ['cluster', 1.2], ['mortar', 0.6]], [['mortar', 3], ['cluster', 1]], [['howitzer', 1]]) },
   hopper: { near: 150, far: 420, guns: 8, hops: 1, crates: 1.4, taste: taste([['scatter', 3], ['cannon', 1]], [['cluster', 2], ['drill', 1.5], ['mortar', 0.7]], [['railgun', 1]]) },
@@ -292,5 +316,11 @@ const WAYS: Readonly<Record<Character, Omit<Drawing, 'character' | 'bays'>>> = {
 
 /** The drawing of a character; `rng` decides what may differ from one rig to the next. */
 export function drawing(character: Character, rng: Rng): Drawing {
-  return { character, ...WAYS[character], bays: [CAB, ...MAKE[character](rng).map(bay)] };
+  const bays = [CAB, ...MAKE[character](rng).map(bay)];
+  let under = UNDER[character];
+  if (character === 'scavenger') {
+    const wheels: PartId[][] = [['bigwheel'], ['track'], ['giantwheel', 'bigwheel']];
+    under = { ...under, wheels: wheels[rngRange(rng, 0, 2)]!, gear: rngFloat(rng) < 0.5 ? 'jets' : 'legs' };
+  }
+  return { character, ...WAYS[character], under, bays };
 }

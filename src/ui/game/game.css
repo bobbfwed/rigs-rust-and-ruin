@@ -120,7 +120,7 @@
 /* ---- small things over the picture ---- */
 /* The app's own notices: under the top bar here, never over the timeline. */
 body[data-screen="game"] .toast { bottom: auto; top: calc(58px + env(safe-area-inset-top, 0px)); font-size: 14px; padding: 8px 14px; }
-.float-row { position: absolute; z-index: 4; display: flex; gap: 6px; pointer-events: none; }
+.float-row { position: absolute; z-index: 4; display: flex; flex-wrap: wrap-reverse; gap: 6px; pointer-events: none; }
 .aiming .float-row { opacity: 0; }
 .aiming .float-row .btn { pointer-events: none; }
 .card { position: fixed; z-index: 12; display: flex; align-items: center; gap: 6px; padding: 5px !important; background: var(--panel-solid) !important; box-shadow: 0 10px 28px var(--shadow), inset 0 0 0 1px var(--cool) !important; pointer-events: auto; max-width: calc(100vw - 12px); }
@@ -192,7 +192,8 @@ body[data-screen="game"] .toast { bottom: auto; top: calc(58px + env(safe-area-i
 .help { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 22px; }
 .help-list div { padding: 5px 0; border-bottom: 1px solid var(--line); }
 .help-list dt { font-weight: 700; } .help-list dd { color: var(--text-2); line-height: 1.3; }
-@media (pointer: coarse) { .help { grid-template-columns: 1fr; } .help > :last-child { display: none; } .help-list { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; } }
+.help h3 { margin: 6px 0 2px; font-size: 15px; }
+@media (pointer: coarse) { .help { grid-template-columns: 1fr; } .help .keys { display: none; } .help-list { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; } }
 .game-live .veil { position: absolute; }
 .game-live .pause-box { padding: 20px; }
 .sum { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 15px; }
@@ -290,7 +291,7 @@ body[data-screen="game"] .toast { bottom: auto; top: calc(58px + env(safe-area-i
 .moves .fuel { font-size: 12px; font-weight: 600; color: var(--k-hop); }
 .moves .fuel.low { color: var(--text-3); }
 .game-live .btn-dim { opacity: 0.42; }
-.k-tilt { --k: var(--k-hop); }
+.k-tilt, .k-level { --k: var(--k-hop); }
 
 /* More money than is carried over to the next round. */
 .money .over-carry { color: #ffb48f; }
@@ -462,7 +463,16 @@ body[data-screen="game"] .toast { bottom: auto; top: calc(58px + env(safe-area-i
 .pilot-pad { position: relative; pointer-events: auto; touch-action: none; width: 132px; height: 132px; border-radius: 50%; background: radial-gradient(circle, rgba(20,34,60,.72) 0 14%, rgba(12,20,40,.6) 15%); box-shadow: inset 0 0 0 2px rgba(255,200,130,.45); }
 .pilot-pad i { position: absolute; inset: 61px; border-radius: 50%; background: rgba(255,226,180,.6); pointer-events: none; }
 .pilot-pad b { position: absolute; left: 50%; top: 50%; width: 36px; height: 36px; margin: -18px 0 0 -18px; border-radius: 50%; background: radial-gradient(circle, #ffd9a0, #c47a34); box-shadow: 0 0 14px rgba(255,170,90,.6); pointer-events: none; }
+/* The driving stick: its field is larger than what is seen of it, and the stick comes to the thumb. */
+.pilot-stick { position: absolute; left: calc(-10px - var(--sl)); bottom: calc(-10px - var(--sb)); width: calc(150px + var(--sl)); height: 214px; pointer-events: auto; touch-action: none; }
+.pilot-stick[hidden] { display: none; }
+.pilot-stick span { position: absolute; left: 66px; bottom: 66px; width: 120px; height: 120px; margin: 0 0 -60px -60px; border-radius: 50%; display: flex; align-items: center; justify-content: space-between; padding: 0 5px; color: var(--text-2); background: radial-gradient(circle, rgba(20,34,60,.72) 0 14%, rgba(12,20,40,.6) 15%); box-shadow: inset 0 0 0 2px rgba(127,214,230,.5); pointer-events: none; }
+.pilot-stick b { position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px 0 0 -24px; border-radius: 50%; background: radial-gradient(circle, #cdeef4, #3f8fa3); box-shadow: 0 0 12px rgba(127,214,230,.5); }
+.pilot-stick .to-l .ic:first-child, .pilot-stick .to-r .ic:nth-child(2) { color: #fff; }
+.pilot:has(.pilot-stick:not([hidden])) .pilot-left { margin-left: 130px; }
+.is-rig .pilot-stick:not([hidden]) ~ .pilot-left .big { width: 60px; height: 60px; }
 .pbtn.fire { width: 78px; height: 78px; border-radius: 50%; color: #1a0f08; background: radial-gradient(circle at 40% 35%, #ffc27a, #e07a2c); }
+.pbtn.fire kbd { color: inherit; border-color: rgba(26,15,8,.5); }
 .pbtn.fire.down { filter: brightness(1.25); box-shadow: 0 0 22px #ff9a4a; }
 .flying .float-row { display: none; }
 @media (max-height: 519px) {
@@ -470,6 +480,74 @@ body[data-screen="game"] .toast { bottom: auto; top: calc(58px + env(safe-area-i
   .pilot .pilot-tools .pbtn { flex: none; }
   .is-rig .pbtn.big { width: 66px; height: 62px; }
   .pbar { min-width: 96px; }
+  .lesson { padding: 5px 10px; font-size: 14px; }
+}
+
+/* --- fitted to the whole rig: Drive and Level, tiles in the shop with a panel each --- */
+.side .tiles.fits { grid-template-columns: 1fr 1fr; }
+.fit-tile .pr { color: var(--text-2); font-weight: 600; }
+.side .tiles.fits { padding-bottom: 0; }
+@media (min-height: 520px) { .live-build .side-left { bottom: auto; } }
+.game-live .fit-tile .fit-pic { width: 26px; height: 22px; color: var(--cool); }
+.fit-tile { box-shadow: inset 0 0 0 1px var(--line); }
+@media (min-height: 520px) {
+  /* Sign, name and state of each stand together. */
+  .side .tile.fit-tile { grid-template-columns: 26px 1fr; grid-template-rows: auto auto; align-content: center; gap: 0 8px; }
+  .fit-tile .fit-pic { grid-row: 1 / 3; }
+  .side .tile.fit-tile .pr { font-size: 12px; line-height: 14px; }
+  /* Room for the longest text about a part, so that it never grows over the tiles. */
+  .tip { min-height: 74px; }
+  .dense .tip { min-height: 58px; }
+}
+.fit-host { position: absolute; z-index: 7; left: calc(236px + var(--sl)); top: calc(76px + var(--st)); width: min(640px, calc(100% - 260px)); pointer-events: none; }
+.dense .fit-host { left: calc(290px + var(--sl)); width: min(640px, calc(100% - 310px)); }
+.fit { pointer-events: auto; padding: 10px 12px 12px !important; background: var(--panel-solid); box-shadow: 0 10px 30px var(--shadow), inset 0 0 0 1px var(--line); display: flex; flex-direction: column; gap: 8px; }
+.fit[data-fit-panel="drive"] { max-width: 470px; }
+.fit-head { display: flex; align-items: center; gap: 10px; }
+.fit-head b { font-size: 17px; white-space: nowrap; }
+.game-live .fit small { font-size: 13px; line-height: 1.3; color: var(--text-2); }
+.fit-head small { flex: 1 1 auto; }
+.fit-row { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 8px; background: var(--panel-2); }
+.game-live .fit .fit-ic { width: 26px; height: 26px; color: var(--cool); }
+.fit-say { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.fit-say b { display: flex; align-items: center; gap: 10px; }
+.pips { display: inline-flex; gap: 4px; }
+.pips i { width: 16px; height: 8px; border-radius: 3px; box-shadow: inset 0 0 0 1px var(--text-2); }
+.pips i.on { background: var(--k-fire); box-shadow: none; }
+.fit-row .btn { flex: none; min-width: 84px; min-height: 48px; padding: 2px 10px; flex-direction: column; gap: 0; }
+.game-live .fit-row .btn small { color: inherit; font-weight: 700; }
+.game-live .fit-row .btn.dear small { color: var(--bad); }
+.fit-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.fit-card { display: flex; flex-direction: column; gap: 5px; padding: 8px; border-radius: 9px; background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--line); text-align: left; touch-action: manipulation; }
+.fit-card.on { background: var(--cool-back); box-shadow: inset 0 0 0 2px var(--cool); }
+.fit-name { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 0 8px; }
+.fit-name .ic { grid-row: 1 / 3; }
+.fit-name b { font-size: 15px; line-height: 1.15; }
+.fit-name .pr { font-size: 14px; font-weight: 700; color: var(--price); display: inline-flex; align-items: center; gap: 4px; }
+.fit-card.on .fit-name .pr { color: var(--cool); } .fit-card.dear .fit-name .pr { color: var(--bad); }
+.fit-name .pr .ic { grid-row: auto; }
+.game-live .fit-name .pr .ic, .game-live .for .ic, .game-live .against .ic { width: 14px; height: 14px; flex: none; margin-top: 1px; }
+.for, .against { display: flex; gap: 6px; } .for .ic { color: #a5d977; } .against .ic { color: var(--bad); }
+@media (hover: hover) { .fit-card:hover:enabled:not(.on) { background: var(--panel-3); } }
+@media (max-height: 519px) {
+  .fit-host, .dense .fit-host { left: calc(72px + var(--sl)); right: calc(124px + var(--sr)); width: auto; top: calc(52px + var(--st)); }
+  .fit { padding: 4px 8px 8px !important; gap: 5px; margin: 0 auto; max-height: calc(100vh - 60px); overflow-y: auto; }
+  .game-live:not(.live-build) .fit { max-height: calc(100vh - 176px); }
+  .fit-head .x { margin: -4px -6px -6px 0; }
+  .fit-card { padding: 6px; gap: 3px; }
+  .game-live .fit small { font-size: 12.5px; line-height: 1.22; }
+  .fit-row { padding: 4px 8px; }
+  /* Live rounds have no timeline: the shop reaches to the bottom. */
+  .live-build .side { bottom: calc(6px + var(--sb)); } .live-build .side-left { bottom: auto; }
+  .live-build .more { bottom: calc(6px + var(--sb)); }
+}
+
+@media (max-height: 383px) {
+  /* A very low phone: the materials in two columns beside the timeline, in one where there is none. */
+  .planning:not(.live-build) .side-left { width: 98px; }
+  .planning:not(.live-build) .hud-top { left: calc(110px + var(--sl)); }
+  .planning:not(.live-build) .fit-host { left: calc(110px + var(--sl)); }
+  .live-build .side-left .tiles { grid-template-columns: 1fr; }
 }
 
 /* --- teams: a friend has chevrons, everywhere --- */

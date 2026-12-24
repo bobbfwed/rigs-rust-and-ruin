@@ -167,7 +167,10 @@ describe('hopping', () => {
         const y0 = w.jy[core]!;
         expect(hop(w, r, 90, 100)).toBe(true);
         let far = 0;
-        run(w, 60, () => { far = Math.max(far, Math.abs(w.jx[core]! - x0) + Math.abs(w.jy[core]! - y0)); });
+        const go = (): void => { run(w, 60, () => { far = Math.max(far, Math.abs(w.jx[core]! - x0) + Math.abs(w.jy[core]! - y0)); }); };
+        go();
+        // Right under a ledge the way out is to one side.
+        for (const angle of [40, 140]) if (far < 20) { hop(w, r, angle, 100); go(); }
         if (far < 20) stuck.push(`${map.id} at ${x}, ${Math.round(ground)}: moved ${far.toFixed(1)}`);
         expect(allFinite(w)).toBe(true);
       }

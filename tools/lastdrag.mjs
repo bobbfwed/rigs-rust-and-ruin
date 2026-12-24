@@ -8,7 +8,7 @@ const base = process.argv.slice(2).find((a) => a.startsWith('http')) ?? 'http://
 const t = await openPage({ url: `${base}?t=local&debug`, touch, width: touch ? 844 : 1366, height: touch ? 390 : 720 });
 let code = 0;
 try {
-  await startSolo(t, { planMs: 45000, playerCount: 4 });
+  await startSolo(t, { planMs: 45000, playerCount: 4, live: false });
   await t.ev('(()=>{const e=__game.ed,g=e.rig.parts.find(p=>p.kind==="cannon");const i=e.addOrder("fire","p"+g.at,60);e.selectOrder(i);e.refresh();__game.changed()})()');
   await sleep(1500);
   if (!await t.until('__app.msLeft(__app.room.deadline)<4500', 100000)) throw new Error('the time does not run');

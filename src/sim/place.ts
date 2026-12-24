@@ -2,7 +2,7 @@
 // where its Core is. Used when a match starts, when rigs are jacked upright after a battle, and once
 // more at the start of a battle, because a rig may have grown while it was planned.
 
-import { CORE_R, CRADLE_HALF, JOINT_R, SAMPLE_SPACING, WHEEL_R, materialIndex, MATERIALS, CORE_MASS } from './constants';
+import { CORE_R, CRADLE_HALF, JOINT_R, PARTS, SAMPLE_SPACING, isWheel, materialIndex, partIndex, MATERIALS, CORE_MASS } from './constants';
 import { groundGap, solidAt } from './terrain';
 import type { Terrain } from './terrain';
 import { CELL, GRID, jointX, jointY } from './types';
@@ -47,7 +47,7 @@ export function shapeOf(rig: Rig): Shape {
     const n = Math.max(1, Math.ceil(len / SAMPLE_SPACING));
     for (let i = 0; i <= n; i++) add(ax + ((bx - ax) * i) / n, ay + ((by - ay) * i) / n, JOINT_R);
   }
-  for (const p of rig.parts) if (p.kind === 'wheel') add(jointX(p.at) * GRID, jointY(p.at) * GRID, WHEEL_R);
+  for (const p of rig.parts) if (isWheel(p.kind)) add(jointX(p.at) * GRID, jointY(p.at) * GRID, PARTS[partIndex(p.kind)]!.r);
 
   const n = pts.length / 3;
   const order = Array.from({ length: n }, (_, i) => i);

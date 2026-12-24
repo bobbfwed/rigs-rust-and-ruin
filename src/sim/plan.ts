@@ -2,10 +2,10 @@
 // another computer and may be anything: it is rebuilt from known fields only, and never makes this throw.
 
 import {
-  BAR_MIN, BUILD_OPS_MAX, COMBAT_TICKS, DOME_TICKS, FLAK_TICKS, FUSE_MAX, HOP_RELOAD, ORDERS_MAX, PARTS, partIndex,
+  BAR_MIN, BUILD_OPS_MAX, COMBAT_TICKS, DOME_TICKS, FLAK_TICKS, FUSE_MAX, GYRO_TICKS, HOP_RELOAD, ORDERS_MAX, PARTS, partIndex,
 } from './constants';
 import { fuelCost, fuelTank } from './fuel';
-import { applyBuild, isJointKey, isMaterial, isPart, partName } from './build';
+import { GEAR_NAMES, applyBuild, gearOf, isGear, isJointKey, isMaterial, isPart, partName } from './build';
 import type { BuildOp, MatchState, Order, Plan, Refusal } from './types';
 
 /** `notes`: what was left out or changed, in words for the player. */
@@ -33,12 +33,23 @@ export function inArc(angle: number, facing: number, arc: number): number {
   return wholeAngle(facing + Math.max(-arc, Math.min(arc, turn)));
 }
 
+/**
+ * In a live battle a gun swings over to the side that is aimed at: the middle of its arc is then the mirror image of its
+ * facing on the rig. (Opponents come from both sides, and nobody can go back to building.) `tilt` as `rigTilt`.
+ */
+export function swungOver(facing: number, tilt: number, angle: number): number {
+  const own = facing + tilt;
+  const over = 180 - facing + tilt;
+  return Math.abs(turnBetween(over, angle)) < Math.abs(turnBetween(own, angle)) ? over : own;
+}
+
 function readOp(x: unknown): BuildOp | null {
   if (!isObj(x)) return null;
   const { a, b, at } = x;
   switch (x.t) {
     case 'beam': return isJointKey(a) && isJointKey(b) && isMaterial(x.mat) ? { t: 'beam', a, b, mat: x.mat } : null;
     case 'cut': return isJointKey(a) && isJointKey(b) ? { t: 'cut', a, b } : null;
+    case 'split': return isJointKey(a) && isJointKey(b) && isJointKey(at) ? { t: 'split', a, b, at } : null;
     case 'part': return isJointKey(at) && isPart(x.kind) && isNum(x.facing) ? { t: 'part', at, kind: x.kind, facing: wholeAngle(x.facing) } : null;
     case 'unpart': return isJointKey(at) ? { t: 'unpart', at } : null;
     case 'mend':
@@ -46,6 +57,8 @@ function readOp(x: unknown): BuildOp | null {
       if (b === undefined) return { t: 'mend', a };
       return isJointKey(b) ? { t: 'mend', a, b } : null;
     case 'mendCore': return { t: 'mendCore' };
+    case 'tune': return x.what === 'engine' || x.what === 'tread' ? { t: 'tune', what: x.what } : null;
+    case 'gear': return isGear(x.to) ? { t: 'gear', to: x.to } : null;
     default: return null;
   }
 }
@@ -67,6 +80,7 @@ function readOrder(x: unknown): Order | null {
       return spin === 0 ? { t: 'hop', at, angle, power } : { t: 'hop', at, angle, power, spin };
     }
     case 'tilt': return len !== null && isNum(x.to) ? { t: 'tilt', at, len, to: Math.max(-90, Math.min(90, Math.round(x.to))) + 0 } : null;
+    case 'level': return { t: 'level', at };
     case 'guard': return len !== null && isJointKey(x.part) ? { t: 'guard', at, len, part: x.part } : null;
     case 'overcharge': return angle !== null ? { t: 'overcharge', at, angle } : null;
     case 'fire': {
@@ -78,7 +92,7 @@ function readOrder(x: unknown): Order | null {
   }
 }
 
-const RANK: Readonly<Record<Order['t'], number>> = { drive: 0, brace: 1, tilt: 2, hop: 3, guard: 4, fire: 5, overcharge: 6 };
+const RANK: Readonly<Record<Order['t'], number>> = { drive: 0, brace: 1, tilt: 2, level: 3, hop: 4, guard: 5, fire: 6, overcharge: 7 };
 function before(a: Order, b: Order): number {
   const pa = 'part' in a ? a.part : 0;
   const pb = 'part' in b ? b.part : 0;
@@ -110,11 +124,13 @@ export function checkPlan(state: MatchState, seat: number, plan: unknown): PlanC
 
   const notes = new Set<string>();
   const orders: Order[] = [];
+  const gear = gearOf(built.value);
   for (const raw of plan.orders as unknown[]) {
     // Ejecting was an order once; now it is done by hand (LiveAct).
     if (isObj(raw) && raw.t === 'eject') continue;
     const o = readOrder(raw);
     if (!o) return UNREADABLE;
+    if (o.t === 'tilt' && gear.id !== 'gyro') { notes.add(`Only the gyro can lean the rig: those orders were left out. This rig has ${GEAR_NAMES[gear.id]}.`); continue; }
     if (o.t === 'fire' || o.t === 'guard') {
       const part = parts.get(o.part);
       if (!part) { notes.add('Orders for a part that is gone were left out.'); continue; }
@@ -135,13 +151,14 @@ export function checkPlan(state: MatchState, seat: number, plan: unknown): PlanC
   let braced = 0;
   let hop = -HOP_RELOAD;
   let tilting = 0;
+  let level = -Infinity;
   const tank = fuelTank(built.value);
   let fuel = tank;
   let surges = 0;
   const ready = new Map<number, number>();
   const onFor = new Map<number, number>();
   for (const o of orders) {
-    fuel -= fuelCost(o);
+    fuel -= fuelCost(o, built.value);
     if (fuel < 0) return refuse('FUEL', `Not enough jump fuel: the tank holds ${tank} for one battle.`);
     if (o.t === 'drive') {
       if (o.at < driving) return refuse('OVERLAP', 'Two bars of the same kind overlap.');
@@ -153,6 +170,13 @@ export function checkPlan(state: MatchState, seat: number, plan: unknown): PlanC
     } else if (o.t === 'tilt') {
       if (o.at < tilting) return refuse('OVERLAP', 'Two bars of the same kind overlap.');
       tilting = o.at + o.len;
+    } else if (o.t === 'level') {
+      if (gear.id === 'gyro') {
+        // The gyro does one thing at a time: a lean or this.
+        if (o.at < tilting) return refuse('OVERLAP', 'The gyro is still busy at that moment.');
+        tilting = Math.min(COMBAT_TICKS, o.at + GYRO_TICKS);
+      } else if (o.at < level + gear.reload) return refuse('RELOAD', `The ${GEAR_NAMES[gear.id]} need ${seconds(gear.reload)} from one go to the next.`);
+      level = o.at;
     } else if (o.t === 'hop') {
       if (o.at < hop + HOP_RELOAD) return refuse('RELOAD', `The jets need ${seconds(HOP_RELOAD)} between two hops.`);
       hop = o.at;

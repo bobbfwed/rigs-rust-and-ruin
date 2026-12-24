@@ -117,7 +117,7 @@ describe('rigs in the dark', () => {
       for (let round = 0; round < rounds && !s.over; round++) {
         const plans = s.rigs.map(r => (r.alive ? botPlan(s, r.seat, (['easy', 'medium'] as const)[r.seat % 2]!) : null));
         const c = startCombat(s, plans);
-        const views = s.rigs.filter(r => r.alive).slice(0, 2).map(r => new Watch(c, r.seat));
+        const views = s.rigs.filter((r, i) => r.alive && i % 3 === 0).map(r => new Watch(c, r.seat));
         while (!combatDone(c)) { stepCombat(c); for (const v of views) v.tick(); }
         for (const v of views) {
           expect([...new Set(v.bad)].slice(0, 8), `${map}, round ${s.round}, seat ${v.seat}`).toEqual([]);

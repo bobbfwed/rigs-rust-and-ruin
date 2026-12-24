@@ -1,8 +1,9 @@
 // What lies under a finger or the mouse. Works in CSS pixels; `cam` turns world points into them.
 
+import { PARTS, isWheel, partIndex } from '../../sim/constants';
 import { cradleKeys } from '../../sim/physics';
 import { GRID, jointKey, jointX, jointY } from '../../sim/types';
-import type { Beam, JointKey, PartId, Rig } from '../../sim/types';
+import type { Beam, JointKey, MaterialId, PartId, Rig } from '../../sim/types';
 
 export interface Projector { toScreenX(x: number): number; toScreenY(y: number): number; readonly k: number }
 
@@ -37,23 +38,36 @@ function nearest(rig: Rig, cam: Projector, keys: readonly JointKey[], x: number,
   return best;
 }
 
-/** The nearest beam within `r`; `ends`: share of its length at each end that does not count. */
-export function beamAt(rig: Rig, cam: Projector, x: number, y: number, r: number, ends: number): Beam | null {
+/** Half the thickness of a beam as it is drawn, in units: whoever presses its rim means the beam. */
+const HALF: Record<MaterialId, number> = { timber: 1.6, steel: 1.5, stone: 2.4, cable: 0.6, plate: 2.5, reactive: 2.7 };
+
+/** The nearest beam within `r` pixels, or within its own thickness; `ends`: share of its length at each end that does not count; `not`: these do not count at all. */
+export function beamAt(rig: Rig, cam: Projector, x: number, y: number, r: number, ends: number, not?: (b: Beam) => boolean): Beam | null {
   let best: Beam | null = null;
-  let d = r;
+  let d = Infinity;
   for (const b of rig.beams) {
+    if (not?.(b)) continue;
     const ax = cam.toScreenX(worldX(rig, b.a)), ay = cam.toScreenY(worldY(rig, b.a));
     const dx = cam.toScreenX(worldX(rig, b.b)) - ax, dy = cam.toScreenY(worldY(rig, b.b)) - ay;
     const u = Math.max(ends, Math.min(1 - ends, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
     const q = Math.hypot(ax + dx * u - x, ay + dy * u - y);
-    if (q < d) { d = q; best = b; }
+    if (q < d && q < Math.max(r, HALF[b.mat] * cam.k + 1.5)) { d = q; best = b; }
   }
   return best;
 }
 
 /** How far each weapon's barrel reaches from its joint, and how large the body of a part is, in units. */
 const BARREL: Partial<Record<PartId, number>> = { cannon: 28, scatter: 20, mortar: 19, drill: 26, railgun: 40, cluster: 18, howitzer: 44, emp: 20, flak: 22, repair: 16, thruster: 14 };
-const BODY = 7, WHEEL = 9;
+const BODY = 7;
+const radius = (kind: PartId): number => (isWheel(kind) ? PARTS[partIndex(kind)]!.r + 1 : BODY);
+
+/** The highest point of a rig in the world, barrels included. */
+export function topOf(rig: Rig): number {
+  let y = rig.y - 20;
+  for (const b of rig.beams) y = Math.min(y, worldY(rig, b.a), worldY(rig, b.b));
+  for (const p of rig.parts) y = Math.min(y, worldY(rig, p.at) - Math.max(radius(p.kind), Math.sin((p.facing * Math.PI) / 180) * (BARREL[p.kind] ?? 0) + 3));
+  return y;
+}
 
 /** The part whose body or barrel is under a point, if it is nearer than `r` pixels to it. */
 export function partAt(rig: Rig, cam: Projector, x: number, y: number, r: number): JointKey | null {
@@ -64,7 +78,7 @@ export function partAt(rig: Rig, cam: Projector, x: number, y: number, r: number
     const a = (-p.facing * Math.PI) / 180, l = (BARREL[p.kind] ?? 0) * cam.k;
     const u = Math.max(0, Math.min(l, (x - px) * Math.cos(a) + (y - py) * Math.sin(a)));
     // From the outline of the part, not from its middle line.
-    const thick = (p.kind === 'wheel' ? WHEEL : u > BODY * cam.k ? 4 : BODY) * cam.k;
+    const thick = (u > BODY * cam.k ? 4 : radius(p.kind)) * cam.k;
     const q = Math.max(0, Math.hypot(px + Math.cos(a) * u - x, py + Math.sin(a) * u - y) - thick);
     if (q < d) { d = q; best = p.at; }
   }
@@ -97,35 +111,4 @@ export function hitTest(rig: Rig, cam: Projector, x: number, y: number, touch: b
   const b = beamAt(rig, cam, x, y, touch ? 18 : 8, 0);
   if (!b) return { t: 'empty' };
   return build ? { t: 'beam', a: b.a, b: b.b, near: null } : { t: 'rig' };
-}
-
-export interface GridPoint { k: JointKey; joint: boolean }
-
-/** The grid points within a radius (units) of a joint, without the Core's own. `free`: is there room? */
-export function pointsAround(rig: Rig, from: JointKey, radius: number, free: (x: number, y: number) => boolean): GridPoint[] {
-  const own = new Set(jointsOf(rig));
-  const out: GridPoint[] = [];
-  const n = Math.floor(radius / GRID);
-  const fx = jointX(from), fy = jointY(from);
-  for (let gy = Math.max(-127, fy - n); gy <= Math.min(127, fy + n); gy++) {
-    for (let gx = Math.max(-127, fx - n); gx <= Math.min(127, fx + n); gx++) {
-      const d = Math.hypot(gx - fx, gy - fy) * GRID;
-      if (d > radius + 0.01 || d === 0 || (gx === 0 && gy === 0)) continue;
-      const k = jointKey(gx, gy);
-      const joint = own.has(k);
-      if (joint || free(rig.x + gx * GRID, rig.y + gy * GRID)) out.push({ k, joint });
-    }
-  }
-  return out;
-}
-
-/** The point of a list nearest to a screen point; joints already there pull a little harder. */
-export function pickPoint(rig: Rig, cam: Projector, points: readonly GridPoint[], x: number, y: number, most: number): JointKey | null {
-  let best: JointKey | null = null;
-  let d = most;
-  for (const p of points) {
-    const q = Math.hypot(cam.toScreenX(worldX(rig, p.k)) - x, cam.toScreenY(worldY(rig, p.k)) - y) - (p.joint ? 0.6 * GRID * cam.k : 0);
-    if (q < d) { d = q; best = p.k; }
-  }
-  return best;
 }

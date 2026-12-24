@@ -2,7 +2,8 @@
 // refused, never thrown on. An unexpected error at the host changes nothing.
 
 import { describe, it, expect, vi } from 'vitest';
-import { acceptRoom } from '../acceptRoom';
+import { createMatch } from '../../sim/index';
+import { acceptRoom, isMatchState } from '../acceptRoom';
 import { ClientSession } from '../clientSession';
 import { fakeRules } from '../fakeRules';
 import { memoryPair } from '../memoryConn';
@@ -40,6 +41,13 @@ describe('a room from the host', () => {
     expect(new Set(ok.seats.map(s => s.color)).size).toBe(3);
     expect(ok.seats.map(s => s.name)).toEqual(['Ann the Great and Te', 'Seat 2', 'Seat 3']);
     expect(ok.waiting[0]!.name).toBe('Guest');
+  });
+
+  it('is refused with a device or steps of tuning that do not exist', async () => {
+    const { planning } = await live();
+    const fitted = (more: object): unknown => ({ ...planning, match: { ...planning.match!, rigs: planning.match!.rigs.map((r, i) => (i ? r : { ...r, ...more })) } });
+    for (const good of [{}, { gear: 'jets' }, { gear: 'legs', engine: 3, tread: 0 }, { gear: 'gyro', tread: 1 }]) expect(acceptRoom(fitted(good)), JSON.stringify(good)).not.toBeNull();
+    for (const bad of [{ gear: 'wings' }, { gear: null }, { gear: 1 }, { engine: 4 }, { engine: -1 }, { engine: 1.5 }, { tread: '2' }, { tread: NaN }, { tread: null }]) expect(acceptRoom(fitted(bad)), JSON.stringify(bad)).toBeNull();
   });
 
   it('is refused when its shape is wrong, without throwing', async () => {
@@ -112,4 +120,11 @@ describe('an unexpected error at the host', () => {
     boom = false;
     expect(await me.start()).toEqual({ ok: true });
   });
+});
+
+it('a beam with joints says which line it came from: two places, or the state is refused', () => {
+  const s = createMatch({ map: 'terraces', seed: 1, seats: 2 });
+  const withLine = (line: unknown): unknown => { const c = copy(s) as unknown as { rigs: { beams: Record<string, unknown>[] }[] }; c.rigs[0]!.beams[0]!.line = line; return c; };
+  expect(isMatchState(withLine([30000, 31000]), 2)).toBe(true);
+  for (const bad of [null, 7, [], [1], [1, 2, 3], ['1', 2], [1.5, 2], [-1, 2], [1, 70000]]) expect(isMatchState(withLine(bad), 2), JSON.stringify(bad)).toBe(false);
 });

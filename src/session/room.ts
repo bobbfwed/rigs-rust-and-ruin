@@ -163,7 +163,7 @@ export function seatBotLevel(seat: Seat): BotLevel {
 export const AWAY_GRACE_RANGE = [0, 3_600_000] as const;
 
 export function defaultSettings(): RoomSettings {
-  return { playerCount: DEFAULT_PLAYER_COUNT, map: MAPS[0]!.id, planMs: DEFAULT_PLAN_MS, awayPolicy: 'bot', awayGraceMs: 90_000, teams: false, live: false };
+  return { playerCount: DEFAULT_PLAYER_COUNT, map: MAPS[0]!.id, planMs: DEFAULT_PLAN_MS, awayPolicy: 'bot', awayGraceMs: 90_000, teams: false, live: true };
 }
 
 export function openSeat(index: number, color: SeatColor, team: Team): Seat {

@@ -39,6 +39,22 @@ describe('the film of a plan', () => {
     }
   });
 
+  it('shows the device that sets the rig level at work, at any moment and at rest again', () => {
+    for (const gear of ['jets', 'legs'] as const) {
+      const s = state();
+      s.rigs[0]!.credits = 1000;
+      const plan: Plan = { build: [{ t: 'gear', to: gear }], orders: [{ t: 'drive', at: 0, len: 200, dir: 1 }, { t: 'level', at: 200 }] };
+      const c = startRehearsal(s, 0, plan), film = new Film(c, 0), t: number[] = [0], dir: number[] = [0];
+      while (!combatDone(c)) { stepCombat(c); film.take(); t.push(c.world.rigLevelT[0]!); dir.push(c.world.rigLevelDir[0]!); }
+      const busy = t.findIndex(v => v > 0.3), stage = new FilmStage(s, film, []), w = stage.world;
+      expect([gear, busy > 200]).toEqual([gear, true]);
+      for (const at of [busy, 10, busy + 2, film.ticks, busy]) {
+        stage.show(film, at, false);
+        expect([gear, at, w.rigLevelT[0]!, w.rigLevelDir[0]!]).toEqual([gear, at, expect.closeTo(t[at]!, 5), dir[at]!]);
+      }
+    }
+  });
+
   it('passes on what happens in a tick only while it plays', () => {
     const s = state(), { film } = run(s, planOf(s)), stage = new FilmStage(s, film, []);
     let events = 0;

@@ -107,16 +107,25 @@ describe('a whole rig in a live round', () => {
     p.hold('left', true); p.hold('right', true); p.hold('right', false); p.hold('left', false);
     expect(sent.map(a => (a.t === 'drive' ? a.dir : a.t))).toEqual([-1, 1, -1, 0]);
   });
+  it('two keys for the same thing: it goes on until the last of them is let go', () => {
+    p.hold('fire', true, 'Space'); p.hold('fire', true, 'mouse'); p.hold('fire', false, 'mouse');
+    expect(p.held.has('fire')).toBe(true);
+    p.hold('fire', false, 'Space');
+    expect(p.held.has('fire')).toBe(false);
+    // The page has lost the keyboard: a key let go later changes nothing.
+    p.hold('right', true, 'KeyD'); p.release(); p.hold('right', true, 'finger1'); p.hold('right', false, 'KeyD');
+    expect(p.side).toBe(1);
+  });
   it('the same battle begun again goes on with what is held, and says it again; a new battle does not', () => {
-    p.hold('right', true); p.setUpright(true); p.guards = true;
+    p.hold('right', true); p.level(); p.guards = true;
     run(30);
     const s = c.before, old = p.guns;
     c = startCombat(s, [null, null]);
     sent = [];
     p.begin(c, 0);
     run(2);
-    expect([p.side, p.upright, p.guards, p.guns]).toEqual([1, true, true, old]);
-    expect(sent).toEqual([{ t: 'drive', dir: 1 }, { t: 'brace', on: false }, { t: 'lean', to: 0 }]);
+    expect([p.side, p.levelOn, p.guards, p.guns]).toEqual([1, true, true, old]);
+    expect(sent).toEqual([{ t: 'drive', dir: 1 }, { t: 'brace', on: false }, { t: 'level', on: true }, { t: 'lean', to: null }]);
     p.hold('right', false);
     expect(sent.at(-1)).toEqual({ t: 'drive', dir: 0 });
     // Let go while the page had no connection: also then the rules hear of it.
@@ -141,7 +150,7 @@ describe('a whole rig in a live round', () => {
     lose(b);
     expect(p.guns).toEqual([]);
   });
-  it('says when the rig lies on its side, and staying upright gets it up again', () => {
+  it('says when the rig lies on its side, and Level gets it up again', () => {
     for (const deg of [90, -90, 170]) {
       begin(true);
       run(30);
@@ -149,7 +158,7 @@ describe('a whole rig in a live round', () => {
       topple(deg);
       for (let i = 0; i < 300 && !p.lying; i++) run(1);
       expect([deg, p.lying]).toEqual([deg, true]);
-      p.setUpright(true);
+      p.level();
       run(420);
       expect([deg, p.lying, Math.abs(rigTilt(c.world, c.rigOf[0]!)) < 45]).toEqual([deg, false, true]);
     }
@@ -174,9 +183,102 @@ describe('a whole rig in a live round', () => {
     }
     expect(level, lies.join('\n')).toBeGreaterThanOrEqual(all - 1);
   });
-  it('leans while a key is held, and stands upright again if that is switched on', () => {
-    p.setUpright(true); p.hold('leanl', true); p.hold('leanl', false); p.setUpright(false);
-    expect(sent.map(a => (a.t === 'lean' ? a.to : a.t))).toEqual([0, -35, 0, null]);
+  it('the gyro stays on until Level is pressed again, and leans while a key is held', () => {
+    p.level(); p.hold('leanl', true); p.hold('leanl', false); p.level();
+    expect(sent).toEqual([{ t: 'level', on: true }, { t: 'lean', to: -35 }, { t: 'lean', to: null }, { t: 'level', on: false }]);
+  });
+  it('side jets and legs do it once for every press, need to load again, and cannot lean', () => {
+    for (const gear of ['jets', 'legs'] as const) {
+      const s = structuredClone(c.before);
+      s.rigs[0]!.gear = gear; s.seed++;
+      c = startCombat(s, [null, null]); p.begin(c, 0); run(20); sent = [];
+      expect([p.gear, gauges(c, 0).level]).toEqual([gear, 1]);
+      topple(80);
+      run(60);
+      sent = [];
+      p.level();
+      run(6);
+      expect([gear, gauges(c, 0).levelling]).toEqual([gear, true]);
+      run(60);
+      // (Taken back after a moment: otherwise it would be said again after a lost connection.)
+      expect([gear, sent]).toEqual([gear, [{ t: 'level', on: true }, { t: 'level', on: false }]]);
+      expect(gauges(c, 0).level).toBeLessThan(1);
+      sent = [];
+      p.hold('leanl', true); run(2); p.hold('leanl', false);
+      expect(sent).toEqual([]);
+    }
+  });
+  it('side jets and legs are told anew by every press, however quickly they come', () => {
+    for (const gear of ['jets', 'legs'] as const) {
+      const s = structuredClone(c.before);
+      s.rigs[0]!.gear = gear; s.seed++;
+      c = startCombat(s, [null, null]); p.begin(c, 0); run(20); sent = [];
+      for (let i = 0; i < 6; i++) { p.level(); run(9); }
+      expect([gear, sent.filter(a => a.t === 'level' && a.on).length, sent.filter(a => a.t === 'level' && !a.on).length]).toEqual([gear, 6, 0]);
+      run(30);
+      expect(sent.at(-1)).toEqual({ t: 'level', on: false });
+    }
+  });
+  it('says again what the battle has lost, after a second and not more often; and nothing if all is well', () => {
+    p.hold('right', true); p.hold('brace', true); p.level(); p.hold('leanl', true);
+    run(300);
+    expect(sent.map(a => a.t)).toEqual(['drive', 'brace', 'level', 'lean']);
+    // A new host has let go of everything.
+    const me = c.runs.find(r => r.seat === 0)!, letGo = (): void => { me.dir = 0; me.brace = false; me.level = false; me.lean = null; };
+    letGo(); sent = [];
+    run(2);
+    expect(sent).toEqual([{ t: 'drive', dir: 1 }, { t: 'brace', on: true }, { t: 'level', on: true }, { t: 'lean', to: -35 }]);
+    run(5);
+    expect([me.dir, me.brace, me.level, me.lean]).toEqual([1, true, true, -35]);
+    // Words that never arrive: once a second for each.
+    sent = [];
+    for (let i = 0; i < 300; i++) { letGo(); run(1); }
+    for (const t of ['drive', 'brace', 'level', 'lean']) expect([t, sent.filter(a => a.t === t).length]).toEqual([t, 5]);
+    // Let go here, still held there.
+    p.release(); p.level(); run(5); me.dir = 1; me.level = true; sent = [];
+    run(70);
+    expect(sent).toEqual([{ t: 'drive', dir: 0 }, { t: 'level', on: false }]);
+  });
+  it('the same for shields, as long as there is something left of them', () => {
+    const s = structuredClone(c.before);
+    s.rigs[0]!.parts.push({ at: s.rigs[0]!.beams.map(b => b.b).find(k => !s.rigs[0]!.parts.some(q => q.at === k))!, kind: 'dome', facing: 90, wear: 0 }); s.seed++;
+    c = startCombat(s, [null, null]); p.begin(c, 0); run(5);
+    p.setGuards(c, 0, true); run(70);
+    const g = c.guards.find(q => q.seat === 0)!;
+    expect(g.held).toBe(true);
+    g.held = false; sent = [];
+    run(3);
+    expect(sent).toEqual([{ t: 'guard', part: g.key, on: true }]);
+    expect(g.held).toBe(true);
+    g.used = 1e6; g.held = false; sent = [];
+    run(130);
+    expect(sent).toEqual([]);
+  });
+  it('a loose Core that steers by itself is left to it, one that was let go by a new host is not', () => {
+    p.twice('eject', 90); p.twice('eject', 90); run(200);
+    expect(sent.filter(a => a.t === 'steer')).toEqual([]);
+    p.hold('right', true); run(80);
+    const me = c.runs.find(r => r.seat === 0)!;
+    me.steer = 0; sent = [];
+    run(3);
+    expect(sent).toEqual([{ t: 'steer', x: 100 }]);
+  });
+  it('says when it is stuck: it drives, and gets nowhere for a second and a half', () => {
+    const w = c.world, r = c.rigOf[0]!;
+    /** Held where it is, as if by a hole. */
+    const held = (n: number): void => { const j0 = w.rigJ0[r]!, xs = Array.from(w.jx.slice(j0, w.rigJ1[r]!)); for (let i = 0; i < n; i++) { run(1); xs.forEach((v, k) => { w.jx[j0 + k] = v; w.jvx[j0 + k] = 0; }); } };
+    held(200);
+    expect(p.stuck).toBe(false);
+    p.hold('right', true);
+    held(60);
+    expect(p.stuck).toBe(false);
+    held(40);
+    expect([p.stuck, p.smallWheels]).toEqual([true, true]);
+    p.hold('right', false);
+    held(60);
+    expect(p.stuck).toBe(true);
+    held(90);
+    expect(p.stuck).toBe(false);
   });
   it('knows where a gun is and how far it turns', () => {
     const g = gunNow(c, 0, jointKey(-2, -4), 0)!;

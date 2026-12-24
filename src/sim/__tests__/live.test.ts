@@ -7,7 +7,8 @@ import {
 import type { Combat, LiveAct, LiveInput, MatchState, Plan } from '../index';
 import { makeRng, rngRange } from '../fixed';
 import { randomAct } from '../fuzz';
-import { EV, hashWorld } from '../physics';
+import { SHUTTER_LIVE, SHUTTER_LIVE_EARLY, SHUTTER_TWO, SHUTTER_TWO_EARLY, shellIndex } from '../constants';
+import { EV, explodeAt, hashWorld } from '../physics';
 import { eventsOf, flatMatch, plan } from './matchHelpers';
 
 const CANNON = k(0, -5);
@@ -210,6 +211,21 @@ describe('a live match', () => {
     expect(fuel).toBe(FUEL_TANK - 70);
   });
 
+  it('a gun fires to both sides, as far on the other one as on its own; in a planned battle only to its own', () => {
+    const shotAt = (live: boolean, angle: number): number => {
+      const s = live ? liveMatch([150, 600]) : flatMatch([150, 600]);
+      s.rigs[0]!.parts.find((p) => p.at === CANNON)!.facing = 30;
+      const orders = live ? [] : [{ t: 'fire' as const, at: 20, part: CANNON, angle, power: 50 }];
+      let way = NaN;
+      run(s, live ? by(0, [20, { t: 'fire', part: CANNON, angle, power: 50 }]) : [], [plan([], ...orders)], (c) => { if (Number.isNaN(way) && c.world.shSerial > 0) way = Math.sign(c.world.shVX[0]!); });
+      return way;
+    };
+    expect(shotAt(true, 40)).toBe(1);
+    expect(shotAt(true, 150)).toBe(-1);
+    expect(shotAt(false, 40)).toBe(1);
+    expect(shotAt(false, 150)).not.toBe(-1);
+  });
+
   it('no amount of pressing gives more shots, fuel, dome time or overcharges than the rules allow', () => {
     const s = liveMatch([150, 600], 6);
     s.rigs[0]!.credits = 5000;
@@ -239,5 +255,28 @@ describe('a live match', () => {
     expect(guardLeft(c, 0, DOME)).toBe(0);
     expect(surges).toBe(1);
     expect(loaded(c, 0, k(9, 9))).toBe(0);
+  });
+});
+
+describe('what shells may take of a Core in one live battle', () => {
+  it('is least with only two in the match, more with several, and nothing after that until the next battle', () => {
+    for (const [xs, round, most] of [[[150, 550], 3, SHUTTER_TWO_EARLY], [[150, 550], 5, SHUTTER_TWO], [[150, 550, 900], 3, SHUTTER_LIVE_EARLY], [[150, 550, 900], 5, SHUTTER_LIVE]] as const) {
+      const c = startCombat(liveMatch(xs, round), xs.map(() => null));
+      const w = c.world;
+      const r = c.rigOf[1]!;
+      const core = w.rigCore[r]!;
+      const from = w.rigHp[r]!;
+      const shell = (): void => explodeAt(w, w.jx[core]! + 14, w.jy[core]!, shellIndex('cannon'), c.rigOf[0]!);
+      while (c.tick < 600) {
+        if (c.tick % 20 === 10) shell();
+        stepCombat(c);
+      }
+      const lost = from - w.rigHp[r]!;
+      expect(lost, `${xs.length} players, round ${round}`).toBeGreaterThanOrEqual(most);
+      expect(lost).toBeLessThan(most + 0.25);
+      const hp = w.rigHp[r]!;
+      shell();
+      expect(w.rigHp[r]).toBe(hp);
+    }
   });
 });

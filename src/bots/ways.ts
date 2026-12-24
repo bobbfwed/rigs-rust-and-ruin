@@ -98,6 +98,30 @@ export interface Legs {
   hop: (dx: number, up: number) => boolean;
   /** The deepest drop it takes. */
   drop: number;
+  /**
+   * Its outline: pairs of how far to the side of its middle and how high above the ground, for a rig that stands level. With
+   * it, a way through a place where a corner would touch a roof or a ledge costs more, also on a slope.
+   */
+  outline?: Float32Array;
+  /** What it costs more to go to a node, for places where it was held before. */
+  toll?: ReadonlyMap<number, number>;
+}
+
+/** Outline points lower than this do not count: there the ground itself is, with its bumps. */
+const CLEARANCE = 18;
+
+/** The outline of a rig from its shape, as `Legs` has it. */
+export function outlineOf(s: { band0: number; lo: Float64Array; hi: Float64Array; bottom: number }): Float32Array {
+  const out: number[] = [];
+  for (let i = 0; i < s.lo.length; i++) {
+    if (s.lo[i] === Infinity) continue;
+    // (Strips of ten units, see `shapeOf`.)
+    const up = s.bottom - (s.band0 + i + 0.5) * 10;
+    if (up < CLEARANCE) continue;
+    out.push(s.lo[i]!, up);
+    if (s.hi[i]! > s.lo[i]! + 6) out.push(s.hi[i]!, up);
+  }
+  return Float32Array.from(out);
 }
 
 export const WALK = 0;
@@ -113,6 +137,8 @@ export interface Reach {
   cost: Float32Array;
   prev: Int32Array;
   how: Uint8Array;
+  /** 2 for a node on which the rig does not fit as it stands (with `Legs.outline`, for nodes that it can reach). */
+  fits: Uint8Array;
 }
 
 /** The node whose floor is next below a point. */
@@ -129,6 +155,8 @@ export function nodeUnder(f: Floors, x: number, y: number): number {
 
 const COST_HOP = 650;
 const COST_PUSH = 1900;
+/** Through a place where it does not fit as it stands: only if there is no other way. */
+const COST_TIGHT = 1000;
 /** Steepest way up and down, as height per width. */
 const UP = 0.78;
 const DOWN = 1.15;
@@ -151,7 +179,8 @@ export function* reachSteps(t: Terrain, x: number, y: number, legs: Legs, shut: 
   const how = new Uint8Array(n);
   const done = new Uint8Array(n);
   const start = nodeUnder(f, x, y);
-  const out: Reach = { floors: f, start, cost, prev, how };
+  const fits = new Uint8Array(n);
+  const out: Reach = { floors: f, start, cost, prev, how, fits };
   if (start < 0) return out;
   // A plain binary heap of [cost, node].
   const heapC: number[] = [];
@@ -186,7 +215,53 @@ export function* reachSteps(t: Terrain, x: number, y: number, legs: Legs, shut: 
     }
     return top;
   };
+  const outline = legs.outline;
+  const toll = legs.toll;
+  const foot = Math.max(1, Math.round((legs.half * 0.7) / COL));
+  /** The height of the floor so many columns to one side, as long as it goes on without a step; else that of the node. */
+  const beside = (a: number, dir: number): { dx: number; y: number } => {
+    let at = f.y[a]!;
+    let far = 0;
+    const col = Math.floor(f.x[a]! / COL);
+    for (let k = 1; k <= foot; k++) {
+      const c = col + dir * k;
+      if (c < 0 || c >= f.cols) break;
+      let y = NaN;
+      for (let b = f.first[c]!; b < f.first[c + 1]!; b++) if (Math.abs(f.y[b]! - at) < DOWN * COL + 4) { y = f.y[b]!; break; }
+      if (y !== y) break;
+      at = y;
+      far = k;
+    }
+    return { dx: far * COL * dir, y: at };
+  };
+  /** Whether the whole rig fits where it would stand on a node, tilted as the ground is. */
+  const tight = (a: number): boolean => {
+    if (!outline) return false;
+    if (fits[a] === 0) {
+      const l = beside(a, -1);
+      const r = beside(a, 1);
+      const wide = r.dx - l.dx;
+      const x = f.x[a]!;
+      const rise = wide > 0 ? (r.y - l.y) / wide : 0;
+      const len = Math.sqrt(1 + rise * rise);
+      const cos = 1 / len;
+      const sin = rise / len;
+      // It stands on its ends, or on a hump between them.
+      const base = Math.min(f.y[a]!, l.y - l.dx * rise);
+      let ok = 1;
+      for (let i = 0; i < outline.length; i += 2) {
+        const dx = outline[i]!;
+        const up = outline[i + 1]!;
+        if (solidAt(t, x + dx * cos + up * sin, base + dx * sin - up * cos)) { ok = 2; break; }
+      }
+      fits[a] = ok;
+    }
+    return fits[a] === 2;
+  };
   const relax = (from: number, to: number, add: number, kind: number): void => {
+    if (cost[from]! + add >= cost[to]!) return;
+    if (tight(to)) add += COST_TIGHT * (kind === WALK ? 0.4 : 1);
+    if (toll) add += toll.get(to) ?? 0;
     const c = cost[from]! + add;
     if (c < cost[to]!) {
       cost[to] = c; prev[to] = from; how[to] = kind;

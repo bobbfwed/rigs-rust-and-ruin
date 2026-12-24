@@ -53,7 +53,10 @@ export const HINTS = {
   goal: { title: 'What it is all about', text: 'Break the other Cores. The last one wins.' },
   beam: { title: 'Build something', text: 'Pull a new beam out of any joint. Choose what it is made of at the side. Regret is refundable until you press Ready.' },
   triangle: { title: 'Triangles hold', text: 'Squares fold. Triangles do not. The colours show how hard each beam works: blue is calm, white is about to leave.' },
+  join: { title: 'Join anywhere', text: 'A beam can also start or end in the middle of another beam. It gets a joint there, and the long one holds more.' },
+  lift: { title: 'Room below', text: 'Lift hangs the rig on a crane, so that you can build under the Core. It is set down by itself before the battle.' },
   aim: { title: 'Aim', text: 'Tap the cannon, then pull its handle. The dots show the whole flight, wind included.' },
   line: { title: 'Give orders', text: 'The battle lasts 20 seconds, and this is all of them. Tap where the cannon should fire; pull bars on Move to drive.' },
   ready: { title: 'Ready', text: 'Everyone plans in secret, then it all happens at once. Press Ready when it looks like a plan.' },
+  readyLive: { title: 'Ready', text: 'Everyone builds in secret. Press Ready, and the battle begins: you drive, aim and fire yourself.' },
 } as const;

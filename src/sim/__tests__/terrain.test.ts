@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AIR, ANCHOR, DIRT, GIRDER, ROCK } from '../constants';
-import { makeRng, rngFloat, rngRange } from '../fixed';
+import { cosDeg, makeRng, rngFloat, rngRange, sinDeg } from '../fixed';
 import { MAPS, mapById } from '../maps';
 import { buildTerrain, carveTerrain, density, emptyTerrain, finishTerrain, groundGap, materialAt, rayGround, solidAt, surfaceBelow } from '../terrain';
 import type { Terrain } from '../terrain';
@@ -292,4 +292,67 @@ describe('contact with the ground', () => {
     expect(solidAt(t, 2400, hit * 1600 - 3)).toBe(false);
     expect(rayGround(t, 100, 100, 4700, 100)).toBe(-1);
   });
+});
+
+describe('a slot shot flat into the ground', () => {
+  const slab = (top: number[]): Terrain => buildTerrain({ id: 'x', name: '', w: 1200, h: 600, ruin: 'none', starts: [], pieces: [{ mat: ROCK, top, bottom: [0, 600, 1200, 600], rough: 0, skin: 0 }] }, 1, []);
+  it('has no tunnel mouth under a thin crust: the roof sinks in, and the ground only sags', () => {
+    const t = slab([0, 300, 1200, 300]);
+    carveTerrain(t, { shape: 'slot', x: 400, y: 299, r: 4, x2: 813, y2: 372, n: 7 });
+    let deepest = 0;
+    let steep = 0;
+    for (let x = 340; x < 800; x += 2) {
+      const y = surfaceBelow(t, x, 200);
+      deepest = Math.max(deepest, y - 300);
+      steep = Math.max(steep, Math.abs(surfaceBelow(t, x + 8, 200) - y) / 8);
+      // Nothing hollow right under the surface.
+      expect(solidAt(t, x, y + 8), `x ${x}`).toBe(true);
+    }
+    expect(deepest).toBeGreaterThan(4);
+    expect(deepest).toBeLessThan(16);
+    expect(steep).toBeLessThan(1.3);
+    // Further in, under enough ground, it is there.
+    expect(solidAt(t, 700, 352)).toBe(false);
+    expect(solidAt(t, 700, 320)).toBe(true);
+  });
+  it('still goes right through a ridge and leaves what stands above it', () => {
+    const t = slab([0, 400, 500, 400, 510, 250, 640, 250, 650, 400, 1200, 400]);
+    carveTerrain(t, { shape: 'slot', x: 490, y: 340, r: 4, x2: 900, y2: 340, n: 7 });
+    // (The first few units of a steep face are thin ground, too.)
+    for (let x = 520; x < 632; x += 6) expect(materialAt(t, x, 340), `x ${x}`).toBe(AIR);
+    expect(surfaceBelow(t, 575, 200)).toBeCloseTo(250, -1);
+  });
+});
+
+describe('holes one by one, and all at once from the list', () => {
+  it('give the same ground on every map, cell by cell, material and density: many holes of every kind, on slopes, too', () => {
+    for (const map of MAPS) {
+      for (const seed of [101, 7]) {
+        const kept = buildTerrain(map, seed, []);
+        const rng = makeRng(seed * 13 + map.w);
+        const carves: Carve[] = [];
+        for (let i = 0; i < 90; i++) {
+          const x = rngRange(rng, 20, map.w - 20);
+          const y = surfaceBelow(kept, x, rngRange(rng, 0, map.h - 200));
+          if (y < 0) continue;
+          // Half of them slots, as flat as a railgun shoots and as steep as an overcharged Core.
+          const kind = i % 2 === 0 ? 'slot' : (['blast', 'scoop', 'bore', 'blast'] as const)[(i >> 1) % 4]!;
+          const r = kind === 'slot' ? [4, 7, 8][rngRange(rng, 0, 2)]! : kind === 'bore' ? 7 : [5, 11, 18, 44, 58][rngRange(rng, 0, 4)]!;
+          const long = kind === 'slot' || kind === 'bore';
+          const angle = rngRange(rng, -25, 205);
+          const len = kind === 'slot' ? rngRange(rng, 60, 420) : 70;
+          const c: Carve = { shape: kind, x, y: Math.round(y), r, x2: long ? Math.round(x + cosDeg(angle) * len) : x, y2: long ? Math.round(y + sinDeg(angle) * len) : Math.round(y), n: rngRange(rng, 0, 65535) };
+          if (carveTerrain(kept, c)) carves.push(c);
+        }
+        expect(carves.length).toBeGreaterThan(40);
+        const again = buildTerrain(map, seed, carves);
+        for (const what of ['mat', 'den'] as const) {
+          let n = 0;
+          let at = -1;
+          for (let i = 0; i < kept.mat.length; i++) if (kept[what][i] !== again[what][i]) { n++; if (at < 0) at = i; }
+          expect(n, `${map.id} seed ${seed}: ${what} differs, first at ${(at % kept.w) * CELL}, ${Math.floor(at / kept.w) * CELL}`).toBe(0);
+        }
+      }
+    }
+  }, 120000);
 });

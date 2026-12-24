@@ -68,6 +68,15 @@ export class Pointers {
   /** Another drag takes over the running press. */
   swap(d: Drag): void { this.drag = d; }
 
+  /** Taken as if the hand had let go right where it is. */
+  finish(): void {
+    const d = this.drag, at = this.press && this.fingers.get(this.press.id);
+    this.drag = null;
+    this.press = null;
+    d?.up(at?.x ?? 0, at?.y ?? 0);
+    this.host.changed();
+  }
+
   cancel(): void {
     const d = this.drag;
     this.drag = null;

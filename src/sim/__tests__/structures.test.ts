@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GRAVITY, MATERIALS, MAT_CABLE, MAT_STEEL, MAT_STONE, MAT_TIMBER } from '../constants';
+import { GRAVITY, MATERIALS, MAT_CABLE, MAT_STEEL, MAT_STONE, MAT_TIMBER, pullLeft } from '../constants';
 import { CRADLE_BEAMS, EV, addLooseBeam, addLooseJoint, addRig, createWorld, jointOf, pinJoint, restLoads, rigMass, step } from '../physics';
 import type { World } from '../physics';
 import { RigDraft, bigRig, starterRig, towerRig } from '../presets';
@@ -197,9 +197,12 @@ describe('the build-screen load test', () => {
     expect(max(tower.load)).toBeLessThan(0.3);
     expect(max(long.load)).toBeGreaterThan(0.6);
     // The stay is pulled, the arm is squeezed. By hand: the tip carries 46.3, the stay rises 20 in
-    // 121.7, so it is pulled by 46.3 * 121.7 / 20 = 282 of the 420 that timber holds: 0.67.
-    expect(long.load[3]!).toBeGreaterThan(0.63);
-    expect(long.load[3]!).toBeLessThan(0.71);
+    // 121.7, so it is pulled by 46.3 * 121.7 / 20 = 282 of the 420 that timber holds: 0.67. (A little less than 420 at
+    // this length: it is longer than is good for timber.)
+    const holds = pullLeft(timber, 121.7);
+    expect(holds).toBeCloseTo(0.935, 3);
+    expect(long.load[3]! * holds).toBeGreaterThan(0.63);
+    expect(long.load[3]! * holds).toBeLessThan(0.71);
     expect(long.load[2]!).toBeLessThan(-0.05);
   });
 

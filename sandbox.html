@@ -39,10 +39,10 @@
     #hud { position: fixed; left: 8px; top: 112px; z-index: 1; white-space: pre; color: #cdbb9b; pointer-events: none;
            font: 12px/1.35 ui-monospace, Consolas, monospace; text-shadow: 0 1px 2px #000; }
     #note { position: fixed; left: 8px; right: 156px; top: 162px; z-index: 1; font-size: 13px; line-height: 16px; pointer-events: none; text-shadow: 0 1px 2px #000; }
-    /* Under the thumbs, but off the rig in the middle: the tests above the left stick, what only this rig can do above the right one. */
+    /* Under the thumbs, but off the rig in the middle: the tests above the left stick, wheels, gear and tuning above the right one. */
     #test { position: fixed; left: max(12px, env(safe-area-inset-left)); bottom: 166px; display: flex; gap: 6px; z-index: 2; }
-    #trial { position: fixed; right: max(12px, env(safe-area-inset-right)); bottom: 170px; width: 138px; display: flex; flex-wrap: wrap; gap: 6px; z-index: 2; }
-    #trial button { flex: 1 1 60px; padding: 0 4px; touch-action: none; }
+    #fit { position: fixed; right: max(12px, env(safe-area-inset-right)); bottom: 170px; width: 138px; display: flex; flex-wrap: wrap; gap: 6px; z-index: 2; }
+    #fit select { flex: 1 1 60px; min-width: 0; padding: 0 2px; font-size: 13px; }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -64,6 +64,7 @@
   <div id="pad">
     <button id="hop">Hop</button>
     <button id="brace">Brace</button>
+    <button id="level" aria-pressed="false">Level</button>
     <button id="upright" aria-pressed="false">Stay upright</button>
     <button id="fire">Fire</button>
     <button id="eject">Eject</button>
@@ -78,7 +79,12 @@
     <button id="hill">Hill</button>
     <button id="flat">Flat</button>
   </div>
-  <div id="trial"></div>
+  <div id="fit">
+    <select id="wheels" aria-label="Wheels"></select>
+    <select id="gear" aria-label="Gear that sets it level"></select>
+    <select id="engine" aria-label="Engine"></select>
+    <select id="tread" aria-label="Tread"></select>
+  </div>
   <div id="hud"></div>
   <div id="note"></div>
   <script type="module" src="./src/app/sandbox.ts"></script>

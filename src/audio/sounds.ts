@@ -413,6 +413,41 @@ const ROWS = {
     return finish(drive(x, 1.5), 0.15);
   }),
 
+  /** Side jets: a thump as they light, then a hard hiss that breaks off. */
+  sideJets: row(-15.5, 2, 10, 2, (rnd) => {
+    const x = silence(0.95);
+    thud(x, rnd, 0, 88, 0.07, 1.3);
+    const env = (t: number): number => (t < 0.012 ? t / 0.012 : t < 0.42 ? 1 - 0.45 * (t / 0.42) : 0.55 * Math.exp(-(t - 0.42) / 0.05));
+    noise(x, rnd, { seconds: 0.9, gain: 1.1, env, pass: 'high', cutoff: glide(1500, 2700, 0.25) });
+    noise(x, rnd, { seconds: 0.9, gain: 1.7, env: (t) => env(t) * (0.8 + 0.2 * Math.sin(t * 310)), pass: 'band', cutoff: glide(950, 480, 0.2), q: 0.8 });
+    drive(x, 1.4);
+    strike(x, rnd, 0.47, 690, SHEET.slice(0, 4), 0.02, 0.2);
+    return finish(x, 0.12);
+  }),
+  /** Legs shoot out: a bolt drawn back, compressed air, and two iron feet on the ground. */
+  legsOut: row(-17, 2, 20, 2, (rnd) => {
+    const x = silence(1.05);
+    strike(x, rnd, 0, 410, SHEET, 0.03, 0.7);
+    noise(x, rnd, { at: 0.01, seconds: 0.2, gain: 0.9, env: hit(0.05, 0.006), pass: 'band', cutoff: glide(2900, 1200, 0.06), q: 1.1 });
+    for (const [t, hz] of [[0.105, 178], [0.14, 203]] as const) {
+      thud(x, rnd, t, 74, 0.07, 1);
+      strike(x, rnd, t, hz, BAR, 0.16, 0.7);
+      strike(x, rnd, t + 0.002, hz * 3.1, SHEET, 0.045, 0.45);
+    }
+    drive(x, 1.4);
+    // The rig goes up on them.
+    creak(x, rnd, { at: 0.22, seconds: 0.7, rate: (t) => 58 + 40 * t, rough: 0.1, body: STEEL_BODY, q: 18, gain: 0.3, env: swell(0.7) });
+    return finish(x, 0.15);
+  }),
+  /** And fold away again. */
+  legsIn: row(-20, 1, 20, 2, (rnd) => {
+    const x = silence(0.6);
+    for (let i = 0; i < 5; i++) strike(x, rnd, i * 0.034, 880 - i * 45, SHEET.slice(0, 3), 0.01, 0.4);
+    noise(x, rnd, { seconds: 0.2, gain: 0.35, env: swell(0.2), pass: 'band', cutoff: 1900, q: 1.4 });
+    for (const t of [0.19, 0.245]) { strike(x, rnd, t, between(rnd, 250, 300), SHEET, 0.045, 0.9); strike(x, rnd, t, 610, BAR.slice(0, 3), 0.06, 0.3); }
+    return finish(drive(x, 1.2), 0.1);
+  }),
+
   // ---------------------------------------------------------------------------------- dome and Core
   domeHit: row(-17, 2, 4, 2, (rnd) => {
     const x = silence(1.0);
@@ -497,6 +532,22 @@ const ROWS = {
     noise(x, rnd, { seconds: s, gain: 0.7, env: (t) => 0.7 + 0.3 * Math.sin(t * 14 + Math.sin(t * 5)), pass: 'band', cutoff: 420, q: 0.7 });
     grains(x, rnd, { seconds: s, count: 210, low: 400, high: 2600, tau: 0.004, gain: 0.55, when: 1 });
     for (let i = 0; i < 9; i++) strike(x, rnd, rnd() * s, between(rnd, 380, 900), SHEET, 0.02, 0.16);
+  }),
+  /** A belt: iron links fall on the ground one after the other, never quite in time, over a low rumble. */
+  tracks: loop(-24, 2.4, 0.3, (x, rnd) => {
+    const s = x.length / RATE;
+    noise(x, rnd, { seconds: s, gain: 0.8, env: (t) => 0.75 + 0.25 * Math.sin(t * 17 + Math.sin(t * 6)), pass: 'low', cutoff: 250, q: 0.9 });
+    // Fifteen links a second: at the speed of the picture that is one for every link that comes down.
+    for (let i = 0; i < s * 15; i++) {
+      const t = (i + between(rnd, -0.16, 0.16)) / 15;
+      if (t < 0) continue;
+      const loud = i % 4 === 0 ? 1 : between(rnd, 0.45, 0.8);
+      strike(x, rnd, t, between(rnd, 330, 420), SHEET.slice(0, 5), 0.016, 0.5 * loud);
+      strike(x, rnd, t + 0.012, between(rnd, 1050, 1500), BAR.slice(0, 2), 0.012, 0.22 * loud);
+    }
+    grains(x, rnd, { seconds: s, count: 90, low: 500, high: 2300, tau: 0.004, gain: 0.3, when: 1 });
+    // One roller wants oil.
+    creak(x, rnd, { seconds: s, rate: (t) => 46 + 12 * Math.sin(t * 5.2), rough: 0.2, body: [1180, 2050], q: 14, gain: 0.07, env: (t) => Math.max(0, Math.sin(t * 5.2)) });
   }),
   tilt: loop(-23, 1.6, 0.2, (x, rnd) => {
     const s = x.length / RATE;

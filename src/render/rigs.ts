@@ -7,20 +7,24 @@
 //   wide: beams keep a thickness of about 3 pixels with a dark outline, the outline of the rig is all team
 //   colour with a bright moonlit edge, and a soft halo lifts it off the ground.
 
-import { MATERIALS, MAT_CABLE, MAT_CRADLE, PARTS, PART_THRUSTER, PART_WHEEL } from '../sim/constants';
+import { GEAR_GYRO, GEAR_JETS, GEAR_LEGS, ENGINE_SPEED, MATERIALS, MAT_CABLE, MAT_CRADLE, PARTS, PART_THRUSTER, PART_TRACK, TREAD_GRIP } from '../sim/constants';
 import { CRADLE_BEAMS, F_CORE, F_DEAD, F_DEBRIS, F_FOOT, F_RUBBLE } from '../sim/physics';
 import type { World } from '../sim/physics';
+import { solidAt } from '../sim/terrain';
 import { GRID, jointX, jointY } from '../sim/types';
+import { Chains, drawBelt } from './belts';
+import { GYRO_X, GYRO_Y, HIP_X, HIP_Y, JET_X, JET_Y, PIPE_X, PIPE_Y, drawStrut, groundUnder, legsOut } from './devices';
 import type { Lights } from './lights';
 import { MOON_X, MOON_Y, OUTLINE, SEAT_COLOR, TEAM_LINE } from './palette';
 import {
-  DETAIL, P_CORE, P_CORE_OUT, P_CRACK, P_CRACKED, P_FOOT, P_JOINT, P_JOINT_TEAM, P_LANTERN, P_MOUNT, P_PART, P_SEAL, P_SPLIT, P_STRAP, P_WHEEL,
-  P_WHEEL_LIGHT, R_GLOW, R_HEAT, R_TUBE, R_WARM, RigSheet, STRIP, THICK, WIDE_CABLE, WIDE_DEBRIS, WIDE_HULL, WideSheet, detailFor, rowOf,
+  DETAIL, P_CORE, P_CORE_OUT, P_CRACK, P_CRACKED, P_FOOT, P_GYRO, P_JET, P_JOINT, P_JOINT_TEAM, P_LANTERN, P_LEG, P_LEG_FOOT, P_LIGHT, P_MOUNT, P_PART, P_PIPE, P_RING,
+  P_SEAL, P_SPLIT, P_STRAP, R_GLOW, R_HEAT, R_TUBE, R_WARM, RigSheet, STRIP, THICK, WIDE_CABLE, WIDE_DEBRIS, WIDE_HULL, WideSheet, detailFor, rowOf,
 } from './rigArt';
 import { G_EMBER, G_FIRE, G_HOT, G_LANTERN, G_SEAT, G_WHITE, S_CLOD, CLODS } from './sprites';
 import type { Sprites } from './sprites';
 import { TAU, clamp, context, hash01, makeCanvas, mix, rgba } from './util';
 import type { Ctx } from './util';
+import { WHEEL_KIND, WHEEL_SIZE, W_TRACK } from './wheelArt';
 
 /** Thinnest beam on screen, in CSS pixels, without its outline. */
 export const MIN_BEAM_PX = 3;
@@ -81,6 +85,21 @@ export interface Frame {
   ratio: number;
 }
 
+/** By how much a wheel is drawn larger when everything small is drawn `big` times its size: large ones hardly are. */
+export const wheelScale = (kind: number, big: number): number => Math.max(1, big * Math.sqrt(WHEEL_SIZE[0]! / WHEEL_SIZE[kind]!));
+
+/**
+ * How far a cable of this length hangs through in its middle, by its load (0 none, 1 breaking); `slack` is how much longer
+ * than the way between its ends it is.
+ */
+export function cableSag(len: number, load: number, slack = 0): number {
+  const own = len * len * 0.0001 * Math.max(0, 1 - Math.abs(load) * 5);
+  const loose = slack > 0.2 ? Math.sqrt(0.375 * len * slack) : 0;
+  return Math.min(len * 0.16, Math.max(own < len * 0.025 ? own : len * 0.025, loose));
+}
+/** Pieces a hanging cable is drawn in. */
+const sagPieces = (len: number, wide: boolean): number => Math.min(wide ? 6 : 14, Math.max(wide ? 3 : 5, Math.ceil(len / (wide ? 80 : 28))));
+
 /** Seconds a rig takes to come out of the dark, or to go. */
 const FADE = 0.4;
 
@@ -124,6 +143,35 @@ export class Rigs {
   private readonly hurt = new Float32Array(32);
   private readonly dark = new Float32Array(32);
   private clock = 0;
+  // Per joint with a wheel: how fast it turns more than it rolls, in units per second (on the spot, in the air).
+  slip = new Float32Array(512);
+  // Tracks: joints that had one, and the beams between them.
+  private trackJ = new Int32Array(0);
+  private trackA = new Int32Array(0);
+  private trackB = new Int32Array(0);
+  private trackBeam = new Int32Array(0);
+  private trackCut = new Uint8Array(0);
+  private trackLive = new Uint8Array(0);
+  private liveJ = new Int32Array(0);
+  private readonly chains = new Chains();
+  private readonly look = { k: 1, run: 0, step: 0, swing: 0, big: 1 };
+  // Per rig: steps of engine and tread, the frame of its cradle (middle, cosine and sine; ok 0: it is no more).
+  readonly engine = new Uint8Array(32);
+  readonly tread = new Uint8Array(32);
+  readonly midX = new Float32Array(32);
+  readonly midY = new Float32Array(32);
+  readonly cos = new Float32Array(32);
+  readonly sin = new Float32Array(32);
+  readonly ok = new Uint8Array(32);
+  // The gyro's ring; the legs: which side of the cradle they came out of, and where their feet stand (left, right).
+  private readonly gyroTurn = new Float32Array(32);
+  private readonly gyroRate = new Float32Array(32);
+  private readonly legSide = new Uint8Array(32);
+  private readonly legLast = new Float32Array(32);
+  /** Seconds since the legs came out of that side: as the rig rights itself they move on to the next one. */
+  private readonly legNew = new Float32Array(32);
+  readonly footX = new Float32Array(64);
+  readonly footY = new Float32Array(64);
   /** Rigs the player at this screen cannot see: not drawn, nor their lights and signs. By index in the world. */
   readonly hidden = new Uint8Array(32);
   /** How much of each rig shows, 0 to 1: it fades in and out. */
@@ -153,6 +201,7 @@ export class Rigs {
     this.need(w.nj);
     this.guide.fill(-1);
     this.spin.fill(0); this.aimLeft.fill(0); this.kick.fill(0); this.turn.fill(0);
+    this.slip.fill(0); this.gyroRate.fill(0); this.legLast.fill(0);
     this.jet.fill(0); this.coreTurn.fill(0); this.hurt.fill(0); this.dark.fill(0);
     this.order = new Int32Array(w.nb);
     for (let i = 0; i < w.nb; i++) this.order[i] = i;
@@ -192,7 +241,57 @@ export class Rigs {
         if (v > far) { far = v; best = j; }
       }
       this.lantern[r] = best;
+      this.readTuning(w, r);
     }
+    this.readTracks(w);
+  }
+
+  /** Steps of engine and tread, read back from what they did to the first wheel. */
+  private readTuning(w: World, r: number): void {
+    this.engine[r] = 0;
+    this.tread[r] = 0;
+    for (let j = w.rigJ0[r]!; j < w.rigJ1[r]!; j++) {
+      const rolls = w.jPart[j]! >= 0 ? PARTS[w.jPart[j]!]!.rolls : undefined;
+      if (!rolls) continue;
+      this.engine[r] = clamp(Math.round((w.jSpeed[j]! / rolls.speed - 1) / ENGINE_SPEED), 0, 3);
+      this.tread[r] = clamp(Math.round((w.jGrip[j]! / rolls.grip - 1) / TREAD_GRIP), 0, 3);
+      return;
+    }
+  }
+
+  private readTracks(w: World): void {
+    const joints: number[] = [];
+    for (let j = 0; j < w.nj; j++) if (w.jPart[j] === PART_TRACK) joints.push(j);
+    const beams: number[] = [];
+    if (joints.length > 1) for (let b = 0; b < w.nb; b++) if (w.jPart[w.bA[b]!] === PART_TRACK && w.jPart[w.bB[b]!] === PART_TRACK) beams.push(b);
+    this.trackJ = Int32Array.from(joints);
+    this.liveJ = new Int32Array(joints.length);
+    this.trackLive = new Uint8Array(joints.length);
+    this.trackBeam = Int32Array.from(beams);
+    this.trackA = Int32Array.from(beams, (b) => w.bA[b]!);
+    this.trackB = Int32Array.from(beams, (b) => w.bB[b]!);
+    this.trackCut = new Uint8Array(beams.length);
+    this.chains.n = 0;
+    this.belts(w, true);
+  }
+
+  /** Looks whether a track or a beam between two of them has gone, and sorts out the belts again if so. */
+  private belts(w: World, first: boolean): void {
+    let changed = first;
+    for (let i = 0; i < this.trackJ.length; i++) {
+      const j = this.trackJ[i]!;
+      const live = w.jPart[j] === PART_TRACK && (w.jFlags[j]! & F_DEAD) === 0 ? 1 : 0;
+      if (live !== this.trackLive[i]) { this.trackLive[i] = live; changed = true; }
+    }
+    for (let e = 0; e < this.trackBeam.length; e++) {
+      const a = this.trackA[e]!, b = this.trackB[e]!;
+      const cut = w.bBroken[this.trackBeam[e]!] !== 0 || w.jPart[a] !== PART_TRACK || w.jPart[b] !== PART_TRACK ? 1 : 0;
+      if (cut !== this.trackCut[e]) { this.trackCut[e] = cut; changed = true; }
+    }
+    if (!changed) return;
+    let n = 0;
+    for (let i = 0; i < this.trackJ.length; i++) if (this.trackLive[i] !== 0) this.liveJ[n++] = this.trackJ[i]!;
+    this.chains.find(this.liveJ, n, this.trackA, this.trackB, this.trackCut, this.trackBeam.length);
   }
 
   /** Rigs in the dark are gone at once, without fading: for the first picture of a battle. */
@@ -202,7 +301,7 @@ export class Rigs {
     if (this.x.length >= n) return;
     this.x = grow(this.x, n); this.y = grow(this.y, n);
     this.spin = grow(this.spin, n); this.aim = grow(this.aim, n); this.aimLeft = grow(this.aimLeft, n); this.aimShown = grow(this.aimShown, n);
-    this.kick = grow(this.kick, n); this.turn = grow(this.turn, n); this.guideAngle = grow(this.guideAngle, n);
+    this.kick = grow(this.kick, n); this.turn = grow(this.turn, n); this.guideAngle = grow(this.guideAngle, n); this.slip = grow(this.slip, n);
     const g = new Int32Array(this.x.length).fill(-1);
     g.set(this.guide);
     this.guide = g;
@@ -257,7 +356,7 @@ export class Rigs {
         const d = w.bB[b]!;
         this.turn[j] = Math.atan2(jy[d]! - jy[c]!, jx[d]! - jx[c]!) - this.guideAngle[j]!;
       }
-      if (p === PART_WHEEL) this.spin[j] = this.spin[j]! + (jx[j]! - jpx[j]!) / 8;
+      if (p >= 0 && WHEEL_KIND[p]! >= 0) this.roll(w, j, p, dt);
       else if ((jFlags[j]! & F_RUBBLE) !== 0) this.spin[j] = this.spin[j]! + (jx[j]! - jpx[j]!) / 4 + (jy[j]! - jpy[j]!) / 12;
       if (this.aimLeft[j]! > 0) {
         this.aimLeft[j] = this.aimLeft[j]! - dt;
@@ -267,6 +366,7 @@ export class Rigs {
       }
       if (this.kick[j]! > 0) this.kick[j] = Math.max(0, this.kick[j]! - dt * 4);
     }
+    if (this.trackJ.length > 0) this.belts(w, false);
     for (let r = 0; r < w.nr; r++) {
       const c = w.rigCore[r]!;
       if (w.rigOut[r] !== 0) this.coreTurn[r] = this.coreTurn[r]! + (jx[c]! - jpx[c]!) / 12;
@@ -276,9 +376,106 @@ export class Rigs {
         this.jetX[r] = w.rigHopX[r]! / v;
         this.jetY[r] = w.rigHopY[r]! / v;
       } else if (this.jet[r]! > 0) this.jet[r] = this.jet[r]! - dt;
+      this.frameOf(w, r, jx, jy);
+      this.device(w, r, dt);
       if (this.hurt[r]! > 0) this.hurt[r] = this.hurt[r]! - dt * 3;
       if (this.dark[r]! > 0) this.dark[r] = this.dark[r]! - dt;
     }
+  }
+
+  /** Turns a wheel by the ground it has covered; and on, where it spins on the spot or in the air. */
+  private roll(w: World, j: number, part: number, dt: number): void {
+    const r = w.jRig[j]!;
+    const dx = w.jx[j]! - w.jpx[j]!, dy = w.jy[j]! - w.jpy[j]!;
+    const t = this.turn[j]!;
+    // Along the rig's own floor, which lies along the slope; unless the rig itself lies on its side.
+    const c = Math.cos(t);
+    const d = c > 0.5 ? dx * c + dy * Math.sin(t) : dx;
+    let slip = 0;
+    if (r >= 0 && w.rigOut[r] === 0 && w.rigBrace[r] === 0 && (w.jFlags[j]! & F_DEBRIS) === 0 && dt > 0) {
+      const want = w.rigThrottle[r]! * w.jSpeed[j]!;
+      if (want !== 0) {
+        if (!this.onGround(w, j)) slip = want - d / dt;
+        // Tracks bite: they never spin.
+        else if (part !== PART_TRACK && Math.abs(d / dt) < 0.25 * Math.abs(want)) slip = want * 0.55;
+      }
+    }
+    this.slip[j] = this.slip[j]! + (slip - this.slip[j]!) * Math.min(1, dt * 9);
+    this.spin[j] = this.spin[j]! + (d + this.slip[j]! * dt) / w.jr[j]!;
+  }
+
+  /** Whether a wheel stands on something. */
+  onGround(w: World, j: number): boolean {
+    const r = w.jr[j]!, x = w.jx[j]!, y = w.jy[j]!;
+    if (y + r + 2 > w.floorY) return true;
+    const t = w.terrain;
+    return t !== null && (solidAt(t, x, y + r + 2) || solidAt(t, x - r * 0.75, y + r * 0.75 + 1.5) || solidAt(t, x + r * 0.75, y + r * 0.75 + 1.5));
+  }
+
+  /** The gyro's ring, and the feet of the legs: they stand where they first met the ground. */
+  private device(w: World, r: number, dt: number): void {
+    const gear = w.rigGear[r]!;
+    const t = w.rigOut[r] === 0 ? w.rigLevelT[r]! : 0;
+    if (gear === GEAR_GYRO) {
+      const rate = t > 0 || w.rigTilting[r] !== 0 ? 13 : 0;
+      this.gyroRate[r] = this.gyroRate[r]! + (rate - this.gyroRate[r]!) * Math.min(1, dt * (rate > 0 ? 6 : 1.6));
+      this.gyroTurn[r] = (this.gyroTurn[r]! + this.gyroRate[r]! * dt) % TAU;
+      return;
+    }
+    if (gear !== GEAR_LEGS) return;
+    if (t > 0) {
+      // Out of the side of the cradle that is lowest now. (A little beyond the corner before they change.)
+      const s = this.sin[r]!, c = this.cos[r]!;
+      const low = Math.abs(c) >= Math.abs(s) ? (c > 0 ? 0 : 2) : s > 0 ? 1 : 3;
+      const first = this.legLast[r]! <= 0 || t < this.legLast[r]!;
+      const fresh = first || (low !== this.legSide[r] && Math.abs(Math.abs(c) - Math.abs(s)) > 0.2);
+      if (fresh) this.legSide[r] = low;
+      this.legNew[r] = first ? 1 : fresh ? 0 : this.legNew[r]! + dt;
+      for (let k = 0; k < 2; k++) {
+        const i = r * 2 + k;
+        const hx = this.hipX(r, k), hy = this.hipY(r, k);
+        const out = Math.sign(hx - this.midX[r]!) || 1;
+        // A rig that drives on drags its feet along.
+        this.footX[i] = fresh ? hx + out * 7 : clamp(this.footX[i]!, hx - 24, hx + 24);
+        this.footY[i] = groundUnder(w, this.footX[i]!, hy, 84);
+      }
+    }
+    this.legLast[r] = t;
+  }
+  private hipX(r: number, k: number): number {
+    const q = this.legSide[r]!, s = k === 0 ? -HIP_X : HIP_X;
+    const lx = q === 0 ? s : q === 1 ? HIP_Y : q === 2 ? -s : -HIP_Y;
+    const ly = q === 0 ? HIP_Y : q === 1 ? -s : q === 2 ? -HIP_Y : s;
+    return this.midX[r]! + lx * this.cos[r]! - ly * this.sin[r]!;
+  }
+  private hipY(r: number, k: number): number {
+    const q = this.legSide[r]!, s = k === 0 ? -HIP_X : HIP_X;
+    const lx = q === 0 ? s : q === 1 ? HIP_Y : q === 2 ? -s : -HIP_Y;
+    const ly = q === 0 ? HIP_Y : q === 1 ? -s : q === 2 ? -HIP_Y : s;
+    return this.midY[r]! + lx * this.sin[r]! + ly * this.cos[r]!;
+  }
+
+  /** Where the cradle is and how it lies, from the joints left and right of its middle. */
+  private frameOf(w: World, r: number, x: ArrayLike<number>, y: ArrayLike<number>): void {
+    // (The ring follows the Core, clockwise from its upper left corner.)
+    const a = w.rigJ0[r]! + 8, b = w.rigJ0[r]! + 4;
+    const dx = x[b]! - x[a]!, dy = y[b]! - y[a]!;
+    const len = Math.sqrt(dx * dx + dy * dy);
+    this.ok[r] = (w.jFlags[a]! & F_DEAD) === 0 && (w.jFlags[b]! & F_DEAD) === 0 && len > 28 && len < 54 ? 1 : 0;
+    this.midX[r] = (x[a]! + x[b]!) / 2;
+    this.midY[r] = (y[a]! + y[b]!) / 2;
+    this.cos[r] = len > 0 ? dx / len : 1;
+    this.sin[r] = len > 0 ? dy / len : 0;
+  }
+  /** A point of the cradle's own frame in the world. */
+  placeX(r: number, x: number, y: number): number { return this.midX[r]! + x * this.cos[r]! - y * this.sin[r]!; }
+  placeY(r: number, x: number, y: number): number { return this.midY[r]! + x * this.sin[r]! + y * this.cos[r]!; }
+  /** How hard a side jet blows (0: left, 1: right), 0 to 1. The one on the side that has to go up does the work. */
+  blows(w: World, r: number, side: number): number {
+    const t = w.rigLevelT[r]!;
+    if (t <= 0 || w.rigGear[r] !== GEAR_JETS || w.rigOut[r] !== 0) return 0;
+    const dir = w.rigLevelDir[r]!;
+    return (dir === 0 ? 0.5 : (dir > 0) === (side === 0) ? 1 : 0.3) * (1 - 0.45 * t);
   }
 
   // --- once per frame ----------------------------------------------------------------------------
@@ -308,6 +505,7 @@ export class Rigs {
       if (py > boxY1[r]!) boxY1[r] = py;
     }
     for (let r = 0; r < w.nr; r++) {
+      this.frameOf(w, r, x, y);
       const to = this.hidden[r] !== 0 ? 0 : 1;
       const step = dt / FADE;
       this.shown[r] = to > this.shown[r]! ? Math.min(to, this.shown[r]! + step) : Math.max(to, this.shown[r]! - step);
@@ -321,6 +519,10 @@ export class Rigs {
       const pull = w.rigThrottle[r]!;
       if (pull !== 0 && w.rigOut[r] === 0 && this.dark[r]! <= 0) this.lights.add((pull > 0 ? boxX1[r]! : boxX0[r]!) + 46 * pull, y[c]! + 14, 92, 0.42 * Math.abs(pull), G_LANTERN);
       if (this.jet[r]! > 0) this.lights.add(x[c]!, y[c]! + 34, 120, this.jet[r]! * 2.6, G_FIRE);
+      for (let k = 0; k < 2; k++) {
+        const v = this.blows(w, r, k);
+        if (v > 0) this.lights.add(this.placeX(r, k === 0 ? -JET_X : JET_X, JET_Y + 14), this.placeY(r, k === 0 ? -JET_X : JET_X, JET_Y + 14), 96, 0.9 * v, G_FIRE);
+      }
     }
   }
 
@@ -387,6 +589,7 @@ export class Rigs {
     const { bA, bB, bBroken, bMat, bRig, jFlags } = w;
     // The outline's beams run on a little, so that they meet at the corners.
     const reach = 1.1 / k;
+    this.under(g, w, f, this.sheet(1), Math.max(1, 0.62 / k), true);
     this.insides(g, w, f);
     for (let pass = 0; pass < 2; pass++) {
       let rig = -2;
@@ -417,6 +620,10 @@ export class Rigs {
         const ux = dx / len;
         const uy = dy / len;
         const flip = uy * MOON_X - ux * MOON_Y < 0 ? -1 : 1;
+        if (row === WIDE_CABLE) {
+          const sag = cableSag(len, w.bLoad[b]!, w.bLen[b]! - len);
+          if (sag * k > 0.7) { this.hanging(g, null, f, ax, ay, dx, dy, sag, sagPieces(len, true), 1, false, 0); this.drawn++; continue; }
+        }
         const more = hull ? reach : 0;
         // Along the beam in units, across it in CSS pixels.
         g.setTransform(ux * K, uy * K, -uy * ratio * flip, ux * ratio * flip, (ax - ux * more - left) * K, (ay - uy * more - top) * K);
@@ -490,6 +697,7 @@ export class Rigs {
     const art = this.sheet(detailFor(K));
     const { bA, bB, bBroken, bMat, bRig, bWear, bLoad, jFlags } = w;
     const lit = this.lights.picked > 0;
+    this.under(g, w, f, art, Math.max(1, 0.8 / k), false);
     // Pass 0: the beams. Pass 1: firelight and strain on them. Pass 2: tubes in team colour.
     for (let pass = 0; pass < 4; pass++) {
       if (pass === 1 || pass === 3) g.globalCompositeOperation = 'lighter';
@@ -525,7 +733,9 @@ export class Rigs {
         if (pass === 0) {
           const face = uy * MOON_X - ux * MOON_Y;
           const flip = face < 0 ? -1 : 1;
-          this.beam(g, art, f, ax, ay, ux, uy, flip, len, mat, face * flip > 0.5, fat, this.seed[b]!, bWear[b]!);
+          const sag = mat === MAT_CABLE ? cableSag(len, bLoad[b]!, w.bLen[b]! - len) : 0;
+          if (sag * k > 0.7) this.hanging(g, art, f, ax, ay, dx, dy, sag, sagPieces(len, false), fat, face * flip > 0.5, this.seed[b]!);
+          else this.beam(g, art, f, ax, ay, ux, uy, flip, len, mat, face * flip > 0.5, fat, this.seed[b]!, bWear[b]!);
           this.drawn++;
         } else if (pass === 1) {
           const load = Math.abs(bLoad[b]!);
@@ -565,8 +775,39 @@ export class Rigs {
     g.globalCompositeOperation = 'source-over';
     this.parts(g, w, f, art, Math.max(1, 0.8 / k), false);
     this.stones(g, w, f, 1);
+    for (let r = 0; r < w.nr; r++) {
+      if (w.rigGear[r] !== GEAR_GYRO || this.ok[r] === 0 || !this.seen(w, r, f)) continue;
+      this.gyro(g, art, (this.midX[r]! - left) * K, (this.midY[r]! - top) * K, this.cos[r]! * K, this.sin[r]! * K, this.gyroTurn[r]!, this.gyroRate[r]! / 13);
+    }
     this.lanterns(g, w, f, art);
     this.cores(g, w, f, art, Math.max(1, 8 / (12 * k)));
+  }
+
+  /** A cable that hangs through by `sag` in its middle, as short straight pieces. Without `art`: as seen from afar. */
+  private hanging(g: Ctx, art: RigSheet | null, f: Frame, ax: number, ay: number, dx: number, dy: number, sag: number, n: number, fat: number, strong: boolean, seed: number): void {
+    const { K, left, top, ratio } = f;
+    let px = ax, py = ay;
+    for (let i = 1; i <= n; i++) {
+      const u = i / n;
+      const qx = ax + dx * u;
+      const qy = ay + dy * u + 4 * sag * u * (1 - u);
+      const l = Math.sqrt((qx - px) * (qx - px) + (qy - py) * (qy - py)) || 1;
+      const ux = (qx - px) / l, uy = (qy - py) / l;
+      const flip = uy * MOON_X - ux * MOON_Y < 0 ? -1 : 1;
+      if (art) {
+        g.setTransform(ux * K, uy * K, -uy * K * flip, ux * K * flip, (px - left) * K, (py - top) * K);
+        art.beam(g, rowOf(MAT_CABLE, strong), (seed + i * 7) % 60, l + 0.3, fat);
+      } else {
+        g.setTransform(ux * K, uy * K, -uy * ratio * flip, ux * ratio * flip, (px - left) * K, (py - top) * K);
+        this.wide!.beam(g, WIDE_CABLE, l + 0.3);
+      }
+      px = qx;
+      py = qy;
+    }
+  }
+  /** The same for the build screen: a cable between two points in the world. */
+  cable(g: Ctx, art: RigSheet, f: Frame, ax: number, ay: number, dx: number, dy: number, sag: number, fat: number, seed: number): void {
+    this.hanging(g, art, f, ax, ay, dx, dy, sag, sagPieces(Math.sqrt(dx * dx + dy * dy), false), fat, true, seed);
   }
 
   /** One beam of a material with its wear, between a point and the point `len` further on. */
@@ -633,6 +874,103 @@ export class Rigs {
     }
   }
 
+  /** What lies behind the beams: belts, exhausts, side jets, legs. */
+  private under(g: Ctx, w: World, f: Frame, art: RigSheet, big: number, wide: boolean): void {
+    const { K, left, top } = f;
+    const { x, y, chains, look } = this;
+    look.k = K / f.ratio;
+    look.big = wheelScale(W_TRACK, big);
+    for (let i = 0; i < chains.n; i++) {
+      const j = chains.seq[chains.start[i]!]!;
+      const r = w.jRig[j]!;
+      if (r >= 0 && !this.seen(w, r, f)) continue;
+      look.run = this.spin[j]! * w.jr[j]!;
+      look.step = r >= 0 ? this.tread[r]! : 0;
+      look.swing = clamp((w.jpx[j]! - w.jx[j]!) * 2, -5, 5) + 0.8 * Math.sin(this.clock * 2.3 + j);
+      drawBelt(g, K, left, top, art.wheels(look.step), x, y, chains, i, look);
+    }
+    for (let r = 0; r < w.nr; r++) {
+      if (this.ok[r] === 0 || !this.seen(w, r, f)) continue;
+      const gear = w.rigGear[r]!;
+      const ex = (this.midX[r]! - left) * K, ey = (this.midY[r]! - top) * K;
+      const c = this.cos[r]! * K, s = this.sin[r]! * K;
+      const out = gear === GEAR_LEGS ? legsOut(w.rigOut[r] === 0 ? w.rigLevelT[r]! : 0) * Math.min(1, 0.25 + this.legNew[r]! * 8) : 0;
+      if (gear === GEAR_JETS && this.dark[r]! <= 0) {
+        for (let k = 0; k < 2; k++) {
+          const v = this.blows(w, r, k);
+          if (v <= 0) continue;
+          g.globalCompositeOperation = 'lighter';
+          const q = k === 0 ? -1 : 1;
+          this.flame(g, f, this.sprites, this.placeX(r, q * JET_X, JET_Y - 5), this.placeY(r, q * JET_X, JET_Y - 5), Math.atan2(c, -s) - q * 0.14, (14 + 34 * v) * (0.85 + 0.3 * hash01(Math.floor(this.clock * 60), r * 2 + k)), Math.min(1, v * 1.4));
+          g.globalCompositeOperation = 'source-over';
+        }
+      }
+      if (out > 0.02) this.legs(g, art, f, r, out);
+      if (!wide) this.fittings(g, art, ex, ey, c, s, gear, this.engine[r]!, out > 0.02);
+    }
+  }
+
+  /** Exhausts, side jets and folded legs on a cradle whose frame in device pixels is given. Also for the build screen. */
+  fittings(g: Ctx, art: RigSheet, ex: number, ey: number, c: number, s: number, gear: number, engine: number, busy: boolean): void {
+    for (let i = 0; i < engine; i++) {
+      const px = PIPE_X[i]!;
+      const py = PIPE_Y + i * 1.6;
+      g.setTransform(c, s, -s, c, ex + px * c - py * s, ey + px * s + py * c);
+      art.put(g, P_PIPE);
+    }
+    if (gear === GEAR_JETS) {
+      for (let q = -1; q <= 1; q += 2) {
+        // Turned a little outward.
+        const co = c + q * 0.14 * s, si = s - q * 0.14 * c;
+        g.setTransform(co, si, -si, co, ex + q * JET_X * c - JET_Y * s, ey + q * JET_X * s + JET_Y * c);
+        art.put(g, P_JET);
+      }
+    } else if (gear === GEAR_LEGS && !busy) {
+      for (let q = -1; q <= 1; q += 2) {
+        g.setTransform(c * q, s * q, -s, c, ex + q * HIP_X * c - HIP_Y * s, ey + q * HIP_X * s + HIP_Y * c);
+        art.put(g, P_LEG);
+      }
+    }
+  }
+
+  /** The gyro in the corner of the cradle; `turn` is how far its ring has spun. */
+  gyro(g: Ctx, art: RigSheet, ex: number, ey: number, c: number, s: number, turn: number, work: number): void {
+    const x = ex + GYRO_X * c - GYRO_Y * s, y = ey + GYRO_X * s + GYRO_Y * c;
+    g.setTransform(c, s, -s, c, x, y);
+    art.put(g, P_GYRO);
+    if (work > 0.02) {
+      g.globalCompositeOperation = 'lighter';
+      g.globalAlpha = 0.7 * work;
+      this.sprites.draw(g, G_LANTERN, 0, 0, 14, 14);
+      g.globalAlpha = 1;
+      g.globalCompositeOperation = 'source-over';
+    }
+    // Two rings, a quarter turn apart, leaning; each is squeezed to a line and opens again.
+    for (let i = 0; i < 2; i++) {
+      const a = 0.5 + i * 1.57;
+      let q = Math.cos(turn + i * 1.57 + 0.9);
+      if (q < 0.12 && q > -0.12) q = 0.12;
+      const co = Math.cos(a), si = Math.sin(a);
+      g.setTransform((c * co - s * si) * q, (s * co + c * si) * q, -(s * co + c * si), c * co - s * si, x, y);
+      art.put(g, P_RING);
+    }
+  }
+
+  private legs(g: Ctx, art: RigSheet, f: Frame, r: number, out: number): void {
+    const { K, left, top } = f;
+    const px = f.ratio / K;
+    for (let k = 0; k < 2; k++) {
+      const hx = this.hipX(r, k), hy = this.hipY(r, k);
+      const fx = hx + (this.footX[r * 2 + k]! - hx) * out;
+      const fy = hy + (this.footY[r * 2 + k]! - hy) * out;
+      g.setTransform(K, 0, 0, K, -left * K, -top * K);
+      drawStrut(g, hx, hy, fx, fy, px);
+      const S = K * Math.max(1, 0.8 * px);
+      g.setTransform(S, 0, 0, S, (fx - left) * K, (fy - top) * K);
+      art.put(g, P_LEG_FOOT);
+    }
+  }
+
   private parts(g: Ctx, w: World, f: Frame, art: RigSheet, big: number, wide: boolean): void {
     const { K, left, top } = f;
     const { x, y } = this;
@@ -666,13 +1004,18 @@ export class Rigs {
       const live = r >= 0 && (fl & F_DEBRIS) === 0;
       const ex = (px - left) * K;
       const ey = (py - top) * K;
-      if (p === PART_WHEEL) {
-        const c = Math.cos(this.spin[j]!) * S;
-        const s = Math.sin(this.spin[j]!) * S;
-        g.setTransform(c, s, -s, c, ex, ey);
-        art.put(g, P_WHEEL);
-        g.setTransform(S, 0, 0, S, ex, ey);
-        art.put(g, P_WHEEL_LIGHT);
+      const kind = p >= 0 ? WHEEL_KIND[p]! : -1;
+      if (kind >= 0) {
+        // (The rollers of tracks are there already, under the beams.)
+        if (kind !== W_TRACK) {
+          const q = K * wheelScale(kind, big);
+          const c = Math.cos(this.spin[j]!) * q;
+          const s = Math.sin(this.spin[j]!) * q;
+          g.setTransform(c, s, -s, c, ex, ey);
+          art.wheels(r >= 0 ? this.tread[r]! : 0).put(g, kind);
+          g.setTransform(q, 0, 0, q, ex, ey);
+          art.put(g, P_LIGHT + kind);
+        }
         g.setTransform(S * 0.8, 0, 0, S * 0.8, ex, ey);
         art.put(g, live ? P_JOINT_TEAM + seat : P_JOINT);
       } else if (p >= 0) {

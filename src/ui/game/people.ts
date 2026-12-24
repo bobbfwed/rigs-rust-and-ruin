@@ -25,7 +25,7 @@ export function playerStrip(room: Room, mySeat: number | null, core: readonly nu
     const c = core[s.index] ?? -1;
     const out = c < 0, mate = teams && s.index !== mySeat && allied(m!, me, s.index), other = teams && i > 0 && teamOf(m!, s.index) !== teamOf(m!, order[i - 1]!.index);
     const planning = room.phase === 'planning' && !out;
-    const words = out ? 'Out' : planning ? (waits.includes(s.index) ? 'Planning' : 'Ready') : bare[s.index] ? 'Bare Core' : `${Math.ceil(c * 100)}%`;
+    const words = out ? 'Out' : planning ? (waits.includes(s.index) ? (m?.live ? 'Building' : 'Planning') : 'Ready') : bare[s.index] ? 'Bare Core' : `${Math.ceil(c * 100)}%`;
     return h('button', {
       class: `person${out ? ' out' : ''}${s.index === mySeat ? ' mine' : ''}${followed === s.index ? ' on' : ''}${bare[s.index] ? ' bare' : ''}${mate ? ' mate' : ''}${other ? ' other-team' : ''}`,
       style: `${line(s)};--core:${Math.max(0, Math.round(c * 100))}`, disabled: out,

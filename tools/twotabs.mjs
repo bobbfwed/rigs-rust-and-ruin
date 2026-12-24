@@ -16,7 +16,7 @@ const click = async (t, text) => { const q = await t.ev(`(()=>{const e=[...docum
 try {
   for (const [t, name] of [[a, 'Wren'], [b, 'Hobb']]) {
     await t.until('!!window.__app && !!document.querySelector("[data-menu=host]")', 30000);
-    await t.ev('localStorage.setItem("rrr.hints","1")');
+    await t.ev('localStorage.setItem("rrr.hints","1");localStorage.setItem("rrr.tips","join,lift")');
     await enterName(t, name);
   }
   await a.press('[data-menu="host"]');
@@ -26,6 +26,7 @@ try {
   ok('the second player joins', await b.until('__app.screen==="lobby" && __app.mySeat!==null', 10000), await b.ev('__app.state.error'));
   await a.ev(`__app.configure({ planMs: 90000, playerCount: 2, live: ${live} })`);
   await sleep(400);
+  ok('the guest reads first which kind of battle it is', await b.ev(`document.querySelector(".settings-summary")?.firstElementChild?.dataset.kind`) === (live ? 'live' : 'planned'));
   await click(b, 'Ready');
   await click(a, 'Ready');
   await sleep(400);

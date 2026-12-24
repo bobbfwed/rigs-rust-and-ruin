@@ -3,7 +3,7 @@
 // against the ground), many times over. The background run then tells where the rig really lands; what is left
 // between the two is added the next time (editor.ts).
 
-import { GRAVITY, HOP_FULL_MASS, HOP_SPEED, HOP_SPIN, HOP_SPIN_MASS, HOP_TICKS, THRUSTER_PUSH, TICK_RATE } from '../../sim/index';
+import { GRAVITY, HOP_FULL_MASS, HOP_SPEED, HOP_SPIN, HOP_SPIN_MASS, HOP_TICKS, PARTS, THRUSTER_PUSH, TICK_RATE, isWheel, partIndex } from '../../sim/index';
 import type { Rig } from '../../sim/index';
 import { solidAt } from '../../sim/terrain';
 import type { Terrain } from '../../sim/terrain';
@@ -22,8 +22,9 @@ const sin = (deg: number): number => Math.sin((deg * Math.PI) / 180);
 const SHORT = 24;
 export const LOW = 13;
 
-export function bodyOf(rig: Rig, mass: number, wheel: number): Body {
-  const all = jointsOf(rig).map(k => ({ x: worldX(rig, k) - rig.x, y: worldY(rig, k) - rig.y + (rig.parts.some(p => p.at === k && p.kind === 'wheel') ? wheel : 3) }));
+export function bodyOf(rig: Rig, mass: number): Body {
+  const rolls = new Map(rig.parts.filter(p => isWheel(p.kind)).map(p => [p.at, PARTS[partIndex(p.kind)]!.r]));
+  const all = jointsOf(rig).map(k => ({ x: worldX(rig, k) - rig.x, y: worldY(rig, k) - rig.y + (rolls.get(k) ?? 3) }));
   const best = new Set<{ x: number; y: number }>();
   for (let a = 0; a < 360; a += 30) { let m = -Infinity, q = all[0]!; for (const p of all) { const d = p.x * cos(a) + p.y * sin(a); if (d > m + 1e-6) { m = d; q = p; } } best.add(q); }
   return {

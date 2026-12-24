@@ -2,6 +2,22 @@
 
 What changed in each release, for players. Newest first.
 
+## 0.1.06 - 24 December 2026
+
+**Drive over the holes, build longer, and take the wheel yourself.**
+
+- Live battles are the default now. The choice between a live and a planned battle is the first thing in the lobby.
+- New keys: A and D drive, the mouse aims, Space fires, W hops, T sets the rig level. On a phone a stick drives.
+- Aiming in a live battle shows direction and power, no longer the place where the shell lands. Guns turn to both sides.
+- Small shell holes no longer stop a rig, and craters on a slope have no sheer walls any more.
+- New: big wheels, giant wheels and tracks. The engine and the tread can be improved in three steps each.
+- Getting level with the ground is one button. Choose how: the gyro, side jets or push-off legs, each with its own drawback.
+- Beams can be up to three times as long. Very long ones are dear and weak; the price and the strength stand beside your hand.
+- Pull a beam out of any beam, or onto one: a joint appears there.
+- Lift the rig off the ground to build under the Core. "Mirror" builds both sides at once.
+- Planned battles: when nothing is left to come, "Watch faster" takes you to the end.
+- Plainer words: how much money you can keep, and a warning when your legs will fold.
+
 ## 0.1.05 - 23 December 2026
 
 **Live rounds, teams, and a timeline that shows you the future.**

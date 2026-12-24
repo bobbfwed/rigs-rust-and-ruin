@@ -2,7 +2,8 @@
 // Reload times and limits come from the tables of the simulation, and whether a plan holds is always
 // decided by its `checkPlan`; this only looks for a place worth trying.
 
-import { COMBAT_TICKS, HOP_RELOAD, PARTS, TICK_RATE, partIndex } from '../../sim/index';
+import { COMBAT_TICKS, HOP_RELOAD, PARTS, TICK_RATE, gearOf, partIndex } from '../../sim/index';
+import { GYRO_TICKS } from '../../sim/constants';
 import type { JointKey, Order, PartId, Rig } from '../../sim/index';
 
 export const ROUND_TICKS = COMBAT_TICKS;
@@ -16,23 +17,23 @@ export interface Block { from: number; to: number }
 
 /** "Too little jump fuel now: the hop at 12.0 s and Balance at 15.0 s are gone" */
 export function fuelLost(gone: readonly Order[]): string {
-  const list = [...gone].sort((a, b) => a.at - b.at).map(o => `${o.t === 'hop' ? 'the hop' : 'Balance'} at ${seconds(o.at)} s`);
+  const list = [...gone].sort((a, b) => a.at - b.at).map(o => `${o.t === 'hop' ? 'the hop' : o.t === 'level' ? 'Level' : 'Balance'} at ${seconds(o.at)} s`);
   const text = list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)!}`;
   return `Too little jump fuel now: ${text} ${list.length === 1 ? 'is' : 'are'} gone`;
 }
 
 export const PART_NAME: Record<PartId, string> = {
-  wheel: 'Wheel', thruster: 'Thruster', cannon: 'Cannon', scatter: 'Scatter', mortar: 'Mortar', drill: 'Drill', railgun: 'Railgun',
+  wheel: 'Wheel', bigwheel: 'Big wheel', giantwheel: 'Giant wheel', track: 'Track', thruster: 'Thruster', cannon: 'Cannon', scatter: 'Scatter', mortar: 'Mortar', drill: 'Drill', railgun: 'Railgun',
   cluster: 'Cluster', howitzer: 'Howitzer', emp: 'EMP', flak: 'Flak', dome: 'Dome', repair: 'Repair bay',
 };
-const NO_ORDERS: ReadonlySet<PartId> = new Set<PartId>(['wheel', 'thruster', 'repair']);
+const NO_ORDERS: ReadonlySet<PartId> = new Set<PartId>(['wheel', 'bigwheel', 'giantwheel', 'track', 'thruster', 'repair']);
 const GUARDS: ReadonlySet<PartId> = new Set<PartId>(['flak', 'dome']);
 export const isGuard = (kind: PartId): boolean => GUARDS.has(kind);
 export const isWeapon = (kind: PartId): boolean => !GUARDS.has(kind) && !NO_ORDERS.has(kind);
 
 export function laneOf(o: Order): LaneId {
   if (o.t === 'fire' || o.t === 'guard') return `p${o.part}`;
-  if (o.t === 'tilt') return 'lean';
+  if (o.t === 'tilt' || o.t === 'level') return 'lean';
   return o.t === 'overcharge' ? 'core' : o.t === 'drive' ? 'move' : o.t;
 }
 
@@ -42,7 +43,7 @@ export function lanesOf(rig: Rig): Lane[] {
   const count = new Map<PartId, number>();
   for (const p of parts) count.set(p.kind, (count.get(p.kind) ?? 0) + 1);
   const seen = new Map<PartId, number>();
-  const out: Lane[] = [{ id: 'move', name: 'Move' }, { id: 'hop', name: 'Hop' }, { id: 'brace', name: 'Brace' }, { id: 'lean', name: 'Balance' }];
+  const out: Lane[] = [{ id: 'move', name: 'Move' }, { id: 'hop', name: 'Hop' }, { id: 'brace', name: 'Brace' }, { id: 'lean', name: gearOf(rig).id === 'gyro' ? 'Balance' : 'Level' }];
   for (const p of parts) {
     const n = (seen.get(p.kind) ?? 0) + 1;
     seen.set(p.kind, n);
@@ -66,7 +67,7 @@ export const snap = (t: number, step: number): number => Math.round(t / step) * 
 
 /** Orders of one group get in each other's way. The jets work while the rig drives, for example, and a brace holds it still for as long as it lasts. */
 export function groupOf(o: Order): string {
-  return o.t === 'fire' || o.t === 'guard' ? `p${o.part}` : o.t;
+  return o.t === 'fire' || o.t === 'guard' ? `p${o.part}` : o.t === 'level' ? 'tilt' : o.t;
 }
 
 /** The parts of a drive during which the rig is braced and stands still. */
@@ -78,6 +79,7 @@ export function heldParts(items: readonly { o: Order }[], drive: { at: number; l
 export function busyOf(o: Order, rig: Rig): number {
   if ('len' in o) return o.len;
   if (o.t === 'hop') return HOP_RELOAD;
+  if (o.t === 'level') return gearOf(rig).reload || GYRO_TICKS;
   const part = o.t === 'fire' ? rig.parts.find(p => p.at === o.part) : undefined;
   return part ? PARTS[partIndex(part.kind)]!.reload : ROUND_TICKS;
 }

@@ -1,15 +1,15 @@
 // Random plans, sensible and senseless, through whole matches: for the tests and tools/match.mjs. Every
 // state on the way is checked. Not part of the game.
 
-import { applyBuild, connectedJoints } from './build';
+import { applyBuild, beamLength, connectedJoints, splitOps, splitPoints } from './build';
 import { combatDone, combatTicks, giveLive, startCombat, stepCombat } from './combat';
-import { BEAMS_MAX, MATERIALS, PARTS, PARTS_MAX } from './constants';
+import { BEAMS_MAX, GEARS, MATERIALS, PARTS, PARTS_MAX, SPLIT_OFF, TUNE_MOST } from './constants';
 import { hash3, makeRng, rngFloat, rngRange } from './fixed';
 import type { Rng } from './fixed';
 import { createMatch, finishCombat, hashState } from './match';
 import { checkPlan } from './plan';
 import { jointKey, jointX, jointY } from './types';
-import type { BuildOp, LiveAct, LiveInput, MatchState, MaterialId, Order, PartId, Plan, Rig } from './types';
+import type { BuildOp, GearId, LiveAct, LiveInput, MatchState, MaterialId, Order, PartId, Plan, Rig } from './types';
 
 const pick = <T>(rng: Rng, l: readonly T[]): T => l[rngRange(rng, 0, l.length - 1)]!;
 
@@ -17,9 +17,13 @@ const pick = <T>(rng: Rng, l: readonly T[]): T => l[rngRange(rng, 0, l.length - 
 function randomOp(rng: Rng, rig: Rig): BuildOp {
   const joints = [jointKey(-2, -2), jointKey(2, -2), jointKey(0, 2), jointKey(2, 2), ...rig.beams.map((b) => (rngFloat(rng) < 0.5 ? b.a : b.b))];
   const from = pick(rng, joints);
-  const near = rngFloat(rng) < 0.95 ? jointKey(jointX(from) + rngRange(rng, -6, 6), jointY(from) + rngRange(rng, -6, 4)) : rngRange(rng, 0, 65535);
+  const near = rngFloat(rng) < 0.95 ? jointKey(jointX(from) + rngRange(rng, -6, 6) * (rngFloat(rng) < 0.1 ? 4 : 1), jointY(from) + rngRange(rng, -6, 4)) : rngRange(rng, 0, 65535);
   const some = rig.beams.length > 0 ? pick(rng, rig.beams) : { a: from, b: near };
-  switch (rngRange(rng, 0, 9)) {
+  switch (rngRange(rng, 0, 13)) {
+    case 12: { const l = splitPoints(some.a, some.b, 'line' in some ? some.line : undefined); return { t: 'split', a: some.a, b: some.b, at: l.length > 0 && rngFloat(rng) < 0.95 ? pick(rng, l) : near }; }
+    case 13: return splitOps(rig, near)[0] ?? { t: 'split', a: some.b, b: some.a, at: from };
+    case 10: return { t: 'tune', what: rngFloat(rng) < 0.5 ? 'engine' : 'tread' };
+    case 11: return { t: 'gear', to: pick(rng, GEARS).id as GearId };
     case 0: return { t: 'cut', a: some.a, b: some.b };
     case 1: case 2: return { t: 'part', at: from, kind: pick(rng, PARTS).id as PartId, facing: rngRange(rng, -400, 400) };
     case 3: return { t: 'unpart', at: rig.parts.length > 0 ? pick(rng, rig.parts).at : from };
@@ -35,7 +39,8 @@ function randomOrder(rng: Rng, rig: Rig): Order {
   const power = rngRange(rng, 1, 100);
   const len = rngRange(rng, 6, 300);
   const part = rig.parts.length > 0 ? pick(rng, rig.parts).at : jointKey(0, -5);
-  switch (rngRange(rng, 0, 11)) {
+  switch (rngRange(rng, 0, 12)) {
+    case 12: return { t: 'level', at };
     case 0: case 1: return { t: 'drive', at, len, dir: rngFloat(rng) < 0.5 ? -1 : 1 };
     case 2: return { t: 'hop', at, angle, power, ...(rngFloat(rng) < 0.5 ? { spin: rngRange(rng, -120, 120) } : {}) };
     case 3: return { t: 'brace', at, len };
@@ -51,7 +56,8 @@ export function randomAct(rng: Rng, rig: Rig): LiveAct {
   const angle = rngRange(rng, 0, 359);
   const power = rngRange(rng, 1, 100);
   const part = rig.parts.length > 0 ? pick(rng, rig.parts).at : jointKey(0, -5);
-  switch (rngRange(rng, 0, 13)) {
+  switch (rngRange(rng, 0, 14)) {
+    case 14: return { t: 'level', on: rngFloat(rng) < 0.75 };
     case 0: return { t: 'steer', x: rngRange(rng, -100, 100) };
     case 1: return { t: 'jump', angle, power };
     case 2: case 3: return { t: 'drive', dir: pick(rng, [-1, 0, 1] as const) };
@@ -72,6 +78,7 @@ function junk(rng: Rng): unknown {
     { build: [{ t: 'part', at: 1e99, kind: '__proto__', facing: 1 }], orders: [] }, { build: [], orders: [{ t: 'fire', at: Infinity }] },
     { build: [], orders: [{ t: 'drive', at: -5, len: 1e9, dir: 2 }] }, { build: [], orders: Array(500).fill({ t: 'hop', at: 1, angle: 1, power: 1 }) },
     { build: Array(5000).fill({ t: 'mendCore' }), orders: [] },
+    { build: [{ t: 'gear', to: 'wings' }], orders: [] }, { build: [{ t: 'split', a: 1, b: 2 }], orders: [] }, { build: [{ t: 'split', a: 32898, b: 32896, at: 32897.5 }], orders: [] }, { build: [{ t: 'tune', what: 'constructor' }], orders: [] }, { build: [], orders: [{ t: 'level' }] },
   ]);
 }
 
@@ -100,16 +107,25 @@ function fail(what: string): never {
   throw new Error(`fuzz: ${what}`);
 }
 
+/** How far a grid point is from a line, in grid steps. */
+function offLine([a, b]: readonly [number, number], k: number): number {
+  const x = jointX(b) - jointX(a), y = jointY(b) - jointY(a);
+  return Math.abs(x * (jointY(k) - jointY(a)) - y * (jointX(k) - jointX(a))) / Math.sqrt(x * x + y * y);
+}
+
 function checkRig(rig: Rig, round: number): void {
   if (!Number.isInteger(rig.credits) || rig.credits < 0) fail(`credits ${rig.credits}`);
   if (rig.beams.length > BEAMS_MAX || rig.parts.length > PARTS_MAX) fail('too much on a rig');
+  if ((rig.engine ?? 0) > TUNE_MOST || (rig.tread ?? 0) > TUNE_MOST) fail('tuned too far');
   const held = connectedJoints(rig.beams);
   const seen = new Set<number>();
   for (const b of rig.beams) {
     if (!(b.a < b.b) || seen.has(b.a * 65536 + b.b)) fail('a beam twice, or the wrong way round');
     seen.add(b.a * 65536 + b.b);
     if (!held.has(b.a) || !held.has(b.b)) fail('a loose beam');
+    if (beamLength(b.a, b.b) > MATERIALS.find((row) => row.id === b.mat)!.reach) fail('a beam longer than its material allows');
     if (!(b.wear >= 0 && b.wear < 1)) fail(`wear ${b.wear}`);
+    if (b.line) for (const k of [b.a, b.b]) if (offLine(b.line, k) > SPLIT_OFF + 1e-9) fail('a beam bent too far');
   }
   const taken = new Set<number>();
   for (const p of rig.parts) {

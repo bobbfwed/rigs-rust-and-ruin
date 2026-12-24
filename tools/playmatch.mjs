@@ -20,7 +20,7 @@ const skip = async () => { if (await t.at('[data-do="skip"]')) await t.press('[d
 const open = async (id) => { await t.press(small ? `[data-lane-tab="${id}"]` : `[data-lane-label="${id}"]`); await sleep(500); };
 try {
   const live = args.includes('--live');
-  await startSolo(t, { planMs: 0, playerCount: Number(opt('seats', '4')), ...(live ? { live } : {}), ...(args.includes('--teams') ? { teams: true } : {}), ...(opt('map', '') ? { map: opt('map', '') } : {}) });
+  await startSolo(t, { planMs: 0, playerCount: Number(opt('seats', '4')), live, ...(args.includes('--teams') ? { teams: true } : {}), ...(opt('map', '') ? { map: opt('map', '') } : {}) });
   // Every task longer than 50 ms, with the round and phase it ended in.
   await t.ev(`window.__long=[];new PerformanceObserver(l=>{for(const e of l.getEntries())window.__long.push([Math.round(e.duration),__app.room?.match?.round??0,__app.room?.phase??''])}).observe({type:'longtask'})`);
   let rounds = 0, bets = 0, watched = 0, lastSeated = false;
@@ -58,15 +58,18 @@ try {
         const drives = Math.abs(s.dx) > 700;
         if (small) {
           const T = (type, pts) => t.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
-          const pad = await t.ev('(()=>{const r=document.querySelector(".pilot-pad")?.getBoundingClientRect();return r?[r.x+r.width/2,r.y+r.height/2]:null})()'), f = await t.at('[data-hold="fire"]'), b = await t.at(`[data-hold="${way > 0 ? 'right' : 'left'}"]`);
+          const pad = await t.ev('(()=>{const r=document.querySelector(".pilot-pad")?.getBoundingClientRect();return r?[r.x+r.width/2,r.y+r.height/2]:null})()'), f = await t.at('[data-hold="fire"]'), b = await t.ev('(()=>{const e=document.querySelector(".pilot-stick:not([hidden]) span"),r=e?.getBoundingClientRect();return r?[r.x+r.width/2,r.y+r.height/2]:null})()');
           if (!pad || !f || !b) break;
-          const aim = [pad[0] + way * 38, pad[1] - 34], on = drives ? [b] : [];
-          if (drives) await T('touchStart', on); await T('touchStart', [...on, pad]); await T('touchMove', [...on, aim]); await T('touchStart', [...on, aim, f]); await sleep(1500); await T('touchEnd', []);
+          const aim = [pad[0] + way * 38, pad[1] - 34], on = drives ? [[b[0] + way * 34, b[1]]] : [];
+          if (drives) { await T('touchStart', [b]); await T('touchMove', on); } await T('touchStart', [...on, pad]); await T('touchMove', [...on, aim]); await T('touchStart', [...on, aim, f]); await sleep(1500); await T('touchEnd', []);
         } else {
           const k = way > 0 ? ['d', 'KeyD', 68] : ['a', 'KeyA', 65], key = (type) => t.send('Input.dispatchKeyEvent', { type, key: k[0], code: k[1], windowsVirtualKeyCode: k[2] });
-          if (drives) await key('rawKeyDown'); await t.down(Math.max(20, Math.min(width - 20, s.sx + way * 260)), Math.max(90, s.sy - 190)); await sleep(1500); await t.up(); if (drives) await key('keyUp');
+          // The mouse aims; every second time Space fires, else its button.
+          const mx = Math.max(20, Math.min(width - 20, s.sx + way * 260)), my = Math.max(90, s.sy - 190), space = (type) => t.send('Input.dispatchKeyEvent', { type, key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+          if (drives) await key('rawKeyDown'); await t.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: mx, y: my });
+          if (i % 2) await space('rawKeyDown'); else await t.down(mx, my); await sleep(1500); if (i % 2) await space('keyUp'); else await t.up(); if (drives) await key('keyUp');
         }
-        if (i === 2 && await t.ev('__game.pilot.mode==="rig"')) { if (small) { const j = await t.at('[data-hold="jump"]'); if (j) { await t.down(...j); await sleep(700); await t.up(); } } else { const sp = (type) => t.send('Input.dispatchKeyEvent', { type, key: ' ', code: 'Space', windowsVirtualKeyCode: 32 }); await sp('rawKeyDown'); await sleep(700); await sp('keyUp'); } }
+        if (i === 2 && await t.ev('__game.pilot.mode==="rig"')) { if (small) { const j = await t.at('[data-hold="jump"]'); if (j) { await t.down(...j); await sleep(700); await t.up(); } } else { const up = (type) => t.send('Input.dispatchKeyEvent', { type, key: 'w', code: 'KeyW', windowsVirtualKeyCode: 87 }); await up('rawKeyDown'); await sleep(700); await up('keyUp'); } }
       }
     } else await sleep(watch);
     if (!seated) {

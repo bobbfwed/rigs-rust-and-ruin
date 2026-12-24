@@ -16,8 +16,8 @@ export type MaterialId = 'timber' | 'steel' | 'stone' | 'cable' | 'plate' | 'rea
 
 /** Things bolted onto a joint. The tables with their numbers are in `constants.ts`. */
 export type PartId =
-  // getting around
-  | 'wheel' | 'thruster'
+  // getting around (every kind that rolls: `isWheel` in constants.ts)
+  | 'wheel' | 'bigwheel' | 'giantwheel' | 'track' | 'thruster'
   // weapons
   | 'cannon' | 'scatter' | 'mortar' | 'drill' | 'railgun' | 'cluster' | 'howitzer' | 'emp'
   // defence
@@ -36,6 +36,11 @@ export interface Beam {
   mat: MaterialId;
   /** Damage carried over from earlier rounds: 0 is new, 1 is destroyed. */
   wear: number;
+  /**
+   * Only on what is left of a beam that got a joint (`split`): the two ends of the whole one, the smaller key first. Every
+   * further joint is measured against that line, so that a beam cannot be bent further and further.
+   */
+  line?: readonly [JointKey, JointKey];
 }
 
 /** One part. There is at most one part on a joint. */
@@ -46,6 +51,16 @@ export interface Part {
   facing: number;
   wear: number;
 }
+
+/**
+ * What sets a rig level again; one at a time, chosen while building. `gyro` comes with every cradle: slow, burns jump
+ * fuel, but can hold the rig level (or leaning) while it drives and flies. `jets` snap it round at once, also in the
+ * air, for a lot of fuel. `legs` need no fuel and push it up out of a hole, but only from the ground, and are heavy.
+ * Numbers: GEARS in constants.ts.
+ */
+export type GearId = 'gyro' | 'jets' | 'legs';
+/** What can be tuned, a step at a time, for all wheels and tracks of a rig: speed and pull, or grip and climbing. */
+export type TuneId = 'engine' | 'tread';
 
 /** A rig as it stands between rounds. During combat the physics has its own form of it. */
 export interface Rig {
@@ -61,6 +76,11 @@ export interface Rig {
   credits: number;
   beams: Beam[];
   parts: Part[];
+  /** Missing: the gyro. */
+  gear?: GearId;
+  /** Steps bought, 0 to TUNE_MOST. Missing: 0. */
+  engine?: number;
+  tread?: number;
   /** Round in which the rig was knocked out; 0 while it is in play. */
   outRound: number;
   damageDealt: number;
@@ -183,11 +203,20 @@ export interface MatchSetup {
 export type BuildOp =
   | { t: 'beam'; a: JointKey; b: JointKey; mat: MaterialId }
   | { t: 'cut'; a: JointKey; b: JointKey }
+  /**
+   * A joint in the middle of a beam: it becomes two of the same kind and wear, joined at `at`, a grid point on it or no
+   * more than SPLIT_OFF beside it (see `Beam.line`). Costs nothing. What passes there already and ends at `at` hangs on that joint, too.
+   */
+  | { t: 'split'; a: JointKey; b: JointKey; at: JointKey }
   | { t: 'part'; at: JointKey; kind: PartId; facing: number }
   | { t: 'unpart'; at: JointKey }
   /** Mend one beam (`b` given) or one part. */
   | { t: 'mend'; a: JointKey; b?: JointKey }
-  | { t: 'mendCore' };
+  | { t: 'mendCore' }
+  /** One more step for all wheels and tracks. */
+  | { t: 'tune'; what: TuneId }
+  /** Another device to get level with; it is paid for every time, the gyro is free. */
+  | { t: 'gear'; to: GearId };
 
 /** One bar on the timeline. `at` and `len` are in ticks from the start of the combat. */
 export type Order =
@@ -200,9 +229,11 @@ export type Order =
   /**
    * Turns the rig to an angle and holds it there, also while it drives, brakes or flies. `to` in whole degrees
    * from upright, -90 to 90, clockwise above 0 (`Rehearsal.tilt` counts the other way round); 0 keeps it
-   * upright, or stands it up. Costs jump fuel, see fuel.ts.
+   * upright, or stands it up. Costs jump fuel, see fuel.ts. Only with the gyro.
    */
   | { t: 'tilt'; at: number; len: number; to: number }
+  /** Sets the rig level with the ground under it, once, by whatever gear it has. */
+  | { t: 'level'; at: number }
   /** Digs the feet in: far less recoil and push. It may lie over a drive: the rig stands still for that long. */
   | { t: 'brace'; at: number; len: number }
   /** `fuse`: ticks after the shot at which the shell splits (cluster) or goes off in the air. */
@@ -225,7 +256,9 @@ export type LiveAct =
   /** Holds until the next one. */
   | { t: 'drive'; dir: -1 | 0 | 1 }
   | { t: 'brace'; on: boolean }
-  /** As `to` of the order `tilt`; holds; null: let go. */
+  /** Level with the ground under it. The gyro holds it so until `on` is false; jets and legs do it once for every `on`. */
+  | { t: 'level'; on: boolean }
+  /** As `to` of the order `tilt`; holds; null: let go. Only with the gyro. */
   | { t: 'lean'; to: number | null }
   | { t: 'hop'; angle: number; power: number; spin?: number }
   | { t: 'fire'; part: JointKey; angle: number; power: number; fuse?: number }
@@ -245,7 +278,8 @@ export interface Plan {
   orders: Order[];
 }
 
-export type Refusal = { ok: false; code: string; message: string };
+/** `cost`, `left`: only for MONEY, what it would have cost and what there was. */
+export type Refusal = { ok: false; code: string; message: string; cost?: number; left?: number };
 export type Result<T> = { ok: true; value: T } | Refusal;
 
 /** Grid point to key and back. The grid reaches 128 points to each side of the Core. */

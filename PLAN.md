@@ -38,6 +38,11 @@ order. Read it first and update it first.
 | 2026-12-23 | **Teams:** several people can play together against another team. |
 | 2026-12-23 | Hopping needs another way of being set than angle, power and spin. |
 | 2026-12-23 | **Live rounds** as a choice in the lobby beside planned rounds: the player moves and fires by button presses, and the planning phase is only for building. |
+| 2026-12-23 | **Live rounds are the default,** and the choice stands first in the lobby. Move with the keyboard or a stick on the screen, aim with the mouse (direction and power, not the place where the shell lands), fire with a key. |
+| 2026-12-23 | **Longer beams.** Much greater lengths; the price grows exponentially with the length and stands at the cursor; long beams are weaker, which is the player's choice. A beam can be attached anywhere on another one, and a joint appears. The rig can be lifted off the ground while building. |
+| 2026-12-23 | **Shots hurt team-mates.** Damage in live rounds is good so far; the owner goes on testing. |
+| 2026-12-23 | **Getting level again** is a device the player chooses, each with trade-offs, and one button: "level with the ground". |
+| 2026-12-23 | **Small shell holes must not stop a rig.** Bigger wheels, tracks, and upgrades for speed and traction are the way across bigger ones. |
 | 2026-12-22 | First push as soon as there is something to see, so the owner can set up Pages. Later pushes wait for the owner. |
 
 ## 2. The game
@@ -51,7 +56,7 @@ order. Read it first and update it first.
    eject it at any moment, and steers it by hand once it is out of its cradle. It ends early when nothing is
    moving and no order is left.
 
-**Live rounds.** A match can be set to live instead of planned: the first part is then only for building, and in the
+**Live rounds** are the default, planned ones the other choice in the lobby. The first part is then only for building, and in the
 battle, which lasts longer, everybody drives, hops, aims and fires by hand. The same rules hold in both (reload, jump
 fuel, arcs). Bots fight live too; the host's browser thinks for them.
 
@@ -68,11 +73,18 @@ Aim: 5 to 8 rounds, 10 to 20 minutes.
 
 ### 2.2 Building
 - A rig is **beams between joints**, on a fine grid (10 units; the Core's cradle is 40 wide). A
-  beam goes from a joint to any grid point within the material's reach, at any angle.
+  beam goes from a joint to any grid point within the material's reach, at any angle. It may also start or end on another
+  beam (exactly on a grid point, or up to half a step beside it): that beam becomes two, with a joint.
+- **Length is a choice.** Up to its sound length a beam has its full strength at a price that grows in step with the length. Beyond
+  it, up to three times as far, the price grows exponentially (about six times as much per unit at the end), and what it carries when squeezed
+  falls with the square of the length. A brace in the middle makes it strong again. The price stands at the hand while a beam is pulled.
+- The rig can be **lifted** off the ground in the build screen (a view only) and built down to 260 units below the Core.
+  If there is no room for what was built, the rig is set down elsewhere, up to about 350 units to the side, and the price box says so.
+- **Mirror** builds both sides at once. It never sells or replaces a different part on the other side, except a wheel for a wheel.
 - Structure and armour are the same thing, so nothing limits the shape: a beam holds, protects and
   weighs something. What it does best depends on the material:
 
-| Material | Reach | Character |
+| Material | Sound length | Character |
 |---|---|---|
 | Timber | medium | Light, cheap, weak. Splinters. |
 | Steel | long | Strong both ways, heavy, dearer. |
@@ -90,7 +102,15 @@ Aim: 5 to 8 rounds, 10 to 20 minutes.
   and jump jets of its own, so a rig that lost everything can still move.
 - Every player starts with the same small working rig and the money to change it.
 
-**Moving.** Wheels drive. Hops cost **jump fuel**: a tank per combat, enough for two useful hops (160, a full
+**Wheels.** Three sizes and tracks: a wheel is cheap and small; a big wheel crosses more; a giant wheel nearly everything, but it is
+dear and a large target; a track climbs best and is slow. Engine (speed, pull) and tread (grip, climbing) have three steps each for the
+whole rig and stay with the Core. No single small hole may hold up even the first rig for longer than about a second.
+
+**Level with the ground.** One button, by a device chosen while building: the gyro (free, slow, burns fuel, the only one that can hold the
+rig and lean it), side jets (at once, also in the air, 40 fuel each time), push-off legs (no fuel, lift the rig out of a hole, only
+from the ground, heavy, 5 s to load). In a live battle guns swing over to the side that is aimed at.
+
+**Moving.** Hops cost **jump fuel**: a tank per combat, enough for two useful hops (160, a full
 hop costs 100), more with thrusters, and at least 2 seconds between hops. In a live round a hop asked for while the wheels
 are off the ground is kept for half a second and starts at the next touch. A hop can be given spin, and a **tilt** order leans the
 rig over or stands it back on its wheels.
@@ -160,7 +180,7 @@ What still kills early is a massive mistake: driving into the abyss, or strippin
 front of three cannons.
 
 5. A single hit takes at most about a quarter of a Core, and a Core that has lost 65% in one battle (35% in
-   round 3) is sealed for the rest of it. A healthy Core rarely dies in one round.
+   round 3) is sealed for the rest of it. In live battles sooner: 40% (25% up to round 3), with two players 25% (20%). A healthy Core rarely dies in one round.
 
 **Measured target:** in 500 matches of competent bots, fewer than 3% have a knock-out in round 1
 or 2, and the median match lasts 5 to 8 rounds.
@@ -202,7 +222,8 @@ Draw at the end: more Core left, then more rig left, then more damage dealt.
 | 7 | The chosen look, planning screen, timeline, on desktop and phone | Every control checked with mouse and touch  **Done 2026-12-22** |
 | 8 | **0.1.0, first playable:** solo against bots and online. **Published 2026-12-23** | The owner plays it with friends |
 | 9 | Sound, more maps, balance, install and offline play | |
-| 10 | **0.1.5:** live rounds, teams, rehearsal on the timeline, hops by dragging, a Core steered by hand | The owner has played both kinds of rounds and says which one leads |
+| 10 | **0.1.5:** live rounds, teams, rehearsal on the timeline, hops by dragging, a Core steered by hand | **Done 2026-12-23:** live rounds lead |
+| 11 | **0.1.6:** live by default with new controls, wheels, tracks and tuning, getting level, longer beams, joints anywhere, lifting | **Published 2026-12-24.** The owner no longer gets stuck in small holes and finds building fun |
 
 2 and 4 do not depend on each other and run at the same time.
 
@@ -243,22 +264,25 @@ Draw at the end: more Core left, then more rig left, then more damage dealt.
 - Everybody sees everybody from round 10; sudden death begins in round 12; round 17 is the last.
 - A loose Core rolls 130 units a second on the flat (wheels 140), climbs up to about 50 degrees and jumps 73 high, every 1.5 s.
 
+### Balance as measured for 0.1.6 (Medium bots)
+| | Matches | Median rounds | Knocked out in rounds 1 and 2 |
+|---|---|---|---|
+| Live, 2 / 4 / 8 players | 240 | 6 / 7 / 8 | 0% |
+| Planned, 2 / 4 / 8 players | 180 | 6 / 9 / 10 | 0% |
+| Live teams, 2 v 2 / 4 v 4 | 160 each | 6 / 7 | 0% |
+| Planned teams, 2 v 2 / 4 v 4 | 160 / 120 | 8 / 10 | 0% |
+
+- Hard beats Medium 48 to 32 live and 61 to 19 planned; Medium beats Easy 63 to 17 and 57 to 22.
+- The live bots drive and shoot better, which made live matches shorter (median 6 instead of 8). So a Core loses less in one live battle
+  before it is sealed (see 2.6). The damage of a shell is as before.
+- Small shell holes (`tools/holes.mjs`, first rig, no upgrades): 99% across, 95% in under a second; before 81% and 58%.
+- Long Gorge, live 4 v 4, west to east: 21 to 19 (was 2 to 22 in the same measurement).
+- Known weak points: Quarry, live 4 v 4, the east wins about twice as often; money does not cure it, other starts would. A tall rig set level by jets
+  or legs falls again on a slope: legs that stay out as a prop until the rig drives would help.
+
 ## 5. Open questions
 1. **Where does the aiming path start when a rig drives first and fires later?** Recommendation, and
    what is being built: from where the rig will be at that second, found by rehearsing its own plan.
-2. **How does a rig right itself?** The owner wants to try several ideas in play before settling: wheels,
-   tracks, the shape of the structure, weapons (recoil), jet add-ons, devices that stand a rig up. Not to be
-   built headlong. In the game every rig has the built-in balance. Three trials are on the test page only
-   (rigs "Side jets", "Tracks", "Legs"; button "Knock over"), measured on 2026-12-23:
-
-   | | Stands up from its side by its own means | Steepest climb from standing | In the interface it would cost |
-   |---|---|---|---|
-   | Side jets | about 2 s, 35 of 100 fuel | 44° | a timeline line for each jet |
-   | Tracks | cannot | 72° (the same hull on wheels 62°) | one more part, no line |
-   | Push-off legs | about 1.4 s, 6 of 7 times | 36° | a line for each leg and a new kind of beam |
-
-   Recommendation: legs add the most to play (stand up, prop against a slope, small jump, topple a neighbour);
-   jets are second. The owner chooses after feeling them.
-3. **Team-mates and own shots.** Shots hurt team-mates (it is physics) but earn nothing. Recommendation: keep it; it
-   makes standing behind each other a mistake. A lobby switch would be cheap.
-4. **Live rounds:** 40 seconds and weaker shells were set by bot matches. The owner judges after playing.
+2. **Which way of getting level is the most fun?** The player chooses one of three while building (gyro, side jets, push-off
+   legs), each with a drawback. After some play: is one of them always the best, or never worth its price?
+3. **Live rounds:** 40 seconds and weaker shells were set by bot matches. "Good so far" (owner, 2026-12-23); more play to come.

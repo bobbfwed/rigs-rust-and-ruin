@@ -4,12 +4,13 @@
 import type { AppController } from '../app/controller';
 import type { LobbyInfo } from '../app/lobby';
 import {
-  AWAY_POLICY_LABEL, GRACE_STEPS, ROUNDS_LABEL, ROUNDS_NOTE, SIDES_LABEL, colorChoices, durationWords, graceWords, lobbyInfo, lobbySettingLines, planTimeWords, stepValue,
+  AWAY_POLICY_LABEL, BATTLE_LABEL, BATTLE_NOTE, GRACE_STEPS, SIDES_LABEL, colorChoices, durationWords, graceWords, lobbyInfo, lobbySettingLines, planTimeWords, stepValue, timeLabel,
 } from '../app/lobby';
 import { botLabel } from '../session/botLevels';
 import { MAPS } from '../session/maps';
 import type { Room, Seat } from '../session/room';
 import { MAX_PLAYERS, MIN_PLAYERS, PLAN_TIMES, TEAM_NAMES, planTimeOf, seatBotLevel } from '../session/room';
+import { battleSketch } from './battleSketch';
 import { chatHome } from './chat/chatDock';
 import { connectionBanner, messageStrip, topBar } from './common';
 import { askConfirm } from './confirmDialog';
@@ -46,7 +47,7 @@ function render(ctrl: AppController, room: Room): Child[] {
         h('h2', { text: 'Seats' }),
         h('div', { class: 'seats', style: `--seats:${room.seats.length}` }, room.seats.map(s => seatCard(ctrl, room, s, info.isHost))),
         room.waiting.length > 0 ? h('p', { class: 'hint', text: `Waiting for a seat: ${room.waiting.map(w => w.name).join(', ')}` }) : null),
-      h('section', { class: 'panel' }, h('h2', { text: 'Settings' }), settings(ctrl, room, info.isHost)),
+      h('section', { class: 'panel settings-panel' }, h('h2', { text: 'Settings' }), settings(ctrl, room, info.isHost)),
       // On a wide screen the chat stands open here (chat/chatDock.ts moves it in).
       ctrl.chatAvailable ? chatHome() : null),
     footer(ctrl, room, info),
@@ -114,7 +115,9 @@ function removeButton(ctrl: AppController, s: Seat): HTMLElement {
 function settings(ctrl: AppController, room: Room, isHost: boolean): HTMLElement {
   const st = room.settings;
   if (!isHost) {
-    return h('dl', { class: 'settings-summary' }, mapSketch(st.map), lobbySettingLines(st).map(l => h('div', { class: 'kv' }, h('dt', { text: l.name }), h('dd', { text: l.value }))),
+    return h('dl', { class: 'settings-summary' }, lobbySettingLines(st).map((l, i) => (i === 0
+      ? h('div', { class: 'kv kind', attrs: { 'data-kind': st.live ? 'live' : 'planned' } }, battleSketch(st.live), h('div', null, h('dt', { text: l.name }), h('dd', { text: l.value })))
+      : h('div', { class: 'kv' }, h('dt', { text: l.name }), h('dd', { text: l.value })))), mapSketch(st.map),
       h('p', { class: 'hint', text: 'The host chooses the settings.' }));
   }
   const set = (name: string, note: string, ...controls: Child[]): HTMLElement =>
@@ -127,14 +130,13 @@ function settings(ctrl: AppController, room: Room, isHost: boolean): HTMLElement
     return b;
   };
   return h('div', { class: 'settings' },
-    set('Players', 'People and bots', choices('Players', counts, st.playerCount, v => ctrl.configure({ playerCount: v }))),
-    h('div', { class: 'set-pair' }, set('Rounds', st.live ? ROUNDS_NOTE.live : ROUNDS_NOTE.planned,
-      choices('Rounds', (['planned', 'live'] as const).map(v => ({ v, label: ROUNDS_LABEL[v] })), st.live ? 'live' : 'planned', v => ctrl.configure({ live: v === 'live' }))),
+    choices('Kind of battle', (['live', 'planned'] as const).map(v => ({ v, label: BATTLE_LABEL[v], note: BATTLE_NOTE[v], picture: battleSketch(v === 'live') })), st.live ? 'live' : 'planned', v => ctrl.configure({ live: v === 'live' })),
+    h('div', { class: 'set-pair' }, set('Players', 'People and bots', choices('Players', counts, st.playerCount, v => ctrl.configure({ playerCount: v }))),
     set('Sides', st.teams ? 'The button beside a name changes sides' : 'The last one standing wins',
       choices('Sides', (['alone', 'teams'] as const).map(v => ({ v, label: SIDES_LABEL[v] })), st.teams ? 'teams' : 'alone', v => ctrl.configure({ teams: v === 'teams' })))),
     set('Map', 'Where it happens, and how the place shrinks', choices('Map', MAPS.map(m => ({ v: m.id, label: m.name, note: m.note, picture: mapSketch(m.id) })), st.map, v => ctrl.configure({ map: v }))),
-    set('Planning time', st.planMs > 0 ? `Round 1: ${durationWords(planTimeOf(st, 1))}` : 'Each round waits until everyone is ready',
-      choices('Planning time', PLAN_TIMES.map(v => ({ v, label: planTimeWords(v) })), st.planMs, v => ctrl.configure({ planMs: v }))),
+    set(timeLabel(st), st.planMs > 0 ? `Round 1: ${durationWords(planTimeOf(st, 1))}` : 'Each round waits until everyone is ready',
+      choices(timeLabel(st), PLAN_TIMES.map(v => ({ v, label: planTimeWords(v) })), st.planMs, v => ctrl.configure({ planMs: v }))),
     ctrl.state.solo ? null : set('If a player drops', st.awayPolicy === 'bot' ? 'Until they are back' : 'The match stands still until they are back',
       choices('If a player drops', (['bot', 'wait'] as const).map(v => ({ v, label: AWAY_POLICY_LABEL[v] })), st.awayPolicy, v => ctrl.configure({ awayPolicy: v })),
       st.awayPolicy === 'bot' ? h('span', { class: 'stepper' }, step(-1), h('span', { class: 'val', text: graceWords(st.awayGraceMs) }), step(1)) : null));

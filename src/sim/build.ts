@@ -3,12 +3,13 @@
 // happens completely or is refused with a reason, and leaves nothing hanging loose.
 
 import {
-  BEAMS_MAX, BEAMS_START, BEAMS_STEP, BUILD_OPS_MAX, CORE_MEND_MAX, CORE_MEND_PRICE, CRADLE_HALF, MATERIALS, MEND_SHARE,
-  PARTS, PARTS_MAX, REACH_DOWN, REACH_SIDE, REACH_UP, REFUND, materialIndex, partIndex,
+  BEAMS_MAX, BEAMS_START, BEAMS_STEP, BUILD_OPS_MAX, CORE_MEND_MAX, CORE_MEND_PRICE, CRADLE_HALF, GEARS, MATERIALS, MEND_SHARE,
+  PARTS, PARTS_MAX, REACH_DOWN, REACH_SIDE, REACH_UP, REFUND, SPLIT_OFF, TUNE_MOST, TUNE_PRICES, dearness, materialIndex, partIndex,
 } from './constants';
+import type { GearRow } from './constants';
 import { cradleKeys } from './physics';
 import { GRID, jointKey, jointX, jointY } from './types';
-import type { Beam, BuildOp, JointKey, MatchState, MaterialId, Part, PartId, Refusal, Result, Rig } from './types';
+import type { Beam, BuildOp, GearId, JointKey, MatchState, MaterialId, Part, PartId, Refusal, Result, Rig, TuneId } from './types';
 
 export const CORE_KEY = jointKey(0, 0);
 const RING = cradleKeys();
@@ -21,7 +22,7 @@ const CRADLE_PAIRS: readonly (readonly [number, number])[] = [
 
 const NAMES: Readonly<Record<MaterialId | PartId, string>> = {
   timber: 'timber', steel: 'steel', stone: 'stone', cable: 'cable', plate: 'plate', reactive: 'reactive plate',
-  wheel: 'wheel', thruster: 'thruster', cannon: 'cannon', scatter: 'scattergun', mortar: 'mortar', drill: 'drill gun',
+  wheel: 'wheel', bigwheel: 'big wheel', giantwheel: 'giant wheel', track: 'track', thruster: 'thruster', cannon: 'cannon', scatter: 'scattergun', mortar: 'mortar', drill: 'drill gun',
   railgun: 'railgun', cluster: 'cluster gun', howitzer: 'howitzer', emp: 'EMP gun', flak: 'flak gun', dome: 'dome', repair: 'repair bay',
 };
 export function partName(kind: PartId): string {
@@ -55,8 +56,11 @@ function span2(a: JointKey, b: JointKey): number {
 export function beamLength(a: JointKey, b: JointKey): number {
   return Math.sqrt(span2(a, b)) * GRID;
 }
+/** The plain price per unit up to the sound length of the material, then exponentially more. */
 export function beamPrice(mat: MaterialId, a: JointKey, b: JointKey): number {
-  return Math.max(1, Math.round(beamLength(a, b) * MATERIALS[materialIndex(mat)]!.price));
+  const row = MATERIALS[materialIndex(mat)]!;
+  const len = beamLength(a, b);
+  return Math.max(1, Math.round(len * row.price * dearness(row, len)));
 }
 export function partPrice(kind: PartId): number {
   return PARTS[partIndex(kind)]!.price;
@@ -67,11 +71,30 @@ export function beamLimit(round: number): number {
 const mendPrice = (price: number, wear: number): number => Math.max(1, Math.ceil(price * wear * MEND_SHARE));
 const usedValue = (price: number, wear: number): number => Math.floor(price * (1 - wear) * REFUND);
 
+export const GEAR_NAMES: Readonly<Record<GearId, string>> = { gyro: 'gyro', jets: 'side jets', legs: 'push-off legs' };
+export const TUNE_NAMES: Readonly<Record<TuneId, string>> = { engine: 'engine', tread: 'tread' };
+export function isGear(x: unknown): x is GearId {
+  return typeof x === 'string' && GEARS.some((g) => g.id === x);
+}
+export function gearOf(rig: Pick<Rig, 'gear'>): GearRow {
+  return GEARS.find((g) => g.id === rig.gear) ?? GEARS[0]!;
+}
+/** How many steps of the engine or the tread a rig has. */
+export function tuned(rig: Rig, what: TuneId): number {
+  return rig[what] ?? 0;
+}
+/** What the next step costs; 0: there is none. */
+export function tuneCost(rig: Rig, what: TuneId): number {
+  return TUNE_PRICES[tuned(rig, what)] ?? 0;
+}
+
 /** What a rig is worth: the price of everything on it, less wear. */
 export function rigWorth(rig: Rig): number {
   let sum = 0;
   for (const b of rig.beams) sum += beamPrice(b.mat, b.a, b.b) * (1 - b.wear);
   for (const p of rig.parts) sum += partPrice(p.kind) * (1 - p.wear);
+  sum += gearOf(rig).price;
+  for (const what of ['engine', 'tread'] as const) for (let i = 0; i < tuned(rig, what); i++) sum += TUNE_PRICES[i]!;
   return Math.round(sum);
 }
 
@@ -91,6 +114,55 @@ function overlaps(a: JointKey, b: JointKey, c: JointKey, d: JointKey): boolean {
   const s = cx * ex + cy * ey;
   const t = dx * ex + dy * ey;
   return Math.min(len, Math.max(s, t)) > Math.max(0, Math.min(s, t));
+}
+
+type Ends = Pick<Beam, 'a' | 'b' | 'line'>;
+/** Whether a grid point lies on a beam between its ends, or so little beside it that the beam can be bent there. 0: right on it; -1: no. */
+function besideBeam({ a, b, line }: Ends, at: JointKey): number {
+  const [p, q] = line ?? [a, b];
+  const ax = jointX(p), ay = jointY(p);
+  const ex = jointX(q) - ax, ey = jointY(q) - ay;
+  const px = jointX(at) - ax, py = jointY(at) - ay;
+  const len2 = ex * ex + ey * ey;
+  const along = px * ex + py * ey;
+  const off = ex * py - ey * px;
+  // (A half ends sooner than the line it came from.)
+  const u = (jointX(a) - ax) * ex + (jointY(a) - ay) * ey;
+  const v = (jointX(b) - ax) * ex + (jointY(b) - ay) * ey;
+  return along > Math.min(u, v) && along < Math.max(u, v) && off * off <= SPLIT_OFF * SPLIT_OFF * len2 ? (off * off) / len2 : -1;
+}
+/** Whether a grid point is an end of a beam or a place on it where it could have a joint. */
+export function liesOn(beam: Ends, at: JointKey): boolean {
+  return beam.a === at || beam.b === at || besideBeam(beam, at) >= 0;
+}
+
+/** The grid points at which a beam can be given a joint (`split`). `line`: of a beam that has some already. Whether the rules allow each is another matter. */
+export function splitPoints(a: JointKey, b: JointKey, line?: Beam['line']): JointKey[] {
+  const [p, q] = line ?? [a, b];
+  const ends: Ends = line ? { a, b, line } : { a, b };
+  const ax = jointX(p), ay = jointY(p);
+  const ex = jointX(q) - ax, ey = jointY(q) - ay;
+  const n = Math.max(Math.abs(ex), Math.abs(ey));
+  const out: JointKey[] = [];
+  // (Of each row or column across the beam at most one point is near enough.)
+  for (let i = 1; i < n; i++) {
+    const at = jointKey(ax + Math.round((ex * i) / n), ay + Math.round((ey * i) / n));
+    if (at !== CORE_KEY && at !== a && at !== b && besideBeam(ends, at) >= 0) out.push(at);
+  }
+  return out;
+}
+
+/**
+ * What it takes to have a joint at a grid point that lies on beams: one split for each beam right through it, or else
+ * for the nearest one beside it. None if there is a joint already, or no beam.
+ */
+export function splitOps(rig: Rig, at: JointKey): BuildOp[] {
+  if (at === CORE_KEY || RING_SET.has(at) || rig.beams.some((b) => b.a === at || b.b === at)) return [];
+  const on = rig.beams.map((b) => ({ b, off: besideBeam(b, at) })).filter((q) => q.off >= 0);
+  const through = on.filter((q) => q.off === 0);
+  let near = on[0];
+  for (const q of on) if (q.off < near!.off) near = q;
+  return (through.length > 0 ? through : near ? [near] : []).map(({ b }) => ({ t: 'split', a: b.a, b: b.b, at }));
 }
 
 /** All joints connected to the cradle through these beams. */
@@ -155,7 +227,8 @@ export class Draft {
   }
 
   private money(cost: number): Refusal | null {
-    return cost > this.rig.credits ? refuse('MONEY', `That costs ${cost}, and there are ${this.rig.credits} credits left.`) : null;
+    const left = this.rig.credits;
+    return cost > left ? { ...refuse('MONEY', `That costs ${cost}, and there are ${left} credits left.`), cost, left } : null;
   }
 
   /** What would happen to this beam: its cost (a swap already less what the old one brings), or why not. */
@@ -164,10 +237,14 @@ export class Draft {
     if (a === CORE_KEY || b === CORE_KEY) return refuse('CORE', 'Beams cannot be bolted onto the Core itself, only onto its cradle.');
     if (!insideReach(a) || !insideReach(b)) return refuse('GRID', 'That is outside the building area.');
     const row = MATERIALS[materialIndex(mat)]!;
-    if (span2(a, b) * GRID * GRID > row.reach * row.reach) return refuse('REACH', `That is too long for ${NAMES[mat]}: it reaches ${row.reach}.`);
-    if (!this.has(a) && !this.has(b)) return refuse('LOOSE', 'A beam has to start from the rig.');
-    const price = beamPrice(mat, a, b);
+    if (span2(a, b) * GRID * GRID > row.reach * row.reach) return refuse('REACH', `That is too long for ${NAMES[mat]}: it reaches ${row.reach / GRID} m.`);
     const old = this.beamAt(a, b);
+    const ends = Number(this.has(a)) + Number(this.has(b));
+    // From one place on a beam to another on the same one: an end would hang loose beside it. (From an end of a beam that has
+    // no joints yet it may be meant so: the computer players build slender triangles that way.)
+    if (!old && ends < 2 && this.rig.beams.some((o) => (ends === 0 || o.line !== undefined) && liesOn(o, a) && liesOn(o, b))) return refuse('ALONG', 'Both ends would be on the same beam.');
+    if (ends === 0) return refuse('LOOSE', 'A beam has to start from the rig.');
+    const price = beamPrice(mat, a, b);
     let cost = price;
     if (old) {
       if (old.mat === mat) return refuse('SAME', old.wear > 0 ? 'That beam is already there. It can be mended.' : 'That beam is already there.');
@@ -178,6 +255,21 @@ export class Draft {
       for (const o of this.rig.beams) if (overlaps(a, b, o.a, o.b)) return refuse('ALONG', 'That would lie exactly along another beam.');
     }
     return this.money(cost) ?? { ok: true, cost };
+  }
+
+  /** Why this beam cannot have a joint there, or null. */
+  judgeSplit(a: JointKey, b: JointKey, at: JointKey): Refusal | null {
+    const beam = this.beamAt(a, b);
+    if (!beam) return refuse('NO_BEAM', 'There is no beam there.');
+    if (at === CORE_KEY) return refuse('CORE', 'Beams cannot be bolted onto the Core itself, only onto its cradle.');
+    if (!insideReach(at) || besideBeam(beam, at) < 0) return refuse('OFF', 'That point is not on the beam.');
+    if (this.rig.beams.length >= beamLimit(this.round)) return refuse('BEAMS', `A rig may have ${beamLimit(this.round)} beams in this round, and a joint makes two out of one.`);
+    // Bent a little, a half could come to lie along something else.
+    for (const [p, q] of [[beam.a, at], [at, beam.b]] as const) {
+      for (const [c, d] of CRADLE_PAIRS) if (overlaps(p, q, c, d)) return refuse('ALONG', 'A half would lie exactly along the cradle.');
+      for (const o of this.rig.beams) if (o !== beam && overlaps(p, q, o.a, o.b)) return refuse('ALONG', 'A half would lie exactly along another beam.');
+    }
+    return null;
   }
 
   private refundBeam(b: Beam): number {
@@ -235,6 +327,29 @@ export class Draft {
         for (const p of [...rig.parts]) if (!held.has(p.at)) this.dropPart(p);
         return null;
       }
+      case 'split': {
+        const no = this.judgeSplit(op.a, op.b, op.at);
+        if (no) return no;
+        const beam = this.beamAt(op.a, op.b)!;
+        const paid = this.newBeams.get(beamId(beam.a, beam.b));
+        const line = beam.line ?? ([beam.a, beam.b] as const);
+        const half = (p: JointKey, q: JointKey): Beam => ({ a: Math.min(p, q), b: Math.max(p, q), mat: beam.mat, wear: beam.wear, line });
+        const one = half(beam.a, op.at);
+        const two = half(op.at, beam.b);
+        this.newBeams.delete(beamId(beam.a, beam.b));
+        this.count(beam, -1);
+        rig.beams.splice(rig.beams.indexOf(beam), 1, one, two);
+        this.count(one, 1);
+        this.count(two, 1);
+        // Taken off again in the same round, both together bring what the whole one cost.
+        if (paid !== undefined) {
+          const l1 = beamLength(one.a, one.b);
+          const share = Math.round((paid * l1) / (l1 + beamLength(two.a, two.b)));
+          this.newBeams.set(beamId(one.a, one.b), share);
+          this.newBeams.set(beamId(two.a, two.b), paid - share);
+        }
+        return null;
+      }
       case 'part': {
         const facing = ((Math.round(op.facing) % 360) + 360) % 360;
         const row = PARTS[partIndex(op.kind)]!;
@@ -286,6 +401,26 @@ export class Draft {
         this.coreMended = true;
         return null;
       }
+      case 'tune': {
+        if (tuned(rig, op.what) >= TUNE_MOST) return refuse('BEST', `The ${TUNE_NAMES[op.what]} cannot get any better.`);
+        const cost = tuneCost(rig, op.what);
+        const short = this.money(cost);
+        if (short) return short;
+        rig.credits -= cost;
+        rig[op.what] = tuned(rig, op.what) + 1;
+        return null;
+      }
+      case 'gear': {
+        const row = GEARS.find((g) => g.id === op.to);
+        if (!row) return refuse('NO_GEAR', 'There is no such device.');
+        if (gearOf(rig).id === row.id) return refuse('SAME', `The rig has the ${GEAR_NAMES[row.id]} already.`);
+        const short = this.money(row.price);
+        if (short) return short;
+        rig.credits -= row.price;
+        if (row.id === 'gyro') delete rig.gear;
+        else rig.gear = row.id;
+        return null;
+      }
     }
   }
 }
@@ -307,31 +442,6 @@ export function applyBuild(state: MatchState, seat: number, ops: readonly BuildO
 /** Cost of one beam, or why it cannot be built. `rig` is the rig with the plan's changes so far. */
 export function canBeam(rig: Rig, round: number, a: JointKey, b: JointKey, mat: MaterialId): { ok: true; cost: number } | Refusal {
   return new Draft(rig, round).judgeBeam(Math.min(a, b), Math.max(a, b), mat);
-}
-
-export interface ReachPoint {
-  key: JointKey;
-  cost: number;
-}
-
-/**
- * For the build screen: every grid point that a beam of this material can reach from a joint, with its
- * cost. Points that are only too dear are left out too. About a millisecond, for cable a few.
- */
-export function beamTargets(rig: Rig, round: number, from: JointKey, mat: MaterialId): ReachPoint[] {
-  const draft = new Draft(rig, round);
-  const out: ReachPoint[] = [];
-  const steps = Math.floor(MATERIALS[materialIndex(mat)]!.reach / GRID);
-  const fx = jointX(from);
-  const fy = jointY(from);
-  for (let y = Math.max(-REACH_UP, fy - steps); y <= Math.min(REACH_DOWN, fy + steps); y++) {
-    for (let x = Math.max(-REACH_SIDE, fx - steps); x <= Math.min(REACH_SIDE, fx + steps); x++) {
-      const key = jointKey(x, y);
-      const j = draft.judgeBeam(Math.min(from, key), Math.max(from, key), mat);
-      if (j.ok) out.push({ key, cost: j.cost });
-    }
-  }
-  return out;
 }
 
 /** The steps that mend everything worn more than `least`, cheapest first, as far as the money goes. */

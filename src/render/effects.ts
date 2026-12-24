@@ -2,11 +2,12 @@
 // railgun's beam, pulses, shields. Fed by the events of each tick and a little by the state. All of it
 // lives in pools of fixed size, and all chance comes from the renderer's own random numbers.
 
-import { DOME_HALF, DOME_R, DOME_SOAK, EMP_TICKS, MATERIALS, MAT_TIMBER, PARTS, SHELLS } from '../sim/constants';
+import { DOME_HALF, DOME_R, DOME_SOAK, EMP_TICKS, GEAR_JETS, GEAR_LEGS, MATERIALS, MAT_TIMBER, PARTS, SHELLS } from '../sim/constants';
 import { EV, EV_STRIDE, F_DEAD, F_DEBRIS, F_WHEEL } from '../sim/physics';
 import type { World } from '../sim/physics';
 import type { Camera } from './camera';
 import { Eyes } from './eyes';
+import { JET_X, JET_Y, PIPE_X, PIPE_Y } from './devices';
 import type { Ground } from './ground';
 import type { Lights } from './lights';
 import { SEATS, SEAT_COLOR, TEAM_LINE, TEAM_PALE } from './palette';
@@ -27,6 +28,10 @@ const BARREL: readonly number[] = PARTS.map((p) =>
 /** Ticks between two looks at the wheels, and the speed from which they raise dust. */
 const DRIVE_EVERY = 4;
 const DUST_SPEED = 25;
+/** Units per second that a wheel turns more than it rolls, from which it digs. */
+const SPIN_SPEED = 18;
+/** How far a go of the legs has got when their feet strike the ground. */
+const FEET_DOWN = 0.08;
 const PELLET = SHELLS.findIndex((s) => s.id === 'pellet');
 const RAIL = SHELLS.findIndex((s) => s.id === 'rail');
 const SURGE = SHELLS.findIndex((s) => s.id === 'surge');
@@ -106,6 +111,9 @@ export class Effects {
   // Where each live shell is in the physics' list this tick, by trail slot.
   private readonly tShell = new Int32Array(TRAILS);
 
+  /** How far getting level had got a tick ago, by rig. */
+  private readonly wasLevel = new Float32Array(32);
+
   private readonly eyes: Eyes;
 
   constructor(sprites: Sprites, rigs: Rigs, camera: Camera, eyes = new Eyes(rigs.hidden)) {
@@ -124,6 +132,7 @@ export class Effects {
     this.tId.fill(-1);
     this.tLive.fill(0);
     this.tLen.fill(0);
+    for (let r = 0; r < w.nr; r++) this.wasLevel[r] = w.rigLevelT[r]!;
   }
 
   // --- makers ------------------------------------------------------------------------------------
@@ -422,8 +431,9 @@ export class Effects {
             for (let k = this.count(1.6); k > 0; k--) this.puff(x, y, (this.rand.next() - 0.5) * 30, -20, 3.4, 1.6, 0.5, 0.7, 0, true, 6);
           }
           break;
-        // (Where the own shell struck is known, also if nobody can be seen there.)
-        case EV.HIT: if (eyes.rig(a) || eyes.spot(x, y, ev[o + 6]!)) this.hit(w, x, y, b, ev[o + 5]!, ev[o + 7]!); break;
+        // (Where the own shell struck is known, also if nobody can be seen there. The place counts, not whose beam it was: a
+        // piece torn off a rig in sight may lie far away in the dark.)
+        case EV.HIT: if (eyes.spot(x, y, ev[o + 6]!)) this.hit(w, x, y, b, ev[o + 5]!, ev[o + 7]!); break;
         case EV.SNAP: if (a >= 0 ? eyes.rig(a) : eyes.spot(x, y)) this.snap(w, x, y, b, ev[o + 6]!); break;
         case EV.LANDING: if (eyes.rig(a)) this.landing(x, y, b); break;
         case EV.CORE_HIT: {
@@ -481,31 +491,86 @@ export class Effects {
       }
     }
     this.shells(w);
+    this.levelling(w);
     if (w.tick % DRIVE_EVERY === 0) this.driving(w);
   }
 
-  /** Rigs on the move: dust behind the wheels that touch the ground, and a cough of exhaust from the back. */
+  /** Side jets blow, and legs strike the ground. */
+  private levelling(w: World): void {
+    const q = this.rand;
+    const { rigs } = this;
+    for (let r = 0; r < w.nr; r++) {
+      const t = w.rigOut[r] === 0 ? w.rigLevelT[r]! : 0;
+      const was = this.wasLevel[r]!;
+      this.wasLevel[r] = t;
+      if (t <= 0 || rigs.ok[r] === 0 || !this.eyes.rig(r)) continue;
+      const fresh = was <= 0 || t < was;
+      if (w.rigGear[r] === GEAR_JETS) {
+        for (let k = 0; k < 2; k++) {
+          const v = rigs.blows(w, r, k);
+          if (v <= 0) continue;
+          const lx = k === 0 ? -JET_X : JET_X;
+          const x = rigs.placeX(r, lx, JET_Y + 6), y = rigs.placeY(r, lx, JET_Y + 6);
+          // Down and a little outward, in the rig's own frame.
+          const dx = -rigs.sin[r]! + (k === 0 ? -0.14 : 0.14) * rigs.cos[r]!, dy = rigs.cos[r]! + (k === 0 ? -0.14 : 0.14) * rigs.sin[r]!;
+          if (fresh) { this.flare(x, y, 34 * v, 0.9, G_FIRE, 0.18); this.light(x, y, 130, 0.9 * v, G_HOT, 0.25); }
+          for (let i = this.count(fresh ? 5 * v : 0.75 * v); i > 0; i--) {
+            const speed = 90 + q.next() * 110;
+            this.puff(x + dx * 8, y + dy * 8, dx * speed + (q.next() - 0.5) * 50, dy * speed + (q.next() - 0.5) * 30, 3.4 + q.next() * 2, 2.4, 0.55, 0.6 + q.next() * 0.6, 0.7);
+          }
+        }
+      } else if (w.rigGear[r] === GEAR_LEGS && t >= FEET_DOWN && (fresh || was < FEET_DOWN)) {
+        for (let k = 0; k < 2; k++) {
+          const x = rigs.footX[r * 2 + k]!, y = rigs.footY[r * 2 + k]!;
+          for (let i = this.count(5); i > 0; i--) {
+            const s = i % 2 ? 1 : -1;
+            this.puff(x + s * 4, y - 1, s * (18 + q.next() * 46), -4 - q.next() * 12, 3 + q.next() * 3, 2, 0.65, 0.6 + q.next() * 0.6, 0, true, 5);
+          }
+          for (let i = this.count(3); i > 0; i--) this.clod(x, y - 1, -Math.PI * (0.15 + 0.7 * q.next()), 60 + q.next() * 70, 0.9 + q.next() * 1.1, false);
+        }
+      }
+    }
+  }
+
+  /** Rigs on the move: dust and dirt behind the wheels that touch the ground, the more the bigger they are, and smoke from the back. */
   private driving(w: World): void {
     const q = this.rand;
+    const { rigs } = this;
     for (let r = 0; r < w.nr; r++) {
-      if (w.rigAlive[r] === 0 || w.rigOut[r] !== 0 || !this.eyes.rig(r) || this.rigs.shown[r]! < 0.5) continue;
+      if (w.rigAlive[r] === 0 || w.rigOut[r] !== 0 || !this.eyes.rig(r) || rigs.shown[r]! < 0.5) continue;
       const pull = w.rigThrottle[r]!;
       const c = w.rigCore[r]!;
       if (w.bodyTouch[w.jBody[c]!] !== 0) {
         let made = 0;
         for (let j = w.rigJ0[r]!; j < w.rigJ1[r]! && made < 4; j++) {
-          const v = w.jvx[j]!;
-          if ((w.jFlags[j]! & (F_WHEEL | F_DEAD | F_DEBRIS)) !== F_WHEEL || (v < DUST_SPEED && v > -DUST_SPEED)) continue;
-          const low = w.jy[j]! + w.jr[j]!;
-          // Only wheels near the lowest point of the rig are on the ground.
-          if (w.rigY1[r]! - low > 14) continue;
+          if ((w.jFlags[j]! & (F_WHEEL | F_DEAD | F_DEBRIS)) !== F_WHEEL) continue;
+          const v = w.jvx[j]!, slip = rigs.slip[j]!;
+          const spins = slip > SPIN_SPEED || slip < -SPIN_SPEED;
+          if ((v < DUST_SPEED && v > -DUST_SPEED && !spins) || !rigs.onGround(w, j)) continue;
           made++;
-          const back = v > 0 ? -1 : 1;
-          if (this.count(0.6) > 0) this.puff(w.jx[j]! + back * w.jr[j]!, low - 1, v * 0.25 + back * q.next() * 14, -4 - q.next() * 10, 3.2 + q.next() * 2.4, 2.2, 0.5, 0.7 + q.next() * 0.7, 0, true, 5);
-          if (pull !== 0 && q.next() < 0.25 * this.amount) this.clod(w.jx[j]!, low - 1, -Math.PI / 2 + back * (0.5 + q.next() * 0.5), 40 + q.next() * 70, 0.8 + q.next() * 0.7, false);
+          const size = w.jr[j]!;
+          const big = size / 8;
+          const low = w.jy[j]! + size;
+          const back = (spins ? slip : v) > 0 ? -1 : 1;
+          for (let i = this.count(0.42 + 0.2 * big + (spins ? 0.5 : 0)); i > 0; i--) {
+            this.puff(w.jx[j]! + back * size * (0.4 + 0.6 * q.next()), low - 1, v * 0.25 + back * (4 + q.next() * (spins ? 50 : 14)), -4 - q.next() * (8 + 5 * big), (3 + q.next() * 2.4) * (0.6 + 0.4 * big), 2.3, 0.72, 0.75 + q.next() * 0.7, 0, true, 5);
+          }
+          // Dirt off the tread; a wheel that spins on the spot digs it out.
+          if (pull !== 0 && q.next() < (spins ? 0.8 : 0.13 + 0.12 * big) * this.amount) {
+            this.clod(w.jx[j]! + back * size * 0.5, low - 1, -Math.PI / 2 + back * (0.4 + q.next() * 0.6), (40 + q.next() * 70) * (0.8 + 0.2 * big), (0.7 + q.next() * 0.7) * (0.75 + 0.25 * big), false);
+          }
         }
       }
-      if (pull !== 0 && w.tick % (DRIVE_EVERY * 2) === 0 && this.count(0.8) > 0) {
+      if (pull === 0) continue;
+      const steps = rigs.engine[r]!;
+      if (steps > 0 && rigs.ok[r] !== 0) {
+        // Out of its exhausts, one after the other.
+        if (this.count(0.38 + 0.14 * steps) > 0) {
+          const i = Math.floor(q.next() * steps);
+          const x = rigs.placeX(r, PIPE_X[i]!, PIPE_Y - 1), y = rigs.placeY(r, PIPE_X[i]!, PIPE_Y - 1);
+          this.puff(x, y, rigs.sin[r]! * 26 + w.jvx[c]! * 0.35, -rigs.cos[r]! * 26 - q.next() * 8, 2 + q.next() * 1.2 + 0.25 * steps, 2.6, 0.5, 0.9 + q.next() * 0.7, 0.16 + 0.06 * steps);
+        }
+      } else if (w.tick % (DRIVE_EVERY * 2) === 0 && this.count(0.8) > 0) {
         const back = pull > 0 ? -1 : 1;
         this.puff(w.jx[c]! + back * 20, w.jy[c]! - 16, back * (14 + q.next() * 12) + w.jvx[c]! * 0.3, -16 - q.next() * 10, 2.6 + q.next() * 1.4, 2.4, 0.5, 0.9 + q.next() * 0.6, 0.12);
       }

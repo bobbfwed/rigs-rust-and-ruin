@@ -386,8 +386,12 @@ export function hashState(s: MatchState): string {
     for (const x of [r.seat, r.alive ? 1 : 0, r.x, r.y, r.core, r.sealed ? 1 : 0, r.credits, r.outRound, r.damageDealt, r.winched ? 1 : 0, r.out ? r.out.by : -2, r.extra ?? 0]) num(h, x);
     if (r.out) text(h, r.out.how);
     for (const x of r.earned ? [r.earned.base, r.earned.balance, r.earned.damage, r.earned.scrap, r.earned.crates] : [-1]) num(h, x);
+    // (Only if there: a rig without them has the hash it always had.)
+    if (r.gear) text(h, r.gear);
+    if (r.engine) { text(h, 'engine'); num(h, r.engine); }
+    if (r.tread) { text(h, 'tread'); num(h, r.tread); }
     num(h, r.beams.length);
-    for (const b of r.beams) { num(h, b.a); num(h, b.b); text(h, b.mat); num(h, b.wear); }
+    for (const b of r.beams) { num(h, b.a); num(h, b.b); text(h, b.mat); num(h, b.wear); if (b.line) { text(h, 'line'); num(h, b.line[0]); num(h, b.line[1]); } }
     num(h, r.parts.length);
     for (const p of r.parts) { num(h, p.at); text(h, p.kind); num(h, p.facing); num(h, p.wear); }
   }

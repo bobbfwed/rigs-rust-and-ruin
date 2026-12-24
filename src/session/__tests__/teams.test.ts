@@ -42,7 +42,7 @@ describe('teams in the lobby', () => {
   });
 
   it('nobody starts against an empty team; a seat keeps its team when who sits there changes', async () => {
-    const l = await newLobby({ settings: { playerCount: 2, teams: true } });
+    const l = await newLobby({ settings: { playerCount: 2, teams: true, live: false } });
     must(await l.me.setSeat(1, 'bot', 'easy'));
     expect(teamsOf(l.host.room)).toEqual([0, 1]);
     must(await l.me.setTeam(0, 1));
@@ -56,10 +56,12 @@ describe('teams in the lobby', () => {
     expect(l.host.room.match!.live).toBeUndefined();
   });
 
-  it('live rounds are a setting like the others, and go to the match', async () => {
+  it('live rounds are the default, and go to the match', async () => {
     const l = await newLobby({ settings: { playerCount: 2 } });
-    expect(l.host.room.settings.live).toBe(false);
+    expect(l.host.room.settings.live).toBe(true);
     expect(await l.me.configure({ live: 1 as never })).toMatchObject({ ok: false, error: { code: 'BAD_SETTINGS' } });
+    must(await l.me.configure({ live: false }));
+    expect(l.host.room.settings.live).toBe(false);
     must(await l.me.configure({ live: true }));
     must(await l.me.setSeat(1, 'bot', 'easy'));
     must(await l.me.start());
