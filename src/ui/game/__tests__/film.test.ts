@@ -1,6 +1,6 @@
 // The playhead: any moment of the plan at once, exactly as the run had it, and nothing used up by looking.
 import { describe, expect, it } from 'vitest';
-import { combatDone, createMatch, startRehearsal, stepCombat } from '../../../sim/index';
+import { combatDone, createMatch, jointKey, startRehearsal, stepCombat } from '../../../sim/index';
 import type { MatchState, Plan } from '../../../sim/index';
 import { Film, FilmStage, filmWords } from '../film';
 import { Playhead } from '../playhead';
@@ -53,6 +53,21 @@ describe('the film of a plan', () => {
         expect([gear, at, w.rigLevelT[0]!, w.rigLevelDir[0]!]).toEqual([gear, at, expect.closeTo(t[at]!, 5), dir[at]!]);
       }
     }
+  });
+
+  it('shows a flight with its fire: thrusters, side jets, how full the tanks are, also backwards and at rest', () => {
+    const s = state(), rig = s.rigs[0]!;
+    for (const [x, y, kind] of [[-2, -2, 'thruster'], [2, -2, 'thruster'], [-2, 2, 'thruster'], [2, 2, 'thruster'], [0, -2, 'tank']] as const) rig.parts.push({ at: jointKey(x, y), kind, facing: 90, wear: 0 });
+    rig.gear = 'jets';
+    const c = startRehearsal(s, 0, { build: [], orders: [{ t: 'burn', at: 10, len: 120 }, { t: 'tilt', at: 40, len: 60, to: 25 }] }), film = new Film(c, 0), w0 = c.world;
+    const now = (w: typeof w0): number[] => [w.rigBurn[0]!, w.rigDry[0]!, w.rigWork[0]!, w.rigFull[0]!, ...film.jets.map(j => w.jThrust[j]!)], real = [now(w0)];
+    while (!combatDone(c) && c.tick < 300) { stepCombat(c); film.take(); real.push(now(w0)); }
+    expect(film.jets).toHaveLength(4);
+    expect(real.filter(r => r[0] === 1).length).toBeGreaterThan(80);
+    expect(real.some(r => r[2] === 1)).toBe(true);
+    expect(real.at(-1)![3]).toBeLessThan(1);
+    const stage = new FilmStage(s, film, []);
+    for (const t of [60, 61, 5, 130, 45, film.ticks, 80]) { stage.show(film, t, false); now(stage.world).forEach((v, i) => expect(v, `${t}: ${i}`).toBeCloseTo(real[t]![i]!, 1)); }
   });
 
   it('passes on what happens in a tick only while it plays', () => {

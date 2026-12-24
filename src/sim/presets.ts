@@ -155,7 +155,7 @@ export function randomRig(seat: number, x: number, y: number, seed: number, beam
     const key = jointKey(bx, by);
     if (!pts.includes(key)) pts.push(key);
   }
-  const kinds: PartId[] = ['wheel', 'bigwheel', 'track', 'track', 'giantwheel', 'thruster', 'cannon', 'mortar', 'scatter', 'howitzer', 'railgun', 'drill', 'cluster'];
+  const kinds: PartId[] = ['wheel', 'bigwheel', 'track', 'track', 'giantwheel', 'thruster', 'tank', 'cannon', 'mortar', 'scatter', 'howitzer', 'railgun', 'drill', 'cluster'];
   const used = new Set<number>();
   const n = rngRange(rng, 0, 5);
   for (let i = 0; i < n; i++) {

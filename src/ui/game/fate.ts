@@ -1,11 +1,9 @@
 // How a plan ends for the own rig, as far as its rehearsal can tell: safe, in the ruin, at a drop, or off the
-// map; and what would help. The ways out are rehearsed like any plan, one after the other in the background.
+// map; and what would help.
 
-import { FUEL_HOLD_TICKS, FUEL_HOP_MIN, checkPlan, fuelTank } from '../../sim/index';
-import type { BuildOp, MatchState, Order, Ruin } from '../../sim/index';
+import type { Ruin } from '../../sim/index';
 import { distanceText } from './aimInfo';
 import type { Threat } from './aimInfo';
-import { MotionTrack } from './track';
 import type { End } from './track';
 
 export type Fate = 'safe' | 'storm' | 'breaks' | 'water' | 'drop' | 'fell';
@@ -22,8 +20,7 @@ export function fateOf(ruin: Ruin, p: Place, lost: End['lost'], drop: (x: number
   return drop(p.x0 - 30, p.bottom) || drop(p.x1 + 30, p.bottom) ? 'drop' : 'safe';
 }
 
-/** "Moves 1570 to the left: " and then */
-export const ENDS: Readonly<Record<Exclude<Fate, 'safe'>, string>> = {
+const ENDS: Readonly<Record<Exclude<Fate, 'safe'>, string>> = {
   storm: 'ends in the storm', breaks: 'ends where the ground breaks off', water: 'ends in the water', drop: 'ends at the edge of a drop', fell: 'falls off the map',
 };
 const LEAVES: Readonly<Partial<Record<Fate, string>>> = { storm: 'leaves you in the storm', breaks: 'leaves you where the ground breaks off', water: 'leaves you in the water', fell: 'takes you off the map' };
@@ -51,61 +48,10 @@ export function warningOf(threat: Threat | null, fate: Fate | null, got: number,
   return { text: `This plan ${LEAVES[fate] ?? ENDS[fate as 'storm']}: ${fate === 'fell' ? `${distanceText(threat.far)} ${way} is needed` : how}`, bad: true, dir: threat.dir, detail };
 }
 
-export interface Way { name: string; orders: Order[]; got: number; fate: Fate }
-
-/** A few ways a player could go, the plainest first. All of them keep to the rules. */
-export function waysFor(state: MatchState, seat: number, build: readonly BuildOp[], tank: number, dir: -1 | 1): { name: string; orders: Order[] }[] {
-  const drive: Order = { t: 'drive', at: 0, len: 1200, dir }, angle = dir > 0 ? 55 : 125, side = dir > 0 ? 'right' : 'left';
-  const hold = (at: number, spent: number): Order => ({ t: 'tilt', at, len: Math.min(1200 - at, Math.max(FUEL_HOLD_TICKS, (tank - spent) * FUEL_HOLD_TICKS)), to: 0 });
-  const hop = (at: number, power: number): Order => ({ t: 'hop', at, angle, power });
-  const small = Math.max(FUEL_HOP_MIN, 40), big = Math.min(100, tank);
-  const all = [
-    { name: `Drive ${side}`, orders: [drive] },
-    { name: `Drive ${side} with Balance`, orders: [drive, hold(0, 0)] },
-    { name: 'Hop first (40%), then drive with Balance', orders: [hop(30, small), drive, hold(0, small)] },
-    { name: 'One full hop, then drive', orders: [hop(30, big), drive] },
-    { name: 'Two half hops while driving', orders: [hop(30, Math.floor(big / 2)), hop(420, Math.floor(big / 2)), drive] },
-  ];
-  return all.filter(w => checkPlan(state, seat, { build: [...build], orders: w.orders }).ok);
+/** What gets the rig out of the way of the ruin. `reach`: the ground it can get to in this battle, x and y in turn; null: not known yet. */
+export function adviceFor(ruin: Ruin, t: Threat, reach: Float32Array | null, tap: string): string {
+  const n = ruin.next, out = t.dir === 0 ? 'higher ground' : 'the ground beyond the line';
+  if (!reach) return `${tap} ${out}: the rig finds its way there.`;
+  for (let i = 0; i < reach.length; i += 2) if (reach[i]! > n.left + 60 && reach[i]! < n.right - 60 && reach[i + 1]! < n.floor - 10) return `${tap} ${out}: it can get there in time.`;
+  return 'It cannot get out in this battle. Send it as far that way as it goes, or build it lighter or with more wheels.';
 }
-
-/** Tries the ways out one after the other, a few milliseconds at a time. */
-export class Scout {
-  private todo: { name: string; orders: Order[] }[] = [];
-  private now: { name: string; orders: Order[] } | null = null;
-  private readonly track = new MotionTrack();
-  found: Way[] = [];
-
-  start(ways: { name: string; orders: Order[] }[]): void { this.todo = [...ways]; this.now = null; this.found = []; this.track.stop(); }
-  get busy(): boolean { return this.now !== null || this.todo.length > 0; }
-
-  /** True when another one is known. */
-  work(ms: number, state: MatchState, seat: number, build: readonly BuildOp[], judge: (e: End) => { got: number; fate: Fate }): boolean {
-    if (!this.now) {
-      this.now = this.todo.shift() ?? null;
-      if (this.now) this.track.start(state, seat, { build: [...build], orders: this.now.orders }, true);
-    }
-    if (!this.now || !this.track.work(ms)) return false;
-    const e = this.track.end();
-    if (e) this.found.push({ ...this.now, ...judge(e) });
-    this.now = null;
-    return true;
-  }
-}
-
-/** "Drive right: 240 of 680. Hop first (40%), then drive with Balance: 610." Only what is better than the plainer ones before it. */
-export function waysText(ways: readonly Way[], need: number): string {
-  let best = 0;
-  const parts: string[] = [];
-  for (const w of ways) {
-    if (w.fate === 'fell') { if (!parts.length) parts.push(`${w.name}: falls off the map`); continue; }
-    if (w.got < best + 30) continue;
-    best = w.got;
-    parts.push(`${w.name}: ${w.fate === 'safe' || w.fate === 'drop' ? 'gets out' : parts.some(p => p.includes(' of ')) ? distanceText(w.got) : `${distanceText(w.got)} of ${distanceText(need)}`}`);
-    if (w.fate === 'safe' || w.fate === 'drop') break;
-  }
-  return parts.length ? `${parts.slice(-2).join('. ')}.` : ways.length ? 'Nothing gets far from here: more wheels, or less weight.' : '';
-}
-
-/** Fuel for one battle, for the callers of `waysFor`. */
-export const tankOf = fuelTank;

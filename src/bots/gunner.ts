@@ -9,7 +9,7 @@ import { atan2Deg, cosDeg, rngFloat, rngRange, sinDeg } from '../sim/fixed';
 import type { Rng } from '../sim/fixed';
 import { rayGround } from '../sim/terrain';
 import { isGun, restFacing } from './builder';
-import { floorsOf, nodeUnder } from './ways';
+import { floorsOf, nodeUnder } from '../route/ways';
 
 export interface Foe {
   seat: number;

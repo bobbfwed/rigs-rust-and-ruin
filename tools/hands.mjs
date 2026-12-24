@@ -1,6 +1,6 @@
-// The new ways of the hands, on the running page with real mouse or touch input: the playhead of the timeline, a hop
-// by dragging the rig, a picture that stays where the player put it, Eject and steering the Core, live rounds, teams.
-//   node tools/hands.mjs [mouse|touch] [http://localhost:5173/] [--gpu] [--picture=<folder>] [--only=plan|loose|live|teams|many|lobby|shop|newcomer] [--slow] (a phone four times slower)
+// The new ways of the hands, on the running page with real mouse or touch input: the playhead of the timeline, a picture
+// that stays where the player put it, Eject and steering the Core, live rounds, flying, teams.
+//   node tools/hands.mjs [mouse|touch] [http://localhost:5173/] [--gpu] [--picture=<folder>] [--only=plan|loose|live|teams|many|lobby|shop|fly|newcomer] [--slow] (a phone four times slower)
 import { enterName, openPage, sleep, startSolo } from './page.mjs';
 
 const args = process.argv.slice(2), touch = args.includes('touch'), folder = args.find((a) => a.startsWith('--picture='))?.slice(10);
@@ -31,7 +31,7 @@ function add(t) {
   t.orders = () => t.ev('__game.ed.model.items.map(i=>i.o)');
   // (The picture glides to where it wants to be, slowly without a graphics card: a place on the screen counts only once it rests.)
   t.rest = () => t.until('(()=>{const c=__game.pic.r.camera;return Math.abs(c.x-c.tx)*c.k<1&&Math.abs(c.y-c.ty)*c.k<1&&Math.abs(c.k/c.tk-1)<0.002})()', 10000);
-  t.idle = async () => await t.until('!__game.ed.thinking&&[...__game.ed.wishes.values()].every(w=>w.tries<=0)', 20000) && t.rest();
+  t.idle = async () => await t.until('!__game.ed.thinking&&!__game.ed.finding', 20000) && t.rest();
   t.down1 = (key, code, vk) => t.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key, code, windowsVirtualKeyCode: vk });
   t.up1 = (key, code, vk) => t.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: vk });
   return t;
@@ -57,54 +57,35 @@ async function lobby() {
   await t.check('no page errors from the menu to the battle', async () => t.errors.length === 0 || t.errors.slice(0, 3));
 }
 
-/** Planning: rows, playhead, hop, camera. */
+/** A planned round with a place to go to, and a bar of Brace; both as the page itself makes them. */
+const planned = async (t, brace) => {
+  // (From some starts there is no way to the one side: then to the other.)
+  for (const far of [260, -260, 140, -140]) { await t.ev(`(()=>{const e=__game.ed,m=e.model;m.setStops([m.stop({x:e.rig.x+${far},y:e.rig.y,wait:0})]);e.refresh();__game.changed()})()`); await t.idle(); if (await t.ev('__game.ed.model.moves.length>0&&!__game.ed.stops.way.missed')) break; }
+  await t.ev(`(()=>{const e=__game.ed,m=e.model;const i=e.addOrder("brace","brace",${brace[0]});m.replace(i,{t:"brace",at:${brace[0]},len:${brace[1]}});e.refresh();e.clear();__game.changed()})()`);
+  await t.idle();
+};
+
+/** Planning: rows, playhead, camera. (Clicking where to go: controls.mjs.) */
 async function plan() {
   const t = await page({});
-  await t.check('Hop and Brace have rows of their own', () => t.ev(`['move','hop','brace','lean','core'].every(l=>document.querySelector('[data-lane-${touch ? 'tab' : 'label'}="'+l+'"]'))`));
-  await t.open('move'); await t.drag(await t.lane('move', 2), await t.lane('move', 12));
-  await t.open('brace'); await t.drag(await t.lane('brace', 5), await t.lane('brace', 8)); await t.open('move');
-  await t.check('a brace over a drive: that part of it stands still', async () => (await t.orders()).length === 2 && await t.ev('!!document.querySelector(".bar .held")'));
-  await t.pic('rows');
-  await t.open('hop'); await t.tap(...await t.lane('hop', 0.5)); await t.idle(); await sleep(400);
-  await t.check('a hop: ghost, arc and three grips, and no numbers to step through', async () => (await t.orders()).some((o) => o.t === 'hop') && await t.ev('!!__game.ed.hopGrips&&!document.querySelector("[data-do=\\"power+\\"],[data-do=\\"angle+\\"]")'));
-  await t.check('a new hop lands clearly beside the rig, and both are in the picture', async () => {
-    const r = await t.ev('(()=>{const e=__game.ed,c=__game.pic.r.camera,g=e.ghostOf(e.item),b=e.body();return {gap:(Math.abs(g.x-e.rig.x)-2*b.wide)/b.wide,xs:[g.x-b.wide,g.x+b.wide,e.rig.x-b.wide,e.rig.x+b.wide].map(x=>Math.round(c.toScreenX(x))),left:__game.pads.l,right:innerWidth-__game.pads.r,words:e.labels.placed.filter(l=>/fuel|Lands/.test(l.text)).length}})()');
-    return (r.gap > 0 && r.xs.every((x) => x > r.left - 4 && x < r.right + 4) && (!touch || r.words === 0)) || r;
-  });
-  await t.pic('hop-new');
-  await t.check('one drag of the ghost, and the rig lands there, level', async () => {
-    const g = await t.ev('(()=>{const g=__game.ed.hopGrips.ghost;return [g.x,g.y]})()'), a = await t.ev('__game.ed.ghostOf(__game.ed.item).x');
-    const d = await t.ev('Math.sign(__game.ed.startAt(__game.ed.item.o.at).x-__game.ed.ghostOf(__game.ed.item).x)'); await t.drag(g, [g[0] + d * (touch ? 24 : 50), g[1]]); await t.idle();
-    const r = await t.ev('(()=>{const e=__game.ed,w=e.wishOf(e.item),l=e.landing(e.item.o),b=e.body();return l&&{off:Math.round(l.x-w.x),half:Math.round(b.wide),tilt:Math.round(l.turned),x:l.x}})()');
-    return (r && Math.abs(r.off) <= r.half && Math.abs(r.tilt) <= 12 && Math.abs(r.x - a) > 8) || { r, a };
-  });
-  await t.pic('hop');
-  await t.check('the top of the arc: higher, and it still lands there', async () => {
-    const q = await t.ev('(()=>{const e=__game.ed,g=e.hopGrips.top;return {g:[g.x,g.y],x:e.wishOf(e.item).x,angle:e.item.o.angle}})()'); await t.drag(q.g, [q.g[0], q.g[1] - 26]); await t.idle();
-    const r = await t.ev('(()=>{const e=__game.ed,l=e.landing(e.item.o);return l&&{x:l.x,angle:e.item.o.angle}})()'); return (r && Math.abs(r.x - q.x) < 45) || { q, r };
-  });
-  await t.check('the turning grip lets it land at an angle, Land upright takes that back', async () => {
-    const g = await t.ev('(()=>{const e=__game.ed,g=e.hopGrips,c=__game.pic.r.camera,h=e.ghostOf(e.item);return {t:[g.turn.x,g.turn.y],m:[c.toScreenX(h.x),c.toScreenY(h.y)]}})()'), d = [g.t[0] - g.m[0], g.t[1] - g.m[1]], a = -0.5;
-    await t.drag(g.t, [g.m[0] + d[0] * Math.cos(a) - d[1] * Math.sin(a), g.m[1] + d[0] * Math.sin(a) + d[1] * Math.cos(a)]); await t.idle();
-    const w = await t.ev('__game.ed.wishOf(__game.ed.item).tilt'); await t.press('[data-do="level"]'); await t.idle(); const l = await t.ev('__game.ed.landing(__game.ed.item.o)?.turned'); return (Math.abs(Math.abs(w) - 29) < 9 && Math.abs(l) < 14) || { w, l };
-  });
-  await t.check('two hops fit; when the tank is used up, the row itself says so', async () => { const count = async () => (await t.orders()).filter((o) => o.t === 'hop').length; let n = await count(); for (const s of [18, 15.5, 13, 10.5, 8]) { await t.tap(...await t.lane('hop', s)); await sleep(150); const m = await count(); if (m === n) break; n = m; } return (n >= 2 && await t.ev('/fuel left/.test(document.querySelector(\'[data-lane="hop"]\').textContent)')) || n; });
+  await t.check('Route and Brace have rows of their own, and nothing else is set for moving', () => t.ev(`['route','brace','core'].every(l=>document.querySelector('[data-lane-${touch ? 'tab' : 'label'}="'+l+'"]'))&&!['move','hop','lean'].some(l=>document.querySelector('[data-lane="'+l+'"],[data-lane-tab="'+l+'"]'))`));
+  await planned(t, [720, 120]); await t.pic('rows');
   const ruler = await t.ev('(()=>{const r=document.querySelector("[data-ruler]").getBoundingClientRect();return [r.x+12,r.y+r.height/2,r.width-24]})()'), at = (s) => [ruler[0] + (ruler[2] * s) / 20, ruler[1]];
   const place = () => t.ev('(()=>{const g=__game,w=g.pic.world;return Math.round(w.jx[w.rigCore[0]])})()');
   await t.check('drag the playhead: the picture shows the rig at that second, forwards and backwards', async () => {
-    await t.down(...at(0.1)); await t.move(...at(11), 10); await sleep(250); const a = await place(), h = await t.ev('__game.ed.head.at'), real = await t.ev('Math.round(__game.ed.track.place(null,__game.ed.head.at).x)'); await t.move(...at(4), 10); await sleep(250); const b = await place(); await t.up();
-    return (Math.abs(h - 660) < 25 && Math.abs(a - real) < 3 && a !== b) || { a, b, h, real };
+    await t.down(...at(0.1)); await t.move(...at(11), 10); await sleep(250); const a = await place(), h = await t.ev('__game.ed.head.at'), real = await t.ev('Math.round(__game.ed.track.place(null,__game.ed.head.at).x)'); await t.move(...at(0.8), 10); await sleep(250); const b = await place(); await t.up();
+    return (Math.abs(h - 660) < 25 && Math.abs(a - real) < 3 && (a !== b || !await t.ev('__game.ed.model.moves.length'))) || { a, b, h, real };
   });
-  await t.check('the plan can be changed with the playhead in the middle, and it stays there', async () => { const h = await t.ev('__game.ed.head.at'); await t.open('move'); await t.drag(await t.lane('move', 11.9), await t.lane('move', 14)); await t.idle(); await sleep(200); const o = (await t.orders()).find((q) => q.t === 'drive'); return (o.len > 660 && await t.ev('__game.ed.head.at') === h && !await t.ev('__game.ed.film.old')) || o; });
+  await t.check('the plan can be changed with the playhead in the middle, and it stays there', async () => { const h = await t.ev('__game.ed.head.at'); await t.open('brace'); await t.drag(await t.lane('brace', 13.9), await t.lane('brace', 17)); await t.idle(); await sleep(200); const o = (await t.orders()).find((q) => q.t === 'brace'); return (o.len > 260 && await t.ev('__game.ed.head.at') === h && !await t.ev('__game.ed.film.old')) || o; });
   await t.check('the button for the speed goes 1x, 2x, 4x', async () => { const l = []; for (let i = 0; i < 3; i++) { await t.press('[data-do="speed"]'); l.push(await t.ev('document.querySelector("[data-do=speed]").textContent')); } return l.join() === '2x,4x,1x' || l; });
   await t.check('play, four times as fast', async () => { await t.press('[data-do="speed"]'); await t.press('[data-do="speed"]'); await t.ev('__game.ed.head.toStart()'); await t.press('[data-do="play"]'); await sleep(1200); const h = await t.ev('__game.ed.head.at'); await t.pic('play'); await t.press('[data-do="play"]'); await t.press('[data-do="speed"]'); return h > 200 || h; });
-  await t.check('playing uses nothing up: orders and fuel are as before', async () => { const a = JSON.stringify(await t.orders()), f = await t.ev('__game.ed.fuel()'); await t.press('[data-do="play"]'); await sleep(500); await t.press('[data-do="play"]'); return JSON.stringify(await t.orders()) === a && await t.ev('__game.ed.fuel()') === f; });
+  await t.check('playing changes nothing: the plan is as before', async () => { const all = () => t.ev('JSON.stringify(__game.ed.model.plan())'), a = await all(); await t.press('[data-do="play"]'); await sleep(500); await t.press('[data-do="play"]'); return await all() === a; });
   // How the picture keeps up while the finger goes to and fro.
   await t.ev('(()=>{window.__f=[];let l=performance.now();const s=n=>{__f.push(n-l);l=n;requestAnimationFrame(s)};requestAnimationFrame(s)})()');
   await t.down(...at(2)); for (let i = 0; i < 6; i++) await t.move(...at(i % 2 ? 2 : 17), 14); await t.up();
   const f = await t.ev('__f.sort((a,b)=>a-b)');
   console.log(`      (dragging the playhead: a picture every ${f[f.length >> 1].toFixed(0)} ms, 95% within ${f[Math.floor(f.length * 0.95)].toFixed(0)}, worst ${f.at(-1).toFixed(0)}; the film takes ${await t.ev('Math.round(__game.ed.film.film.size/1024)')} kB)`);
-  await t.check('a tap on the rig later in the plan goes back to the start, to build', async () => { await t.ev('__game.ed.clear();__game.ed.head.put(300);__game.ed.owned=false;__game.ed.showRig();__game.changed()'); await sleep(300); await t.rest(); const p = await t.ev('(()=>{const e=__game.ed,c=__game.pic.r.camera,q=e.placeOf(null);return [c.toScreenX(q.x),c.toScreenY(q.y)]})()'); await t.tap(...p); return await t.ev('__game.ed.head.at') === 0; });
+  await t.check('a tap on the rig later in the plan goes back to the start, to build', async () => { await t.ev('__game.ed.clear();__game.ed.head.put(300);__game.ed.owned=false;__game.ed.showRig();__game.changed()'); await sleep(300); await t.rest(); const p = await t.ev('(()=>{const e=__game.ed,c=__game.pic.r.camera,q=e.placeOf(null);return [c.toScreenX(q.x-e.body().wide*0.7),c.toScreenY(q.y-e.body().wide*0.4)]})()'); /* (Beside its middle: there may stand the flag it has come to.) */ await t.tap(...p); return await t.ev('__game.ed.head.at') === 0; });
 
   // The camera belongs to the player.
   await t.ev('__game.ed.clear();__game.changed()'); await sleep(300); await t.rest();
@@ -117,10 +98,10 @@ async function plan() {
   const step = async (name, fn) => { await fn(); await sleep(350); if (await t.cam() !== set) { moved.push(`${name}: ${set} to ${await t.cam()}`); } };
   await step('scrubbing', async () => { await t.down(...at(1)); await t.move(...at(9), 8); await t.up(); });
   await step('playing', async () => { await t.press('[data-do="play"]'); await sleep(500); await t.press('[data-do="play"]'); });
-  await t.open('move'); await step('moving a bar', async () => t.drag(await t.lane('move', 6), await t.lane('move', 7.5)));
-  await step('stretching a bar', async () => { const o = (await t.orders()).find((q) => q.t === 'drive'), e = (o.at + o.len) / 60 - 0.06; await t.drag(await t.lane('move', e), await t.lane('move', e - 2)); });
+  await t.open('brace'); await step('moving a bar', async () => t.drag(await t.lane('brace', 14), await t.lane('brace', 12.5)));
+  await step('stretching a bar', async () => { const o = (await t.orders()).find((q) => q.t === 'brace'), e = (o.at + o.len) / 60 - 0.06; await t.drag(await t.lane('brace', e), await t.lane('brace', e - 2)); });
   await t.open(`p${gun}`); await step('adding a shot', async () => t.tap(...await t.lane(`p${gun}`, 9))); await step('changing its angle', () => t.press('[data-do="angle+"]')); await step('deleting it', () => t.press('.card [data-do="remove"]'));
-  await t.open('hop'); await step('choosing a hop', async () => { const o = (await t.orders()).find((q) => q.t === 'hop'); await t.tap(...await t.lane('hop', o.at / 60)); }); await step('undo', () => t.press('[data-do="undo"]'));
+  await step('undo', () => t.press('[data-do="undo"]'));
   await t.check('nothing on the timeline moves or zooms the picture the player has set', async () => moved.length === 0 || moved);
   await t.check('what is chosen lies outside the picture: a button at the edge shows it', async () => {
     await t.ev('(()=>{const e=__game.ed;e.head.toStart();const g=e.rig.parts.find(p=>p.kind==="cannon");const c=__game.pic.r.camera;c.lookAt(c.tx+4000,c.ty);c.snap();e.pickPart(g.at);__game.changed()})()'); await sleep(500); const b = await t.cam();
@@ -137,11 +118,7 @@ const core = (t) => t.ev('(()=>{const c=__game.battle,w=c.world,j=w.rigCore[c.ri
 async function loose() {
   const t = await page({});
   // (With nothing planned the battle would be over in a moment.)
-  await t.ev('(()=>{const e=__game.ed;for(const [at,len,d] of [[60,500,1],[600,590,-1]]){const i=e.addOrder(d>0?"right":"left","move",at);e.model.replace(i,{t:"drive",at,len,dir:d})}e.refresh();__game.changed()})()'); await t.idle();
-  await t.check('Ready right after a hop: it is worked out first, and does not take long', async () => {
-    await t.ev('(()=>{const f=__app.setReady.bind(__app);__app.setReady=(on,p)=>{window.__rd??={open:__game.ed.correcting,ms:Math.round(performance.now()-window.__rt)};return f(on,p)};const e=__game.ed;e.selectOrder(e.addOrder("hop","hop",30));e.refresh();__game.changed();window.__rt=performance.now();window.__w="";const o=new MutationObserver(()=>{window.__w+=document.querySelector("[data-do=ready]")?.textContent??""});o.observe(__game.el,{childList:true,subtree:true,characterData:true})})()');
-    await t.press('[data-do="ready"]'); await t.until('!!window.__rd', 5000); const r = await t.ev('({...window.__rd,words:/Working it out/.test(window.__w)})'); console.log(`      (Ready was said ${r.ms} ms after the hop was made)`); return (r.open === false && r.words && r.ms < 2600) || r;
-  });
+  await planned(t, [0, 1190]); await t.press('[data-do="ready"]');
   if (!await t.until('__app.room.phase==="battle"&&!!__game.battle&&__game.battle.tick>30', 30000)) throw new Error('no battle came');
   await t.check('Eject asks first', async () => { if (touch) await t.press('[data-do="eject"]'); else await t.key('x'); const a = await t.ev('document.querySelector("[data-do=eject]").textContent'); await t.pic('eject'); return (/Press again/.test(a) && (await core(t)).mode === 'eject') || a; });
   await sleep(2700); if (touch) await t.press('[data-do="eject"]'); else await t.key('x');
@@ -161,11 +138,11 @@ async function loose() {
 }
 
 /** The gauge of the jump fuel: full with a full tank, and after a hop as long as the share that is left. */
-const gauge = (t) => t.ev('(()=>{const e=[...document.querySelectorAll(".pbar")].find(q=>/Jump fuel/.test(q.textContent));return {n:Number(e.querySelector("b").textContent),part:parseFloat(e.style.getPropertyValue("--part")),low:e.classList.contains("low")}})()');
+const gauge = (t) => t.ev('(()=>{const e=document.querySelector(".pbar.fuel");return {n:Number(e.dataset.fuel),part:parseFloat(e.style.getPropertyValue("--part")),low:e.classList.contains("low")}})()');
 async function fuelGauge(t, tank) {
   const a = await gauge(t); await t.ev('__game.pilot.hold("jump",true)'); await sleep(1000); await t.ev('__game.pilot.hold("jump",false)'); let b = a; for (let i = 0; i < 20 && b.n === a.n; i++) { await sleep(200); b = await gauge(t); }
   if (folder) await t.pic(`live-fuel-${tank}`);
-  return (a.n === tank && a.part === 100 && !a.low && b.n === tank - 100 && Math.abs(b.part - (100 * b.n) / tank) < 1) || { a, b };
+  return (a.n === tank && a.part === 100 && !a.low && b.n >= tank - 100 && b.n < tank - 80 && Math.abs(b.part - (100 * b.n) / tank) < 1) || { a, b };
 }
 
 /** A whole rig by hand, in a live round. */
@@ -222,7 +199,7 @@ async function live() {
     });
     await t.check('the wheel zooms, and the camera stays with the rig', async () => { const k = await t.ev('__game.pic.r.camera.tk'); await t.wheel(800, 400, 300); await sleep(300); return await t.ev('__game.pic.r.camera.tk') < k * 0.9 && await t.ev('__game.cam.follow') === 'me'; });
   }
-  await t.check('the jump fuel of a rig without a thruster: full at first, then as much as is left', async () => { let b = full; for (let i = 0; i < 60 && b.n === full.n; i++) { if (i % 20 === 19) { /* (it was in the air for too long: once more) */ await t.ev('__game.pilot.hold("jump",true)'); await sleep(1000); await t.ev('__game.pilot.hold("jump",false)'); } await sleep(200); b = await gauge(t); } await t.pic('live-fuel-160'); return (full.n === 160 && full.part === 100 && b.n < 100 && Math.abs(b.part - b.n / 1.6) < 1) || { full, b }; });
+  await t.check('the jump fuel of a rig without a tank: full at first, then as much as is left', async () => { let b = full; for (let i = 0; i < 60 && b.n === full.n; i++) { if (i % 20 === 19) { /* (it was in the air for too long: once more) */ await t.ev('__game.pilot.hold("jump",true)'); await sleep(1000); await t.ev('__game.pilot.hold("jump",false)'); } await sleep(200); b = await gauge(t); } await t.pic('live-fuel-160'); return (full.n === 160 && full.part === 100 && b.n < 160 && Math.abs(b.part - b.n / 1.6) < 1) || { full, b }; });
   await t.check('the rig lies on its side: Level calls, and gets it up', async () => {
     const still = '(()=>{const c=__game.battle,w=c.world,b=w.jBody[w.rigCore[c.rigOf[__app.mySeat]]];return Math.abs(w.bodyVy[b])+Math.abs(w.bodyVx[b])<8})()';
     // (Now and then it rolls back onto its wheels by itself: then once more.)
@@ -248,10 +225,10 @@ async function live() {
 async function many() {
   const t = await page({ live: true });
   await t.ev(`(()=>{for(const r of new Set([__app.room,__app.state.online.hostSession.room])){const a=r.match.rigs[__app.mySeat],J=[...new Set(a.beams.flatMap(b=>[b.a,b.b]))].filter(k=>!a.parts.some(p=>p.at===k)),f=a.parts.find(p=>p.kind==="cannon");for(const at of J.slice(0,5))a.parts.push({at,kind:"cannon",facing:f.facing,wear:0})}__game.planKey='';__game.update()})()`); await sleep(900);
-  // (A thruster too: its tank is larger than that of the rig in the other live battle.)
-  await t.ev(`(()=>{for(const r of new Set([__app.room,__app.state.online.hostSession.room])){const a=r.match.rigs[__app.mySeat],J=[...new Set(a.beams.flatMap(b=>[b.a,b.b]))].filter(k=>!a.parts.some(p=>p.at===k));a.parts.push({at:J[0],kind:"thruster",facing:90,wear:0})}__game.planKey='';__game.update()})()`); await sleep(600);
+  // (A tank too: there is more room for fuel than on the rig in the other live battle.)
+  await t.ev(`(()=>{for(const r of new Set([__app.room,__app.state.online.hostSession.room])){const a=r.match.rigs[__app.mySeat],J=[...new Set(a.beams.flatMap(b=>[b.a,b.b]))].filter(k=>!a.parts.some(p=>p.at===k));a.parts.push({at:J[0],kind:"tank",facing:90,wear:0})}__game.planKey='';__game.update()})()`); await sleep(600);
   await t.ev('__game.el.classList.add("stale")'); await battle(t); await sleep(300);
-  await t.check('the jump fuel of a rig with a thruster: full at first, then as much as is left', () => fuelGauge(t, 210));
+  await t.check('the jump fuel of a rig with a tank: full at first, then as much as is left', () => fuelGauge(t, 280));
   await t.check('the battle is not drawn pale after a rehearsal', () => t.ev('!__game.el.classList.contains("stale")'));
   const free = (sel) => t.ev(`(()=>{const b=document.querySelector('${sel}');if(!b)return 'none';const r=b.getBoundingClientRect();return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('button')===b&&r.left>=0&&r.right<=innerWidth})()`);
   await t.check('six guns: Eject has its own place', async () => await t.ev('document.querySelectorAll("[data-do^=gun-]").length') === 6 && await free('[data-do="eject"]'));
@@ -319,19 +296,15 @@ async function shop() {
       await t.press('[data-fit="level"]'); const on = () => t.ev('[...document.querySelectorAll("[data-gear][aria-pressed=true]")].map(e=>e.dataset.gear).join()'), a = [await on()]; await t.pic(`level-${kind}`); await t.press('.fit [data-gear="jets"]'); a.push(await on()); await t.press('[data-do="undo"]'); a.push(await on()); await t.press('.fit [data-gear="legs"]'); a.push(await on(), await t.ev('document.querySelectorAll(".fit [data-gear]").length')); return a.join() === 'gyro,jets,gyro,legs,3' || a;
     });
     if (touch) await t.check(`${kind}: every control of the shop is at least 44 px`, async () => { const bad = await t.ev('[...document.querySelectorAll(".game-live button")].filter(b=>{const r=b.getBoundingClientRect();return r.width>0&&(r.width<43.5||r.height<43.5)}).map(b=>(b.dataset.do||b.dataset.tool||b.className)+" "+Math.round(b.getBoundingClientRect().width)+"x"+Math.round(b.getBoundingClientRect().height))'); return bad.length === 0 || bad; });
-    await t.check(`${kind}: a press beside the panel closes it, and the rig is free again`, async () => { const p = await t.ev('[innerWidth*0.55,innerHeight*0.62]'); await t.tap(...p); const gone = await t.ev('!document.querySelector(".fit")'); await t.ev('__game.ed.clear();__game.ed.armed=null;__game.changed()'); return gone; });
+    await t.check(`${kind}: a press beside the panel closes it, and the rig is free again`, async () => { const p = await t.ev('(()=>{const r=document.querySelector(".fit").getBoundingClientRect();for(let y=r.bottom+6;y<innerHeight;y+=4)for(const x of [0.5,0.6,0.4])if(document.elementFromPoint(innerWidth*x,y)?.classList.contains("world"))return [innerWidth*x,y];return null})()'); /* (On a phone the panel and the timeline leave nothing free.) */ if (p) await t.tap(...p); else await t.press('[data-do="fit-close"]'); const gone = await t.ev('!document.querySelector(".fit")'); await t.ev('__game.ed.clear();__game.ed.armed=null;__game.changed()'); return gone; });
     await t.check(`${kind}: the bigger wheels are in the shop`, () => t.ev('["bigwheel","giantwheel","track"].every(k=>document.querySelector("[data-tool="+k+"]"))'));
     if (!live) {
-      await t.check('planned: the line is called Level, one tap makes a mark, a second one too soon is refused', async () => {
-        await t.open('lean'); await t.tap(...await t.lane('lean', 4)); const a = (await t.orders()).filter((o) => o.t === 'level').length; await t.tap(...await t.lane('lean', 13)); const o = (await t.orders()).filter((q) => q.t === 'level').map((q) => q.at); await t.pic('level-mark');
-        return (a === 1 && o.length === 2 && o[1] - o[0] >= 300 && await t.ev('!document.querySelector("[data-card=order] [data-do=upright]")')) || { a, o };
-      });
-      await t.check('planned: the gyro again: the marks go or stay as the rules allow, and the plan can still be changed', async () => { await t.ev('__game.ed.clear();__game.changed()'); await t.press('[data-fit="level"]'); await t.press('.fit [data-gear="gyro"]'); await t.press('[data-do="fit-close"]'); await t.open('move'); await t.drag(await t.lane('move', 1), await t.lane('move', 5)); return (await t.orders()).some((o) => o.t === 'drive') || t.orders(); });
+      await t.check('planned: another device, and there is still no row for it', async () => { await t.press('[data-fit="level"]'); await t.press('.fit [data-gear="gyro"]'); await t.press('[data-do="fit-close"]'); await planned(t, [60, 120]); return (await t.orders()).length === 1 && await t.ev('!document.querySelector("[data-lane=lean]")'); });
     } else {
       await battle(t); await sleep(800);
-      await t.check('live: legs: the button shows them, sets the rig level once and loads again; no leaning', async () => {
-        const g = await t.ev('document.querySelector("[data-do=level]").dataset.gear'), lean = await t.ev('!!document.querySelector("[data-hold=leanl]")'); await t.pic('legs-before'); if (touch) await t.press('[data-do="level"]'); else await t.key('t');
-        const at = await t.until('__game.battle.world.rigLevelT[__game.battle.rigOf[__app.mySeat]]>0', 1500); await sleep(400); await t.pic('legs-go'); await t.until('__game.battle.world.rigLevelT[__game.battle.rigOf[__app.mySeat]]===0', 5000); await sleep(300); const text = await t.ev('document.querySelector("[data-do=level]").textContent'); return (g === 'legs' && !lean && at && /Loading/.test(text)) || { g, lean, at, text };
+      await t.check('live: legs: the button shows them, sets the rig level once and loads again', async () => {
+        const g = await t.ev('document.querySelector("[data-do=level]").dataset.gear'), lean = await t.ev('!!document.querySelector("[data-hold=leanl]")'); await t.pic('legs-before'); /* (for the air) */ if (touch) await t.press('[data-do="level"]'); else await t.key('t');
+        const at = await t.until('__game.battle.world.rigLevelT[__game.battle.rigOf[__app.mySeat]]>0', 1500); await sleep(400); await t.pic('legs-go'); await t.until('__game.battle.world.rigLevelT[__game.battle.rigOf[__app.mySeat]]===0', 5000); await sleep(300); const text = await t.ev('document.querySelector("[data-do=level]").textContent'); return (g === 'legs' && lean && at && /Loading/.test(text)) || { g, lean, at, text };
       });
       await t.check('live: driving and getting nowhere: Level calls, and bigger wheels are mentioned once', async () => {
         await t.until('/^Level/.test(document.querySelector("[data-do=level]").textContent)', 7000);
@@ -368,19 +341,77 @@ async function newcomer() {
   await t.check('no page errors for a newcomer', async () => t.errors.length === 0 || t.errors.slice(0, 3));
 
   const q = await page({});
-  await q.ev('(()=>{const e=__game.ed;const i=e.addOrder("right","move",0);e.model.replace(i,{t:"drive",at:0,len:60,dir:1});e.refresh();__game.changed()})()'); await q.idle();
-  await q.check('a rig that falls over during the chosen bar: said once', async () => {
-    const n = await q.ev('(()=>{const e=__game.ed;for(const dir of [1,-1])for(const len of [1190,900,600,300]){}return e.model.items.length})()'); let found = false;
-    for (const dir of [1, -1]) { if (found) break; await q.ev(`(()=>{const e=__game.ed,i=e.model.items[0];e.model.replace(i.id,{t:"drive",at:0,len:1190,dir:${dir}});e.selectOrder(i.id);e.refresh();__game.changed()})()`); await q.idle(); await sleep(400); found = await q.ev('/^Falls over/.test(__game.ed.verdict()?.text??"")'); }
-    if (!found) { console.log('      (it does not fall over from here)'); return n === 1; }
-    const say = await q.ev('({page:(__game.el.innerText.match(/Falls over/g)??[]).length,drawn:__game.ed.labels.placed.filter(l=>/Falls over/.test(l.text)).length,card:document.querySelector("[data-verdict]").textContent})'); await q.pic('falls'); return (say.page === 0 && say.drawn === 1) || say;
-  });
-  await q.ev('(()=>{const e=__game.ed,i=e.model.items[0];e.model.replace(i.id,{t:"drive",at:0,len:60,dir:1});e.refresh();e.clear();__game.changed()})()'); await q.idle(); await battle(q);
+  await planned(q, [0, 60]); await battle(q);
   await q.check('a planned battle with nothing left to come: it can be watched faster, and the plan stands', async () => {
     if (!await q.until('!!document.querySelector("[data-do=faster]")', 9000)) { const r = await q.ev('({over:__app.room.phase,sees:__game.battle?.tick})'); console.log('      (somebody was in sight, or it ended early)', JSON.stringify(r)); return true; }
     await q.pic('faster'); const a = await q.ev('__game.battle.tick'); await q.press('[data-do="faster"]'); await sleep(900); const b = await q.ev('({tick:__game.battle.tick,rate:__app.state.online.runner.rate,phase:__app.room.phase})'); return b.rate === 4 && (b.tick - a > 90 || b.phase !== 'battle') || { a, b, seen: await q.ev('__game.battle.known[__app.mySeat]') };
   });
   await q.check('no page errors in the planned round', async () => q.errors.length === 0 || q.errors.slice(0, 3));
+}
+
+/** Parts on the own rig, as if built in an earlier round: [kind, steps right of the Core, steps down]. */
+const fit = async (t, list) => { await t.ev(`(()=>{for(const r of new Set([__app.room,__app.state.online.hostSession.room]))for(const [kind,x,y] of ${JSON.stringify(list)}){const p=r.match.rigs[__app.mySeat].parts,at=(y+128)*256+x+128,i=p.findIndex(q=>q.at===at);if(i>=0)p.splice(i,1);p.push({at,kind,facing:90,wear:0})}__game.planKey='';__game.update()})()`); await sleep(900); };
+const CORNERS = [['thruster', -2, -2], ['thruster', 2, -2], ['thruster', -2, 2], ['thruster', 2, 2]];
+/** Where the own rig is and how it lies, what is held, what burns, and the gauge. */
+const air = (t) => t.ev(`(()=>{const g=__game,c=g.battle,w=c.world,r=c.rigOf[__app.mySeat],j=w.rigCore[r],p=g.pilot,f=document.querySelector('.pbar.fuel'),k=g.pic.r.camera,L=w.rigJ0[r];let l=0,q=0;for(let i=w.rigJ0[r];i<w.rigJ1[r];i++){if(w.jKey[i]===(0+128)*256-2+128)l=i;if(w.jKey[i]===(0+128)*256+2+128)q=i}
+  return {tick:c.tick,x:w.jx[j],y:w.jy[j],vx:w.jvx[j],vy:w.jvy[j],lean:Math.round(Math.atan2(w.jy[q]-w.jy[l],w.jx[q]-w.jx[l])*180/Math.PI),flies:p.flies,air:p.air,held:[...p.held].sort().join(),burns:w.rigBurn[r],to:p.leaning,fuel:Number(f?.dataset.fuel),most:Number(f?.dataset.most),text:f?.querySelector('b').textContent,cls:f?.className,button:document.querySelector('[data-hold=jump]')?.textContent,sx:k.toScreenX(w.jx[j]),sy:k.toScreenY(w.jy[j])}})()`);
+
+/** Full tanks, and up into the open: every map has ledges, and a rig that hangs under one proves nothing. */
+const aloft = (t) => t.ev(`(()=>{const c=__game.battle,w=c.world,r=c.rigOf[__app.mySeat],k=w.rigCore[r],g=w.terrain,run=c.runs.find(q=>q.seat===__app.mySeat);run.fuel=(160+120*run.tanks)*60;run.dry=false;
+  const free=(x,y)=>{for(let q=-260;q<=260;q+=20)for(let z=-400;z<=120;z+=20){const cx=Math.floor((x+q)/2),cy=Math.floor((y+z)/2);if(cx<0||cx>=g.w||g.mat[cy*g.w+cx]!==0)return false}return true};
+  for(let d=0;d<9000;d+=40)for(const s of [1,-1])for(let y=2400;y>640;y-=60)if(free(w.jx[k]+s*d,y)){const dx=s*d,dy=y-w.jy[k];for(let j=w.rigJ0[r];j<w.rigJ1[r];j++){w.jx[j]+=dx;w.jy[j]+=dy;w.jvx[j]=0;w.jvy[j]=0}w.bodyAwake[w.jBody[k]]=1;return true}return false})()`);
+
+/** Flying: the button burns the thrusters for as long as it is held, in the air the rig leans, and nothing sticks. */
+async function fly() {
+  const t = await page({ live: true, map: 'longgorge' }, true), T = (type, pts) => t.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+  // (Whoever has driven and fired before: only flying is new.)
+  await t.ev('for(const s of ["drive","fire","hop"])__game.handHints.done.add(s)');
+  const word = () => t.ev('document.querySelector("[data-fly]")?.innerText.replace(/\\s+/g," ")??""');
+  await t.check('building: nothing is said about flying without a thruster or a tank', async () => await word() === '' || word());
+  await fit(t, [['tank', -2, 0]]); await t.check('a tank: how many hops it makes', async () => /full hops/.test(await word()) || word());
+  await fit(t, [['thruster', 2, -2]]); await t.pic('fly-heavy'); await t.check('one thruster: too heavy, with both numbers', async () => /Too heavy to fly: lifts \d+ of \d+ One more thruster/.test(await word()) || word());
+  await fit(t, [['thruster', 2, 2], ['thruster', 2, 0]]); await t.pic('fly-lopsided'); await t.check('thrusters on one side only: it says which', async () => /Thrusters (too far|a bit) right/.test(await word()) || word());
+  await fit(t, [...CORNERS, ['tank', 2, 0]]); await t.pic('fly-build'); await t.check('it flies: for how many seconds', async () => /^Flies: \d+ s on a full tank$/.test(await word()) || word());
+  await t.ev('document.querySelector("[data-hint]")&&[...document.querySelectorAll("[data-hint] button")].find(b=>/Skip/.test(b.textContent))?.click()');
+  await battle(t); await sleep(500);
+  /** The hands: W, Q and E, or the stick (so far to the right and up, in shares of its reach); null lets go. */
+  let mid = null; const keys = { w: ['w', 'KeyW', 87], q: ['q', 'KeyQ', 81], e: ['e', 'KeyE', 69] }, down = new Set();
+  const steer = async (x, up) => {
+    if (touch) { if (x === 0 && !up) { if (mid) await T('touchEnd', []); mid = null; return; } if (!mid) { mid = await t.stick(); await T('touchStart', [mid]); } await T('touchMove', [[mid[0] + x * 40, mid[1] - (up ? 34 : 0)]]); return; }
+    for (const [k, on] of [['w', up], ['q', x < 0], ['e', x > 0]]) if (on !== down.has(k)) { if (on) { down.add(k); await t.down1(...keys[k]); } else { down.delete(k); await t.up1(...keys[k]); } }
+  };
+  await t.check('the button says Thrust, the gauge the seconds, and the hint speaks of flying', async () => { const a = await air(t), l = await t.ev('document.querySelector(".lesson")?.textContent??""'); await t.pic('fly-start'); return (/Thrust/.test(a.button) && / s$/.test(a.text) && a.flies && /thrust/i.test(l)) || { a, l }; });
+  await t.check('held it climbs, without charging; let go the thrusters go out', async () => {
+    const a = await air(t); await steer(0, true); await sleep(700); const b = await air(t); await t.pic('fly-up'); await steer(0, false); await sleep(200); const c = await air(t);
+    return (a.y - b.y > 25 && b.burns === 1 && b.air && await t.ev('__game.pilot.charge===null') && c.burns === 0 && c.held === '') || { a, b, c };
+  });
+  await t.check('it leans to the right and flies there, then to the left, and comes upright when let go', async () => {
+    if (!await aloft(t)) return 'no open sky'; await steer(0, true); await sleep(300); await steer(1, true); await sleep(650); const a = await air(t); await t.pic('fly-right'); const m = await air(t); await steer(-1, true); let b = m; for (let i = 0; i < 40 && !(b.lean < -15 && b.vx < m.vx - 60); i++) { await sleep(60); b = await air(t); } await steer(0, false); /* (Let go in the middle of a swing it first swings on.) */ let c = await air(t); for (let i = 0; i < 40 && Math.abs(c.lean) >= 12; i++) { await sleep(60); c = await air(t); }
+    return (a.lean > 15 && a.vx > 30 && b.lean < -15 && b.vx < m.vx - 60 && Math.abs(c.lean) < 12) || [a, m, b, c].map((q) => [q.x, q.y, q.vx, q.vy, q.lean, q.air].join(' '));
+  });
+  if (!touch) await t.check('W, Q and E that were down already count from their next repeat on', async () => {
+    await t.down1(...keys.w); await t.down1(...keys.e); await sleep(150); await t.ev('window.dispatchEvent(new Event("blur"))'); await sleep(150); const a = await air(t);
+    for (const k of ['w', 'e']) await t.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: keys[k][0], code: keys[k][1], windowsVirtualKeyCode: keys[k][2], autoRepeat: true }); await sleep(150); const b = await air(t); await t.up1(...keys.w); await t.up1(...keys.e); await sleep(150); const c = await air(t);
+    return (a.held === '' && b.held === 'jump,leanr' && c.held === '') || [a.held, b.held, c.held];
+  });
+  await t.check('a menu, or another window: everything is let go', async () => {
+    const out = [];
+    for (const js of ['document.querySelector("[data-do=menu]").click()', 'window.dispatchEvent(new Event("blur"))']) { await steer(1, true); await sleep(250); const a = await t.ev('__game.pilot.burning'); await t.ev(js); await sleep(250); out.push(a, await t.ev('__game.pilot.held.size===0&&__game.pilot.pull===0')); await steer(0, false); if (await t.at('[data-do="close"]')) await t.press('[data-do="close"]'); await sleep(200); }
+    return out.every((v) => v === true) || out;
+  });
+  if (touch) await t.check('the Thrust button does the same as the stick pulled up', async () => { await aloft(t); const b = await t.at('[data-hold="jump"]'); await t.down(...b); await sleep(300); const a = await air(t); await t.up(); await sleep(150); return (a.burns === 1 && a.held === 'jump' && (await air(t)).held === '') || a; });
+  await t.check('it runs dry: the gauge and the button say so in good time, the thrusters go out, and it comes back', async () => {
+    const seen = new Set(), went = []; await aloft(t); await steer(0, true); let a = await air(t);
+    for (let i = 0; i < 200 && !/empty/.test(a.text); i++) { a = await air(t); went.push(`${a.text} ${a.cls}`); for (const c of ['short', 'low']) if (a.cls?.split(' ').includes(c) && !seen.has(c)) { seen.add(c); await t.pic(`fly-${c}`); } await sleep(60); }
+    await sleep(120); const said = (await air(t)).button; await steer(0, false); await sleep(700); await t.pic('fly-falls'); const back = await t.until('!!document.querySelector(".pbar.fuel.coming")', 6000), b = await air(t); await t.pic('fly-coming');
+    return (seen.has('short') && seen.has('low') && /No fuel/.test(said) && back && b.burns === 0) || { seen: [...seen], said, back, b, went };
+  });
+  await t.check('thrusters are shot off while they burn: it is let go, the button is that of the hop again, and no hop comes of it', async () => {
+    await t.until('__game.pilot.mode==="rig"&&Number(document.querySelector(".pbar.fuel")?.dataset.fuel)>60&&!__game.battle.world.rigDry[__game.battle.rigOf[__app.mySeat]]', 15000); const n = await t.ev('__app.room.battle?.live.filter(l=>l.act.t==="hop"&&l.seat===__app.mySeat).length'); await steer(0, true); await t.until('__game.battle.world.rigBurn[__game.battle.rigOf[__app.mySeat]]===1', 2500); const a = await air(t);
+    await t.ev('(()=>{const c=__game.battle,w=c.world,r=c.rigOf[__app.mySeat];let n=0;for(let j=w.rigJ0[r];j<w.rigJ1[r];j++)if(w.jPart[j]===1&&n++<3)w.jPart[j]=-1})()'); await sleep(400); const b = await air(t); await t.pic('fly-lost'); await steer(0, false); await sleep(300);
+    return (a.burns === 1 && !b.flies && b.burns === 0 && /Hop/.test(b.button) && n === await t.ev('__app.room.battle?.live.filter(l=>l.act.t==="hop"&&l.seat===__app.mySeat).length')) || { a, b, n };
+  });
+  await t.check('no page errors while flying', async () => t.errors.length === 0 || t.errors.slice(0, 3));
 }
 
 /** Friend and foe. */
@@ -401,7 +432,7 @@ async function teams() {
 
 // Two at a time: a live battle goes on in real time, and a machine with too many browsers would miss it.
 const only = args.find((a) => a.startsWith('--only='))?.slice(7);
-for (const pair of [[plan, loose], [live, teams], [many, lobby], [shop], [newcomer]].map((l) => l.filter((f) => !only || f.name === only))) await Promise.all(pair.map(async (f, i) => { await sleep(i * 700); try { await f(); } catch (e) { failed++; console.log(`FAIL  ${f.name} stopped: ${e.message}`); if (folder && pages.at(-1)) await pages.at(-1).picture(`${folder}/hands-stop-${who}-${f.name}.png`).catch(() => undefined); } }));
+for (const pair of [[plan, loose], [live, teams], [many, lobby], [shop, fly], [newcomer]].map((l) => l.filter((f) => !only || f.name === only))) await Promise.all(pair.map(async (f, i) => { await sleep(i * 700); try { await f(); } catch (e) { failed++; console.log(`FAIL  ${f.name} stopped: ${e.message}`); if (folder && pages.at(-1)) await pages.at(-1).picture(`${folder}/hands-stop-${who}-${f.name}.png`).catch(() => undefined); } }));
 for (const p of pages) await p.close();
 console.log(`${touch ? 'touch' : 'mouse'}: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

@@ -34,7 +34,11 @@ export const S_BALL = S_HOTCLOD + CLODS;
 export const BALLS = 3;
 export const S_BURST = S_BALL + BALLS;
 export const BURSTS = 2;
-const COUNT = S_BURST + BURSTS;
+/** Flames that shoot to the right, their root at the left edge: of a thruster (several shapes), and the thin pale one of a side jet. */
+export const S_FLAME = S_BURST + BURSTS;
+export const FLAMES = 4;
+export const S_JET = S_FLAME + FLAMES;
+const COUNT = S_JET + 1;
 
 export class Sprites {
   readonly sheet: HTMLCanvasElement;
@@ -45,6 +49,10 @@ export class Sprites {
     for (let i = 0; i < COUNT; i++) {
       g.save();
       g.translate((i % COLS) * CELL_PX + CELL_PX / 2, Math.floor(i / COLS) * CELL_PX + CELL_PX / 2);
+      // Nothing of one picture may show at the edge of the next.
+      g.beginPath();
+      g.rect(-CELL_PX / 2, -CELL_PX / 2, CELL_PX, CELL_PX);
+      g.clip();
       paint(g, i);
       g.restore();
     }
@@ -93,6 +101,33 @@ function paint(g: Ctx, i: number): void {
     }
   } else if (i === S_RING) {
     spot(0, 0, R, [[0, 'rgba(255,210,160,0)'], [0.72, 'rgba(255,200,140,0)'], [0.9, 'rgba(255,214,170,.55)'], [0.95, 'rgba(255,240,220,.8)'], [1, 'rgba(255,220,180,0)']]);
+  } else if (i === S_JET) {
+    for (let k = 0; k < 40; k++) {
+      const u = k / 39, r = R * (0.16 + 0.3 * u);
+      spot(-R + r * 0.6 + u * (2 * R - 1.6 * r), 0, r, [[0, `rgba(196,222,240,${0.3 * (1 - u) ** 1.4})`], [1, 'rgba(150,190,220,0)']]);
+    }
+    for (let k = 0; k < 26; k++) {
+      const u = k / 25, r = R * (0.13 - 0.05 * u);
+      spot(-R + r + u * R * 1.1, 0, r, [[0, `rgba(255,244,226,${0.55 * (1 - u)})`], [1, 'rgba(255,214,160,0)']]);
+    }
+  } else if (i >= S_FLAME) {
+    // From the outside in: a ragged dark orange cloak, the flame, and a hot tongue with the bright knots of a jet.
+    const n = i - S_FLAME;
+    const tongue = (steps: number, from: number, long: number, wide: number, a: number, inner: string, outer: string, rag: number): void => {
+      for (let k = 0; k < steps; k++) {
+        const u = (0.93 * k) / (steps - 1), thin = Math.min(1, (0.98 - u) * 5);
+        // Leaves the bell at its width, swells a little and runs out to a point.
+        const w = wide * (0.62 + 1.5 * u * (1 - u)) * (1 - u ** 2.2) + 0.035;
+        const r = R * w;
+        const sway = (hash01(n * 31 + Math.floor(u * 7), 500) - 0.5) * rag * u * R;
+        spot(-R * from + r * 0.35 + u * long * R, sway, r, [[0, rgba(inner, a * thin * (1 - 0.72 * u))], [0.5, rgba(inner, a * thin * 0.45 * (1 - 0.72 * u))], [1, rgba(outer, 0)]]);
+      }
+    };
+    const len = 1.62 + 0.24 * hash01(n, 510);
+    tongue(26, 1, len, 0.62, 0.2, '#ff5a22', '#c02a10', 0.5);
+    tongue(26, 1, len * 0.8, 0.4, 0.3, '#ff8a34', '#ff5a22', 0.3);
+    tongue(26, 1, len * 0.56, 0.3, 0.7, '#ffdc9c', '#ff9a44', 0.1);
+    for (let k = 0; k < 3; k++) spot(-R * (0.86 - k * 0.27), 0, R * (0.27 - k * 0.05), [[0, `rgba(255,250,236,${1 - k * 0.2})`], [0.4, `rgba(255,232,186,${0.6 - k * 0.16})`], [1, 'rgba(255,190,110,0)']]);
   } else if (i >= S_BURST) {
     const n = i - S_BURST;
     // Not too thin, or enlarging the picture would turn the rays into rows of dots.

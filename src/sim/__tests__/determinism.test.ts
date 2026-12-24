@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { makeRng, rngRange } from '../fixed';
 import { EV, EV_STRIDE, F_DEAD, F_DEBRIS, addRig, createWorld, hashWorld, step } from '../physics';
 import { RigDraft } from '../presets';
-import { battle, runBattle, summary } from '../scenarios';
+import { battle, flight, runBattle, summary } from '../scenarios';
 import type { Rig } from '../types';
 import { allFinite } from './helpers';
 
@@ -34,6 +34,50 @@ describe('the fixed battle: 8 rigs of about 200 beams, shells of every kind, bla
     expect(result.carves).toBeGreaterThan(40);
     for (const kind of [EV.HIT, EV.EXPLOSION, EV.SNAP, EV.CARVE, EV.LANDING, EV.CORE_HIT, EV.CORE_OUT, EV.GROUND_FALL, EV.SPLIT, EV.EMP]) expect(seen.has(kind), `event ${kind}`).toBe(true);
   }, 120000);
+
+  it('the flight gives the same hash twice, and has everything in it that flying brings', () => {
+    const a = flight();
+    const b = flight();
+    let tanks = 0, burning = 0, jets = 0, landings = 0, dry = 0, high = 0;
+    for (let i = 0; i < 1200; i++) {
+      a.tick();
+      b.tick();
+      const w = a.world;
+      for (let e = 0; e < w.nev; e++) { if (w.events[e * EV_STRIDE] === EV.TANK) tanks++; if (w.events[e * EV_STRIDE] === EV.LANDING) landings++; }
+      for (let r = 0; r < w.nr; r++) {
+        if (w.rigBurn[r] !== 0) burning++;
+        if (w.rigWork[r] !== 0) jets++;
+        if (w.rigAir[r]! > 60) high++;
+        if (w.rigDry[r] !== 0 && w.rigAir[r]! > 20) dry++;
+      }
+      if (i % 60 === 59) expect(hashWorld(a.world), `tick ${i + 1}`).toBe(hashWorld(b.world));
+    }
+    expect(summary(a.world)).toEqual(summary(b.world));
+    expect(summary(a.world).finite).toBe(true);
+    expect(tanks).toBeGreaterThan(3);
+    expect(landings).toBeGreaterThan(2);
+    expect(burning).toBeGreaterThan(600);
+    for (const n of [jets, dry, high]) expect(n).toBeGreaterThan(100);
+  }, 60000);
+
+  it('tanks that have yet to go up, and who touches whom, count in the hash', () => {
+    const w = createWorld({ floorY: 0 });
+    addRig(w, new RigDraft(0, 0, -30).part(2, 2, 'tank').rig);
+    const was = hashWorld(w);
+    w.tkBy[0] = 1;
+    expect(hashWorld(w)).toBe(was);
+    w.nTk = 3;
+    w.tkDone = 1;
+    const three = hashWorld(w);
+    w.tkBy[2] = 2;
+    const other = hashWorld(w);
+    expect(other).not.toBe(three);
+    w.tkFull[1] = 0.5;
+    expect(hashWorld(w)).not.toBe(other);
+    const met = hashWorld(w);
+    w.rigMet[0] = 0;
+    expect(hashWorld(w)).not.toBe(met);
+  });
 
   it('eight rigs of long beams in one tangle fill the list of contacts: the same comes out every time, and nothing breaks down', () => {
     const wild = (seat: number, x: number, y: number): Rig => {

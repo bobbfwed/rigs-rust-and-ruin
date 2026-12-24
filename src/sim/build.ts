@@ -23,7 +23,7 @@ const CRADLE_PAIRS: readonly (readonly [number, number])[] = [
 const NAMES: Readonly<Record<MaterialId | PartId, string>> = {
   timber: 'timber', steel: 'steel', stone: 'stone', cable: 'cable', plate: 'plate', reactive: 'reactive plate',
   wheel: 'wheel', bigwheel: 'big wheel', giantwheel: 'giant wheel', track: 'track', thruster: 'thruster', cannon: 'cannon', scatter: 'scattergun', mortar: 'mortar', drill: 'drill gun',
-  railgun: 'railgun', cluster: 'cluster gun', howitzer: 'howitzer', emp: 'EMP gun', flak: 'flak gun', dome: 'dome', repair: 'repair bay',
+  railgun: 'railgun', cluster: 'cluster gun', howitzer: 'howitzer', emp: 'EMP gun', flak: 'flak gun', dome: 'dome', repair: 'repair bay', tank: 'fuel tank',
 };
 export function partName(kind: PartId): string {
   return NAMES[kind];

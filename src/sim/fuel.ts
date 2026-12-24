@@ -1,35 +1,63 @@
-// Jump fuel: a budget for one battle, spent by hops and by holding the rig at an angle. The check of a
-// plan, the battle itself and the interface all count it here.
+// Jump fuel: hops, thrusters and side jets use it, and it comes back during the battle. What happens to it in a running
+// battle is in combat.ts; here is what a rig as built can hold and lift, for the building screen and the check of a plan.
 
-import { FUEL_HOP_MIN, FUEL_TANK, FUEL_THRUSTER, GEARS, GYRO_TICKS } from './constants';
-import type { Order, Rig } from './types';
+import { CORE_MASS, CRADLE_HALF, FLY_LEAST, FUEL_HOP_MIN, FUEL_PER_TANK, FUEL_TANK, GEARS, JOINT_MASS, MATERIALS, MAT_CRADLE, PARTS, THRUST_FUEL, THRUST_MASS, gearIndex, materialIndex, partIndex } from './constants';
+import { GRID, jointKey, jointX, jointY } from './types';
+import type { JointKey, Order, Rig } from './types';
 
-/** Holding an angle costs one unit for this many ticks: a whole battle upright leaves enough for a small hop. */
-export const FUEL_HOLD_TICKS = 20;
-/** Leaning over costs one unit more for this many degrees away from upright. */
-export const FUEL_LEAN_DEGREES = 3;
-
-/** What a rig starts a battle with. */
+/** What a rig as built can hold, and has at the start of every battle. */
 export function fuelTank(rig: Pick<Rig, 'parts'>): number {
-  return FUEL_TANK + FUEL_THRUSTER * rig.parts.filter((p) => p.kind === 'thruster').length;
+  return FUEL_TANK + FUEL_PER_TANK * rig.parts.filter((p) => p.kind === 'tank').length;
 }
 
-/** What getting level once costs with the gear of a rig. The gyro burns for as long as it holds. */
-export function levelCost(rig: Pick<Rig, 'gear'>): number {
-  const row = GEARS.find((g) => g.id === rig.gear);
-  return row ? row.fuel : Math.ceil(GYRO_TICKS / FUEL_HOLD_TICKS);
+/** What a hop costs. Everything else that burns fuel does so for as long as it works. */
+export function fuelCost(o: Order): number {
+  return o.t === 'hop' ? Math.max(FUEL_HOP_MIN, o.power) : 0;
 }
 
-/** What an order costs, if it is carried out in full. `rig` is only asked for its gear (none: the gyro). */
-export function fuelCost(o: Order, rig: Pick<Rig, 'gear'> = {}): number {
-  if (o.t === 'hop') return Math.max(FUEL_HOP_MIN, o.power);
-  if (o.t === 'level') return levelCost(rig);
-  return o.t === 'tilt' ? Math.ceil(o.len / FUEL_HOLD_TICKS) + Math.ceil(Math.abs(o.to) / FUEL_LEAN_DEGREES) : 0;
+/** Whether thrusters that lift so much carry a rig of this mass. */
+export const carries = (lift: number, mass: number): boolean => lift > 0 && lift >= mass * FLY_LEAST;
+
+export interface FlightOf {
+  mass: number;
+  /** The mass that all its thrusters together can just hold in the air. */
+  lift: number;
+  flies: boolean;
+  /** How long it can hover on a full tank; 0 if it does not fly. */
+  seconds: number;
 }
 
-/** Fuel left at a tick of a plan (at its end, without one): what starts before that is paid in full. Below 0: too much planned. */
-export function fuelLeft(rig: Pick<Rig, 'parts' | 'gear'>, orders: readonly Order[], at = Infinity): number {
-  let left = fuelTank(rig);
-  for (const o of orders) if (o.at < at) left -= fuelCost(o, rig);
-  return left;
+const between = (a: JointKey, b: JointKey): number => {
+  const dx = (jointX(a) - jointX(b)) * GRID;
+  const dy = (jointY(a) - jointY(b)) * GRID;
+  return Math.sqrt(dx * dx + dy * dy);
+};
+
+/** The mass of a rig as built, the same as `rigMass` gives in a battle. */
+export function massOf(rig: Pick<Rig, 'beams' | 'parts' | 'gear'>): number {
+  const H = CRADLE_HALF;
+  const joints = new Set<JointKey>([jointKey(0, 0)]);
+  for (const [x, y] of [[-H, -H], [0, -H], [H, -H], [H, 0], [H, H], [0, H], [-H, H], [-H, 0]] as const) joints.add(jointKey(x, y));
+  // Around the Core eight beams of the cradle, and eight spokes to it.
+  const side = H * GRID;
+  let mass = CORE_MASS + GEARS[gearIndex(rig.gear)]!.mass + MATERIALS[MAT_CRADLE]!.mass * (12 * side + 4 * Math.sqrt(2 * side * side));
+  for (const b of rig.beams) {
+    joints.add(b.a);
+    joints.add(b.b);
+    if (b.wear < 1) mass += between(b.a, b.b) * MATERIALS[materialIndex(b.mat)]!.mass;
+  }
+  for (const p of rig.parts) {
+    joints.add(p.at);
+    mass += PARTS[partIndex(p.kind)]!.mass;
+  }
+  return mass + joints.size * JOINT_MASS;
+}
+
+/** What the building screen says about flying. */
+export function flightOf(rig: Rig): FlightOf {
+  const mass = massOf(rig);
+  const lift = THRUST_MASS * rig.parts.filter((p) => p.kind === 'thruster').length;
+  const flies = carries(lift, mass);
+  // (Hovering takes as much thrust as the rig weighs, and thrust costs the same however many thrusters share it.)
+  return { mass, lift, flies, seconds: flies ? (fuelTank(rig) * THRUST_MASS) / (THRUST_FUEL * mass) : 0 };
 }

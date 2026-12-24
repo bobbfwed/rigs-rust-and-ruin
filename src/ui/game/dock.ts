@@ -2,27 +2,30 @@
 // buttons: it shows in the picture where the planned battle has come at that second. On a small screen the lanes are
 // buttons with a small picture of their orders, and the chosen one is open below them.
 
-import { fuelTank, gearOf, levelCost } from '../../sim/index';
 import type { Order } from '../../sim/index';
 import { append, h, morph, on } from '../dom';
 import type { Child } from '../dom';
 import type { Editor, OrderKind } from './editor';
 import { kindOf } from './editor';
 import type { OrderItem } from './planModel';
+import { flightArt } from './flightSigns';
 import { art } from './pictures';
 import type { Art } from './pictures';
 import type { Drag, Pointers, Press } from './pointer';
 import { tilePicture } from './tileArt';
 import type { Mark } from './film';
 import type { Playhead } from './playhead';
-import { FINE, ROUND_TICKS, STEP, blocksOf, busyOf, dragLength, fitStart, groupOf, heldParts, isGuard, laneOf, lanesOf, leanText, seconds, snap } from './timelineMath';
+import { FINE, ROUND_TICKS, STEP, blocksOf, busyOf, dragLength, fitStart, groupOf, isGuard, laneOf, lanesOf, seconds, snap } from './timelineMath';
 import type { Lane } from './timelineMath';
+import { HOW, flagSign } from './stops';
+import type { StopItem } from './planModel';
+import { WAIT_MOST } from './way';
+import type { BarKind, WayBar } from './way';
 
-/** What an order is called and which sign it has; keeping the balance has more than one. */
-export const nameOf = (o: Order): string => (o.t !== 'tilt' ? KIND_NAME[kindOf(o)] : o.to === 0 ? 'Stay upright' : `Lean ${leanText(o.to)}`);
-export const artOf = (o: Order): Art => (o.t !== 'tilt' ? kindOf(o) as Art : o.to === 0 ? 'upright' : o.to < 0 ? 'leanl' : 'leanr');
-
-export const KIND_NAME: Record<OrderKind, string> = { level: 'Level', left: 'Drive left', right: 'Drive right', hop: 'Hop', tilt: 'Balance', brace: 'Brace', fire: 'Fire', guard: 'On', overcharge: 'Overcharge' };
+export const KIND_NAME: Record<OrderKind, string> = { brace: 'Brace', fire: 'Fire', guard: 'On', overcharge: 'Overcharge' };
+/** The sign of a stretch of the way. */
+const HOW_ART: Record<Exclude<BarKind, 'fly' | 'drive'>, Art> = { hop: 'hop', fall: 'down', wait: 'pause' };
+export const howSign = (b: WayBar): HTMLElement => (b.how === 'fly' ? flightArt('thrust') : art(b.how === 'drive' ? (b.left ? 'left' : 'right') : HOW_ART[b.how]));
 /** Empty edge of a lane, so that the first and last second are easy to hit. */
 const PAD = 12;
 const SECONDS = ROUND_TICKS / 60;
@@ -131,19 +134,12 @@ export class Dock {
 
   private tab(l: Lane, ed: Editor, busy: (o: Order) => number): HTMLElement {
     return h('button', { class: `tl-tab${ed.lane === l.id ? ' cur' : ''}`, attrs: { 'data-lane-tab': l.id, 'aria-label': l.name, 'aria-pressed': String(ed.lane === l.id) }, onclick: () => this.pickLane(l) },
-      this.laneArt(l), this.laneName(l, ed),
-      h('u', null, ed.model.items.filter(i => laneOf(i.o) === l.id).map(i => h('b', { class: `k-${kindOf(i.o)}`, style: `left:${(i.o.at / ROUND_TICKS) * 100}%;width:${Math.max(3, ('len' in i.o ? busy(i.o) / ROUND_TICKS : 0) * 100)}%` }))));
+      this.laneArt(l), h('span', { text: l.name }),
+      h('u', null, l.id === 'route' ? ed.stops.way.bars.map(b => h('b', { class: `h-${b.how}`, style: `left:${(b.from / ROUND_TICKS) * 100}%;width:${Math.max(1, ((b.to - b.from) / ROUND_TICKS) * 100)}%` })) : ed.model.items.filter(i => laneOf(i.o) === l.id).map(i => h('b', { class: `k-${kindOf(i.o)}`, style: `left:${(i.o.at / ROUND_TICKS) * 100}%;width:${Math.max(3, ('len' in i.o ? busy(i.o) / ROUND_TICKS : 0) * 100)}%` }))));
   }
 
   private laneArt(l: Lane): HTMLElement {
-    return l.part ? h('i', { class: 'pic', style: `background-image:url(${tilePicture(l.part.kind, 30, 20)})` }) : art(l.id === 'core' ? 'core' : l.id === 'lean' ? (this.ed && gearOf(this.ed.rig).id !== 'gyro' ? gearOf(this.ed.rig).id : 'upright') : l.id === 'move' ? 'right' : l.id as 'hop' | 'brace');
-  }
-
-  /** Hops and Balance share the jump fuel: their lines say how much of it the plan leaves. */
-  private laneName(l: Lane, ed: Editor): HTMLElement {
-    if ((l.id !== 'lean' && l.id !== 'hop') || (l.id === 'lean' && gearOf(ed.rig).id === 'legs')) return h('span', { text: l.name });
-    const left = ed.fuel(), tank = fuelTank(ed.rig);
-    return h('span', { class: 'moves' }, h('b', { text: l.name }), h('small', { class: `fuel${left < ed.liftFuel ? ' low' : ''}`, style: `--left:${Math.max(0, (left / tank) * 100)}%`, text: `${left} of ${tank} left` }));
+    return l.part ? h('i', { class: 'pic', style: `background-image:url(${tilePicture(l.part.kind, 30, 20)})` }) : l.id === 'route' ? flagSign() : art(l.id === 'core' ? 'core' : 'brace');
   }
 
   private pickLane(l: Lane): void {
@@ -157,23 +153,65 @@ export class Dock {
 
   private row(l: Lane, ed: Editor, small: boolean, busy: (o: Order) => number): HTMLElement {
     const items = ed.model.items.filter(i => laneOf(i.o) === l.id);
-    const track = h('div', { class: 'tl-track', attrs: { 'data-lane': l.id } },
-      items.length ? (l.id === 'hop' && ed.fuel() < ed.liftFuel ? h('p', { class: 'why-not', text: `${ed.fuel()} fuel left: too little for another hop` }) : null) : h('p', { text: l.id === 'move' ? 'Pull here to drive' : l.id === 'hop' ? (ed.fuel() < ed.liftFuel ? `Too little jump fuel for a hop: ${ed.fuel()} left` : 'Tap where it should hop') : l.id === 'brace' ? 'Pull here to dig the feet in' : l.id === 'lean' ? (gearOf(ed.rig).id === 'gyro' ? 'Pull here to stay upright, or to lean' : `Tap where the ${gearOf(ed.rig).id === 'jets' ? 'side jets' : 'legs'} should set it level`) : l.id === 'core' ? 'Tap to overcharge the Core' : isGuard(l.part!.kind) ? 'Pull here to switch it on' : 'Tap where it should fire' }),
-      items.flatMap((i): Child[] => this.bar(i, i.id === ed.order, busy(i.o), i.o.t === 'drive' ? heldParts(ed.model.items, i.o) : [])));
-    on(track, 'pointerdown', e => this.down(e as PointerEvent, l));
+    const track = l.id === 'route' ? this.routeTrack(ed) : h('div', { class: 'tl-track', attrs: { 'data-lane': l.id } },
+      items.length ? null : h('p', { text: l.id === 'brace' ? 'Pull here to dig the feet in' : l.id === 'core' ? 'Tap to overcharge the Core' : isGuard(l.part!.kind) ? 'Pull here to switch it on' : 'Tap where it should fire' }),
+      items.flatMap((i): Child[] => this.bar(i, i.id === ed.order, busy(i.o))));
+    on(track, 'pointerdown', e => (l.id === 'route' ? this.routeDown(e as PointerEvent) : this.down(e as PointerEvent, l)));
     return h('div', { class: `tl-row${ed.lane === l.id ? ' cur' : ''}` },
-      small ? null : h('button', { class: 'tl-lab', attrs: { 'data-lane-label': l.id }, onclick: () => this.pickLane(l) }, this.laneArt(l), this.laneName(l, ed)), track);
+      small ? null : h('button', { class: 'tl-lab', attrs: { 'data-lane-label': l.id }, onclick: () => this.pickLane(l) }, this.laneArt(l), h('span', { text: l.name })), track);
   }
 
-  private bar(i: OrderItem, sel: boolean, busy: number, held: readonly { from: number; to: number }[] = []): Child[] {
+  /** What the rig does when, only to be read; a wait can be pulled longer. */
+  private routeTrack(ed: Editor): HTMLElement {
+    const { way } = ed.stops, bars = way.bars, stops = ed.model.stops;
+    const text = bars.length || stops.length && !way.stale && way.missed === null ? null : way.stale ? 'Working out the way…' : stops.length ? 'It cannot get there' : `${ed.touch ? 'Tap' : 'Click'} the ground in the picture: the rig goes there`;
+    return h('div', { class: `tl-track way${way.stale ? ' old' : ''}`, attrs: { 'data-lane': 'route' } }, text ? h('p', { text }) : null,
+      bars.map((b: WayBar) => h('div', { class: `bar h-${b.how}`, style: `left:${pct(b.from)};width:${wide(Math.max(3, b.to - b.from))}`, attrs: { 'data-leg': b.how } }, b.to - b.from >= 45 ? howSign(b) : null, b.to - b.from >= 130 ? h('span', { text: HOW[b.how].name }) : null)),
+      this.grips(ed).map(g => h('div', { class: `stop-at${g.wait ? ' waits' : ''}`, style: `left:${pct(g.at + g.wait)}`, attrs: { 'data-stop': String(g.n), 'aria-label': `Stop ${g.n}, there at ${seconds(g.at)} s` } }, h('b', { text: String(g.n) }))));
+  }
+  /** The stops that are reached, and when. */
+  private grips(ed: Editor): { s: StopItem; n: number; at: number; wait: number }[] {
+    return ed.model.stops.flatMap((s, i) => { const at = ed.stops.way.arrival(s.id); return at == null ? [] : [{ s, n: i + 1, at, wait: ed.stops.way.waits(s.id) }]; });
+  }
+
+  private routeDown(e: PointerEvent): void {
+    const ed = this.ed;
+    if (!ed || this.ptr.drag || e.button === 2) return;
+    e.preventDefault();
+    const g = this.geo('route'), per = g.w / ROUND_TICKS, timeAt = (x: number): number => (x - g.x) / per, t = timeAt(e.clientX), locked = this.el.classList.contains('locked');
+    const near = locked ? [] : this.grips(ed).map(q => ({ ...q, d: Math.abs(q.at + q.wait - t) * per })).sort((a, b) => a.d - b.d);
+    const grip = near[0] && near[0].d < (e.pointerType === 'mouse' ? 10 : 22) ? near[0] : null;
+    ed.armed = null;
+    this.ptr.begin(e, (p) => {
+      let moved = false;
+      ed.model.seal();
+      const steps = ed.model.steps, end = (): void => { ed.stops.held = null; ed.model.seal(); this.hide(); };
+      return {
+        move: (x, y): void => {
+          if (!moved && Math.hypot(x - p.x0, y - p.y0) < (p.touch ? 7 : 3)) return;
+          moved = true;
+          if (!grip) { this.player.put(timeAt(x)); return; }
+          const step = this.fine() ? FINE : STEP, wait = Math.max(0, Math.min(WAIT_MOST, ROUND_TICKS - grip.at, snap(grip.wait + timeAt(x) - t, step)));
+          ed.stops.held = grip.s.id;
+          ed.stops.setWait(grip.s.id, wait, 'wait');
+          ed.refresh();
+          this.tell(`Stop ${grip.n} waits ${seconds(wait)} s`, 'route', grip.at + wait, p.touch);
+        },
+        up: (): void => { end(); if (!moved) { ed.clear(); ed.lane = 'route'; this.player.put(t); } this.changed(); },
+        cancel: (): void => { end(); if (ed.model.steps !== steps) ed.undo(); },
+      };
+    });
+  }
+
+  private bar(i: OrderItem, sel: boolean, busy: number): Child[] {
     const o = i.o, kind = kindOf(o);
     const cls = `k-${kind}${sel ? ' sel' : ''}`;
-    if ('len' in o) return [h('div', { class: `bar ${cls}`, style: `left:${pct(o.at)};width:${wide(o.len)}`, attrs: { 'data-order': String(i.id) } }, art(artOf(o)), o.len >= 150 ? h('span', { text: nameOf(o) }) : null, held.map(b => h('i', { class: 'held', style: `left:${((b.from - o.at) / o.len) * 100}%;width:${((b.to - b.from) / o.len) * 100}%`, attrs: { 'aria-label': 'braced: stands still' } })), h('em'))];
+    if ('len' in o) return [h('div', { class: `bar ${cls}`, style: `left:${pct(o.at)};width:${wide(o.len)}`, attrs: { 'data-order': String(i.id) } }, art(kind), o.len >= 150 ? h('span', { text: KIND_NAME[kind] }) : null, h('em'))];
     const tail = Math.min(kind === 'overcharge' ? 0 : busy, ROUND_TICKS - o.at);
-    const text = o.t === 'fire' ? `${o.angle}° ${o.power}%` : o.t === 'hop' ? `${Math.max(20, o.power)} fuel` : o.t === 'level' && this.ed && levelCost(this.ed.rig) ? `${levelCost(this.ed.rig)} fuel` : '';
+    const text = o.t === 'fire' ? `${o.angle}° ${o.power}%` : '';
     return [
-      tail > 0 ? h('div', { class: `tail ${cls}`, style: `left:${pct(o.at)};width:${wide(tail)}` }, tail >= 150 ? h('span', null, h('b', { text }), o.t === 'fire' || o.t === 'level' ? h('small', { text: ' reload' }) : null) : null) : null,
-      h('div', { class: `shot ${cls}`, style: `left:${pct(o.at)}`, attrs: { 'data-order': String(i.id) } }, art(artOf(o))),
+      tail > 0 ? h('div', { class: `tail ${cls}`, style: `left:${pct(o.at)};width:${wide(tail)}` }, tail >= 150 ? h('span', null, h('b', { text }), h('small', { text: ' reload' })) : null) : null,
+      h('div', { class: `shot ${cls}`, style: `left:${pct(o.at)}`, attrs: { 'data-order': String(i.id) } }, art(kind)),
     ];
   }
 
@@ -213,32 +251,14 @@ export class Dock {
     this.wasSelected = ed.order;
     if (found) { const f = found; this.ptr.begin(e, p => this.moveDrag(ed, f.id, lane, p, edge, t, timeAt, step)); return; }
 
-    if (lane.id === 'lean' && gearOf(ed.rig).id !== 'gyro') {
-      const made = this.addLevel(ed, snap(t, STEP));
-      if (made === null) return;
-      ed.selectOrder(made, false, false);
-      ed.refresh();
-      this.ptr.begin(e, p => this.newDrag(ed, made, lane, p, false, timeAt, step));
-      return;
-    }
-    const kind: OrderKind = lane.id === 'move' ? ed.moveKind : lane.id === 'lean' ? 'tilt' : lane.id === 'core' ? 'overcharge' : lane.id === 'hop' || lane.id === 'brace' ? lane.id : isGuard(lane.part!.kind) ? 'guard' : 'fire';
-    const long = kind !== 'hop' && kind !== 'fire' && kind !== 'overcharge';
+    const kind: OrderKind = lane.id === 'core' ? 'overcharge' : lane.id === 'brace' ? 'brace' : isGuard(lane.part!.kind) ? 'guard' : 'fire';
+    const long = kind === 'brace' || kind === 'guard';
     const start = Math.max(0, long ? Math.floor(t / STEP + 0.25) * STEP : snap(t, STEP));
     const id = ed.addOrder(kind, lane.id, start, 'line');
     if (id === null) return;
     ed.selectOrder(id, false, false);
     ed.refresh();
     this.ptr.begin(e, p => this.newDrag(ed, id, lane, p, long, timeAt, step));
-  }
-
-  /** Side jets and legs: one mark, one go. */
-  private addLevel(ed: Editor, want: number): number | null {
-    const o: Order = { t: 'level', at: 0 }, at = fitStart(blocksOf(ed.model.items, groupOf(o), ed.rig), want, busyOf(o, ed.rig), STEP, false);
-    if (at === null) { ed.tell('No room: it is still loading'); return null; }
-    if (ed.fuel() < levelCost(ed.rig)) { ed.tell(`The side jets need ${levelCost(ed.rig)} fuel, and ${ed.fuel()} is left`); return null; }
-    const r = ed.model.add({ ...o, at }, 'line');
-    if (!r.ok) { ed.tell(r.message); return null; }
-    return r.value;
   }
 
   /** A fresh order: a bar is drawn longer, a shot slides to its second, before letting go. */
@@ -317,9 +337,14 @@ export class Dock {
     const o = ed.model.get(id)?.o;
     if (!o) return;
     const len = 'len' in o ? o.len : 0;
-    this.bubble.textContent = len ? `${seconds(o.at)} to ${seconds(o.at + len)} s  (${seconds(len)} s)` : `${nameOf(o)} at ${seconds(o.at)} s`;
+    this.tell(len ? `${seconds(o.at)} to ${seconds(o.at + len)} s  (${seconds(len)} s)` : `${KIND_NAME[kindOf(o)]} at ${seconds(o.at)} s`, lane.id, atEnd ? o.at + len : o.at, lift);
+  }
+
+  /** A few words over a line, at that second. */
+  private tell(text: string, lane: string, at: number, lift: boolean): void {
+    this.bubble.textContent = text;
     this.bubble.hidden = false;
-    const g = this.geo(lane.id), at = atEnd ? o.at + len : o.at;
+    const g = this.geo(lane);
     const x = g.x + (at / ROUND_TICKS) * g.w, w = this.bubble.offsetWidth;
     this.bubble.style.left = `${Math.max(4, Math.min(window.innerWidth - w - 4, x - w / 2))}px`;
     this.bubble.style.top = `${Math.max(4, g.top - (lift ? 48 : 36))}px`;
@@ -328,9 +353,6 @@ export class Dock {
   }
 
   private hide(): void { this.bubble.hidden = true; this.guide.hidden = true; }
-
-  /** Place of a second in the page. */
-  secondAt(at: number): number { const g = this.geo(this.ed!.lane); return g.x + (at / ROUND_TICKS) * g.w; }
 
   /** Place of an order in the page, for the bar beside it. */
   placeOf(at: number, lane: string): number { const g = this.geo(lane); return g.x + (at / ROUND_TICKS) * g.w; }

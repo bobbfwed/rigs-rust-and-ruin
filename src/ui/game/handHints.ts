@@ -1,4 +1,5 @@
-// The first live battle explains itself: three short hints, one at a time, each gone once the player has done it.
+// The first live battle explains itself: short hints, one at a time, each gone once the player has done it. The one
+// for flying comes with the first rig that flies, however long that takes.
 
 const KEY = 'rrr.hands';
 /** What is kept begins with this: the keys have changed since the first version, so whoever knew those gets the hints once more. */
@@ -6,18 +7,20 @@ const EDITION = '2:';
 /** One that has stood there for so long has been read. */
 const READ_MS = 14000;
 /** Doing it for so long is doing it. */
-const DONE_MS = { drive: 500, fire: 350, hop: 1 } as const;
+const DONE_MS = { drive: 500, fire: 350, hop: 1, fly: 1200 } as const;
 export type HandStep = keyof typeof DONE_MS;
-const STEPS: readonly HandStep[] = ['drive', 'fire', 'hop'];
+const STEPS: readonly HandStep[] = ['drive', 'fire', 'hop', 'fly'];
+/** What a rig can do now: it hops, or it flies. The other one waits for a rig that can. */
+const fits = (s: HandStep, flies: boolean): boolean => (s === 'fly' ? flies : s === 'hop' ? !flies : true);
 
 export const HAND_TEXT: Record<'touch' | 'keys', Record<HandStep, string>> = {
-  keys: { drive: 'Drive with A and D.', fire: 'The mouse aims: further from the rig, more power. Space fires.', hop: 'Hold W and let go: a hop. Held longer, it goes further.' },
-  touch: { drive: 'Left thumb: pull the stick to drive.', fire: 'Right ring: aim. Further out, more power.', hop: 'Hold Hop, let go: longer held, further.' },
+  keys: { drive: 'Drive with A and D.', fire: 'The mouse aims: further from the rig, more power. Space fires.', hop: 'Hold W and let go: a hop. Held longer, it goes further.', fly: 'Hold W: thrust. In the air Q and E lean the rig, and it flies that way.' },
+  touch: { drive: 'Left thumb: pull the stick to drive.', fire: 'Right ring: aim. Further out, more power.', hop: 'Hold Hop, let go: longer held, further.', fly: 'Stick up: thrust. Sideways in the air: it leans and flies that way.' },
 };
 
 export class HandHints {
   private readonly done = new Set<HandStep>();
-  private readonly ms: Record<HandStep, number> = { drive: 0, fire: 0, hop: 0 };
+  private readonly ms: Record<HandStep, number> = { drive: 0, fire: 0, hop: 0, fly: 0 };
   private shown = 0;
   private last = -1;
 
@@ -27,10 +30,12 @@ export class HandHints {
     if (kept?.startsWith(EDITION)) for (const s of STEPS) if (kept.slice(EDITION.length).split(',').includes(s)) this.done.add(s);
   }
 
-  get step(): HandStep | null { return STEPS.find(s => !this.done.has(s)) ?? null; }
+  private flies = false;
+  get step(): HandStep | null { return STEPS.find(s => !this.done.has(s) && fits(s, this.flies)) ?? null; }
 
-  /** Every frame of a live battle in which the player has the rig: what is being done right now. True when the hint changes. */
-  look(now: number, doing: Record<HandStep, boolean>): boolean {
+  /** Every frame of a live battle in which the player has the rig: what is being done right now, and whether the rig flies. True when the hint changes. */
+  look(now: number, doing: Record<HandStep, boolean>, flies: boolean): boolean {
+    if (flies !== this.flies) { this.flies = flies; this.shown = 0; }
     const was = this.step, dt = this.last < 0 ? 0 : Math.min(100, now - this.last);
     this.last = now;
     if (!was) return false;

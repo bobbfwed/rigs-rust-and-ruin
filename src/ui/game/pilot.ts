@@ -1,11 +1,12 @@
 // The player's hands during a battle. In planned rounds only the Core is live: thrown out with two presses, then
-// steered. In live rounds the whole rig is: driving, hopping, leaning, aiming, firing. Keys, mouse and buttons all
-// end here as the same wishes; this turns them into live acts, and sends each only when something changes.
+// steered. In live rounds the whole rig is: driving, hopping or flying, leaning, aiming, firing. Keys, mouse and buttons
+// all end here as the same wishes; this turns them into live acts, and sends each only when something changes.
 
-import { GRAVITY, HOP_FULL_MASS, HOP_SPEED, PARTS, TICK_RATE, combatTicks, coreState, fuelNow, fuelTank, gearOf, guardLeft, inArc, jumpReady, levelReady, levelling, loaded, partIndex, swungOver } from '../../sim/index';
+import { GRAVITY, HOP_FULL_MASS, HOP_RELOAD, HOP_SPEED, PARTS, TICK_RATE, THRUST_FUEL, THRUST_MASS, combatTicks, coreState, flies, fuelMost, fuelNow, fuelTank, gearOf, guardLeft, inArc, jumpReady, levelReady, levelling, loaded, partIndex, swungOver } from '../../sim/index';
 import type { Combat, GearId, JointKey, LiveAct, PartId } from '../../sim/index';
 import { isWheel } from '../../sim/constants';
-import { F_DEAD, F_DEBRIS, jointOf, rigTilt } from '../../sim/physics';
+import { F_DEAD, F_DEBRIS, jointOf, rigMass, rigTilt } from '../../sim/physics';
+import { descent } from './flightSigns';
 import { bodyOf, fly, levelSpin } from './hopAim';
 import { isGuard, isWeapon } from './timelineMath';
 
@@ -17,6 +18,24 @@ export const HOP_LEAST = 45;
 /** After a shot has been asked for, how long to wait for it before asking again. */
 const PATIENCE_MS = 450;
 export const LEAN = 35;
+/**
+ * In flight it leans at most and at least so far, and in between only as far as full thrust still carries it with this much
+ * to spare. A key knows no half pull: at more than 30 degrees one overshoots, and lands on the side (tried with a slow hand).
+ */
+const LEAN_FAST = 45, LEAN_WEAK = 14, SPARE = 1.08, LEAN_KEY = 30;
+/**
+ * Just before it touches down it leans no more than this, whatever is held: with a light rig three of four landings at 30
+ * degrees and some speed ended on the side. So many seconds before, and only while it really sinks (units a second).
+ */
+const LEAN_DOWN = 12, DOWN_S = 0.5, DOWN_VY = 40;
+/** How far a rig that lifts `power` times its own mass may lean in the air without coming down. */
+export const steepest = (power: number): number => Math.round(Math.max(LEAN_WEAK, Math.min(LEAN_FAST, (Math.acos(Math.min(1, SPARE / power)) * 180) / Math.PI)));
+/** The stick leans the rig in steps of so many degrees: a thumb is never quite still, and every step is a message. */
+const LEAN_STEP = 5;
+/** Without ground under it for this many ticks the rig is in the air: a wheel that skips over a stone is not. */
+const AIR_TICKS = 8;
+/** Fuel that has come back within so many ticks is coming back. */
+const COMING_TICKS = 12;
 /** Turned further than this for this many ticks, and not flying (this slow up or down): it lies there and does not drive. */
 const LIES = 60;
 const LIES_TICKS = 30;
@@ -25,7 +44,7 @@ const LIES_STILL = 60;
 const SHOVE = 36;
 /** Driving for this many ticks without getting this far (units) is being stuck; the word stays a moment after the thumb lets go. */
 const STUCK_TICKS = 90, STUCK_FAR = 30, STUCK_STAYS = 120;
-/** Side jets and legs are told to go once; this much later the word is taken back, or it would be said again after a lost connection. */
+/** Legs are told to go once; this much later the word is taken back, or it would be said again after a lost connection. */
 const GO_MS = 300;
 /** What is held is compared with what the battle knows of it; if that differs this long after it was said, it is said again (and no more often). */
 const AGAIN_MS = 1000;
@@ -39,7 +58,20 @@ export class Pilot {
   readonly held = new Set<Hold>();
   /** By whom: with two keys for the same thing, letting go of one does not let go of it. */
   private readonly holders = new Map<Hold, Set<string>>();
-  /** The device that sets the rig level, and whether the gyro is held on. */
+  /** The rig flies: its thrusters lift it, so the button of the hop burns them. In the air: there is no ground under it. */
+  flies = false;
+  air = false;
+  /** The sideways pull of the stick, -1 to 1: in the air it leans a rig that flies. */
+  pull = 0;
+  /** It is about to touch down. */
+  landing = false;
+  /** How far it leans in flight, at full pull. */
+  steep = LEAN;
+  /** Fuel is coming back. */
+  coming = false;
+  private touched = 0;
+  private fuel = { tick: -1, left: 0, up: -1e9 };
+  /** The device that sets the rig level, and whether the gyro or the side jets are held on. */
   gear: GearId = 'gyro';
   levelOn = false;
   private goUntil = -1;
@@ -59,7 +91,7 @@ export class Pilot {
   private chargeFrom: number | null = null;
   private readonly asked = new Map<JointKey, number>();
   /** What the rules were told last; null: not known, so it is said again. */
-  private sent: { steer: number | null; drive: number | null; brace: boolean | null; level: boolean | null; lean: number | null | undefined } = { steer: 0, drive: 0, brace: false, level: false, lean: null };
+  private sent: { steer: number | null; drive: number | null; brace: boolean | null; level: boolean | null; lean: number | null | undefined; burn: boolean | null } = { steer: 0, drive: 0, brace: false, level: false, lean: null, burn: false };
   private battle = '';
 
   constructor(private readonly send: (act: LiveAct) => void, private readonly now: () => number) {}
@@ -71,10 +103,12 @@ export class Pilot {
   begin(c: Combat, seat: number): void {
     const battle = `${c.before.seed}:${c.before.round}:${seat}`;
     this.c = c; this.seat = seat;
-    if (battle === this.battle) { this.sent = { steer: null, drive: null, brace: null, level: null, lean: undefined }; this.asked.clear(); this.chargeFrom = null; return; }
+    this.fuel = { tick: -1, left: 0, up: -1e9 }; this.touched = c.tick; this.air = false;
+    if (battle === this.battle) { this.sent = { steer: null, drive: null, brace: null, level: null, lean: undefined, burn: null }; this.asked.clear(); this.chargeFrom = null; return; }
     this.battle = battle;
     this.drop();
-    this.sent = { steer: 0, drive: 0, brace: false, level: false, lean: null };
+    this.sent = { steer: 0, drive: 0, brace: false, level: false, lean: null, burn: false };
+    this.flies = false;
     this.saidAt.clear();
     this.levelOn = false; this.goUntil = -1; this.stuck = false; this.pushed = { from: -1, x: 0, last: -1e9 };
     this.armedAt = {};
@@ -105,8 +139,14 @@ export class Pilot {
     // (Once it is seen to lie, a little rocking does not take the word back; standing does.)
     this.lying = r >= 0 && (this.lying ? Math.abs(rigTilt(w, r)) > LIES / 2 : over && c.tick - this.lyingFrom >= LIES_TICKS);
     this.push(c, r >= 0 ? w.jx[w.rigCore[r]!]! : null);
-    // Without fuel the rules let go of it.
-    if (r >= 0 && this.levelOn && fuelNow(c, seat) <= 0) { this.levelOn = false; this.sent.level = false; }
+    // It may change in the middle of the battle: a thruster is shot off, or so much of the rig that the rest is light enough.
+    this.flies = r >= 0 && flies(c, seat);
+    if (this.flies) { this.chargeFrom = null; this.steep = steepest((thrustersLeft(c, seat) * THRUST_MASS) / rigMass(w, r)); }
+    if (r < 0 || w.bodyTouch[root] !== 0 || w.bodyAwake[root] === 0) this.touched = c.tick;
+    this.air = c.tick - this.touched > AIR_TICKS;
+    const down = this.flies && this.air ? descent(c, seat) : null;
+    this.landing = down !== null && down.vy > (this.landing ? 0 : DOWN_VY) && down.h < down.vy * DOWN_S;
+    this.tank(c, r >= 0 ? fuelNow(c, seat) : 0);
     this.tell();
     if (this.mode === 'rig' && this.held.has('fire')) this.fire(c, seat);
     return this.mode === 'core' && was !== 'core' && was !== 'none';
@@ -122,15 +162,15 @@ export class Pilot {
     if (on) this.held.add(what); else this.held.delete(what);
     if (what === 'jump') {
       if (on && this.mode === 'core') this.send({ t: 'jump', angle: 90 - this.side * 30, power: 100 });
-      else if (on && this.mode === 'rig') this.chargeFrom = this.now();
-      else if (!on && this.chargeFrom !== null) { const h = this.charge; this.chargeFrom = null; if (h && this.mode === 'rig') { const spin = this.landing(h.angle, h.power); this.send({ t: 'hop', angle: h.angle, power: h.power, ...(spin ? { spin } : {}) }); } }
+      else if (on && this.mode === 'rig' && !this.flies) this.chargeFrom = this.now();
+      else if (!on && this.chargeFrom !== null) { const h = this.charge; this.chargeFrom = null; if (h && this.mode === 'rig') { const spin = this.spinFor(h.angle, h.power); this.send({ t: 'hop', angle: h.angle, power: h.power, ...(spin ? { spin } : {}) }); } }
     }
     this.tell();
   }
 
   /** Lets go of everything: the page lost the keyboard, or is hidden. */
   release(): void { this.drop(); this.chargeFrom = null; this.tell(); }
-  private drop(): void { this.held.clear(); this.holders.clear(); }
+  private drop(): void { this.held.clear(); this.holders.clear(); this.pull = 0; }
 
   /** The battle stands still for a moment: what is held stays held, but nothing is charged. */
   pause(): void { this.mode = 'none'; this.chargeFrom = null; }
@@ -146,23 +186,30 @@ export class Pilot {
   }
 
   /** The spin that sets the rig down level, or as it is told to lean. Only reads the battle, never changes it. */
-  private landing(angle: number, power: number): number {
+  private spinFor(angle: number, power: number): number {
     const c = this.c, w = c?.world, r = c?.rigOf[this.seat] ?? -1, rig = c?.rigs[this.seat];
     if (!c || !w || r < 0 || !rig) return 0;
     const j = w.rigCore[r]!, root = w.jBody[j]!, mass = w.bodyMass[root]!, b = bodyOf(rig, mass), tilt = rigTilt(w, r);
     const at = { x: w.jx[j]!, y: w.jy[j]!, vx: w.bodyVx[root]!, vy: w.bodyVy[root]!, tilt };
     // (Where the simple flight finds no way: as over level ground.)
     const up = (Math.sin((angle * Math.PI) / 180) * HOP_SPEED * power * Math.min(1, HOP_FULL_MASS / mass)) / 100;
-    const ticks = (w.terrain ? fly(w.terrain, b, at, angle, power)?.ticks : undefined) ?? Math.max(20, ((2 * up) / GRAVITY) * TICK_RATE);
+    const ticks = (w.terrain ? fly(w.terrain, b, at, angle, power) : null) ?? Math.max(20, ((2 * up) / GRAVITY) * TICK_RATE);
     const stands = Math.abs(tilt) < LIES && Math.abs(at.vy) < LIES_STILL, shove = stands ? -SHOVE * Math.cos((angle * Math.PI) / 180) : 0;
     return levelSpin(b, { power, ticks }, tilt, (-w.bodySpin[root]! * 180) / Math.PI + shove, -(this.leaning ?? 0));
+  }
+
+  /** Whether the fuel is coming back. */
+  private tank(c: Combat, left: number): void {
+    const f = this.fuel;
+    if (c.tick !== f.tick) { if (f.tick >= 0 && left > f.left + 1e-9) f.up = c.tick; f.tick = c.tick; f.left = left; }
+    this.coming = c.tick - f.up < COMING_TICKS;
   }
 
   /** Whether it is stuck: it is told to drive, and stays where it is. */
   private push(c: Combat, x: number | null): void {
     const p = this.pushed;
     if (x === null) { p.from = -1; this.stuck = false; return; }
-    const on = this.side !== 0 && !this.held.has('brace');
+    const on = this.side !== 0 && !this.held.has('brace') && !this.air;
     if (on) p.last = c.tick;
     if (Math.abs(x - p.x) > STUCK_FAR || (!on && !this.stuck) || p.from < 0) { p.from = on ? c.tick : -1; p.x = x; this.stuck = false; }
     this.stuck = on ? c.tick - p.from >= STUCK_TICKS : this.stuck && c.tick - p.last < STUCK_STAYS;
@@ -174,13 +221,27 @@ export class Pilot {
     for (const h of this.held) if (h === 'left') side = -1; else if (h === 'right') side = 1;
     return side;
   }
-  /** Degrees to lean, null for not at all. Only the gyro can. */
-  private get leaning(): number | null { return this.gear !== 'gyro' ? null : this.held.has('leanl') ? -LEAN : this.held.has('leanr') ? LEAN : null; }
+  /** The thrusters are held on. */
+  get burning(): boolean { return this.mode === 'rig' && this.flies && this.held.has('jump'); }
+  /**
+   * Degrees to lean, null for not at all. In the air every rig can, on the ground the rules see to it. Of the two keys the
+   * one pressed last counts. The stick leans only what flies: on the ground it drives, until the thrusters burn (then also
+   * against the underside of a ledge, or one would hang there).
+   */
+  get leaning(): number | null {
+    const flight = this.flies && (this.air || this.burning), key = flight ? Math.min(LEAN_KEY, this.steep) : LEAN;
+    let to = 0;
+    for (const h of this.held) if (h === 'leanl') to = -key; else if (h === 'leanr') to = key;
+    if (to === 0 && flight) to = Math.abs(this.pull) === 1 ? this.pull * this.steep : Math.round((this.pull * this.steep) / LEAN_STEP) * LEAN_STEP;
+    if (flight && this.landing) to = Math.max(-LEAN_DOWN, Math.min(LEAN_DOWN, to));
+    return to === 0 ? null : to;
+  }
 
-  /** The hop that would come if its button were let go now. */
+  /** The hop that would come if its button were let go now: never more than there is fuel for, or the rules would refuse it whole. */
   get charge(): { angle: number; power: number } | null {
     if (this.chargeFrom === null) return null;
-    return { angle: 90 - this.side * 35, power: Math.round(HOP_LEAST + (100 - HOP_LEAST) * Math.min(1, (this.now() - this.chargeFrom) / CHARGE_MS)) };
+    const full = Math.round(HOP_LEAST + (100 - HOP_LEAST) * Math.min(1, (this.now() - this.chargeFrom) / CHARGE_MS)), left = this.c ? Math.floor(fuelNow(this.c, this.seat)) : 100;
+    return { angle: 90 - this.side * 35, power: left < HOP_LEAST ? full : Math.min(full, left) };
   }
 
   /** When something of each kind was said last. */
@@ -202,22 +263,23 @@ export class Pilot {
       // (Until its player takes it over the Core steers by itself: that is no difference.)
       if (x !== this.sent.steer || this.lost('steer', !!run && run.steer !== x && (run.taken || x !== 0))) { this.sent.steer = x; this.say('steer', { t: 'steer', x }); }
     } else if (this.mode === 'rig') {
-      const dir = this.side, brace = this.held.has('brace'), lean = this.leaning, dry = !this.c || fuelNow(this.c, this.seat) <= 0;
+      const dir = this.side, brace = this.held.has('brace'), lean = this.leaning, burn = this.burning;
       if (dir !== this.sent.drive || this.lost('drive', !!run && run.dir !== dir)) { this.sent.drive = dir; this.say('drive', { t: 'drive', dir }); }
       if (brace !== this.sent.brace || this.lost('brace', !!run && run.brace !== brace)) { this.sent.brace = brace; this.say('brace', { t: 'brace', on: brace }); }
-      const gyro = this.gear === 'gyro', level = gyro ? this.levelOn : this.now() < this.goUntil;
-      if (level !== this.sent.level || (gyro && !dry && this.lost('level', !!run && run.level !== level))) { this.sent.level = level; this.say('level', { t: 'level', on: level }); }
-      if (lean !== this.sent.lean || (!dry && this.lost('lean', !!run && run.lean !== lean))) { this.sent.lean = lean; this.say('lean', { t: 'lean', to: lean }); }
+      const holds = this.gear !== 'legs', level = holds ? this.levelOn : this.now() < this.goUntil;
+      if (level !== this.sent.level || (holds && this.lost('level', !!run && run.level !== level))) { this.sent.level = level; this.say('level', { t: 'level', on: level }); }
+      if (lean !== this.sent.lean || this.lost('lean', !!run && run.lean !== lean)) { this.sent.lean = lean; this.say('lean', { t: 'lean', to: lean }); }
+      if (burn !== this.sent.burn || this.lost('burn', !!run && run.burn !== burn)) { this.sent.burn = burn; this.say('burn', { t: 'burn', on: burn }); }
       for (const g of this.c?.guards ?? []) if (g.seat === this.seat && this.lost(`guard ${g.key}`, g.held !== this.guards) && guardLeft(this.c!, this.seat, g.key) > 0) this.say(`guard ${g.key}`, { t: 'guard', part: g.key, on: this.guards });
     }
   }
   /** Whether this finger or key holds it. */
   holds(what: Hold, by: string): boolean { return this.holders.get(what)?.has(by) === true; }
 
-  /** The Level button: the gyro goes on until it is pressed again, side jets and legs do it once. */
+  /** The Level button: gyro and side jets go on until it is pressed again, legs do it once. */
   level(): void {
     if (this.mode !== 'rig') return;
-    if (this.gear === 'gyro') { this.levelOn = !this.levelOn; this.tell(); return; }
+    if (this.gear !== 'legs') { this.levelOn = !this.levelOn; this.tell(); return; }
     // (Said for every press: one that could not start in time has run out, and whoever lies there presses quickly.)
     this.goUntil = this.now() + GO_MS;
     this.sent.level = true;
@@ -261,6 +323,9 @@ export class Pilot {
   }
 }
 
+/** Whether a key that was down already when the battle began counts from its next repeat on: for what is held. A plain hop never: it would start by itself. */
+export const takesRepeat = (what: Hold, flies: boolean): boolean => what === 'left' || what === 'right' || what === 'leanl' || what === 'leanr' || (what === 'jump' && flies);
+
 export const kindOf = (c: Combat, seat: number, part: JointKey): PartId | null => c.rigs[seat]?.parts.find(p => p.at === part)?.kind ?? null;
 
 /** Whether a gun is still on the rig. */
@@ -280,10 +345,25 @@ export function gunNow(c: Combat, seat: number, part: JointKey, angle: number): 
   return { x: w.jx[j]!, y: w.jy[j]!, angle: inArc(Math.round(angle), mid, row.arc), r: row.r, mid, half: row.arc };
 }
 
+/** Thrusters that are still on the rig. */
+const thrustersLeft = (c: Combat, seat: number): number => (c.rigs[seat]?.parts ?? []).filter(p => p.kind === 'thruster' && hasGun(c, seat, p.at)).length;
+
+export interface Gauges {
+  /** Fuel in units: what is there, what there is room for now, and what there was room for before tanks were lost. */
+  fuel: number; most: number; tank: number;
+  /** It has run dry: thrusters and side jets wait until there is enough again to light them. */
+  dry: boolean;
+  /** For so many seconds that keeps it in the air, the same number as the building screen gives (climbing takes more, sinking less); null: the rig does not fly. */
+  seconds: number | null;
+  core: number; jump: number; hop: number; guard: number; level: number; levelling: boolean;
+}
 /** The state of everything the buttons show. */
-export function gauges(c: Combat, seat: number): { fuel: number; tank: number; core: number; jump: number; guard: number; level: number; levelling: boolean } {
-  const r = c.rigOf[seat] ?? -1;
+export function gauges(c: Combat, seat: number): Gauges {
+  const r = c.rigOf[seat] ?? -1, fuel = fuelNow(c, seat), run = c.runs.find(q => q.seat === seat);
   let guard = 0;
   for (const p of c.rigs[seat]?.parts ?? []) if (isGuard(p.kind)) guard = Math.max(guard, guardLeft(c, seat, p.at));
-  return { fuel: Math.round(fuelNow(c, seat)), tank: fuelTank(c.rigs[seat] ?? { parts: [] }), core: r >= 0 ? c.world.rigHp[r]! : 0, jump: jumpReady(c, seat), guard, level: levelReady(c, seat), levelling: levelling(c, seat) };
+  return {
+    fuel: Math.floor(fuel), most: fuelMost(c, seat), tank: fuelTank(c.rigs[seat] ?? { parts: [] }), dry: r >= 0 && c.world.rigDry[r] !== 0, seconds: r >= 0 && flies(c, seat) ? (fuel * THRUST_MASS) / (THRUST_FUEL * rigMass(c.world, r)) : null,
+    core: r >= 0 ? c.world.rigHp[r]! : 0, jump: jumpReady(c, seat), hop: run ? Math.max(0, Math.min(1, (c.tick - run.hopAt) / HOP_RELOAD)) : 1, guard, level: levelReady(c, seat), levelling: levelling(c, seat),
+  };
 }

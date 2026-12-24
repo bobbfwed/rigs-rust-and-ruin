@@ -2,9 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { startingRig } from '../build';
 import { giveLive, levelReady, levelling, fuelNow, startCombat, stepCombat } from '../combat';
 import type { Combat } from '../combat';
-import { DIRT, FUEL_TANK, GEARS, GEAR_JETS, GEAR_LEGS, GYRO_TICKS, LEAP_WAIT, shellIndex } from '../constants';
+import { DIRT, FUEL_TANK, GEARS, GEAR_JETS, GEAR_LEGS, GYRO_TICKS, LEAP_WAIT, TICK_RATE, shellIndex } from '../index';
 import { cosDeg, sinDeg } from '../fixed';
-import { FUEL_HOLD_TICKS, fuelLeft, levelCost } from '../fuel';
 import { createMatch, finishCombat, hashState } from '../match';
 import { addRig, createWorld, hashWorld, holdLevel, hop, launch, levelOnce, rigMass, rigTilt, setControls, step } from '../physics';
 import type { World } from '../physics';
@@ -40,10 +39,10 @@ const broken = (w: World): number => w.bBroken.slice(0, w.nb).reduce((n, b) => n
 /** Degrees between the rig and the ground, -179 to 180. */
 const off = (w: World, slope = 0): number => ((((slope - rigTilt(w, 0) + 180) % 360) + 360) % 360) - 180;
 const y = (w: World): number => w.jy[w.rigCore[0]!]!;
-const start = (w: World, gear: GearId): void => { if (gear === 'gyro') holdLevel(w, 0, true); else expect(levelOnce(w, 0)).toBe(true); };
+const start = (w: World, gear: GearId): void => { if (gear !== 'legs') holdLevel(w, 0, true); else expect(levelOnce(w, 0)).toBe(true); };
 
 describe('getting level with the ground', () => {
-  for (const [gear, most] of [['gyro', 3], ['jets', 2.5], ['legs', 3.2]] as const) {
+  for (const [gear, most] of [['gyro', 3], ['jets', 2.7], ['legs', 3.2]] as const) {
     for (const [name, rig] of RIGS) {
       it(`the ${gear} stand ${name} up from both sides and from its roof, and it stays whole and up`, () => {
         for (const lies of [90, -90, 180]) {
@@ -84,7 +83,7 @@ describe('getting level with the ground', () => {
     expect(steep.rigSlope[0]).toBe(-45);
   });
 
-  it('jets and legs set a tall rig no steeper than it could stand, the gyro holds it along the slope', () => {
+  it('the legs set a tall rig no steeper than it could stand, gyro and jets hold it along the slope', () => {
     const slopeOf = (gear: GearId, rig: Rig): number => {
       const w = lying(rig, gear, 0, 25);
       start(w, gear);
@@ -92,11 +91,20 @@ describe('getting level with the ground', () => {
       return w.rigSlope[0]!;
     };
     const tower = towerRig(0, 0, 0, true);
-    expect(slopeOf('gyro', tower)).toBeLessThan(-15);
-    for (const gear of ['jets', 'legs'] as const) {
-      expect(slopeOf(gear, tower)).toBeGreaterThan(-12);
-      expect(slopeOf(gear, startingRig(0, 40))).toBeLessThan(-18);
-    }
+    for (const gear of ['gyro', 'jets'] as const) expect(slopeOf(gear, tower)).toBeLessThan(-15);
+    expect(slopeOf('legs', tower)).toBeGreaterThan(-12);
+    expect(slopeOf('legs', startingRig(0, 40))).toBeLessThan(-18);
+  });
+
+  it('jets hold a tall rig on a slope for as long as they are held, and it falls when they let go', () => {
+    const w = hill(25);
+    addRig(w, { ...refit(towerRig(0, 0, 0, true), { gear: 'jets' }), x: 1000, y: 400 });
+    layDown(w, 0, -25);
+    holdLevel(w, 0, true);
+    for (let i = 0; i < 600; i++) { step(w); expect(Math.abs(off(w, 25))).toBeLessThan(12); }
+    holdLevel(w, 0, false);
+    run(w, 300);
+    expect(Math.abs(off(w, 25))).toBeGreaterThan(45);
   });
 
   it('the jets are quick, the legs lift, the gyro does neither', () => {
@@ -110,7 +118,7 @@ describe('getting level with the ground', () => {
       return { up, high };
     };
     const [gyro, jets, legs] = [timed('gyro'), timed('jets'), timed('legs')];
-    expect(jets.up).toBeLessThan(55);
+    expect(jets.up).toBeLessThan(60);
     expect(gyro.up).toBeGreaterThan(jets.up * 1.8);
     expect(legs.high).toBeGreaterThan(30);
     expect(legs.high).toBeLessThan(50);
@@ -142,7 +150,7 @@ describe('getting level with the ground', () => {
       run(w, 120);
       setControls(w, 0, 1, false);
       for (let i = 0; i < 900; i++) {
-        if (i % 300 === 60) { if (gear === 'gyro') holdLevel(w, 0, true); else levelOnce(w, 0); }
+        if (i % 300 === 60 && !levelOnce(w, 0)) holdLevel(w, 0, true);
         step(w);
         if (w.jx[w.rigCore[0]!]! > 1200) return i;
       }
@@ -180,21 +188,17 @@ describe('getting level with the ground', () => {
     expect(high.rigLevelT[0]).toBe(0);
   });
 
-  it('the lift of the jets does not add to a hop, whichever comes first', () => {
-    const height = (jets: number | null, hopAt: number): number => {
+  it('jets that hold the rig level add nothing to a hop', () => {
+    const height = (jets: boolean): number => {
       const w = lying(startingRig(0, 40), 'jets', 0);
       const from = y(w);
       let top = 0;
-      for (let i = 0; i < 200; i++) {
-        if (i === hopAt) hop(w, 0, 90, 100);
-        if (i === jets) levelOnce(w, 0);
-        step(w);
-        top = Math.max(top, from - y(w));
-      }
+      holdLevel(w, 0, jets);
+      hop(w, 0, 90, 100);
+      for (let i = 0; i < 200; i++) { step(w); top = Math.max(top, from - y(w)); }
       return top;
     };
-    const alone = height(null, 0);
-    for (const [jets, hopAt] of [[0, 0], [4, 0], [12, 0], [0, 3], [0, 7]] as const) expect(height(jets, hopAt), `jets ${jets}, hop ${hopAt}`).toBeLessThan(alone * 1.15);
+    expect(height(true)).toBeLessThan(height(false) * 1.05);
   });
 
   it('shows how far it has got and which way it turns', () => {
@@ -225,7 +229,7 @@ describe('getting level with the ground', () => {
       (['gyro', 'jets', 'legs'] as const).forEach((gear, i) => addRig(w, { ...refit(i === 1 ? crawlerRig(1, 0, 0) : starterRig(i, 0, 0), { gear, wheels: (['track', 'giantwheel', 'bigwheel'] as const)[i]!, engine: i, tread: 2 - i }), x: 300 + i * 330, y: [640, 640, 440][i]! }));
       run(w, 500, (i) => {
         for (let r = 0; r < 3; r++) setControls(w, r, i % 240 < 150 ? 1 : -1, false);
-        if (i % 160 === 90) { holdLevel(w, 0, i % 320 < 160); levelOnce(w, 1); levelOnce(w, 2); }
+        if (i % 160 === 90) { holdLevel(w, 0, i % 320 < 160); holdLevel(w, 1, i % 320 < 160); levelOnce(w, 2); }
       });
       return hashWorld(w);
     };
@@ -245,25 +249,25 @@ describe('the rules of getting level', () => {
   };
   const orders = (...list: Order[]): { build: never[]; orders: Order[] } => ({ build: [], orders: list });
 
-  it('the gyro holds it for as long as it is asked to and burns fuel all the while', () => {
+  it('the gyro holds it for as long as it is asked to and needs no fuel', () => {
     const { c, act, go } = fight(undefined);
     go(30);
     expect(levelReady(c, 0)).toBe(1);
     expect(levelling(c, 0)).toBe(false);
     act({ t: 'level', on: true });
-    go(10 * FUEL_HOLD_TICKS);
+    go(200);
     expect(levelling(c, 0)).toBe(true);
-    expect(FUEL_TANK - fuelNow(c, 0)).toBe(10);
+    expect(fuelNow(c, 0)).toBe(FUEL_TANK);
     act({ t: 'level', on: false });
     go(100);
     expect(levelling(c, 0)).toBe(false);
-    expect(FUEL_TANK - fuelNow(c, 0)).toBe(10);
-    // Without fuel it lets go.
-    c.runs[0]!.spent = FUEL_TANK - 1;
+    // Nor any to begin with.
+    c.runs[0]!.fuel = 0;
+    c.runs[0]!.dry = true;
     act({ t: 'level', on: true });
-    go(3 * FUEL_HOLD_TICKS);
-    expect(levelling(c, 0)).toBe(false);
-    expect(levelReady(c, 0)).toBe(0);
+    go(3);
+    expect(levelling(c, 0)).toBe(true);
+    expect(levelReady(c, 0)).toBe(1);
   });
 
   it('a lean goes first, and level goes on after it', () => {
@@ -279,28 +283,53 @@ describe('the rules of getting level', () => {
     expect(levelling(c, 0)).toBe(true);
   });
 
-  it('the jets take 40 fuel a go, the legs none, and both need time in between', () => {
-    for (const gear of ['jets', 'legs'] as const) {
-      const row = GEARS.find((g) => g.id === gear)!;
-      const { c, act, go } = fight(gear);
+  it('the jets burn a little fuel only while they really push, need no time in between, and let go without fuel', () => {
+    const { c, act, go } = fight('jets');
+    go(40);
+    act({ t: 'level', on: true });
+    go(200);
+    // On flat ground there is nothing to do.
+    expect(fuelNow(c, 0)).toBe(FUEL_TANK);
+    expect(levelling(c, 0)).toBe(true);
+    let worked = 0;
+    act({ t: 'lean', to: 60 });
+    for (let i = 0; i < 30; i++) { go(1); if (c.world.rigWork[0] !== 0) worked++; }
+    expect(worked).toBeGreaterThan(20);
+    const row = GEARS[GEAR_JETS]!;
+    expect(FUEL_TANK - fuelNow(c, 0)).toBeCloseTo((row.fuel * worked) / TICK_RATE - (8 * (30 - worked)) / TICK_RATE, 0);
+    c.runs[0]!.fuel = 0;
+    c.runs[0]!.dry = true;
+    go(2);
+    expect(levelReady(c, 0)).toBe(0);
+    expect(c.world.rigWork[0]).toBe(0);
+    // It falls back on its wheels, and the jets light again only once there is a little in the tank.
+    act({ t: 'lean', to: null });
+    go(60);
+    expect(levelReady(c, 0)).toBe(0);
+    go(30);
+    expect(levelReady(c, 0)).toBe(1);
+  });
+
+  it('the legs take no fuel, but need time from one go to the next', () => {
+    {
+      const row = GEARS[GEAR_LEGS]!;
+      const { c, act, go } = fight('legs');
       go(40);
       expect(levelReady(c, 0)).toBe(1);
       act({ t: 'level', on: true });
       act({ t: 'level', on: false });
       go(10);
       expect(levelling(c, 0)).toBe(true);
-      expect(FUEL_TANK - fuelNow(c, 0)).toBe(row.fuel);
+      expect(fuelNow(c, 0)).toBe(FUEL_TANK);
       expect(levelReady(c, 0)).toBeCloseTo(9 / row.reload, 1);
       act({ t: 'level', on: true });
       go(row.reload - 60);
-      expect(FUEL_TANK - fuelNow(c, 0)).toBe(row.fuel);
       expect(levelling(c, 0)).toBe(false);
       // Asked for a little too early, it starts as soon as it may.
       go(60 - 10 - 10);
       act({ t: 'level', on: true });
       go(LEAP_WAIT);
       expect(levelling(c, 0)).toBe(true);
-      expect(FUEL_TANK - fuelNow(c, 0)).toBe(2 * row.fuel);
     }
   });
 
@@ -316,33 +345,31 @@ describe('the rules of getting level', () => {
     }
   });
 
-  it('only the gyro can lean', () => {
-    const { c, act, go } = fight('jets');
-    go(30);
-    act({ t: 'lean', to: 60 });
-    go(60);
-    expect(Math.abs(rigTilt(c.world, 0))).toBeLessThan(5);
-    expect(fuelNow(c, 0)).toBe(FUEL_TANK);
+  it('on the ground gyro and jets lean, legs do not; a plan may ask all of them', () => {
+    const leant = (gear: GearId): number => {
+      const { c, act, go } = fight(gear);
+      go(30);
+      act({ t: 'lean', to: 60 });
+      go(90);
+      return -rigTilt(c.world, 0);
+    };
+    expect(leant('gyro')).toBeGreaterThan(50);
+    expect(leant('jets')).toBeGreaterThan(50);
+    expect(Math.abs(leant('legs'))).toBeLessThan(5);
     const tilt: Order = { t: 'tilt', at: 10, len: 60, to: 40 };
-    const got = checkPlan(match('legs', false), 0, orders(tilt, { t: 'level', at: 10 }));
-    expect(got.ok && got.value.orders).toEqual([{ t: 'level', at: 10 }]);
-    expect(got.ok && got.notes).toHaveLength(1);
-    expect(checkPlan(match(undefined, false), 0, orders(tilt))).toMatchObject({ ok: true, notes: [], value: { orders: [tilt] } });
+    for (const gear of [undefined, 'jets', 'legs'] as const) expect(checkPlan(match(gear, false), 0, orders(tilt))).toMatchObject({ ok: true, notes: [], value: { orders: [tilt] } });
   });
 
-  it('in a plan: fuel, reload and one thing at a time', () => {
+  it('in a plan: reload and one thing at a time', () => {
     const code = (gear: GearId | undefined, ...list: Order[]): string => { const got = checkPlan(match(gear, false), 0, orders(...list)); return got.ok ? 'ok' : got.code; };
     const at = (...l: number[]): Order[] => l.map((t) => ({ t: 'level', at: t }));
-    expect(code('jets', ...at(0, 120, 240, 360))).toBe('ok');
-    expect(code('jets', ...at(0, 120, 240, 360, 480))).toBe('FUEL');
-    expect(code('jets', ...at(0, 119))).toBe('RELOAD');
     expect(code('legs', ...at(0, 300, 600, 900))).toBe('ok');
     expect(code('legs', ...at(0, 299))).toBe('RELOAD');
-    expect(code(undefined, ...at(0, GYRO_TICKS))).toBe('ok');
-    expect(code(undefined, ...at(0, GYRO_TICKS - 1))).toBe('OVERLAP');
-    expect(code(undefined, { t: 'level', at: 0 }, { t: 'tilt', at: 60, len: 60, to: 20 })).toBe('OVERLAP');
-    expect(fuelLeft({ parts: [], gear: 'jets' }, at(0, 200), 100)).toBe(FUEL_TANK - 40);
-    expect(fuelLeft({ parts: [] }, at(0))).toBe(FUEL_TANK - levelCost({}));
+    for (const gear of [undefined, 'jets'] as const) {
+      expect(code(gear, ...at(0, GYRO_TICKS))).toBe('ok');
+      expect(code(gear, ...at(0, GYRO_TICKS - 1))).toBe('OVERLAP');
+      expect(code(gear, { t: 'level', at: 0 }, { t: 'tilt', at: 60, len: 60, to: 20 })).toBe('OVERLAP');
+    }
   });
 
   it('in a planned battle the order does it once', () => {

@@ -290,9 +290,11 @@ export class Renderer {
     const lights = this.lights;
     lights.clear();
     this.rigs.prepare(w, v.alpha, dt, k > 0.55);
+    const q = QUALITY[this.quality.level]!;
+    this.rigs.fireLights(w, f, q.fires, q.fireLight);
     this.effects.addLights(lights, w, v.alpha);
     this.embers.addLights(lights);
-    lights.choose(QUALITY[this.quality.level]!.lights, f.left, f.top, f.right, f.bottom);
+    lights.choose(q.lights, f.left, f.top, f.right, f.bottom);
     this.drawWorld(dt, this.horizon(), true);
     this.rigs.draw(g, w, f);
     this.effects.draw(g, w, f, v.alpha);

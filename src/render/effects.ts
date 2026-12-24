@@ -2,21 +2,22 @@
 // railgun's beam, pulses, shields. Fed by the events of each tick and a little by the state. All of it
 // lives in pools of fixed size, and all chance comes from the renderer's own random numbers.
 
-import { DOME_HALF, DOME_R, DOME_SOAK, EMP_TICKS, GEAR_JETS, GEAR_LEGS, MATERIALS, MAT_TIMBER, PARTS, SHELLS } from '../sim/constants';
+import { DOME_HALF, DOME_R, DOME_SOAK, EMP_TICKS, GEAR_JETS, GEAR_LEGS, MATERIALS, MAT_TIMBER, PARTS, PART_TANK, SHELLS } from '../sim/constants';
 import { EV, EV_STRIDE, F_DEAD, F_DEBRIS, F_WHEEL } from '../sim/physics';
 import type { World } from '../sim/physics';
 import type { Camera } from './camera';
 import { Eyes } from './eyes';
-import { JET_X, JET_Y, PIPE_X, PIPE_Y } from './devices';
+import { PIPE_X, PIPE_Y, POD_MOUTH } from './devices';
 import type { Ground } from './ground';
 import type { Lights } from './lights';
 import { SEATS, SEAT_COLOR, TEAM_LINE, TEAM_PALE } from './palette';
 import { Pool } from './pool';
+import { FLAME_REACH, NOZZLE } from './rigs';
 import type { Frame, Rigs } from './rigs';
 import { detailFor } from './rigArt';
 import {
   CLODS, G_COOL, G_ELECTRIC, G_EMBER, G_FIRE, G_HOT, G_SEAT, G_WHITE, SMOKES, S_CLOD, S_DUST, S_HOTCLOD, S_RING, S_SMOKE, S_WARM,
-  BALLS, S_BALL, S_BURST,
+  BALLS, FLAMES, S_BALL, S_BURST, S_FLAME,
 } from './sprites';
 import type { Sprites } from './sprites';
 import { Rand, TAU, clamp, hash01 } from './util';
@@ -95,6 +96,8 @@ export class Effects {
   readonly bolts = new Pool(60, ['x0', 'y0', 'x1', 'y1', 'seed']);
   readonly flashes = new Pool(40, ['x', 'y', 'r', 'a', 'c']);
   readonly smokers = new Pool(30, ['x', 'y', 'rate', 'due', 'r', 'warm', 'joint']);
+  /** Burning drops of fuel, only at the best quality. */
+  readonly drops = new Pool(40, ['x', 'y', 'vx', 'vy', 'rot', 'spin', 'rest', 'r']);
   readonly hits = new Pool(12, ['x', 'y', 'dome', 'angle']);
   /** Flashes in the dark beyond sight: only from which side, and how strong. */
   readonly far = new Pool(8, ['dir', 'a']);
@@ -128,7 +131,7 @@ export class Effects {
     this.ground = ground;
     this.wind = w.wind;
     this.seen = w.shSerial;
-    for (const p of [this.flares, this.puffs, this.sparks, this.clods, this.pieces, this.rings, this.rays, this.bolts, this.flashes, this.smokers, this.hits, this.far]) p.clear();
+    for (const p of [this.flares, this.puffs, this.sparks, this.clods, this.pieces, this.rings, this.rays, this.bolts, this.flashes, this.smokers, this.hits, this.far, this.drops]) p.clear();
     this.tId.fill(-1);
     this.tLive.fill(0);
     this.tLen.fill(0);
@@ -247,6 +250,44 @@ export class Effects {
       this.smoker(x, y + R * 0.1, R * 0.28 + 3, 2.6 + R * 0.05, 4.5, 0.7);
     }
     this.camera.jolt(1.5 + R * 0.09, x, y);
+  }
+
+  /**
+   * A fuel tank goes up, `full` 0 to 1. Not the crack of a shell with its rays, ring and clods, but fuel that catches: balls of orange
+   * fire that roll upward and turn into black smoke.
+   */
+  fuelBlast(x: number, y: number, radius: number, full: number, joint = -1): void {
+    const q = this.rand;
+    const R = radius * 0.8;
+    this.flare(x, y - R * 0.3, R * 2.6, 0.55, G_EMBER, 0.75, 0.2, 0, -30);
+    this.light(x, y - R * 0.3, 90 + R * 4, 0.7 + 0.6 * full, G_FIRE, 0.8);
+    // It swells all round first ...
+    for (let i = this.count(4); i > 0; i--) {
+      const a = q.next() * TAU;
+      this.flare(x + Math.cos(a) * R * 0.2, y + Math.sin(a) * R * 0.2, R * (0.5 + q.next() * 0.25), 1, S_BALL + (i % BALLS), 0.34 + q.next() * 0.16, 0.6, Math.cos(a) * R * 1.8, Math.sin(a) * R * 1.4 - R * 0.6);
+    }
+    this.flare(x, y, R * 0.7, 0.85, G_HOT, 0.2, 0.5);
+    // ... and then rolls up, ball after ball, curling outward.
+    for (let i = this.count(5 + 7 * full); i > 0; i--) {
+      const side = q.next() * 2 - 1, late = q.next();
+      this.flare(x + side * R * 0.5, y - R * 0.2 * late, R * (0.3 + q.next() * 0.26) * (1.1 - 0.3 * late), 1, S_BALL + (i % BALLS), 0.4 + q.next() * 0.36, 0.75, side * R * 1.3, -R * (1.7 + 2.2 * q.next()), late * 0.2);
+    }
+    for (let i = this.count(5 + 8 * full); i > 0; i--) {
+      const side = q.next() * 2 - 1;
+      this.puff(x + side * R * 0.6, y - R * (0.3 + 0.6 * q.next()), side * R * 1.1, -R * (0.8 + 1.5 * q.next()), R * (0.32 + q.next() * 0.2), 1.3, 0.9, 0.9 + q.next() * 0.9 + 0.4 * full, 0.9, false, 30);
+    }
+    // The torn drum flies about.
+    this.spray(x, y, 8 + 8 * full, -Math.PI / 2, 2.2, 190 + R * 2, 0.6, SPARK_HOT);
+    for (let i = this.count(3); i > 0; i--) this.clod(x, y, -Math.PI * (0.1 + 0.8 * q.next()), 120 + q.next() * 130, 1.6 + q.next() * 1.6, true);
+    if (this.amount >= 1) {
+      const p = this.drops, o = p.col;
+      for (let n = Math.round(4 + 9 * full); n > 0; n--) {
+        const i = p.add(1.1 + q.next() * 1.3), a = -Math.PI * (0.06 + 0.88 * q.next()), v = (1.6 + 2.6 * q.next()) * (R + 24);
+        o.x[i] = x; o.y[i] = y; o.vx[i] = Math.cos(a) * v; o.vy[i] = Math.sin(a) * v; o.rot[i] = 0; o.spin[i] = 0; o.rest[i] = 0; o.r[i] = 1.4 + q.next() * 1.5;
+      }
+    }
+    this.smoker(x, y, 4 + 4 * full, 2.2 + 2.6 * full, 5, 1, joint);
+    this.camera.jolt(1 + R * 0.06, x, y);
   }
 
   /** The Core of a seat is gone. */
@@ -474,10 +515,15 @@ export class Effects {
           break;
         case EV.CORE_LOST: if (!eyes.rig(a)) this.beyond(x, y, 1); else this.coreLoss(x, y, SEAT_COLOR[w.rigSeat[a]! & 7]!); break;
         case EV.PART_LOST:
-          if (a >= 0 ? !eyes.rig(a) : !eyes.spot(x, y)) break;
+          if ((a >= 0 ? !eyes.rig(a) : !eyes.spot(x, y)) || ev[o + 5] === PART_TANK) break;
           this.flare(x, y, 34, 1, G_FIRE, 0.3);
           this.spray(x, y, 16, -Math.PI / 2, 2.4, 240, 0.7, SPARK_HOT);
           this.smoker(x, y, 5, 3.5, 5, 0.6, b);
+          break;
+        case EV.TANK:
+          // (The place counts, as with beams: a drum torn off a rig in sight may lie far away in the dark.)
+          if (eyes.spot(x, y, ev[o + 6]!)) this.fuelBlast(x, y, ev[o + 5]!, b);
+          else this.beyond(x, y, 0.4 + 0.5 * b);
           break;
         case EV.GROUND_FALL: this.crumble(w); break;
         case EV.EMP: if (eyes.spot(x, y, b)) this.pulse(x, y, a); this.empOn(w, x, y, a); break;
@@ -492,6 +538,7 @@ export class Effects {
     }
     this.shells(w);
     this.levelling(w);
+    this.thrusting(w);
     if (w.tick % DRIVE_EVERY === 0) this.driving(w);
   }
 
@@ -506,18 +553,13 @@ export class Effects {
       if (t <= 0 || rigs.ok[r] === 0 || !this.eyes.rig(r)) continue;
       const fresh = was <= 0 || t < was;
       if (w.rigGear[r] === GEAR_JETS) {
+        // Thin vapour, a breath of it every few ticks.
+        if ((w.tick + r) % 5 !== 0) continue;
         for (let k = 0; k < 2; k++) {
-          const v = rigs.blows(w, r, k);
-          if (v <= 0) continue;
-          const lx = k === 0 ? -JET_X : JET_X;
-          const x = rigs.placeX(r, lx, JET_Y + 6), y = rigs.placeY(r, lx, JET_Y + 6);
-          // Down and a little outward, in the rig's own frame.
-          const dx = -rigs.sin[r]! + (k === 0 ? -0.14 : 0.14) * rigs.cos[r]!, dy = rigs.cos[r]! + (k === 0 ? -0.14 : 0.14) * rigs.sin[r]!;
-          if (fresh) { this.flare(x, y, 34 * v, 0.9, G_FIRE, 0.18); this.light(x, y, 130, 0.9 * v, G_HOT, 0.25); }
-          for (let i = this.count(fresh ? 5 * v : 0.75 * v); i > 0; i--) {
-            const speed = 90 + q.next() * 110;
-            this.puff(x + dx * 8, y + dy * 8, dx * speed + (q.next() - 0.5) * 50, dy * speed + (q.next() - 0.5) * 30, 3.4 + q.next() * 2, 2.4, 0.55, 0.6 + q.next() * 0.6, 0.7);
-          }
+          const v = rigs.pod[r * 2 + k]!;
+          if (Math.abs(v) < 0.5 || this.count(0.7) === 0) continue;
+          const d = v > 0 ? 1 : -1, dx = -rigs.sin[r]! * d, dy = rigs.cos[r]! * d, speed = 80 + q.next() * 70;
+          this.puff(rigs.podX(r, k) + dx * (POD_MOUTH + 16), rigs.podY(r, k) + dy * (POD_MOUTH + 16), dx * speed + (q.next() - 0.5) * 24, dy * speed + (q.next() - 0.5) * 24, 2 + q.next(), 2.2, 0.4, 0.4 + q.next() * 0.3, 0, true, 4);
         }
       } else if (w.rigGear[r] === GEAR_LEGS && t >= FEET_DOWN && (fresh || was < FEET_DOWN)) {
         for (let k = 0; k < 2; k++) {
@@ -530,6 +572,41 @@ export class Effects {
         }
       }
     }
+  }
+
+  /**
+   * Burning thrusters: near the ground they blow lit dust to both sides, higher up they leave thin smoke and a few embers. Every third tick,
+   * from one thruster of the rig, so that eight rigs in the air cost little.
+   */
+  private thrusting(w: World): void {
+    const q = this.rand;
+    const { rigs } = this;
+    for (let r = 0; r < w.nr; r++) {
+      const v = rigs.burn[r]!, n = rigs.thrFrom[r + 1]! - rigs.thrFrom[r]!;
+      if (v < 0.25 || n === 0 || (w.tick + r) % 3 !== 0 || !this.eyes.rig(r) || !this.near(rigs.midX[r]!, rigs.midY[r]!)) continue;
+      // From afar half of it is as good.
+      if (this.camera.k < 0.55 && q.next() < 0.5) continue;
+      const i = rigs.thrFrom[r]! + Math.floor(q.next() * n), j = rigs.thr[i]!;
+      if (!rigs.burns(w, j)) continue;
+      const dx = -rigs.sin[r]!, dy = rigs.cos[r]!, x = w.jx[j]! + dx * NOZZLE, y = w.jy[j]! + dy * NOZZLE;
+      const room = rigs.room[i]!;
+      if (rigs.cough[r]! > 0) { if (this.count(0.8) > 0) this.puff(x, y, dx * 40 + (q.next() - 0.5) * 30, dy * 40, 4 + q.next() * 2, 2.2, 0.8, 0.8 + q.next() * 0.5, 0.25); continue; }
+      if (room < FLAME_REACH && dy > 0.3) {
+        const near = 1 - room / FLAME_REACH;
+        for (let k = this.count(0.6 + 1.5 * near); k > 0; k--) {
+          const s = q.next() < 0.5 ? -1 : 1;
+          this.puff(x + dx * room + s * (4 + q.next() * 10), y + dy * room - 2, s * (50 + 120 * near * (0.5 + q.next())) + w.jvx[j]! * 0.2, -4 - q.next() * 16, 7 + q.next() * 6, 2.6, 1, 0.8 + q.next() * 0.8, 0.5 * near, true, 6);
+        }
+        if (room < 40 && q.next() < 0.25 * this.amount) this.clod(x + dx * room, y + dy * room - 2, -Math.PI * (q.next() < 0.5 ? 0.12 + 0.2 * q.next() : 0.68 + 0.2 * q.next()), 70 + q.next() * 90, 0.7 + q.next() * 0.8, q.next() < 0.5);
+      } else if (this.count(0.42) > 0) this.puff(x + dx * 40, y + dy * 40, dx * 70 + (q.next() - 0.5) * 26 + w.jvx[j]! * 0.3, dy * 70 + (q.next() - 0.5) * 20 + w.jvy[j]! * 0.3, 3.4 + q.next() * 2.4, 2.6, 0.42, 0.9 + q.next() * 0.7, 0.5);
+      if (q.next() < 0.3 * this.amount) this.spark(x + dx * 16, y + dy * 16, Math.atan2(dy, dx) + (q.next() - 0.5) * 0.7, 110 + q.next() * 130, 0.35 + q.next() * 0.5, SPARK_HOT, 0.6);
+    }
+  }
+
+  /** Whether something there, or its smoke in a moment, can be in the picture. */
+  private near(x: number, y: number): boolean {
+    const c = this.camera;
+    return Math.abs(x - c.x) < c.w / 2 / c.k + 260 && Math.abs(y - c.y) < c.h / 2 / c.k + 260;
   }
 
   /** Rigs on the move: dust and dirt behind the wheels that touch the ground, the more the bigger they are, and smoke from the back. */
@@ -796,6 +873,7 @@ export class Effects {
     }
     this.falling(this.clods, dt, 330);
     this.falling(this.pieces, dt, 330);
+    if (this.drops.n > 0) this.falling(this.drops, dt, 330);
     this.smokers.advance(dt);
     {
       const { x, y, r, rate, due, warm, joint } = this.smokers.col;
@@ -957,6 +1035,7 @@ export class Effects {
         } else s.draw(g, S_RING, x[i]!, y[i]!, q, q);
       }
     }
+    if (this.drops.n > 0) this.drawDrops(g, f);
     this.drawSparks(g, k);
     this.drawBolts(g, k);
     g.globalAlpha = 1;
@@ -966,6 +1045,31 @@ export class Effects {
     this.drawDomes(g, k);
     g.globalAlpha = 1;
     g.globalCompositeOperation = 'source-over';
+  }
+
+  /** Burning drops: a streak of fire while they fly, a small flame where they lie. */
+  private drawDrops(g: Ctx, f: Frame): void {
+    const { K, left, top, ratio } = f;
+    const s = this.sprites, p = this.drops, least = (1.6 * ratio) / K;
+    const { x, y, vx, vy, rest, r } = p.col;
+    const beat = Math.floor(this.clock * 24);
+    for (let i = 0; i < p.n; i++) {
+      const u = p.age[i]! / p.life[i]!, fade = 1 - u * u, q = Math.max(least, r[i]!) * (0.6 + 0.4 * fade);
+      g.setTransform(K, 0, 0, K, (x[i]! - left) * K, (y[i]! - top) * K);
+      g.globalAlpha = 0.5 * fade;
+      s.draw(g, G_FIRE, 0, 0, q * 6, q * 6);
+      let ux = 0, uy = -1, long = 5 * q;
+      if (rest[i] === 0) {
+        const v = Math.sqrt(vx[i]! * vx[i]! + vy[i]! * vy[i]!) || 1;
+        ux = -vx[i]! / v;
+        uy = -vy[i]! / v;
+        long = q * (4 + v * 0.03);
+      }
+      g.setTransform(ux * K, uy * K, -uy * K, ux * K, (x[i]! - left) * K, (y[i]! - top) * K);
+      g.globalAlpha = fade;
+      s.draw(g, S_FLAME + ((beat + i) % FLAMES), long * 0.8, 0, long, q * 2.2);
+    }
+    g.setTransform(K, 0, 0, K, -left * K, -top * K);
   }
 
   private trails(g: Ctx, k: number): void {
@@ -1226,6 +1330,6 @@ export class Effects {
 
   /** How many things are alive, for the debug line. */
   get alive(): number {
-    return this.flares.n + this.puffs.n + this.sparks.n + this.clods.n + this.pieces.n + this.rings.n;
+    return this.flares.n + this.puffs.n + this.sparks.n + this.clods.n + this.pieces.n + this.rings.n + this.drops.n;
   }
 }

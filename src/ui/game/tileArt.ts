@@ -4,6 +4,7 @@ import { materialIndex, partIndex } from '../../sim/constants';
 import type { MaterialId, PartId } from '../../sim/types';
 import { Chains, drawBelt } from '../../render/belts';
 import { P_LIGHT, P_MOUNT, RigSheet, rowOf } from '../../render/rigArt';
+import { GLASS_HIGH, GLASS_LOW, GLASS_W, GLASS_X } from '../../render/tankArt';
 import { TRACK_R, WHEEL_KIND, WHEEL_SIZE, W_TRACK } from '../../render/wheelArt';
 
 let sheet: RigSheet | null = null;
@@ -11,7 +12,7 @@ const LIFT = 'rgba(150, 190, 235, 0.24)';
 const made = new Map<string, string>();
 /** What of a part's box to show: middle and width in units. */
 const VIEW: Partial<Record<PartId, [number, number, number]>> = {
-  thruster: [-2, 0, 40], dome: [4, 0, 26], repair: [6, 0, 28], railgun: [16, 0, 52], howitzer: [14, 0, 46],
+  thruster: [-1.6, 0, 32], dome: [4, 0, 26], repair: [6, 0, 28], railgun: [16, 0, 52], howitzer: [14, 0, 46],
 };
 
 /** A data URL, made once per kind and size. */
@@ -29,6 +30,13 @@ export function tilePicture(kind: MaterialId | PartId, w: number, h: number): st
     const s = Math.min(3, h / 7) * q;
     g.setTransform(s, 0, 0, s, 2 * q, (h * q) / 2);
     sheet.beam(g, rowOf(materialIndex(kind), true), 0, (w * q - 4 * q) / s, 1);
+  } else if (kind === 'tank') {
+    // Stands upright, and full.
+    const s = (Math.min(w, h) * q) / 21;
+    g.setTransform(s, 0, 0, s, (w * q) / 2, (h * q) / 2 + s);
+    sheet.put(g, partIndex(kind));
+    g.fillStyle = '#ffd27a';
+    g.fillRect(GLASS_X, GLASS_HIGH, GLASS_W, GLASS_LOW - GLASS_HIGH);
   } else if (WHEEL_KIND[partIndex(kind)]! >= 0) wheel(g, sheet, WHEEL_KIND[partIndex(kind)]!, w * q, h * q);
   else {
     const [mx, my, span] = VIEW[kind] ?? [11, 0, 42];

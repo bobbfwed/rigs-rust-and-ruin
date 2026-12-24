@@ -4,6 +4,10 @@
 //             ?scene=eight       eight rigs of about 200 beams each: the test of speed
 //             ?scene=rolling     wheels of every size, belts, and the three devices at work
 //             ?scene=rollers     eight big rigs on wheels, tracks and devices of all kinds: the same test with those
+//             ?scene=flying      rigs in the air with thrusters, tanks and side jets; &x=, &y=, &rig=n one alone, &high=units, &burn=0 off, &jets=-1..1, &full=share,
+//                                &from=, &until= seconds of burning, &free=1 lets them fly by themselves, &hit=seconds a shell strikes their tanks
+//             ?scene=flyers      eight big rigs that all burn: what fire costs (&burn=0: the same without; &calm=1: nobody shoots, so all thrusters stay)
+//             ?scene=tanks       fuel tanks from empty to full go up one after the other, &gap=seconds
 //             ?scene=build       the planning screen's drawing
 //             ?scene=parts       every material, part and state side by side
 //   &t=seconds     runs to that moment and stops there, for pictures
@@ -13,10 +17,10 @@
 //
 // Drag to move, wheel to zoom, space to pause.
 
-import { PARTS, SHELLS, isWheel, partIndex, shellIndex } from '../sim/constants';
+import { GEAR_JETS, PARTS, SHELLS, TANK_BLAST, isWheel, partIndex, shellIndex } from '../sim/constants';
 import { cosDeg, sinDeg } from '../sim/fixed';
 import { mapById } from '../sim/maps';
-import { addDome, addRig, breakAway, createWorld, eject, explodeAt, fire, holdLevel, hop, jointOf, launch, levelOnce, noteSurge, restLoads, setControls, step } from '../sim/physics';
+import { EV, addDome, addRig, breakAway, burn, leanTo, createWorld, eject, explodeAt, fire, holdLevel, hop, jointOf, launch, levelOnce, noteSurge, restLoads, setControls, step } from '../sim/physics';
 import type { World } from '../sim/physics';
 import { RigDraft } from '../sim/presets';
 import { battle } from '../sim/scenarios';
@@ -328,11 +332,106 @@ function rollersScene(): Scene {
   } };
 }
 
+/** Light, with a tank above its Core. */
+const FLYER: Line[] = [...JUMPER, [-6, -3, -5, -7, 'steel'], [-5, -7, 0, -6, 'steel'], [6, -3, 5, -7, 'steel'], [5, -7, 0, -6, 'steel']];
+/** Wide: thrusters on two arms, tanks along the back, side jets at the ends. */
+const WINGS: Line[] = [
+  [-2, 0, -7, -1, 'steel'], [-2, 2, -7, -1, 'steel'], [-7, -1, -12, 1, 'steel'], [-2, 2, -12, 1, 'steel'], [2, 0, 7, -1, 'steel'], [2, 2, 7, -1, 'steel'], [7, -1, 12, 1, 'steel'], [2, 2, 12, 1, 'steel'],
+  [-2, -2, -4, -6, 'steel'], [-4, -6, 0, -6, 'steel'], [0, -6, 4, -6, 'steel'], [4, -6, 2, -2, 'steel'], [-2, -2, 0, -6, 'steel'], [2, -2, 0, -6, 'steel'], [-4, -6, -7, -1, 'steel'], [4, -6, 7, -1, 'steel'], [-12, 1, -16, 0, 'timber'], [-7, -1, -16, 0, 'timber'], [12, 1, 16, 0, 'timber'], [7, -1, 16, 0, 'timber'],
+  [-2, 2, -3, 5, 'steel'], [-3, 5, 0, 2, 'steel'], [2, 2, 3, 5, 'steel'], [3, 5, 0, 2, 'steel'],
+];
+const FLYERS: ((x: number, y: number) => Rig)[] = [
+  rigFrom(0, FLYER, [[-5, 5, 'thruster', 90], [5, 5, 'thruster', 90], [0, -6, 'cannon', 20], [-5, -7, 'tank', 0], [5, -7, 'tank', 0]]),
+  rigFrom(3, WINGS, [[-12, 1, 'thruster', 0], [12, 1, 'thruster', 0], [-7, -1, 'thruster', 0], [7, -1, 'thruster', 0], [-4, -6, 'tank', 0], [0, -6, 'tank', 0], [4, -6, 'tank', 0], [-3, 5, 'wheel', 0], [3, 5, 'wheel', 0]], withExtras({ gear: 'jets' })),
+  rigFrom(1, FRAME, [...both('wheel', [[6, 4]]), [-7, 0, 'thruster', 90], [7, 0, 'thruster', 90], [0, -6, 'tank', 0]]),
+];
+
+/** Whether thrusters burn. A measuring script switches it while the page runs (`__stage.flames.on`), to compare within one battle. */
+const flames = { on: q.get('burn') !== '0' };
+/** Holds a rig in the air in the pose `x`, `y` (by joint), so much higher and leaning by so many degrees: for pictures, not for how it flies. */
+function hold(world: World, r: number, x: Float64Array, y: Float64Array, high: number, lean: number): void {
+  const c = world.rigCore[r]!, co = cosDeg(lean), si = sinDeg(lean);
+  for (let j = world.rigJ0[r]!; j < world.rigJ1[r]!; j++) {
+    const dx = x[j]! - x[c]!, dy = y[j]! - y[c]!;
+    world.jpx[j] = world.jx[j] = world.jsx[j] = x[c]! + dx * co - dy * si;
+    world.jpy[j] = world.jy[j] = world.jsy[j] = y[c]! - high + dx * si + dy * co;
+    world.jvx[j] = world.jvy[j] = 0;
+  }
+}
+function flyingScene(): Scene {
+  const mapId = q.get('map') ?? 'terraces';
+  const world = createWorld({ map: mapId, seed, wind: 20 });
+  const only = q.has('rig') ? [num('rig', 0)] : FLYERS.map((_, i) => i);
+  only.forEach((n, i) => { stand(world, FLYERS[n]!, num('x', 1000) + i * num('gap', 420), num('y', 300)); });
+  const x0 = world.jx.slice(), y0 = world.jy.slice();
+  const tick = (): void => {
+    if (q.has('free')) {
+      // Up to a height, and there as steady as short burns keep it.
+      for (let r = 0; r < world.nr; r++) {
+        const c = world.rigCore[r]!;
+        burn(world, r, flames.on && world.tick > 30 && (world.jy[c]! > y0[c]! - num('high', 60) ? world.jvy[c]! > -60 : world.jvy[c]! > 30));
+        leanTo(world, r, num('lean', 0));
+        world.rigFull[r] = num('full', 0.7);
+      }
+      if (q.has('hit') && world.tick === Math.round(num('hit', 2) * 60)) {
+        for (let j = 0; j < world.nj; j++) if (world.jPart[j] === partIndex('tank')) explodeAt(world, world.jx[j]!, world.jy[j]! - 6, shellIndex('mortar'), -1);
+      }
+      step(world);
+      return;
+    }
+    for (let r = 0; r < world.nr; r++) { const now = world.tick / 60; burn(world, r, flames.on && now > num('from', 0.2) && now < num('until', 1e9)); }
+    step(world);
+    const t = world.tick / 60;
+    for (let r = 0; r < world.nr; r++) {
+      world.rigFull[r] = num('full', 0.7);
+      world.rigDry[r] = num('full', 0.7) === 0 ? 1 : 0;
+      hold(world, r, x0, y0, num('high', 60) + 5 * Math.sin(t * 2 + r), num('lean', 0) + 2 * Math.sin(t * 1.3 + r));
+      if (world.rigGear[r] === GEAR_JETS && q.get('jets') !== '0') { world.rigWork[r] = 1; world.rigLevelT[r] = 1; world.rigLevelDir[r] = num('jets', 1); }
+    }
+  };
+  return { world, map: mapId, seed, tick, ruin: ruinFor(mapId, 'none') };
+}
+
+/** The battle of eight big rigs, each with six thrusters where it has free joints below. */
+function flyersScene(): Scene {
+  const s = eightScene(), w = s.world;
+  for (let r = 0; r < w.nr; r++) {
+    let n = 0;
+    for (let j = w.rigJ0[r]!; j < w.rigJ1[r]! && n < 6; j++) if (w.jPart[j]! < 0 && (w.jFlags[j]! & 1) === 0 && Math.abs(jointX(w.jKey[j]!)) >= 4 && jointY(w.jKey[j]!) <= 0) { w.jPart[j] = partIndex('thruster'); w.jPartFacing[j] = 90; n++; }
+    for (let j = w.rigJ0[r]!, m = 0; j < w.rigJ1[r]! && m < 3; j++) if (w.jPart[j]! < 0 && jointY(w.jKey[j]!) < -8) { w.jPart[j] = partIndex('tank'); m++; }
+    if (r % 2) w.rigGear[r] = GEAR_JETS;
+  }
+  const { tick } = s;
+  return { ...s, tick: (): void => {
+    w.jThrust.fill(0);
+    if (q.has('calm')) step(w); else tick();
+    // (Only the picture burns: a battle in which they really flew would not be the same with and without fire.)
+    for (let r = 0; r < w.nr; r++) {
+      w.rigBurn[r] = flames.on ? 1 : 0;
+      for (let j = w.rigJ0[r]!; flames.on && j < w.rigJ1[r]!; j++) if (w.jPart[j] === partIndex('thruster')) w.jThrust[j] = 1;
+      if (flames.on && r % 2) { w.rigWork[r] = 1; w.rigLevelT[r] = 1; w.rigLevelDir[r] = w.tick % 80 < 40 ? 1 : -1; }
+    }
+  } };
+}
+
+function tanksScene(): Scene {
+  const mapId = q.get('map') ?? 'terraces';
+  const world = createWorld({ map: mapId, seed, wind: 20 });
+  const x = num('x', 1000), y = surfaceBelow(world.terrain!, x, num('y', 300));
+  const gap = Math.round(num('gap', 0.7) * 60);
+  return { world, map: mapId, seed, ruin: ruinFor(mapId, 'none'), tick: (): void => {
+    step(world);
+    const n = Math.floor(world.tick / gap) - 1;
+    if (world.tick % gap !== 0 || n < 0 || n > 4) return;
+    world.events.set([EV.TANK, x + n * 130, y - 24, -1, n / 4, TANK_BLAST.empty.r + ((TANK_BLAST.full.r - TANK_BLAST.empty.r) * n) / 4, -1, 0], world.nev++ * 8);
+  } };
+}
+
 function buildScene(): Scene {
   const mapId = q.get('map') ?? 'terraces';
   const carves = [{ shape: 'blast' as const, x: 2190, y: 700, r: 17, x2: 2190, y2: 700, n: 5 }];
   const world = createWorld({ map: mapId, seed, carves });
-  const make = q.has('spread') ? SPREAD : q.has('roller') ? ROLLERS[num('roller', 3)]! : MAKERS[num('rig', 0)]!;
+  const make = q.has('spread') ? SPREAD : q.has('flyer') ? FLYERS[num('flyer', 0)]! : q.has('roller') ? ROLLERS[num('roller', 3)]! : MAKERS[num('rig', 0)]!;
   const probe = make(0, 0);
   const lowest = Math.max(2, ...probe.beams.map((b) => Math.max(jointY(b.a), jointY(b.b))));
   const x = num('x', 2300);
@@ -386,7 +485,7 @@ function buildScene(): Scene {
 function partsScene(): Scene {
   const world = createWorld({ map: 'proving', seed });
   const mats: MaterialId[] = ['timber', 'steel', 'stone', 'cable', 'plate', 'reactive'];
-  const kinds: PartId[] = ['wheel', 'thruster', 'cannon', 'scatter', 'mortar', 'drill', 'railgun', 'cluster', 'howitzer', 'emp', 'flak', 'dome', 'repair', 'bigwheel', 'giantwheel', 'track'];
+  const kinds: PartId[] = ['wheel', 'thruster', 'cannon', 'scatter', 'mortar', 'drill', 'railgun', 'cluster', 'howitzer', 'emp', 'flak', 'dome', 'repair', 'bigwheel', 'giantwheel', 'track', 'tank'];
   const seat = num('seat', 0);
   const d = new RigDraft(seat, 1000, 420);
   mats.forEach((m, i) => [0, 0.35, 0.55, 0.8].forEach((w, n) => d.beam(-26 + n * 5, -10 + i * 3, -22 + n * 5, -10 + i * 3 - (n % 2), m, w)));
@@ -397,7 +496,7 @@ function partsScene(): Scene {
 
 // --- running it ------------------------------------------------------------------------------------
 
-const s: Scene = scene === 'eight' ? eightScene() : scene === 'rolling' ? rollingScene() : scene === 'rollers' ? rollersScene() : scene === 'build' ? buildScene() : scene === 'parts' ? partsScene() : battleScene();
+const s: Scene = scene === 'eight' ? eightScene() : scene === 'rolling' ? rollingScene() : scene === 'rollers' ? rollersScene() : scene === 'flying' ? flyingScene() : scene === 'flyers' ? flyersScene() : scene === 'tanks' ? tanksScene() : scene === 'build' ? buildScene() : scene === 'parts' ? partsScene() : battleScene();
 
 function size(): void {
   renderer.resize(innerWidth, innerHeight, devicePixelRatio || 1);
@@ -449,7 +548,7 @@ const debug = document.getElementById('debug')!;
 debug.hidden = q.get('debug') !== '1';
 /** Times of every frame, for tools/realshot.mjs --eval and the measuring script. */
 const record = { gap: [] as number[], draw: [] as number[], sim: [] as number[], patch: [] as number[], loadMs };
-(window as unknown as Record<string, unknown>)['__stage'] = { renderer, scene: s, record };
+(window as unknown as Record<string, unknown>)['__stage'] = { renderer, scene: s, record, flames };
 
 let paused = freeze >= 0 && q.get('hold') !== '0';
 let last = performance.now();

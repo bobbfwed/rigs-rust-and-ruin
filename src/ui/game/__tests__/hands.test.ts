@@ -4,7 +4,8 @@ import { TICK_RATE } from '../../../sim/index';
 import { HandHints } from '../handHints';
 import { helpParts } from '../helpText';
 import { AIM_SECONDS, LimitWord, beyond, firstStretch, mouseAim } from '../liveAim';
-import { STICK_R, Thumb, stickSide, stickTrail } from '../stick';
+import { STICK_R, Thumb, stickLean, stickLift, stickSide, stickTrail } from '../stick';
+import type { Hands } from '../stick';
 
 describe('aiming with the mouse', () => {
   it('gives the direction from the gun, and by its distance the power', () => {
@@ -58,24 +59,62 @@ it('"turns no further" is said for two seconds, and not again while the rig only
   expect(l.say(5700, true)).toBe(true);
 });
 
-describe('the driving stick', () => {
+/** Stands in for the pilot; `down` is what is held. */
+function hand(flies: boolean): { down: Set<string>; hands: Hands } {
+  const down = new Set<string>();
+  return { down, hands: { flies, pull: 0, hold: (what, on): void => { if (on) down.add(what); else down.delete(what); }, holds: (what): boolean => down.has(what) } };
+}
+
+describe('the stick', () => {
   it('rests in the middle, and does not flutter at the edge of that', () => {
     expect([stickSide(8, 0), stickSide(14, 0), stickSide(20, 0), stickSide(-20, 0)]).toEqual([0, 0, 1, -1]);
     expect([stickSide(13, 1), stickSide(9, 1), stickSide(-13, 1), stickSide(-20, 1)]).toEqual([1, 0, 0, -1]);
   });
   it('goes on driving when the page had let go of everything while the thumb stayed on it', () => {
-    const down = new Set<string>(), hands = { hold: (what: string, on: boolean): void => { if (on) down.add(what); else down.delete(what); }, holds: (what: string): boolean => down.has(what) };
-    const t = new Thumb(hands, 'finger1', 100, 60);
-    t.move(130);
+    const { down, hands } = hand(false), t = new Thumb(hands, 'finger1', 100, 100, 60, 60, 150);
+    t.move(130, 100);
     expect([...down]).toEqual(['right']);
     // The window has lost the focus.
     down.clear();
-    t.move(132);
+    t.move(132, 100);
     expect([...down]).toEqual(['right']);
-    t.move(60);
+    t.move(60, 100);
     expect([...down]).toEqual(['left']);
-    t.move(100 - STICK_R + 2);
+    t.move(100 - STICK_R + 2, 100);
     t.up();
+    expect([...down]).toEqual([]);
+  });
+  it('pulled up burns the thrusters of a rig that flies, and leans it sideways, both at once', () => {
+    const { down, hands } = hand(true), t = new Thumb(hands, 'finger1', 100, 150, 60, 60, 150);
+    t.move(100, 135);
+    expect([...down]).toEqual([]);
+    t.move(100, 125);
+    expect([[...down], hands.pull]).toEqual([['jump'], 0]);
+    t.move(122, 125);
+    expect([...down].sort()).toEqual(['jump', 'right']);
+    expect(hands.pull).toBeGreaterThan(0.3);
+    expect(hands.pull).toBeLessThan(0.6);
+    // The window has lost the focus, the thumb is still there.
+    down.clear();
+    t.move(144, 120);
+    expect([[...down].sort(), hands.pull]).toEqual([['jump', 'right'], 1]);
+    t.move(144, 142);
+    expect([...down]).toEqual(['right']);
+    t.up();
+    expect([[...down], hands.pull]).toEqual([[], 0]);
+  });
+  it('a thumb that drives does not light them by wandering up a little, and a rig that only hops never does', () => {
+    expect([stickLift(12, 30, false), stickLift(21, 60, false), stickLift(21, 0, false), stickLift(12, 0, true), stickLift(9, 0, true)]).toEqual([false, false, true, true, false]);
+    expect([stickLean(5), stickLean(-60), stickLean(60)]).toEqual([0, -1, 1]);
+    const { down, hands } = hand(false), t = new Thumb(hands, 'finger1', 100, 150, 60, 60, 150);
+    t.move(100, 80);
+    expect([...down]).toEqual([]);
+  });
+  it('a thruster is shot off while the thumb is up: nothing stays held', () => {
+    const { down, hands } = hand(true), t = new Thumb(hands, 'finger1', 100, 150, 60, 60, 150);
+    t.move(100, 110);
+    hands.flies = false;
+    t.move(100, 109);
     expect([...down]).toEqual([]);
   });
   it('comes along with a thumb that goes further, so that turning round is near', () => {
@@ -85,11 +124,11 @@ describe('the driving stick', () => {
 
 describe('the hints of the first live battle', () => {
   const store = (start?: string): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> => { let v = start ?? null; return { getItem: (): string | null => v, setItem: (_, s): void => { v = s; }, removeItem: (): void => { v = null; } }; };
-  const idle = { drive: false, fire: false, hop: false };
+  const idle = { drive: false, fire: false, hop: false, fly: false };
   it('come one at a time, and each goes once it is done', () => {
     const s = store(), h = new HandHints(s);
     let t = 0;
-    const run = (ms: number, doing: Partial<typeof idle>): void => { for (let i = 0; i < ms; i += 20) h.look(t += 20, { ...idle, ...doing }); };
+    const run = (ms: number, doing: Partial<typeof idle>): void => { for (let i = 0; i < ms; i += 20) h.look(t += 20, { ...idle, ...doing }, false); };
     expect(h.step).toBe('drive');
     run(1000, {});
     expect(h.step).toBe('drive');
@@ -104,9 +143,23 @@ describe('the hints of the first live battle', () => {
     h.again();
     expect([h.step, new HandHints(s).step]).toEqual(['drive', 'drive']);
   });
+  it('flying comes with the first rig that can, also for whoever knows the rest, and then in the place of hopping', () => {
+    const s = store('2:drive,fire,hop'), h = new HandHints(s);
+    h.look(0, idle, false);
+    expect(h.step).toBeNull();
+    h.look(20, idle, true);
+    expect(h.step).toBe('fly');
+    for (let t = 40; t < 1500; t += 20) h.look(t, { ...idle, fly: true }, true);
+    expect(h.step).toBeNull();
+    expect(new HandHints(s).step).toBeNull();
+    const n = new HandHints(store('2:drive,fire'));
+    expect(n.step).toBe('hop');
+    n.look(0, idle, true);
+    expect(n.step).toBe('fly');
+  });
   it('do not stand there for ever, and what was not reached comes in the next battle', () => {
     const s = store(), h = new HandHints(s);
-    for (let t = 0; t < 15000; t += 50) h.look(t, idle);
+    for (let t = 0; t < 15000; t += 50) h.look(t, idle, false);
     expect(h.step).toBe('fire');
     expect(new HandHints(s).step).toBe('fire');
   });

@@ -40,7 +40,7 @@ function rigFor(seat: number, seats: number): Rig {
   };
 }
 
-const KINDS: readonly LiveAct['t'][] = ['eject', 'steer', 'jump', 'drive', 'brace', 'level', 'lean', 'hop', 'fire', 'guard', 'surge'];
+const KINDS: readonly LiveAct['t'][] = ['eject', 'steer', 'jump', 'drive', 'brace', 'level', 'lean', 'hop', 'burn', 'fire', 'guard', 'surge'];
 
 const windOf = (seed: number, round: number): number => (mix(seed, round, 77) % 41) - 20;
 

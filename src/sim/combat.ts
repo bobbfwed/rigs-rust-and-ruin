@@ -2,29 +2,30 @@
 // defences and the ruin, and knows when it is over. What comes after is in match.ts.
 
 import {
-  CALM_TICKS, COMBAT_TICKS, CORE_JUMP_RELOAD, CORE_TOUGH, CRATE_REACH, CRUMBLE_TICKS, DOME_TICKS, EMP_TICKS, FLAK_RANGE, FLAK_RELOAD, FLAK_SHOTS, FLAK_TICKS, FUEL_TANK, FUEL_THRUSTER, GEARS, GEAR_GYRO, GEAR_JETS, GEAR_LEGS, GLOW_TICKS, GYRO_TICKS, HOP_RELOAD, LEAP_WAIT, LIVE_HARM, LIVE_TICKS, PARTS, RUIN_BEAM, RUIN_BEAM_STEP,
-  RUIN_CORE, RUIN_CORE_STEP, SEALED_ROUNDS, SHELLS, SHUTTER_EARLY, SHUTTER_LIVE, SHUTTER_LIVE_EARLY, SHUTTER_LOSS, SHUTTER_TWO, SHUTTER_TWO_EARLY, SURGE_COST, VICTORY_TICKS, shellIndex,
+  CALM_TICKS, COMBAT_TICKS, CORE_JUMP_RELOAD, CORE_TOUGH, CRATE_REACH, CRUMBLE_TICKS, DOME_TICKS, EMP_TICKS, FLAK_RANGE, FLAK_RELOAD, FLAK_SHOTS, FLAK_TICKS, FUEL_PER_TANK, FUEL_REGEN, FUEL_RELIGHT, FUEL_REST, FUEL_TANK, GEARS, GEAR_JETS, GEAR_LEGS, GLOW_TICKS, GYRO_TICKS, HOP_RELOAD, LANDING_LEAN, LANDING_TICKS, LEAP_WAIT, LIVE_HARM, LIVE_TICKS, PARTS, RUIN_BEAM, RUIN_BEAM_STEP,
+  RUIN_CORE, RUIN_CORE_STEP, SEALED_ROUNDS, SHELLS, SHUTTER_EARLY, SHUTTER_LIVE, SHUTTER_LIVE_EARLY, SHUTTER_LOSS, SHUTTER_TWO, SHUTTER_TWO_EARLY, SURGE_COST, THRUST_FUEL, THRUST_MASS, VICTORY_TICKS, shellIndex,
 } from './constants';
 import { applyBuild, copyRig } from './build';
 import { cosDeg, hash3, sinDeg } from './fixed';
 import { copyGround, groundOf } from './ground';
 import { mapById } from './maps';
 import {
-  EV, EV_STRIDE, F_DEAD, F_DEBRIS, F_RUBBLE, addDome, addRig, breakAway, createWorld, eject, fire, grounded, holdLevel, hop, jointOf, launch, levelOnce,
-  noteCrate, noteSurge, rigTilt, setControls, rollCore, shootDown, spendCore, step, leanTo, wearOutside,
+  EV, EV_STRIDE, F_DEAD, F_DEBRIS, F_RUBBLE, addDome, addRig, breakAway, burn, createWorld, eject, fire, grounded, holdLevel, hop, jointOf, launch, levelOnce,
+  noteCrate, noteSurge, rigMass, rigTilt, setControls, setDown, rollCore, shootDown, spendCore, step, leanTo, wearOutside,
 } from './physics';
 import type { World } from './physics';
 import { findPlace, shapeOf } from './place';
 import type { Placed } from './place';
 import { checkPlan, inArc, swungOver, wholeAngle } from './plan';
 import { inside, moveRuin } from './ruin';
-import { FUEL_HOLD_TICKS, FUEL_LEAN_DEGREES, fuelCost, levelCost } from './fuel';
+import { carries, fuelCost } from './fuel';
 import { autopilot, newPilot, readLive } from './live';
 import type { Pilot } from './live';
 import { near, noteSightings, seesNow, sightRange } from './sight';
 import { teamOf } from './teams';
+import { solidAt, surfaceBelow } from './terrain';
 import { TICK_RATE } from './types';
-import type { Crate, Heard, JointKey, Known, LiveAct, LiveInput, MatchState, Order, Plan, Rig, Ruin } from './types';
+import type { Crate, Heard, JointKey, Known, LiveAct, LiveInput, MatchState, Order, PartId, Plan, Rig, Ruin } from './types';
 
 /** A dome or flak gun during a battle. */
 export interface Guard {
@@ -52,9 +53,28 @@ export interface SeatRun {
   braceUntil: number;
   tiltUntil: number;
   tiltTo: number;
-  /** Jump fuel used so far, and whether the thrusters have pushed once in the air. */
+  /** Until when the thrusters are to burn by the plan. */
+  burnUntil: number;
+  /**
+   * Jump fuel in it, in sixtieths of a unit, so that what is used and what comes back in a tick are whole numbers; all that it
+   * has used so far, in the same; the tick from which it comes back; the tanks it still has; and whether it has run dry
+   * (thrusters and jets then wait for FUEL_RELIGHT).
+   */
+  fuel: number;
   spent: number;
-  airPush: boolean;
+  rests: number;
+  tanks: number;
+  dry: boolean;
+  /** Joints of the thrusters and of the tanks it was built with. */
+  readonly thrusters: readonly number[];
+  readonly drums: readonly number[];
+  /** Tick at which thrusters burned last. */
+  lit: number;
+  /** The time is up, and the crew is setting it down: where its Core is to stand (null: wherever there is ground below). */
+  landing: boolean;
+  landAt: number | null;
+  /** That place has been looked for. */
+  sought: boolean;
   /** Tick at which it last stood on the ground, and how far its Core has been from where it began (sideways). */
   footing: number;
   furthest: number;
@@ -63,15 +83,14 @@ export interface SeatRun {
   /** By weapon: the tick from which it is loaded again. */
   readyAt: Map<JointKey, number>;
   surged: boolean;
-  /** What is held by hand in a live match. `leanWork`: ticks of turning that are not paid for yet. */
+  /** What is held by hand in a live match. */
   dir: number;
   brace: boolean;
   lean: number | null;
-  leanWork: number;
-  /** Level with the ground: held by hand (gyro), until when by the plan, ticks not paid for yet, the last go of jets or legs, and until when one that could not start yet still may. */
+  burn: boolean;
+  /** Level with the ground: held by hand (gyro, jets), until when by the plan, the last go of the legs, and until when one that could not start yet still may. */
   level: boolean;
   levelUntil: number;
-  levelWork: number;
   levelAt: number;
   levelWish: number;
   hopAt: number;
@@ -136,6 +155,8 @@ const RAIL = shellIndex('rail');
 const HOWITZER = shellIndex('howitzer');
 /** The ruin works in steps of this many ticks. */
 const WEAR_EVERY = 6;
+/** Fuel is counted in so many parts of a unit. */
+const PARTS_OF_FUEL = TICK_RATE;
 /** A rig counts as standing for this long after it last touched the ground. */
 const FOOTING_TICKS = 10;
 /** Nothing may have moved for this long before a battle ends: a rig at the top of its jump stands still for one tick, too. */
@@ -232,10 +253,10 @@ export function startCombat(state: MatchState, plans: readonly (Plan | null)[], 
     c.rigOf[seat] = r;
     if (before.teams) world.rigTeam[r] = teamOf(before, seat);
     let lastEnd = 0;
-    for (const o of orders[seat]!) lastEnd = Math.max(lastEnd, o.at + ('len' in o ? o.len : 0) + (o.t === 'hop' ? 30 : o.t === 'level' ? GYRO_TICKS : 0));
+    for (const o of orders[seat]!) lastEnd = Math.max(lastEnd, o.at + ('len' in o ? o.len : 0) + (o.t === 'hop' ? 30 : o.t === 'burn' ? 30 : o.t === 'level' ? GYRO_TICKS : 0));
     c.runs.push({
-      seat, orders: orders[seat]!, next: 0, driveUntil: 0, driveDir: 0, braceUntil: 0, tiltUntil: 0, tiltTo: 0, spent: 0, airPush: false, footing: 0, furthest: 0, lastEnd,
-      readyAt: new Map(), surged: false, dir: 0, brace: false, lean: null, leanWork: 0, level: false, levelUntil: 0, levelWork: 0, levelAt: -Infinity, levelWish: -1, hopAt: -HOP_RELOAD, drove: 0, droveTo: 0, taken: false, steer: 0, jumpAt: -CORE_JUMP_RELOAD, wish: null, pilot: newPilot(),
+      seat, orders: orders[seat]!, next: 0, driveUntil: 0, driveDir: 0, braceUntil: 0, tiltUntil: 0, tiltTo: 0, burnUntil: 0, fuel: 0, spent: 0, rests: 0, tanks: 0, dry: false, thrusters: jointsOf(world, r, rig, 'thruster'), drums: jointsOf(world, r, rig, 'tank'), lit: -Infinity, landing: false, landAt: null, sought: false, footing: 0, furthest: 0, lastEnd,
+      readyAt: new Map(), surged: false, dir: 0, brace: false, lean: null, burn: false, level: false, levelUntil: 0, levelAt: -Infinity, levelWish: -1, hopAt: -HOP_RELOAD, drove: 0, droveTo: 0, taken: false, steer: 0, jumpAt: -CORE_JUMP_RELOAD, wish: null, pilot: newPilot(),
     });
     for (const p of rig.parts) {
       if (p.kind !== 'dome' && p.kind !== 'flak') continue;
@@ -243,8 +264,14 @@ export function startCombat(state: MatchState, plans: readonly (Plan | null)[], 
       c.guards.push({ kind: p.kind, seat, key: p.at, joint, until: 0, held: false, used: 0, shots: FLAK_SHOTS, ready: 0, dome: p.kind === 'dome' ? addDome(world, r, joint) : -1 });
     }
   }
+  for (const run of c.runs) {
+    run.tanks = run.drums.length;
+    run.fuel = room(run);
+  }
   return { ...c, offUntil: new Int32Array(world.nj) };
 }
+
+const jointsOf = (w: World, r: number, rig: Rig, kind: PartId): number[] => rig.parts.filter((p) => p.kind === kind).map((p) => jointOf(w, r, p.at));
 
 /** Whether the part on this joint is there, still part of the rig, and not switched off. */
 function works(c: Combat, joint: number): boolean {
@@ -282,47 +309,152 @@ function surge(c: Combat, run: SeatRun, r: number, angle: number): void {
   launch(w, SURGE, w.jx[core]!, w.jy[core]!, cosDeg(angle) * speed, -sinDeg(angle) * speed, r, 0);
 }
 
-/** Thrusters of a seat that still work. */
-function thrusters(c: Combat, seat: number): number {
-  let n = 0;
-  for (const p of c.rigs[seat]!.parts) if (p.kind === 'thruster' && works(c, jointOf(c.world, c.rigOf[seat]!, p.at))) n++;
-  return n;
-}
+/** What a rig can hold with the tanks it still has, in sixtieths of a unit. */
+const room = (run: SeatRun): number => (FUEL_TANK + FUEL_PER_TANK * run.tanks) * PARTS_OF_FUEL;
 
-/** Jump fuel a seat has left in a running battle. A thruster that is lost takes its share with it. */
+/** Jump fuel a seat has in it at this moment of a battle. */
 export function fuelNow(c: Combat, seat: number): number {
   const run = c.runs.find((r) => r.seat === seat);
-  return run ? Math.max(0, FUEL_TANK + FUEL_THRUSTER * thrusters(c, seat) - run.spent) : 0;
+  return run ? run.fuel / PARTS_OF_FUEL : 0;
+}
+/** The most it can hold now. A tank that is lost takes its room along, and its share of the fuel. */
+export function fuelMost(c: Combat, seat: number): number {
+  const run = c.runs.find((r) => r.seat === seat);
+  return run ? room(run) / PARTS_OF_FUEL : 0;
 }
 
-/** One go of the jets or legs, if it can start now: the legs from the ground, the jets anywhere for a good part of the tank. */
+/** Whether the thrusters that work at this moment carry a rig. */
+function lifted(c: Combat, run: SeatRun, r: number): boolean {
+  if (run.thrusters.length === 0 || c.world.rigOut[r] !== 0 || c.world.rigAlive[r] === 0) return false;
+  let n = 0;
+  for (const j of run.thrusters) if (works(c, j)) n++;
+  return carries(n * THRUST_MASS, rigMass(c.world, r));
+}
+/** Whether the rig of a seat flies right now: the button of the hop then burns its thrusters instead. */
+export function flies(c: Combat, seat: number): boolean {
+  const run = c.runs.find((r) => r.seat === seat);
+  return run !== undefined && lifted(c, run, c.rigOf[seat]!);
+}
+
+/** Takes fuel (in sixtieths of a unit). `rest`: nothing comes back for a while after it. */
+function use(c: Combat, run: SeatRun, much: number, rest: boolean): void {
+  const got = Math.min(much, run.fuel);
+  run.fuel -= got;
+  run.spent += got;
+  if (rest) run.rests = c.tick + FUEL_REST;
+  if (run.fuel <= 0) run.dry = true;
+}
+
+/** After a tick: what the jets have used, what was in tanks that are gone, and what has come back. */
+function refuel(c: Combat): void {
+  const w = c.world;
+  for (const run of c.runs) {
+    const r = c.rigOf[run.seat]!;
+    if (w.rigAlive[r] === 0) continue;
+    if (run.drums.length > 0) {
+      let left = 0;
+      for (const j of run.drums) if (w.jPart[j]! >= 0 && (w.jFlags[j]! & (F_DEAD | F_DEBRIS)) === 0) left++;
+      if (left < run.tanks) {
+        const was = room(run);
+        run.tanks = left;
+        run.fuel = Math.floor((run.fuel * room(run)) / was);
+      }
+    }
+    if (w.rigWork[r] !== 0) use(c, run, GEARS[GEAR_JETS]!.fuel, false);
+    else if (c.tick >= run.rests) run.fuel = Math.min(room(run), run.fuel + FUEL_REGEN);
+    if (run.fuel >= FUEL_RELIGHT * PARTS_OF_FUEL) run.dry = false;
+  }
+}
+
+/** One go of the legs, if it can start now: from the ground, and only every so often. */
 function goLevel(c: Combat, run: SeatRun, r: number): boolean {
   const w = c.world;
-  const kind = w.rigGear[r]!;
-  const row = GEARS[kind]!;
-  if (kind === GEAR_GYRO || w.rigOut[r] !== 0 || c.tick < run.levelAt + row.reload || fuelNow(c, run.seat) < row.fuel) return false;
-  if (kind === GEAR_LEGS && c.tick - run.footing > FOOTING_TICKS) return false;
-  if (!levelOnce(w, r)) return false;
+  if (w.rigGear[r] !== GEAR_LEGS || w.rigOut[r] !== 0 || c.tick < run.levelAt + GEARS[GEAR_LEGS]!.reload || c.tick - run.footing > FOOTING_TICKS || !levelOnce(w, r)) return false;
   run.levelAt = c.tick;
-  run.spent += row.fuel;
-  // Jets are seen from afar like a hop; legs are not.
-  if (kind === GEAR_JETS) glow(c, run.seat);
   return true;
 }
 
-/** A hop needs fuel and firm ground; with a thruster there is one push in the air. Otherwise nothing happens. */
+/** A hop needs fuel and firm ground, and a rig that does not fly. Otherwise nothing happens. */
 function jump(c: Combat, run: SeatRun, r: number, o: { angle: number; power: number; spin?: number }): boolean {
   const w = c.world;
-  const cost = fuelCost({ t: 'hop', at: 0, angle: o.angle, power: o.power });
-  if (w.rigOut[r] !== 0 || fuelNow(c, run.seat) < cost) return false;
-  // (Driving over rough ground a rig is in the air every now and then: that is not flying yet.)
-  const flies = c.tick - run.footing > FOOTING_TICKS;
-  if (flies && (run.airPush || thrusters(c, run.seat) === 0)) return false;
+  const cost = fuelCost({ t: 'hop', at: 0, angle: o.angle, power: o.power }) * PARTS_OF_FUEL;
+  // (Driving over rough ground a rig is in the air every now and then: that is still standing.)
+  if (w.rigOut[r] !== 0 || run.fuel < cost || c.tick - run.footing > FOOTING_TICKS || lifted(c, run, r)) return false;
   if (!hop(w, r, o.angle, o.power, o.spin ?? 0)) return false;
-  if (flies) run.airPush = true;
-  run.spent += cost;
+  use(c, run, cost, true);
   glow(c, run.seat);
   return true;
+}
+
+/**
+ * Thrusters and turning, by hand or by the plan. `fire`: the thrusters are to burn; `to`: the angle to turn to, or null;
+ * `level`: gyro or jets are to hold it level. Whoever flies and is let go comes upright by itself, also for a moment after a landing.
+ */
+function pilot(c: Combat, run: SeatRun, r: number, fire: boolean, to: number | null, level: boolean): void {
+  const w = c.world;
+  const air = c.tick - run.footing > FOOTING_TICKS;
+  const lit = c.tick - run.lit <= LANDING_TICKS;
+  const wings = (fire || air || lit) && lifted(c, run, r);
+  let on = fire && wings && !run.dry;
+  if (c.tick >= combatTicks(c.before)) {
+    // The battle is over. Nobody shall pay for having been in the air at that moment: the crew sets the rig down, without fuel.
+    on = air && wings;
+    // (One after the other: looking for a place takes a few milliseconds.)
+    if (on && !run.sought && c.tick >= combatTicks(c.before) + run.seat) {
+      run.sought = true;
+      run.landAt = landingPlace(c, run, r);
+    }
+    run.landing = on;
+    if (on) setDown(w, r, run.landAt);
+    // (Hung up on another rig it slips off sooner without them.)
+    on &&= w.rigCling[r] === 0;
+  } else if (on) {
+    glow(c, run.seat);
+  }
+  const n = burn(w, r, on, c.offUntil, c.tick);
+  if (n > 0) run.lit = c.tick;
+  if (n > 0 && c.tick < combatTicks(c.before)) use(c, run, n * THRUST_FUEL, true);
+  w.rigDry[r] = run.dry ? 1 : 0;
+  w.rigFull[r] = run.fuel / room(run);
+  // (What lies on its side when its thrusters burn does not get up for that.)
+  const helped = to === null && !level && wings && (air || (lit && (w.rigAir[r]! > 0 || Math.abs(rigTilt(w, r)) <= LANDING_LEAN)));
+  leanTo(w, r, helped ? 0 : to, helped);
+  holdLevel(w, r, level);
+}
+
+/** Under both halves of a rig that is set down there is ground no further than this below its lowest point: from the rim of an island it would tip off. */
+const BOTH_FEET = 45;
+
+/** Where a rig that is in the air when the time is up will stand: a free and level place, as the clean-up after the battle looks for one. */
+function landingPlace(c: Combat, run: SeatRun, r: number): number | null {
+  const w = c.world;
+  if (w.terrain === null) return null;
+  const core = (i: number): { x: number; y: number } => ({ x: w.jx[w.rigCore[i]!]!, y: w.jy[w.rigCore[i]!]! });
+  const others: Placed[] = [];
+  for (const other of c.runs) {
+    const i = c.rigOf[other.seat]!;
+    if (i === r || w.rigAlive[i] === 0 || w.rigOut[i] !== 0) continue;
+    const at = core(i);
+    others.push({ x: other.landAt ?? at.x, y: at.y, shape: shapeOf(c.rigs[other.seat]!) });
+  }
+  const ground = w.terrain;
+  const { x, y } = core(r);
+  const shape = shapeOf(c.rigs[run.seat]!);
+  const firm = (px: number, py: number): boolean => [shape.left, shape.right].every((side) => {
+    const g = surfaceBelow(ground, px + side * 0.6, py + shape.bottom - BOTH_FEET);
+    return g >= 0 && g < py + shape.bottom + BOTH_FEET;
+  });
+  const next = c.ruin.next;
+  const safe = inside(next, x, y);
+  const at = findPlace(ground, shape, x, y, others, (px, py) => inside(next, px, py) === safe && firm(px, py)) ?? findPlace(ground, shape, x, y, others);
+  if (!at) return null;
+  // Not through a wall: then rather straight down.
+  const dir = at.x > x ? 1 : -1;
+  const front = dir > 0 ? shape.right : -shape.left;
+  for (let d = 0; d <= (at.x - x) * dir + front; d += 16) {
+    for (let up = shape.top; up < shape.bottom; up += 16) if (solidAt(ground, x + d * dir, y + up)) return null;
+  }
+  return at.x;
 }
 
 /** A jump of a Core that is out: from the ground, and only every so often. */
@@ -349,16 +481,13 @@ function giveOrders(c: Combat): void {
         case 'brace': run.braceUntil = o.at + o.len; break;
         case 'hop': jump(c, run, r, o); break;
         case 'tilt':
-          if (fuelNow(c, run.seat) < fuelCost(o) || w.rigOut[r] !== 0) break;
-          run.spent += fuelCost(o);
           run.tiltUntil = o.at + o.len;
           run.tiltTo = o.to;
           break;
+        case 'burn': run.burnUntil = o.at + o.len; break;
         case 'level':
-          if (w.rigGear[r] !== GEAR_GYRO) { if (!goLevel(c, run, r)) run.levelWish = c.tick + LEAP_WAIT; break; }
-          if (fuelNow(c, run.seat) < levelCost({}) || w.rigOut[r] !== 0) break;
-          run.spent += levelCost({});
-          run.levelUntil = o.at + GYRO_TICKS;
+          if (w.rigGear[r] !== GEAR_LEGS) run.levelUntil = o.at + GYRO_TICKS;
+          else if (!goLevel(c, run, r)) run.levelWish = c.tick + LEAP_WAIT;
           break;
         case 'fire': shoot(c, run, r, o); break;
         case 'guard':
@@ -371,8 +500,7 @@ function giveOrders(c: Combat): void {
     else if (c.before.live) holdControls(c, run, r);
     else {
       setControls(w, r, c.tick < run.driveUntil ? run.driveDir : 0, c.tick < run.braceUntil);
-      leanTo(w, r, c.tick < run.tiltUntil ? run.tiltTo : null);
-      holdLevel(w, r, c.tick < run.levelUntil);
+      pilot(c, run, r, c.tick < run.burnUntil, c.tick < run.tiltUntil ? run.tiltTo : null, c.tick < run.levelUntil);
     }
   }
 }
@@ -387,26 +515,14 @@ function steerCore(c: Combat, run: SeatRun, r: number): void {
   else autopilot(c, run, r, (angle) => coreJump(c, run, r, angle, 100));
 }
 
-/** What is held by hand in a live match, for this tick. */
+/** What is held by hand in a live match, for this tick. (Its thrusters and what turns it: `pilot`.) */
 function holdControls(c: Combat, run: SeatRun, r: number): void {
   const w = c.world;
   // When the time is up everything is let go.
   const on = c.tick < combatTicks(c.before);
   setControls(w, r, on ? run.dir : 0, on && run.brace);
   if (on && run.dir !== 0 && !run.brace) { run.drove++; run.droveTo += run.dir; }
-  if (run.lean !== null && w.rigTilting[r] !== 0 && ++run.leanWork >= FUEL_HOLD_TICKS) {
-    // Staying where it is costs nothing, being turned there does.
-    run.leanWork = 0;
-    run.spent++;
-  }
-  // Staying level with the ground costs all the while. (Leaning over goes first and is paid for by itself.)
-  if (run.level && run.lean === null && ++run.levelWork >= FUEL_HOLD_TICKS) {
-    run.levelWork = 0;
-    run.spent++;
-  }
-  if (fuelNow(c, run.seat) <= 0) { run.lean = null; run.level = false; }
-  leanTo(w, r, on ? run.lean : null);
-  holdLevel(w, r, on && run.level);
+  pilot(c, run, r, on && run.burn, on ? run.lean : null, on && run.level);
 }
 
 /** Carries out the live acts that are due. */
@@ -464,21 +580,12 @@ function carryOut(c: Combat, run: SeatRun, r: number, act: LiveAct): void {
     case 'drive': run.dir = act.dir; break;
     case 'brace': run.brace = act.on; break;
     case 'level':
-      if (w.rigGear[r] === GEAR_GYRO) run.level = act.on && fuelNow(c, run.seat) > 0;
+      if (w.rigGear[r] !== GEAR_LEGS) run.level = act.on;
       // (Letting go of the button does not call them off.)
       else if (act.on) run.levelWish = goLevel(c, run, r) ? -1 : c.tick + LEAP_WAIT;
       break;
-    case 'lean': {
-      if (act.to === null) { run.lean = null; break; }
-      if (w.rigGear[r] !== GEAR_GYRO) break;
-      // Leaning further over is paid for as in a plan; back toward upright is free.
-      const was = run.lean !== null && run.lean * act.to > 0 ? Math.abs(run.lean) : 0;
-      const cost = Math.ceil(Math.max(0, Math.abs(act.to) - was) / FUEL_LEAN_DEGREES);
-      if (fuelNow(c, run.seat) < Math.max(1, cost)) break;
-      run.spent += cost;
-      run.lean = act.to;
-      break;
-    }
+    case 'lean': run.lean = act.to; break;
+    case 'burn': run.burn = act.on; break;
     case 'hop': askLeap(c, run, r, act); break;
     case 'fire': if (c.tick >= (run.readyAt.get(act.part) ?? 0)) shoot(c, run, r, act); break;
     case 'guard': for (const g of c.guards) if (g.seat === run.seat && g.key === act.part) g.held = act.on; break;
@@ -510,18 +617,21 @@ export function jumpReady(c: Combat, seat: number): number {
   return run && coreState(c, seat) === 'loose' ? Math.max(0, Math.min(1, (c.tick - run.jumpAt) / CORE_JUMP_RELOAD)) : 0;
 }
 
-/** How far the gear that sets the rig level is ready for its next go: 0 to 1. The gyro is as long as there is fuel. */
+/** How far the gear that sets the rig level is ready: 0 to 1. The gyro always is, the jets while there is fuel, the legs have to load. */
 export function levelReady(c: Combat, seat: number): number {
   const run = c.runs.find((q) => q.seat === seat);
   if (!run || coreState(c, seat) !== 'seated') return 0;
   const row = GEARS[c.world.rigGear[c.rigOf[seat]!]!]!;
-  if (fuelNow(c, seat) < Math.max(row.fuel, row.id === 'gyro' ? 1 : 0)) return 0;
+  if (row.fuel > 0 && run.dry) return 0;
   return row.reload > 0 ? Math.max(0, Math.min(1, (c.tick - run.levelAt) / row.reload)) : 1;
 }
 
-/** Whether it is at it right now. */
+/** Whether it is at it right now. (Turning in the air by hand is not that.) */
 export function levelling(c: Combat, seat: number): boolean {
-  return coreState(c, seat) === 'seated' && c.world.rigLevelT[c.rigOf[seat]!]! > 0;
+  if (coreState(c, seat) !== 'seated') return false;
+  const w = c.world;
+  const r = c.rigOf[seat]!;
+  return w.rigLevelT[r]! > 0 && w.rigLean[r] === 0;
 }
 
 /** How far a weapon has loaded: 0 just fired, 1 ready. 0 as well if it is gone or switched off. */
@@ -621,10 +731,11 @@ function pulses(c: Combat): void {
     const y = w.events[o + 2]!;
     const r = w.events[o + 3]!;
     if (kind === EV.HIT || (kind === EV.CORE_HIT && w.events[o + 6]! >= 0)) glow(c, w.rigSeat[r]!);
-    if (kind === EV.EXPLOSION || kind === EV.EMP) {
+    if (kind === EV.EXPLOSION || kind === EV.EMP || kind === EV.TANK) {
+      const wide = kind === EV.TANK ? w.events[o + 5]! : r;
       for (const run of c.runs) {
         const i = c.rigOf[run.seat]!;
-        if (x + r >= w.rigX0[i]! && x - r <= w.rigX1[i]! && y + r >= w.rigY0[i]! && y - r <= w.rigY1[i]!) glow(c, run.seat);
+        if (x + wide >= w.rigX0[i]! && x - wide <= w.rigX1[i]! && y + wide >= w.rigY0[i]! && y - wide <= w.rigY1[i]!) glow(c, run.seat);
       }
     }
     if (kind !== EV.EMP) continue;
@@ -707,7 +818,8 @@ function isOver(c: Combat): boolean {
   if (c.tick >= time + CALM_TICKS) return true;
   c.still = quiet(w, c.tick >= time ? 12 : 2) ? c.still + 1 : 0;
   if (c.still < (steered ? STEERED_TICKS : STILL_TICKS)) return false;
-  if (c.tick >= time) return true;
+  // (Whoever hangs still in the air at that moment is not at rest: first everybody has to be down.)
+  if (c.tick >= time) return c.tick > time && !c.runs.some((run) => run.landing && w.rigAlive[c.rigOf[run.seat]!] !== 0 && w.rigOut[c.rigOf[run.seat]!] === 0);
   // In a live round somebody may do something at any moment.
   if (c.before.live) return false;
   // Early, when nothing is left to happen: no order, no movement, and nobody whom the ruin will reach.
@@ -730,6 +842,7 @@ export function stepCombat(c: Combat): void {
   c.tick++;
   follow(c);
   pulses(c);
+  refuel(c);
   if (isOver(c)) c.done = true;
 }
 

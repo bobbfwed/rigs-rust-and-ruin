@@ -104,7 +104,7 @@
 .tl-track p { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text-3); font-size: 13px; pointer-events: none; }
 .locked .tl-track, .locked .tl-lab, .locked .tl-tab { cursor: default; }
 .locked .tl-track p { display: none; }
-.k-left, .k-right { --k: var(--k-move); } .k-hop { --k: var(--k-hop); } .k-brace { --k: var(--k-brace); } .k-fire { --k: var(--k-fire); }
+.h-drive { --k: var(--k-move); } .h-hop { --k: var(--k-hop); } .h-fly { --k: #ffd24d; } .h-fall { --k: #d8cfae; } .h-wait { --k: #93a3bd; } .k-brace { --k: var(--k-brace); } .k-fire { --k: var(--k-fire); }
 .k-guard { --k: var(--k-guard); } .k-overcharge, .k-eject { --k: var(--k-core); }
 .bar, .shot, .tail { position: absolute; top: 6px; bottom: 6px; border-radius: 6px; pointer-events: none; }
 .bar { display: flex; align-items: center; gap: 4px; padding: 0 10px 0 4px; background: var(--k); color: var(--k-ink); font-weight: 700; font-size: 13px; overflow: hidden; white-space: nowrap; }
@@ -285,13 +285,18 @@ body[data-screen="game"] .toast { bottom: auto; top: calc(58px + env(safe-area-i
 .bet-row.tight .bet b { display: none; }
 @media (max-height: 519px) { .game-live .bet-row { left: auto; right: calc(6px + var(--sr)); bottom: calc(6px + var(--sb)); transform: none; flex-wrap: nowrap; max-width: 66vw; } .bet b { max-width: 7em; } }
 
-/* Jump fuel on the Move line; a kind of move there is no fuel for. */
-.moves { display: flex; flex-direction: column; line-height: 1.1; align-items: flex-start; }
-.moves b { font-weight: inherit; }
-.moves .fuel { font-size: 12px; font-weight: 600; color: var(--k-hop); }
-.moves .fuel.low { color: var(--text-3); }
-.game-live .btn-dim { opacity: 0.42; }
-.k-tilt, .k-level { --k: var(--k-hop); }
+/* The way of the rig, only to be read: stretches of it, and a small flag where it reaches a stop; that, or the end of the wait there, can be pulled. */
+.tl-track.way { cursor: ew-resize; }
+.tl-track.way.old .bar, .tl-track.way.old .stop-at { opacity: 0.4; }
+.way .bar { top: 25%; bottom: 25%; padding: 0 3px; border-radius: 3px; gap: 3px; font-size: 12px; min-width: 2px; }
+.game-live .way .bar .ic { width: 14px; height: 14px; flex: none; }
+.way .bar.h-wait { background: repeating-linear-gradient(-55deg, var(--k) 0 4px, color-mix(in srgb, var(--k) 45%, transparent) 4px 9px); color: var(--text); }
+.stop-at { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #f4f1e6; pointer-events: none; z-index: 1; }
+.stop-at b { position: absolute; left: 0; top: 1px; min-width: 16px; padding: 0 4px; border-radius: 0 4px 4px 0; background: #f4f1e6; color: #141008; font-size: 11px; line-height: 14px; text-align: center; }
+.stop-at::after { content: ""; position: absolute; left: -2px; bottom: 2px; width: 6px; height: 10px; border-radius: 2px; background: #f4f1e6; }
+.locked .stop-at::after { display: none; }
+.card-title small.warn { color: var(--bad); }
+.card-title small { max-width: 270px; line-height: 1.25; }
 
 /* More money than is carried over to the next round. */
 .money .over-carry { color: #ffb48f; }
@@ -306,8 +311,6 @@ body[data-screen="game"] .toast { bottom: auto; top: calc(58px + env(safe-area-i
   .dock.many .tl-lab { font-size: 13px; }
   .dock.many .tl-lab .pic { width: 26px; height: 17px; }
   .dock.many .tl-lab { gap: 5px; }
-  .dock.many [data-lane-label="lean"] .fuel { display: none; }
-  .dock.many .moves { flex-direction: row; gap: 6px; align-items: baseline; }
 }
 .summary .words:has(+ .saw) { margin-bottom: 2px; }
 .summary .saw { margin: 0 8px 8px; color: var(--text-2); font-size: 14px; }
@@ -319,12 +322,6 @@ body[data-screen="game"] .toast { bottom: auto; top: calc(58px + env(safe-area-i
 .card-note.warn { color: var(--bad); }
 .game-live .kinds .btn { flex-direction: column; gap: 0; padding: 0 5px; font-size: 12px; line-height: 13px; min-width: 46px; }
 .game-live .kinds .btn .ic { width: 20px; height: 20px; }
-/* --- jump fuel: one gauge over the names of the lines --- */
-.tl-fuel { display: none; }
-@media (min-height: 520px) {
-  .tl-fuel { position: absolute; z-index: 2; left: 0; top: 0; width: calc(var(--lab) - 6px); height: 17px; padding: 0 6px; display: block; border-radius: 4px; font-size: 12px; font-weight: 700; line-height: 17px; color: var(--text); background: linear-gradient(90deg, color-mix(in srgb, var(--k-hop) 42%, transparent) var(--left), var(--well) var(--left)); }
-  .tl-fuel.low { color: var(--bad); }
-}
 /* --- the ruin is coming --- */
 .note-line.danger { gap: 8px; color: var(--bad); box-shadow: inset 0 0 0 2px var(--bad), 0 6px 20px var(--shadow) !important; background: var(--panel-solid) !important; }
 /* --- summary: the own shots --- */
@@ -402,15 +399,18 @@ body[data-screen="game"] .toast { bottom: auto; top: calc(58px + env(safe-area-i
 .dock.tabs .tl-rows { margin-left: var(--lab); }
 .side { bottom: calc(130px + var(--sb) + 2px); }
 .tl-tab { min-width: 72px; }
-.bar .held { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(-55deg, rgba(8,12,26,.72) 0 5px, rgba(8,12,26,.38) 5px 9px); }
-.tl-track p.why-not { justify-content: end; place-items: center end; padding-right: 14px; color: var(--bad); }
-.moves .fuel { border-radius: 3px; background: linear-gradient(90deg, color-mix(in srgb, var(--k-hop) 34%, transparent) var(--left), transparent 0); padding: 0 3px; }
 .stale .world { opacity: 0.72; }
 .stray > .btn { position: fixed; z-index: 9; white-space: nowrap; }
 .stray > .btn.to-left .ic { transform: scaleX(-1); }
 .game-live .plan-word { background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); font-size: 13px; font-weight: 600; max-width: 46vw; }
 .game-live .plan-word span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .game-live .plan-word.bad { color: var(--bad); box-shadow: inset 0 0 0 1px var(--bad); }
+/* Whether the rig flies: only to be read. */
+.game-live .fly-word { background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); font-size: 14px; cursor: default; text-align: left; }
+.fly-word > span { display: flex; flex-direction: column; line-height: 1.15; }
+.game-live .fly-word small { color: inherit; font-size: 12.5px; }
+.game-live .fly-word.good { color: var(--ok, #a5d977); }
+.game-live .fly-word.warn { color: #ffce7a; box-shadow: inset 0 0 0 1px rgba(255, 190, 100, .7); }
 .aiming .stray { display: none; }
 @media (min-height: 520px) {
   .tl-body { --lab: 148px; }
@@ -425,7 +425,6 @@ body[data-screen="game"] .toast { bottom: auto; top: calc(58px + env(safe-area-i
   .tl-now { top: 32px; }
   .side-left { max-height: calc(100% - 76px - var(--dockh, 200px)); }
 }
-@media (min-height: 520px) and (pointer: fine) { .dock.many [data-lane-label="lean"] .fuel, .dock.many .moves .fuel { display: inline; } .dock.many .moves { gap: 8px; } }
 .tl-ruler .mark-at, .tl-ruler .mark-at.is-lost, .tl-ruler .mark-at.is-loose { width: 9px; height: 9px; border: 0; background: var(--bad); clip-path: polygon(50% 0, 100% 100%, 0 100%); bottom: 1px; }
 .tl-ruler .mark-at.is-lost, .tl-ruler .mark-at.is-loose { width: 13px; height: 13px; background: #ff5a4a; }
 @media (max-height: 519px) {
@@ -459,6 +458,18 @@ body[data-screen="game"] .toast { bottom: auto; top: calc(58px + env(safe-area-i
 .pilot .bars { display: flex; gap: 8px; }
 .pbar { position: relative; min-width: 128px; height: 22px; padding: 0 8px; border-radius: 6px; display: flex; align-items: center; justify-content: space-between; gap: 10px; background: linear-gradient(90deg, color-mix(in srgb, var(--cool) 38%, transparent) var(--part), transparent 0), var(--panel); box-shadow: inset 0 0 0 1px var(--line); font-size: 13px; font-variant-numeric: tabular-nums; }
 .pbar.low { background: linear-gradient(90deg, color-mix(in srgb, var(--bad) 45%, transparent) var(--part), transparent 0), var(--panel); }
+/* The fuel: as wide as there is room for it, a mark where each tank ends, a dark end where one was lost, stripes that move while it comes back. */
+.pbar.fuel { --ink: var(--cool); min-width: 176px; overflow: hidden; justify-content: flex-start; gap: 6px; background: linear-gradient(90deg, color-mix(in srgb, var(--ink) 46%, transparent) var(--part), transparent 0 var(--most), rgba(120, 30, 20, .55) 0), var(--panel); }
+.game-live .pbar.fuel .ic { width: 16px; height: 16px; flex: none; }
+.pbar.fuel b { margin-left: auto; font-size: 15px; }
+.pbar.fuel > * { position: relative; }
+.pbar.fuel .mark { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: rgba(6, 10, 22, .75); }
+.pbar.fuel.short { --ink: #ffb347; box-shadow: inset 0 0 0 1px #ffb347; }
+.pbar.fuel.low { --ink: var(--bad); box-shadow: inset 0 0 0 2px var(--bad); }
+.pbar.fuel.coming::before { content: ""; position: absolute; inset: 0 calc(100% - var(--part)) 0 0; background: repeating-linear-gradient(115deg, rgba(255, 255, 255, .16) 0 7px, transparent 7px 16px); background-size: 17.7px 100%; animation: coming 0.6s linear infinite; }
+@keyframes coming { to { background-position: 17.7px 0; } }
+.pbtn.thrust { color: #ffe3c2; }
+.pbtn.thrust.down { background: #6b3517; box-shadow: inset 0 0 0 2px #ff9d47, 0 0 18px rgba(255, 140, 60, .55); }
 .pilot .pilot-tools { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; max-width: 100%; }
 .pilot-pad { position: relative; pointer-events: auto; touch-action: none; width: 132px; height: 132px; border-radius: 50%; background: radial-gradient(circle, rgba(20,34,60,.72) 0 14%, rgba(12,20,40,.6) 15%); box-shadow: inset 0 0 0 2px rgba(255,200,130,.45); }
 .pilot-pad i { position: absolute; inset: 61px; border-radius: 50%; background: rgba(255,226,180,.6); pointer-events: none; }
@@ -469,6 +480,11 @@ body[data-screen="game"] .toast { bottom: auto; top: calc(58px + env(safe-area-i
 .pilot-stick span { position: absolute; left: 66px; bottom: 66px; width: 120px; height: 120px; margin: 0 0 -60px -60px; border-radius: 50%; display: flex; align-items: center; justify-content: space-between; padding: 0 5px; color: var(--text-2); background: radial-gradient(circle, rgba(20,34,60,.72) 0 14%, rgba(12,20,40,.6) 15%); box-shadow: inset 0 0 0 2px rgba(127,214,230,.5); pointer-events: none; }
 .pilot-stick b { position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px 0 0 -24px; border-radius: 50%; background: radial-gradient(circle, #cdeef4, #3f8fa3); box-shadow: 0 0 12px rgba(127,214,230,.5); }
 .pilot-stick .to-l .ic:first-child, .pilot-stick .to-r .ic:nth-child(2) { color: #fff; }
+/* (Upward it burns the thrusters, if the rig flies.) */
+.pilot-stick .ic:nth-child(3) { display: none; position: absolute; left: 50%; top: 4px; margin-left: -12px; }
+.pilot-stick.flies .ic:nth-child(3) { display: block; }
+.pilot-stick .to-u { box-shadow: inset 0 0 0 2px #ff9d47, 0 0 18px rgba(255, 140, 60, .5); }
+.pilot-stick .to-u .ic:nth-child(3) { color: #fff; }
 .pilot:has(.pilot-stick:not([hidden])) .pilot-left { margin-left: 130px; }
 .is-rig .pilot-stick:not([hidden]) ~ .pilot-left .big { width: 60px; height: 60px; }
 .pbtn.fire { width: 78px; height: 78px; border-radius: 50%; color: #1a0f08; background: radial-gradient(circle at 40% 35%, #ffc27a, #e07a2c); }
@@ -480,6 +496,7 @@ body[data-screen="game"] .toast { bottom: auto; top: calc(58px + env(safe-area-i
   .pilot .pilot-tools .pbtn { flex: none; }
   .is-rig .pbtn.big { width: 66px; height: 62px; }
   .pbar { min-width: 96px; }
+  .pbar.fuel { min-width: 138px; }
   .lesson { padding: 5px 10px; font-size: 14px; }
 }
 

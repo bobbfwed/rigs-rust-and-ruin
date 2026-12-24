@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  FUEL_TANK, FUEL_THRUSTER, GAME_MAPS, HOP_RELOAD, checkPlan, fuelCost, fuelLeft, fuelNow, fuelTank, jointKey as k, rehearse, standUp, startCombat, stepCombat,
+  FUEL_PER_TANK, FUEL_REGEN, FUEL_REST, FUEL_TANK, GAME_MAPS, HOP_RELOAD, checkPlan, fuelCost, fuelMost, fuelNow, fuelTank, jointKey as k, giveLive, rehearse, standUp, startCombat, stepCombat,
 } from '../index';
 import type { Combat, MatchState, Order } from '../index';
 import { ROCK } from '../constants';
@@ -79,35 +79,38 @@ function gap(w: World): number {
 }
 
 describe('jump fuel', () => {
-  it('is one tank for a battle: a hop costs its power, a small one twenty, a thruster adds fifty', () => {
+  it('a rig holds a tank, and more with every fuel tank; a hop costs its power, a small one twenty, and nothing else has a price', () => {
     const s = flatMatch();
     expect(fuelTank(s.rigs[0]!)).toBe(FUEL_TANK);
-    expect(code(s, up(0, 100))).toBe('ok');
-    // Two good hops, but not two full ones and not three.
-    expect(code(s, up(0, 80), up(300, 80))).toBe('ok');
-    expect(code(s, up(0, 80), up(300, 81))).toBe('FUEL');
-    expect(code(s, up(0, 60), up(300, 60), up(600, 60))).toBe('FUEL');
-    expect(code(s, ...[0, 1, 2, 3, 4, 5, 6, 7].map((i) => up(i * HOP_RELOAD, 5)))).toBe('ok');
-    expect(code(s, ...[0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => up(i * HOP_RELOAD, 5)))).toBe('FUEL');
-    s.rigs[0]!.parts.push({ at: k(2, -4), kind: 'thruster', facing: 90, wear: 0 });
-    expect(fuelTank(s.rigs[0]!)).toBe(FUEL_TANK + FUEL_THRUSTER);
-    expect(code(s, up(0, 100), up(300, 100))).toBe('ok');
+    for (const at of [k(2, -4), k(-2, -4)]) s.rigs[0]!.parts.push({ at, kind: 'tank', facing: 0, wear: 0 });
+    s.rigs[0]!.parts.push({ at: k(4, -1), kind: 'thruster', facing: 0, wear: 0 });
+    expect(fuelTank(s.rigs[0]!)).toBe(FUEL_TANK + 2 * FUEL_PER_TANK);
+    expect([100, 60, 5].map((p) => fuelCost(up(0, p) as Order))).toEqual([100, 60, 20]);
+    expect(fuelCost({ t: 'tilt', at: 0, len: 60, to: -80 })).toBe(0);
   });
 
-  it('can be read at any moment of a plan', () => {
-    const rig = flatMatch().rigs[0]!;
-    const list: Order[] = [up(100, 60), { t: 'tilt', at: 300, len: 60, to: 21 }, up(600, 5)];
-    expect([0, 100, 101, 300, 301, 700].map((t) => fuelLeft(rig, list, t))).toEqual([160, 160, 100, 100, 90, 70]);
-    expect(fuelLeft(rig, list)).toBe(70);
-  });
-
-  it('keeping upright for a whole battle leaves enough for one good hop; leaning over costs more than holding', () => {
+  it('a plan is not refused for want of it: what there is no fuel for does not happen', () => {
     const s = flatMatch();
-    const hold: Order = { t: 'tilt', at: 0, len: 1200, to: 0 };
-    expect(code(s, hold, up(300, 100))).toBe('ok');
-    expect(code(s, hold, up(300, 80), up(600, 40))).toBe('FUEL');
-    expect(fuelCost({ t: 'tilt', at: 0, len: 60, to: -80 })).toBeGreaterThan(3 * fuelCost({ t: 'tilt', at: 0, len: 60, to: 0 }));
-    expect(fuelCost({ t: 'tilt', at: 0, len: 60, to: -80 })).toBe(fuelCost({ t: 'tilt', at: 0, len: 60, to: 80 }));
+    const list = [0, 1, 2].map((i) => up(20 + i * HOP_RELOAD, 80));
+    expect(code(s, ...list)).toBe('ok');
+    const c = startCombat(s, [orders(...list), null]);
+    let hops = 0;
+    for (let was = 0; !c.done && c.tick < 20 + 3 * HOP_RELOAD; was = c.world.rigHop[0]!) { stepCombat(c); if (c.world.rigHop[0]! > was) hops++; }
+    expect(hops).toBe(2);
+  });
+
+  it('comes back a while after the last hop, on the ground as in the air, and never above what there is room for', () => {
+    const c = startCombat({ ...flatMatch(), live: true }, [null, null]);
+    giveLive(c, { tick: 30, seat: 0, act: { t: 'hop', angle: 90, power: 90 } });
+    while (c.tick <= 30) stepCombat(c);
+    expect(fuelNow(c, 0)).toBe(FUEL_TANK - 90);
+    while (c.tick < 30 + FUEL_REST) stepCombat(c);
+    expect(fuelNow(c, 0)).toBeLessThan(FUEL_TANK - 90 + 1);
+    while (c.tick < 30 + FUEL_REST + 300) stepCombat(c);
+    expect(fuelNow(c, 0)).toBeCloseTo(FUEL_TANK - 90 + 5 * FUEL_REGEN, 0);
+    while (c.tick < 30 + FUEL_REST + 900) stepCombat(c);
+    expect(fuelNow(c, 0)).toBe(FUEL_TANK);
+    expect(fuelMost(c, 0)).toBe(FUEL_TANK);
   });
 
   it('is used up in the battle too, and fresh in the next', () => {
@@ -119,7 +122,7 @@ describe('jump fuel', () => {
     expect(fuelTank(fight(s, [orders(up(30, 70)), null]).after.rigs[0]!)).toBe(FUEL_TANK);
   });
 
-  it('is not spent on a hop in mid-air, unless a thruster pushes, once', () => {
+  it('is not spent on a hop in mid-air, also not with a thruster that is too weak to fly', () => {
     const drop = (thruster: boolean): number => {
       const s = flatMatch();
       if (thruster) s.rigs[0]!.parts.push({ at: k(2, -4), kind: 'thruster', facing: 90, wear: 0 });
@@ -132,7 +135,7 @@ describe('jump fuel', () => {
       return full - fuelNow(c, 0);
     };
     expect(drop(false)).toBe(0);
-    expect(drop(true)).toBe(40);
+    expect(drop(true)).toBe(0);
   });
 });
 
@@ -284,14 +287,7 @@ describe('leaning', () => {
     expect(w.jx[w.rigCore[0]!]!).toBeGreaterThan(x);
   });
 
-  it('works in the air and while driving, and may overlap with driving in a plan', () => {
-    const w = createWorld({ floorY: 90000 });
-    addRig(w, starterRig(0, 0, 0));
-    leanTo(w, 0, 90);
-    for (let i = 0; i < 60; i++) step(w);
-    expect(rigTilt(w, 0)).toBeLessThan(-40);
-    expect(rigTilt(w, 0)).toBeGreaterThan(-70);
-
+  it('may overlap with driving in a plan', () => {
     const s = flatMatch();
     expect(code(s, { t: 'drive', at: 0, len: 200, dir: 1 }, { t: 'tilt', at: 50, len: 60, to: -20 })).toBe('ok');
     expect(code(s, { t: 'tilt', at: 0, len: 60, to: 20 }, { t: 'tilt', at: 50, len: 60, to: 0 })).toBe('OVERLAP');

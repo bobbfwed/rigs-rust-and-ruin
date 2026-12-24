@@ -39,8 +39,9 @@ function randomOrder(rng: Rng, rig: Rig): Order {
   const power = rngRange(rng, 1, 100);
   const len = rngRange(rng, 6, 300);
   const part = rig.parts.length > 0 ? pick(rng, rig.parts).at : jointKey(0, -5);
-  switch (rngRange(rng, 0, 12)) {
+  switch (rngRange(rng, 0, 14)) {
     case 12: return { t: 'level', at };
+    case 13: case 14: return { t: 'burn', at, len };
     case 0: case 1: return { t: 'drive', at, len, dir: rngFloat(rng) < 0.5 ? -1 : 1 };
     case 2: return { t: 'hop', at, angle, power, ...(rngFloat(rng) < 0.5 ? { spin: rngRange(rng, -120, 120) } : {}) };
     case 3: return { t: 'brace', at, len };
@@ -56,7 +57,8 @@ export function randomAct(rng: Rng, rig: Rig): LiveAct {
   const angle = rngRange(rng, 0, 359);
   const power = rngRange(rng, 1, 100);
   const part = rig.parts.length > 0 ? pick(rng, rig.parts).at : jointKey(0, -5);
-  switch (rngRange(rng, 0, 14)) {
+  switch (rngRange(rng, 0, 16)) {
+    case 15: case 16: return { t: 'burn', on: rngFloat(rng) < 0.6 };
     case 14: return { t: 'level', on: rngFloat(rng) < 0.75 };
     case 0: return { t: 'steer', x: rngRange(rng, -100, 100) };
     case 1: return { t: 'jump', angle, power };
@@ -78,7 +80,8 @@ function junk(rng: Rng): unknown {
     { build: [{ t: 'part', at: 1e99, kind: '__proto__', facing: 1 }], orders: [] }, { build: [], orders: [{ t: 'fire', at: Infinity }] },
     { build: [], orders: [{ t: 'drive', at: -5, len: 1e9, dir: 2 }] }, { build: [], orders: Array(500).fill({ t: 'hop', at: 1, angle: 1, power: 1 }) },
     { build: Array(5000).fill({ t: 'mendCore' }), orders: [] },
-    { build: [{ t: 'gear', to: 'wings' }], orders: [] }, { build: [{ t: 'split', a: 1, b: 2 }], orders: [] }, { build: [{ t: 'split', a: 32898, b: 32896, at: 32897.5 }], orders: [] }, { build: [{ t: 'tune', what: 'constructor' }], orders: [] }, { build: [], orders: [{ t: 'level' }] },
+    { build: [{ t: 'gear', to: 'wings' }], orders: [] }, { build: [{ t: 'split', a: 1, b: 2 }], orders: [] }, { build: [{ t: 'split', a: 32898, b: 32896, at: 32897.5 }], orders: [] }, { build: [{ t: 'tune', what: 'constructor' }], orders: [] }, { build: [], orders: [{ t: 'level' }] }, { build: [], orders: [{ t: 'burn', at: 5 }] },
+    { build: [], orders: [], stops: 3 }, { build: [], orders: [], stops: [{ x: 1, y: NaN, wait: 0 }] },
   ]);
 }
 
@@ -100,6 +103,7 @@ export function randomPlan(rng: Rng, state: MatchState, seat: number): unknown {
     const order = randomOrder(rng, rig);
     if (checkPlan(state, seat, { build: plan.build, orders: [...plan.orders, order] }).ok || rngFloat(rng) < 0.005) plan.orders.push(order);
   }
+  if (rngFloat(rng) < 0.3) plan.stops = Array.from({ length: rngRange(rng, 0, 11) }, () => ({ x: rngFloat(rng) * 9000, y: rngRange(rng, -50, 3000), wait: rngRange(rng, -5, 2000) }));
   return plan;
 }
 

@@ -48,13 +48,20 @@ export const HOP_FULL_MASS = 900;
 /** A full spin of a full hop turns a rig of up to HOP_SPIN_MASS this fast, in radians per second: about one turn in a hop. Heavier ones turn less. */
 export const HOP_SPIN = 5.4;
 export const HOP_SPIN_MASS = 300;
-// Leaning (the `tilt` order). Every cradle can do it for now. Strength, speed and fuel (FUEL_TILT_TICKS) are
-// separate numbers, so that other ways of righting a rig can take over a part of it later.
-/** Strength: how many times the weight of the rig, at a lever as long as its own size, whatever its size is. */
+/** Strength of the gyro on the ground: how many times the weight of the rig, at a lever as long as its own size, whatever its size is. */
 export const TILT_STRENGTH = 2.6;
-/** How fast a rig turns at most, on the ground and in the air (radians per second). */
+/** How fast it turns a rig there at most (radians per second). */
 export const TILT_RATE = 1.57;
-export const TILT_AIR_RATE = 1;
+/** In the air it always turns with the same force, so a large rig comes round slowly: mass times units squared times radians per second squared. And the fastest turn there. */
+export const GYRO_AIR = 3e6;
+export const GYRO_AIR_RATE = 2.4;
+/** It stops a turn that it has begun itself so many times as hard as it begins one: whoever lets go does not swing on. A turn that comes from elsewhere (lopsided thrusters, a blast) it only has its plain force against. */
+export const GYRO_BRAKE = 5;
+/** The side jets: strength counted as that of the gyro on the ground, the fastest turn, and the fastest that the far ends of a rig may move there and in the air, so that a big one stays whole and looks its weight. */
+export const JETS_STRENGTH = 4;
+export const JETS_RATE = 5;
+export const JETS_TIP = 240;
+export const JETS_TIP_AIR = 140;
 /** Extra push of one thruster part at full power, as speed given to a mass of 100. */
 export const THRUSTER_PUSH = 260;
 
@@ -217,25 +224,29 @@ export const PARTS: readonly PartRow[] = [
   { id: 'bigwheel', mass: 14, tough: 90, price: 90, r: 14, from: 1, arc: 0, reload: 0, rolls: { speed: 150, pull: 340, grip: 1.6 } },
   { id: 'giantwheel', mass: 32, tough: 150, price: 190, r: 22, from: 3, arc: 0, reload: 0, rolls: { speed: 160, pull: 650, grip: 1.8 } },
   { id: 'track', mass: 14, tough: 110, price: 110, r: 11, from: 2, arc: 0, reload: 0, rolls: { speed: 95, pull: 340, grip: 2.4 } },
+  // Fuel. It goes up when it is destroyed, the harder the fuller it is.
+  { id: 'tank', mass: 12, tough: 45, price: 70, r: 7, from: 1, arc: 0, reload: 0 },
 ];
 export const isWheel = (id: PartId): boolean => PARTS.some((p) => p.id === id && p.rolls !== undefined);
 
-/** Devices that set a rig level (`GearId`). `fuel` for one go, `reload` in ticks from one go to the next, `mass` on the Core. */
+/**
+ * Devices that set a rig level (`GearId`). `fuel` a second while it really pushes, `reload` in ticks from one go to the next (0: it
+ * works for as long as it is held), `mass` on the Core.
+ */
 export interface GearRow { id: GearId; price: number; mass: number; fuel: number; reload: number }
-// Reasons: the gyro is slow and burns fuel all the while, but it alone holds a rig (also leaning) while it drives
-// and flies. Jets need a good part of the tank for one go and cannot hold it, but are round in under a second, also in the
-// air. Legs are free and get a rig out of a hole that its wheels do not leave, but only from the ground, seldom, and they weigh.
+// Reasons: the gyro is free and strong on the ground, but slow, and in the air it hardly turns a large rig. The jets turn even the
+// largest at once, on the ground and in the air, for a little fuel. Legs are free and get a rig out of a hole that its wheels do
+// not leave, but only from the ground, seldom, and they weigh. In the air every cradle has a gyro of its own, whatever is chosen.
 export const GEARS: readonly GearRow[] = [
   { id: 'gyro', price: 0, mass: 0, fuel: 0, reload: 0 },
-  { id: 'jets', price: 120, mass: 6, fuel: 40, reload: 120 },
+  { id: 'jets', price: 120, mass: 6, fuel: 4, reload: 0 },
   { id: 'legs', price: 160, mass: 30, fuel: 0, reload: 300 },
 ];
 export const GEAR_GYRO = 0;
 export const GEAR_JETS = 1;
 export const GEAR_LEGS = 2;
-/** How long the gyro holds the rig level for one order of a plan, and how long a go of the jets and of the legs takes, in ticks. */
+/** How long gyro and jets hold the rig level for one order of a plan, and how long a go of the legs takes, in ticks. */
 export const GYRO_TICKS = 150;
-export const JETS_TICKS = 40;
 export const LEGS_TICKS = 90;
 /** Steps of the engine and the tread, and what the first, second and third cost. */
 export const TUNE_MOST = 3;
@@ -253,6 +264,7 @@ export function gearIndex(id: GearId | undefined): number {
 export const PART_WHEEL = 0;
 export const PART_THRUSTER = 1;
 export const PART_TRACK = 15;
+export const PART_TANK = 16;
 
 export function partIndex(id: PartId): number {
   for (let i = 0; i < PARTS.length; i++) if (PARTS[i]!.id === id) return i;
@@ -436,14 +448,46 @@ export const BUILD_OPS_MAX = 600;
 export const HOP_RELOAD = 120;
 /** A hop or jump by hand that cannot start yet (in the air, or too soon after the last) is kept for this long. */
 export const LEAP_WAIT = 30;
-/** Jump fuel for one battle, enough for two useful hops; every working thruster adds some. Nothing is carried over. */
+/** Jump fuel that every rig can hold, enough for two useful hops. Nothing is carried over to the next battle. */
 export const FUEL_TANK = 160;
-export const FUEL_THRUSTER = 50;
+/** Fuel comes back by itself, so many units a second, once neither hop nor thruster has used any for FUEL_REST ticks; never above what the rig can hold. */
+export const FUEL_REGEN = 8;
+export const FUEL_REST = 60;
+/** What one fuel tank adds to what a rig can hold; every battle starts full. */
+export const FUEL_PER_TANK = 120;
+/** The mass one thruster can just hold in the air, and what it burns a second. */
+export const THRUST_MASS = 240;
+export const THRUST_FUEL = 18;
+/** A rig flies if its thrusters lift at least so many times its mass. Below that it hops, as one without thrusters does. */
+export const FLY_LEAST = 1.15;
+/** Whoever has run dry needs this much again before thrusters and side jets light, or they would only cough. */
+export const FUEL_RELIGHT = 10;
+/** Share of full thrust that a thruster gains, and loses, per tick. */
+export const THRUST_UP = 0.1;
+export const THRUST_DOWN = 0.2;
+/** Whoever touches down with thrusters that burn, or did so many ticks ago at most, and leans no further than this (degrees), is helped upright: a fairly good landing does not tip over. */
+export const LANDING_TICKS = 30;
+export const LANDING_LEAN = 32;
+/** Thrust fades out as a rig comes near the top of the map: full this far below it, none at this. */
+export const CEILING_FROM = 260;
+export const CEILING_TO = 60;
+/** Stops of one planned route. */
+export const STOPS_MAX = 8;
 /** A hop costs its power, but at least this much. */
 export const FUEL_HOP_MIN = 20;
 export const FUSE_MAX = 600;
 /** Shortest bar on the timeline, for driving, bracing and guarding. */
 export const BAR_MIN = 6;
+
+// --- fuel tanks that go up ---------------------------------------------------------------------
+/** The blast of an empty tank and of a full one: radius, damage at the centre, push there, and the hole in the ground. */
+export const TANK_BLAST = { empty: { r: 30, hit: 6, push: 600, carve: 0 }, full: { r: 76, hit: 44, push: 4200, carve: 9 } } as const;
+/** Other tanks catch fire: they take so many times the damage. */
+export const TANK_CATCHES = 2;
+/** All tanks together never take more of one Core in a battle than this share of a whole one. */
+export const TANK_CORE_MOST = 0.3;
+/** So many go up in one tick at most; the rest of a row follow in the next ones. */
+export const TANKS_PER_TICK = 4;
 
 // --- defences and the Core's own beam ---------------------------------------------------------
 /** Longest time a dome or a flak gun can be on in one battle. */

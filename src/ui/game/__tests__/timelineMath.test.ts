@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PARTS, jointKey, partIndex } from '../../../sim/index';
 import type { Order, Rig } from '../../../sim/index';
-import { FINE, ROUND_TICKS, STEP, blocksOf, busyOf, dragLength, fitStart, groupOf, heldParts, laneOf, lanesOf, leanOf, leanText, roomFrom, seconds, snap, loadedAt, salvoTime } from '../timelineMath';
+import { FINE, ROUND_TICKS, STEP, blocksOf, busyOf, dragLength, fitStart, groupOf, isMove, laneOf, lanesOf, roomFrom, seconds, snap, loadedAt, salvoTime } from '../timelineMath';
 import { testMatch } from './helpers';
 
 const none = { parts: [] } as unknown as Rig;
@@ -18,24 +18,17 @@ describe('the timeline', () => {
     const at = (x: number): number => jointKey(x, 0);
     const parts = (['wheel', 'dome', 'cannon', 'cannon', 'mortar'] as const).map((kind, i) => ({ at: at(i), kind, facing: 0, wear: 0 }));
     const lanes = lanesOf({ parts } as unknown as Rig);
-    expect(lanes.map(l => l.name)).toEqual(['Move', 'Hop', 'Brace', 'Balance', 'Cannon 1', 'Cannon 2', 'Mortar', 'Dome', 'Core']);
-    expect(laneOf({ t: 'fire', at: 0, part: at(2), angle: 0, power: 1 })).toBe(lanes[4]!.id);
-    expect(laneOf({ t: 'tilt', at: 0, len: 9, to: 0 })).toBe('lean');
-    expect(groupOf({ t: 'tilt', at: 0, len: 9, to: 0 })).not.toBe(groupOf({ t: 'drive', at: 0, len: 9, dir: 1 }));
-    expect(laneOf({ t: 'hop', at: 0, angle: 0, power: 1 })).toBe('hop');
+    expect(lanes.map(l => l.name)).toEqual(['Route', 'Brace', 'Cannon 1', 'Cannon 2', 'Mortar', 'Dome', 'Core']);
+    expect(laneOf({ t: 'fire', at: 0, part: at(2), angle: 0, power: 1 })).toBe(lanes[2]!.id);
+    // Whatever moves the rig is one line: worked out by the game.
+    for (const o of [{ t: 'tilt', at: 0, len: 9, to: 0 }, { t: 'drive', at: 0, len: 9, dir: 1 }, { t: 'hop', at: 0, angle: 0, power: 1 }, { t: 'burn', at: 0, len: 9 }, { t: 'level', at: 0 }] as Order[]) expect([laneOf(o), isMove(o)]).toEqual(['route', true]);
     expect(laneOf({ t: 'brace', at: 0, len: 9 })).toBe('brace');
     expect(laneOf({ t: 'overcharge', at: 0, angle: 0 })).toBe('core');
   });
 
-  it('turns the direction of the handle into a lean, and snaps to upright', () => {
-    expect([90, 85, 97, 60, 120, 0, 180, 300, 230].map(leanOf)).toEqual([0, 0, 0, 30, -30, 90, -90, 90, -90]);
-    expect([leanText(0), leanText(30), leanText(-5)]).toEqual(['upright', '30° right', '5° left']);
-  });
-
   it('knows what gets in whose way', () => {
     const rig = { parts: [{ at: 5, kind: 'cannon', facing: 0, wear: 0 }] } as unknown as Rig;
-    // Moving, hopping, bracing and balancing may all go on at once.
-    expect(new Set([{ t: 'drive', at: 0, len: 9, dir: 1 }, { t: 'brace', at: 0, len: 9 }, { t: 'hop', at: 0, angle: 0, power: 1 }, { t: 'tilt', at: 0, len: 9, to: 0 }].map(o => groupOf(o as Order))).size).toBe(4);
+    expect(groupOf({ t: 'brace', at: 0, len: 9 })).not.toBe(groupOf({ t: 'fire', at: 0, part: 5, angle: 0, power: 1 }));
     expect(busyOf({ t: 'fire', at: 0, part: 5, angle: 0, power: 1 }, rig)).toBe(PARTS[partIndex('cannon')]!.reload);
     expect(busyOf({ t: 'brace', at: 0, len: 42 }, rig)).toBe(42);
   });
@@ -60,14 +53,11 @@ describe('the timeline', () => {
 
   it('stops a bar being pulled longer at the next one', () => {
     const items: { id: number; o: Order }[] = [
-      { id: 1, o: { t: 'drive', at: 0, len: 60, dir: 1 } },
-      { id: 2, o: { t: 'drive', at: 300, len: 60, dir: -1 } },
-      { id: 3, o: { t: 'brace', at: 30, len: 60 } },
+      { id: 1, o: { t: 'brace', at: 0, len: 60 } },
+      { id: 2, o: { t: 'brace', at: 300, len: 60 } },
+      { id: 3, o: { t: 'overcharge', at: 30, angle: 0 } },
     ];
-    // (A brace is in nobody's way: the rig stands still for that part of the drive.)
-    expect(heldParts(items, { at: 0, len: 60 })).toEqual([{ from: 30, to: 60 }]);
-    expect(heldParts(items, { at: 300, len: 60 })).toEqual([]);
-    const others = blocksOf(items, 'drive', none, 1);
+    const others = blocksOf(items, 'brace', none, 1);
     expect(roomFrom(others, 0)).toBe(300);
     expect(dragLength(others, 0, 700, STEP, 1200)).toBe(300);
     expect(dragLength(others, 0, 700, STEP, 150)).toBe(150);

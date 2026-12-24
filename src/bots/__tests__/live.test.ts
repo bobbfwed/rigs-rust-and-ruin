@@ -12,7 +12,7 @@ import { isGun } from '../builder';
 import { LiveBot } from '../live';
 import { botPlan } from '../plan';
 import type { BotLevel } from '../plan';
-import { outlineOf, reachFrom } from '../ways';
+import { outlineOf, reachFrom } from '../../route/ways';
 
 /** Plays a round with a bot of a level in every seat. */
 function round(s: MatchState, level: BotLevel, each?: (c: Combat, seat: number, acts: LiveAct[]) => void): { c: Combat; after: MatchState } {

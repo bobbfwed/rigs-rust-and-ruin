@@ -3,24 +3,26 @@
 // at whom it knows of (gunner.ts). It uses only what a player can see and do, and the same state gives the same plan.
 
 import {
-  COMBAT_TICKS, DOME_TICKS, FLAK_TICKS, GRID, HOP_FULL_MASS, MATERIALS, PARTS, checkPlan, cradleKeys, fuelLeft, groundOf, jointX, jointY, mapById, materialIndex, partIndex, allied,
+  COMBAT_TICKS, DOME_TICKS, FLAK_TICKS, GRID, HOP_FULL_MASS, PARTS, checkPlan, cradleKeys, groundOf, jointX, jointY, mapById, partIndex, allied,
   SHELLS, safeArea, shellIndex, shellPath, standing, whereabouts,
 } from '../sim/index';
 import type { BuildOp, MatchState, Order, Plan, Rig } from '../sim/index';
 import { cosDeg, hash3, makeRng, rngFloat, rngRange, sinDeg } from '../sim/fixed';
 import type { Rng } from '../sim/fixed';
 import { shapeOf } from '../sim/place';
-import type { Shape } from '../sim/place';
 import { buildRig, isGun, restFacing } from './builder';
 import type { Thrift } from './builder';
-import { CHARACTERS, drawing } from './drawings';
+import { CHARACTERS, drawing, drawnFor } from './drawings';
 import type { Character, Drawing } from './drawings';
 import { meets, openLine, volley } from './gunner';
 import type { Aimer, Foe, Pose } from './gunner';
-import { RUN_UP, hopTo, ride } from './pilot';
-import type { Ride } from './pilot';
-import { HOP, floorsOf, nodeUnder, outlineOf, reachFrom, wayTo } from './ways';
-import type { Legs, Reach, Way } from './ways';
+import { legsOf, massOf } from '../route/legs';
+import { ride } from '../route/pilot';
+import type { Ride } from '../route/pilot';
+import { HOP, floorsOf, nodeUnder, reachFrom, wayTo } from '../route/ways';
+import type { Legs, Reach, Way } from '../route/ways';
+
+export { legsOf };
 
 export type BotLevel = 'easy' | 'medium' | 'hard';
 
@@ -229,34 +231,6 @@ function spots(state: MatchState, seat: number, rig: Rig, reach: Reach, legs: Le
 
 // --- the plan --------------------------------------------------------------------------------------
 
-function massOf(rig: Rig): number {
-  let m = 70;
-  for (const b of rig.beams) {
-    const dx = (jointX(b.a) - jointX(b.b)) * GRID;
-    const dy = (jointY(b.a) - jointY(b.b)) * GRID;
-    m += Math.sqrt(dx * dx + dy * dy) * MATERIALS[materialIndex(b.mat)]!.mass + 0.5;
-  }
-  for (const p of rig.parts) m += PARTS[partIndex(p.kind)]!.mass;
-  return m;
-}
-
-/** `whole`: with its outline, for a way that nobody tries out before it is driven. */
-export function legsOf(rig: Rig, shape: Shape, whole = false): Legs {
-  const mass = massOf(rig);
-  const jets = { mass, facing: rig.parts.filter((p) => p.kind === 'thruster').map((p) => p.facing) };
-  const known = new Map<number, boolean>();
-  const hop = (dx: number, up: number): boolean => {
-    const key = dx * 64 + Math.floor(up / 8);
-    let can = known.get(key);
-    if (can === undefined) {
-      can = hopTo(dx, -(Math.floor(up / 8) + 1) * 8, 1, RUN_UP, jets, 100) !== null;
-      known.set(key, can);
-    }
-    return can;
-  };
-  return { tall: shape.bottom - shape.top, half: Math.max(shape.right, -shape.left), hop, drop: mass > 900 ? 170 : 260, ...(whole ? { outline: outlineOf(shape) } : {}) };
-}
-
 /** Whether the way to where the last rounds will be fought leads over gaps. */
 function needsHops(state: MatchState, me: Rig, skill: Skill): boolean {
   if (skill.ahead < 4) return false;
@@ -300,7 +274,7 @@ export function* planSteps(state: MatchState, seat: number, level: BotLevel): Ge
   if (!state.rigs[seat]?.alive || state.over) return EMPTY;
   const skill = SKILLS[level];
   const rng = makeRng(hash3(state.seed, state.round * 16 + seat, 1201));
-  const plan = drawingOf(state.seed, seat);
+  const plan = drawnFor(state, seat, drawingOf(state.seed, seat));
   const me = state.rigs[seat]!;
   const { foes, mates } = foesOf(state, seat);
   const middle = (state.ruin.next.left + state.ruin.next.right) / 2;
@@ -402,12 +376,6 @@ export function* planSteps(state: MatchState, seat: number, level: BotLevel): Ge
     orders.push(o);
     if (o.t === 'drive') braced = Math.max(braced, o.at + o.len);
     if (o.t === 'hop') braced = Math.max(braced, o.at + 80);
-  }
-  // A part that broke off in the rehearsal, or a hop that did not catch: the sum of the plan has to be right all the same.
-  while (fuelLeft(rig, orders) < 0) {
-    let k = orders.length - 1;
-    while (orders[k]!.t !== 'tilt' && orders[k]!.t !== 'hop') k--;
-    orders.splice(k, 1);
   }
   braced = Math.max(braced, still);
   if (foes.length === 0 && state.round > 1) orders.push(...calling(state, draft.rig, end, still, mates));

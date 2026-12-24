@@ -9,7 +9,7 @@ import { distanceText, missOf, throwOf } from './aimInfo';
 import type { Target } from './aimInfo';
 import { lanesOf, seconds } from './timelineMath';
 
-interface Harm { beams: number; parts: number; core: number; /** Whoever was hit was in sight at that moment. */ known: boolean }
+interface Harm { beams: number; parts: number; core: number; /** Fuel tanks that went up. */ tanks: number; /** Whoever was hit was in sight at that moment. */ known: boolean }
 /** Who did something, or was hit, if the player cannot know. */
 const SOMEBODY = 'somebody in the dark';
 export interface ShotReport {
@@ -21,11 +21,13 @@ export interface ShotReport {
   text: string;
   hit: boolean;
 }
-interface Shot { at: number; part: JointKey | null; kind: number; gun: string; path: number[]; state: 'waits' | 'flies' | 'done'; shells: Shell[]; harm: Map<number, Harm>; stopped: string; pulse: boolean; report: ShotReport }
+interface Shot { at: number; part: JointKey | null; kind: number; gun: string; path: number[]; state: 'waits' | 'flies' | 'done'; shells: Shell[]; harm: Map<number, Harm>; stopped: string; pulse: boolean; /** Tick in which its last shell ended. */ over: number; report: ShotReport }
 interface Shell { slot: number; id: number; x: number; y: number; live: boolean; lead: boolean }
 
 /** How far from its explosion a shell still counts as the cause of something, in units. */
 const NEAR = 170;
+/** So many ticks after a shell has ended a tank that goes up near there is still its doing: one sets off the next. */
+const AFTER = 45;
 const count = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 export class ShotLog {
@@ -36,6 +38,10 @@ export class ShotLog {
   /** What the own Core and beams were lost to: a seat, or a word. */
   private readonly core = new Map<number | string, number>();
   private readonly beams = new Map<string, number>();
+  /** Own fuel tanks that went up, by whom: a rig, -1 for nobody. */
+  private readonly tanks = new Map<number, number>();
+  /** The fuel tank that went up last in this tick: what follows in the list of events is its doing. */
+  private up: { x: number; y: number; r: number; by: number } | null = null;
 
   constructor(private readonly c: Combat, private readonly seat: number, private readonly name: (seat: number) => string) {
     this.me = c.rigOf[seat] ?? -1;
@@ -46,7 +52,7 @@ export class ShotLog {
     this.shots = orders.flatMap((o): Shot[] => {
       if (o.t !== 'fire' && o.t !== 'overcharge') return [];
       const gun = o.t === 'fire' ? names.get(`p${o.part}`) ?? 'Gun' : 'Core beam', part = o.t === 'fire' ? o.part : null;
-      return [{ at: o.at, part, kind: kindOf(o), gun, path: [], state: 'waits', shells: [], harm: new Map(), stopped: '', pulse: false, report: { at: o.at, part, gun, path: [], text: '', hit: false } }];
+      return [{ at: o.at, part, kind: kindOf(o), gun, path: [], state: 'waits', shells: [], harm: new Map(), stopped: '', pulse: false, over: -1, report: { at: o.at, part, gun, path: [], text: '', hit: false } }];
     });
   }
 
@@ -68,6 +74,7 @@ export class ShotLog {
     }
     const blasts: { x: number; y: number; owner: number }[] = [];
     for (let n = 0; n < w.nev; n++) { const o = n * EV_STRIDE; if (w.events[o] === EV.EXPLOSION) blasts.push({ x: w.events[o + 1]!, y: w.events[o + 2]!, owner: w.events[o + 5]! }); }
+    this.up = null;
     for (let n = 0; n < w.nev; n++) this.event(n * EV_STRIDE, blasts);
     for (const s of this.shots) if (s.state === 'flies' && s.shells.every(q => !q.live) && !this.splitting(s)) this.finish(s);
   }
@@ -129,17 +136,40 @@ export class ShotLog {
     }
     return best;
   }
+  /** The own shot that a fuel tank going up here is owed to: one that is just striking, or the last one that struck there. */
+  private fuse(x: number, y: number): Shot | null {
+    const now = this.nearest(x, y);
+    if (now) return now;
+    let best: Shot | null = null;
+    for (const s of this.shots) if (s.state === 'done' && this.c.tick - s.over <= AFTER && s.over > (best?.over ?? -1) && s.shells.some(q => Math.hypot(q.x - x, q.y - y) < NEAR * 1.5)) best = s;
+    return best;
+  }
   /** Shells of earlier ticks do no more harm; those of this one are still in their place in the list. */
   private justEnded(q: Shell): boolean { return this.c.world.shId[q.slot] === q.id; }
 
   private event(o: number, blasts: readonly { x: number; y: number; owner: number }[]): void {
     const w = this.c.world, ev = w.events, me = this.me;
     const kind = ev[o], x = ev[o + 1]!, y = ev[o + 2]!, a = ev[o + 3]!, b = ev[o + 4]!;
-    const harm = (s: Shot, rig: number): Harm => { let q = s.harm.get(rig); if (!q) s.harm.set(rig, q = { beams: 0, parts: 0, core: 0, known: false }); q.known ||= this.sees(rig); return q; };
+    const harm = (s: Shot, rig: number): Harm => { let q = s.harm.get(rig); if (!q) s.harm.set(rig, q = { beams: 0, parts: 0, core: 0, tanks: 0, known: false }); q.known ||= this.sees(rig); return q; };
     /** Whose explosion or shell is nearest: for what is broken without a word about who did it. */
     const doer = (): number => { let best = -1, d = NEAR; for (const k of blasts) { const e = Math.hypot(k.x - x, k.y - y); if (e < d) { d = e; best = k.owner; } } return best; };
     const add = <K>(m: Map<K, number>, k: K, n: number): void => { m.set(k, (m.get(k) ?? 0) + n); };
-    if (kind === EV.HIT && ev[o + 6] === me && ev[o + 7] === 0) { const s = this.nearest(x, y); if (s) harm(s, a); }
+    // What an exploding tank does counts for whoever set it off, also a moment after the shell itself has ended.
+    const t = this.up, tank = t !== null && Math.hypot(t.x - x, t.y - y) < t.r + 60, mine = tank && t.by === me ? this.fuse(t.x, t.y) : null;
+    const late = (): void => { if (mine?.state === 'done') this.finish(mine); };
+    if (kind === EV.TANK) {
+      const by = ev[o + 6]!;
+      this.up = { x, y, r: ev[o + 5]!, by };
+      if (a === me) add(this.tanks, by, 1);
+      const s = by === me ? this.fuse(x, y) : null;
+      if (s) { harm(s, a).tanks++; if (s.state === 'done') this.finish(s); }
+    } else if (tank && ((kind === EV.CORE_HIT && ev[o + 6] === t.by) || (kind === EV.SNAP && ev[o + 5] === 2) || kind === EV.PART_LOST)) {
+      const q = mine && a !== me ? harm(mine, a) : null;
+      if (kind === EV.CORE_HIT) { if (q) q.core += b; if (a === me) add(this.core, `t${t.by}`, b); }
+      else if (kind === EV.SNAP) { if (q) q.beams++; if (a === me) add(this.beams, `t${t.by}`, 1); }
+      else if (q) q.parts++;
+      late();
+    } else if (kind === EV.HIT && ev[o + 6] === me && ev[o + 7] === 0) { const s = this.nearest(x, y); if (s) harm(s, a); }
     else if (kind === EV.CORE_HIT) {
       if (ev[o + 6] === me && a !== me) { const s = this.nearest(x, y); if (s) harm(s, a).core += b; }
       if (a === me) add(this.core, this.causeOfCore(ev[o + 6]!, x, y), b);
@@ -183,6 +213,7 @@ export class ShotLog {
   }
 
   private finish(s: Shot): void {
+    if (s.state !== 'done') s.over = this.c.tick;
     s.state = 'done';
     const w = this.c.world, n = s.path.length;
     let hit = s.pulse, text = s.stopped;
@@ -191,7 +222,7 @@ export class ShotLog {
     if (first) {
       const [rig, d] = first;
       hit = rig !== this.me;
-      const what = [Math.round(d.core * 100) >= 1 ? `Core ${Math.min(100, Math.round(d.core * 100))}%` : '', d.beams ? count(d.beams, 'beam') : '', d.parts ? count(d.parts, 'part') : ''].filter(Boolean).join(', ');
+      const what = [Math.round(d.core * 100) >= 1 ? `Core ${Math.min(100, Math.round(d.core * 100))}%` : '', d.beams ? count(d.beams, 'beam') : '', d.parts ? count(d.parts, 'part') : '', d.tanks ? `${d.tanks === 1 ? 'a fuel tank' : `${d.tanks} fuel tanks`} exploded` : ''].filter(Boolean).join(', ');
       if (!d.known) text = `hit ${SOMEBODY}, ${this.away(s, s.path[n - 2] ?? 0, s.path[n - 1] ?? 0)}`;
       else text = `hit ${hit ? `${allied(this.c.before, this.seat, w.rigSeat[rig]!) ? 'your team-mate ' : ''}${this.name(w.rigSeat[rig]!)}` : 'your own rig'}${what ? `: ${what}` : s.pulse ? ', and switched it off' : ', no beam lost'}`;
     } else if (!text) {
@@ -224,6 +255,9 @@ export class ShotLog {
     return this.shots.map(s => (s.state === 'waits' ? { ...s.report, text: s.at >= combatTicks(this.c.before) ? '' : 'did not fire' } : s.report)).filter(r => r.text);
   }
 
+  /** Who set off a fuel tank: " (hit by Dent)". */
+  private setOff(by: number): string { return by < 0 ? '' : ` (hit by ${by === this.me ? 'your own shot' : this.met(this.c.world.rigSeat[by]!)})`; }
+
   /** "Core 35% down: Oops 20, the storm 15." and "9 beams gone: 4 to Oops, 3 to the storm, 2 broke under load." Empty: nothing was lost. */
   losses(): string[] {
     const storm = this.c.ruin.kind === 'flood' ? 'the water' : 'the storm';
@@ -232,16 +266,17 @@ export class ShotLog {
     const raw = [...this.core].reduce((n, [, v]) => n + v, 0), had = this.c.rigs[this.seat]?.core ?? 1, fit = raw > had ? had / raw : 1;
     const core = [...this.core].map(([k, v]) => [k, v * fit] as const).filter(([, v]) => v >= 0.005).sort((p, q) => q[1] - p[1]);
     if (core.length) {
-      const all = core.reduce((n, [, v]) => n + v, 0), who = (k: number | string): string => (typeof k === 'number' ? this.met(k) : k === 'ruin' ? storm : k === 'own' ? 'your own shots' : 'hard landings');
+      const all = core.reduce((n, [, v]) => n + v, 0), who = (k: number | string): string => (typeof k === 'number' ? this.met(k) : k.startsWith('t') ? `an exploding fuel tank${this.setOff(Number(k.slice(1)))}` : k === 'ruin' ? storm : k === 'own' ? 'your own shots' : 'hard landings');
       const by = new Map<string, number>();
       for (const [k, v] of core) by.set(who(k), (by.get(who(k)) ?? 0) + v);
       out.push(`Core ${Math.min(100, Math.round(all * 100))}% down: ${[...by].map(([k, v]) => `${k} ${Math.max(1, Math.round(v * 100))}`).join(', ')}.`);
     }
     const beams = [...this.beams].sort((p, q) => q[1] - p[1]);
     if (beams.length) {
-      const how = (k: string, n: number): string => (k === 'ruin' ? `${n} to ${storm}` : k === 'load' ? `${n} broke under load` : k === 'crash' ? `${n} in falls and crashes` : k === 'own' ? `${n} to your own shots` : k === 'shot' ? `${n} shot off` : `${n} to ${this.met(Number(k.slice(1)))}`);
+      const how = (k: string, n: number): string => (k === 'ruin' ? `${n} to ${storm}` : k === 'load' ? `${n} broke under load` : k === 'crash' ? `${n} in falls and crashes` : k === 'own' ? `${n} to your own shots` : k === 'shot' ? `${n} shot off` : k.startsWith('t') ? `${n} to an exploding fuel tank${this.setOff(Number(k.slice(1)))}` : `${n} to ${this.met(Number(k.slice(1)))}`);
       out.push(`${count(beams.reduce((n, [, v]) => n + v, 0), 'beam')} gone: ${beams.map(([k, n]) => how(k, n)).join(', ')}.`);
     }
+    for (const [by, n] of this.tanks) out.push(`${n === 1 ? 'Your fuel tank' : `${n} of your fuel tanks`} exploded${this.setOff(by)}.`);
     return out;
   }
 }

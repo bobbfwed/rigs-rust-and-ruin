@@ -6,18 +6,17 @@ import type { Renderer } from '../../render/index';
 import type { UiSound } from '../../audio/index';
 import type { BuildView } from '../../render/build';
 import {
-  COMBAT_TICKS, allied, cradleKeys, FUEL_HOP_MIN, GRID, MATERIALS, PARTS, SHELLS, aimPath, beamLength, beamPrice, dearness, fuelCost, fuelLeft, fuelTank, groundOf, inArc, isWheel, materialIndex, partIndex, restLoads, shellIndex, shellPath,
-  standing, turnBetween, whereabouts, wholeAngle,
+  COMBAT_TICKS, allied, cradleKeys, GRID, MATERIALS, PARTS, SHELLS, aimPath, beamLength, beamPrice, dearness, groundOf, inArc, isWheel, materialIndex, partIndex, restLoads, shellIndex, shellPath, standing, turnBetween, whereabouts, wholeAngle,
 } from '../../sim/index';
 import { solidAt, surfaceBelow } from '../../sim/terrain';
 import type { BuildOp, JointKey, MatchState, MaterialId, Order, PartId, Plan, Refusal, Rig } from '../../sim/index';
 import type { Guard } from './aimInfo';
 import { AimInset } from './aimInset';
-import { ENDS, Scout, fateOf, progress, tankOf, warningOf, waysFor, waysText } from './fate';
+import { adviceFor, fateOf, progress, warningOf } from './fate';
 import type { Fate, Place, Warning } from './fate';
 import type { Film } from './film';
-import { LOW, bodyOf, fly, flights, solve, turnPerSpin } from './hopAim';
-import type { Body, Flight, Start } from './hopAim';
+import { bodyOf } from './hopAim';
+import type { Body } from './hopAim';
 import { Playhead } from './playhead';
 import { SIZES, aimOf, drawAim, handleOf } from './aimArt';
 import type { AimShape, AimSizes } from './aimArt';
@@ -38,23 +37,23 @@ import type { Drag, Pointers, Press } from './pointer';
 import { repairOps } from './rebuild';
 import type { Repair } from './rebuild';
 import type { ShotReport } from './shotLog';
+import { Stops } from './stops';
 import { isMaterial } from './tileArt';
-import { PART_NAME, STEP, blocksOf, busyOf, fitStart, fuelLost, groupOf, isGuard, isWeapon, laneOf, lanesOf, leanOf, leanText, loadedAt, seconds } from './timelineMath';
+import { PART_NAME, STEP, blocksOf, busyOf, fitStart, groupOf, isGuard, isWeapon, laneOf, lanesOf, loadedAt, seconds } from './timelineMath';
 import type { LaneId } from './timelineMath';
 import { MotionTrack } from './track';
 
 export type Tool = MaterialId | PartId | 'cut';
-export type Sel = { t: 'beam'; a: JointKey; b: JointKey } | { t: 'part'; at: JointKey } | { t: 'core' } | null;
-export type MoveKind = 'left' | 'right';
-export type OrderKind = MoveKind | 'hop' | 'brace' | 'tilt' | 'level' | 'fire' | 'guard' | 'overcharge';
-type View = 'rig' | 'aim' | 'map' | 'free';
+export type Sel = { t: 'beam'; a: JointKey; b: JointKey } | { t: 'part'; at: JointKey } | { t: 'core' } | { t: 'stop'; id: number } | null;
+export type OrderKind = 'brace' | 'fire' | 'guard' | 'overcharge';
+/** `route`: as much of the ground as it can get to. */
+type View = 'rig' | 'aim' | 'map' | 'route' | 'free';
 
 export const MAT_NAME: Record<MaterialId, string> = { timber: 'Timber', steel: 'Steel', stone: 'Stone', cable: 'Cable', plate: 'Plate', reactive: 'Reactive' };
 export const MATS: readonly MaterialId[] = ['timber', 'steel', 'stone', 'cable', 'plate', 'reactive'];
 
-export const kindOf = (o: Order): OrderKind => (o.t === 'drive' ? (o.dir < 0 ? 'left' : 'right') : o.t);
-export const MOVES: readonly MoveKind[] = ['left', 'right'];
-const isMove = (k: OrderKind): k is MoveKind => (MOVES as readonly string[]).includes(k);
+/** (What moves the rig is no order of the player's: see way.ts.) */
+export const kindOf = (o: Order): OrderKind => o.t as OrderKind;
 
 export interface EditorHost {
   readonly touch: boolean;
@@ -85,16 +84,11 @@ interface AimTarget {
   fixed: boolean;
 }
 
-type HopOrder = Extract<Order, { t: 'hop' }>;
-/**
- * What the player wants of a hop: where the Core comes down, how it lies then (degrees, counter-clockwise above 0;
- * a whole turn is 360), how high the arc is (null: as it comes). The background run says what comes of it, and `tries`
- * more corrections follow. `loose`: something before it has changed, so it lands wherever that leads, but still level.
- */
-interface Wish { x: number; y: number; tilt: number; top: number | null; bias: number; tries: number; loose: boolean; /** Just made: it is brought to its place first, whatever else changes. */ fresh?: boolean; /** Undo has brought back an older hop: what the next run makes of it is what was wished. */ take?: boolean }
-/** Radius of the grips of a hop on the screen. */
+/** Radius of a grip on the screen. */
 const GRIP = { mouse: 12, touch: 20 };
 
+/** Ways to move the picture, in pixels, until every flag can be tapped. */
+const ASIDE = [[0, 50], [0, 100], [-90, 0], [90, 0], [-90, 60], [90, 60], [-180, 0], [180, 0], [-180, 80], [180, 80], [-270, 0], [270, 0], [0, -60]] as const;
 /** Half the side of the cradle around the Core. */
 const CRADLE = 2 * GRID;
 /** How high the rig can be lifted while it is built, and by one press of the button or the key. */
@@ -124,9 +118,9 @@ export class Editor {
   private waiting: JointKey | null = null;
   sel: Sel = null;
   order: number | null = null;
-  lane: LaneId = 'move';
-  /** What a tap on the Move lane makes. */
-  moveKind: MoveKind = 'right';
+  lane: LaneId = 'route';
+  /** Where the rig is sent. */
+  readonly stops: Stops;
   /** Which moment of the plan the picture shows. */
   readonly head = new Playhead();
   /** The player has moved or zoomed the picture in this round: from then on only the buttons for it move it. */
@@ -163,12 +157,13 @@ export class Editor {
   private readonly inset = new AimInset();
   /** Aiming goes for every gun of the kind that fires at the same moment. */
   together = false;
-  /** What could help a rig that stands in the way of the ruin, and how the plan as last rehearsed ends. */
-  private readonly scout = new Scout();
-  private scouted = '';
+  /** How the plan as last rehearsed ends. */
   private ending: { fate: Fate; got: number } | null = null;
 
+  /** The plan is with the host: nothing changes any more. */
+  set handedIn(on: boolean) { this.stops.way.handedIn = on; }
   private built = -1;
+  /** Which battle the background run is of. */
   private ran = -1;
   private ranBuilt = -1;
   private wantRun = 0;
@@ -188,6 +183,7 @@ export class Editor {
   constructor(readonly model: PlanModel, private readonly r: Renderer, private readonly ptr: Pointers, private readonly host: EditorHost) {
     this.rig = model.rig;
     this.ground = { x: this.rig.x, y: this.rig.y };
+    this.stops = new Stops(this, r.camera, host);
     this.first = standing(model.state, model.state.rigs[model.seat]!).x;
     this.refresh();
     const gun = this.rig.parts.find(p => isWeapon(p.kind));
@@ -199,6 +195,7 @@ export class Editor {
   get live(): boolean { return this.model.state.live === true; }
   get seat(): number { return this.model.seat; }
   private get cam(): Renderer['camera'] { return this.r.camera; }
+  get touch(): boolean { return this.host.touch; }
   get sizes(): AimSizes { return !this.host.touch ? SIZES.mouse : this.host.small() ? SIZES.phone : SIZES.touch; }
   get closeUp(): boolean { return this.cam.tk >= (this.host.touch ? 0.9 : 0.7); }
 
@@ -230,36 +227,30 @@ export class Editor {
       if (this.armed !== null && !jointsOf(this.rig).includes(this.armed)) this.armed = null;
       const s = this.sel;
       if ((s?.t === 'beam' && !this.beam(s.a, s.b)) || (s?.t === 'part' && !this.part(s.at))) this.clear();
-      if (!lanesOf(this.rig).some(l => l.id === this.lane)) this.lane = 'move';
+      if (!lanesOf(this.rig).some(l => l.id === this.lane)) this.lane = 'route';
       this.jacks = this.supports();
       this.places = null;
       this.hoverAt = null;
       this.unpoint();
     }
     if (this.order !== null && !this.model.get(this.order)) this.order = null;
-    // What comes before a hop has changed: it goes on being level, and lands wherever that leads.
-    if (this.wishVersion !== m.version) {
-      this.wishVersion = m.version;
-      // (A correction only touches the hops after it: else two hops would set each other going for ever.)
-      const from = this.amending === null ? -1 : m.get(this.amending)?.o.at ?? -1;
-      if (this.amending === null) this.corrections = 4 + 4 * this.wishes.size;
-      for (const [id, w] of this.wishes) {
-        const o = m.get(id)?.o;
-        if (!o) this.wishes.delete(id);
-        else if (id !== this.hopping && !w.take && !(w.fresh && w.tries > 0) && o.at > from) { w.loose = true; w.tries = 3; }
-      }
-    }
-    if (this.ran !== m.version && this.wantRun === 0) this.wantRun = performance.now() + (this.ptr.drag ? 60 : 160);
+    { const s = this.sel; if (s?.t === 'stop' && !m.stops.some(q => q.id === s.id)) { this.sel = null; this.card = false; } }
+    this.stops.way.look(this.stops.held === null ? 0 : 220);
+    if (this.ran !== m.fight && this.wantRun === 0) this.wantRun = performance.now() + (this.ptr.drag ? 60 : 160);
   }
 
   /** Once per frame: the rig on its crane, the picture under a drag, and the background run. True if the picture changed. */
   think(now: number): boolean {
     const dt = Math.max(0, Math.min(0.05, (now - this.thought) / 1000));
     this.thought = now;
+    // (Where a picture takes long, a few milliseconds of each would take for ever: a third of the time, then.)
+    this.share = Math.max(8, Math.min(30, dt * 1000 * 0.35));
     const hung = this.hoist(dt), slid = this.slide(dt), warned = this.lookAhead(now);
     return this.rehearse(now) || hung || slid || warned;
   }
   private thought = 0;
+  /** Milliseconds of this picture that the work in the background may take. */
+  private share = 8;
 
   // --- off the ground ---
 
@@ -402,39 +393,40 @@ export class Editor {
     this.host.changed();
   }
 
-  /** The background run that tells where the guns will be. */
+  /** What is worked out in the background: where the guns will be, the way to the stops, how the rig settles, and what it can reach. True if the picture changed. */
   private rehearse(now: number): boolean {
+    const m = this.model, held = this.ptr.drag !== null;
     if (this.live) this.wantRun = 0;
-    if (this.wantRun > 0 && now >= this.wantRun && (!this.track.busy || this.ranBuilt !== this.model.built)) {
+    if (this.wantRun > 0 && now >= this.wantRun && (!this.track.busy || this.ranBuilt !== m.built)) {
       this.wantRun = 0;
-      this.ran = this.model.version;
-      this.track.start(this.state, this.seat, this.model.plan(), this.ranBuilt !== this.model.built);
-      this.ranBuilt = this.model.built;
+      this.ran = m.fight;
+      this.track.start(this.state, this.seat, m.plan(), this.ranBuilt !== m.built);
+      this.ranBuilt = m.built;
     }
     if (!this.track.busy) {
       // When there is nothing more urgent: what the rig does as soon as it is let down.
-      if (this.wantRun === 0 && this.restBuilt !== this.model.built) { this.restBuilt = this.model.built; this.rest.start(this.state, this.seat, { build: this.model.plan().build, orders: [] }, true, 150); }
-      if (this.rest.busy) return this.rest.work(this.ptr.drag ? 3 : 6);
-      // Then what would bring it out of the way of the ruin.
-      const t = this.live ? null : this.threat(), key = t ? `${this.model.built}:${t.dir}` : '';
-      if (key !== this.scouted) {
-        this.scouted = key;
-        const mid = (this.state.ruin.next.left + this.state.ruin.next.right) / 2;
-        this.scout.start(t ? waysFor(this.state, this.seat, this.model.build, tankOf(this.rig), t.dir || (this.rig.x < mid ? 1 : -1)) : []);
-      }
-      return !this.ptr.drag && this.scout.busy && t !== null && this.scout.work(4, this.state, this.seat, this.model.build, e => ({ got: progress(t, this.placeAt(this.ground), this.placeAt(e)), fate: this.fateAt(e, e.lost) }));
+      if (this.wantRun === 0 && this.restBuilt !== m.built) { this.restBuilt = m.built; this.rest.start(this.state, this.seat, { build: m.plan().build, orders: [] }, true, 150); }
+      if (this.rest.busy) return this.rest.work(held ? 3 : 6);
+      if (this.live) return false;
+      // Then the way, unless a hand is aiming or building: it would be another one a moment later. The new way is rehearsed in its turn.
+      if (this.finding) { if (held && this.stops.held === null) return false; if (!this.stops.way.work(now, held || this.head.playing ? 5 : this.share)) return false; this.refresh(); return true; }
+      if (held || (this.stops.reach.points && this.reachOf === m.built) || (!this.pointing && this.threat() === null)) return false;
+      if (!this.stops.reach.work(5)) return false;
+      this.reachOf = m.built;
+      if (this.view === 'route' && !this.owned && m.stops.length === 0) this.showRoute();
+      return true;
     }
-    const done = this.track.work(this.ptr.drag || this.head.playing ? 5 : 8);
+    const done = this.track.work(held || this.head.playing ? 5 : this.share);
     if (done) {
       this.pathKey = '';
-      if (this.ran !== this.model.version && this.wantRun === 0) this.wantRun = now;
+      if (this.ran !== m.fight && this.wantRun === 0) this.wantRun = now;
       const e = this.track.end(), t = this.threat();
       if (e) this.ending = { fate: this.fateAt(e, e.lost), got: t ? progress(t, this.placeAt(this.ground), this.placeAt(e)) : 0 };
-      if (this.ran === this.model.version) this.correctHops();
-      if (this.reframe && !this.owned && !this.ptr.drag && !this.head.shown && this.item) { this.reframe = this.thinking; this.showAim(); }
+      if (this.reframe && !this.owned && !held && !this.head.shown && this.item) { this.reframe = this.thinking; this.showAim(); }
     }
     return done;
   }
+  private reachOf = -1;
 
   /** Jacks under the wheels (or the feet) that hang in the air while the rig is being worked on. */
   private supports(): { x: number; y0: number; y1: number }[] {
@@ -457,7 +449,7 @@ export class Editor {
     if (feet === 'legs') return folds('The legs will fold: brace them crosswise');
     if (sinks || lean > LEANS || e.lost === 'broken') {
       if (feet === 'cable') return folds('Cables cannot carry it: stand it on timber or steel');
-      if (lean >= 60) return say(`Falls over as soon as the battle starts. ${this.live ? 'Give it a wider stand' : 'A wider stand would help, or Balance'}`);
+      if (lean >= 60) return say('Falls over as soon as the battle starts. Give it a wider stand');
       if (lean > LEANS) return say(`Will lean ${lean}° at the start: give it a wider stand, or build it level`);
       return folds(this.stable ? 'Will sink down at the start: give it more to stand on' : 'Will fold up at the start: brace it crosswise');
     }
@@ -500,20 +492,15 @@ export class Editor {
 
   /** The warning over the picture: where the rig stands, what the plan makes of it, and what would help. */
   warning(): Warning | null {
-    const t = this.threat(), moves = this.model.items.some(i => i.o.t === 'drive' || i.o.t === 'hop' || i.o.t === 'tilt');
-    return warningOf(t, moves ? this.ending?.fate ?? null : null, this.ending?.got ?? 0, moves, t ? waysText(this.scout.found, t.far) : '');
+    const t = this.threat(), moves = this.model.moves.length > 0;
+    return warningOf(t, moves ? this.ending?.fate ?? null : null, this.ending?.got ?? 0, moves, t && !this.live ? adviceFor(this.state.ruin, t, this.stops.reach.points, this.host.touch ? 'Tap' : 'Click') : '');
   }
 
-  /** ": ends in the storm", if this movement leaves the rig in danger and nothing after it takes it out again. */
-  private endsBadly(o: Order, to: number): string {
-    const e = this.ending, last = Math.max(...this.model.items.filter(i => i.o.t === 'drive' || i.o.t === 'hop').map(i => i.o.at));
-    if (!e || e.fate === 'safe') return '';
-    if (e.fate === 'drop' || e.fate === 'fell') return o.at >= last ? `: ${ENDS[e.fate]}` : '';
-    const p = this.track.place(null, to);
-    return p && this.fateAt(p) === e.fate ? `: ${ENDS[e.fate]}` : '';
-  }
-
-  get thinking(): boolean { return this.wantRun > 0 || this.track.busy; }
+  /** A tap on the picture sends the rig there: always so from afar, where nothing can be built, unless something is chosen. */
+  get moving(): boolean { return this.tool !== 'cut' && (this.view === 'route' || (!this.closeUp && this.sel === null && this.order === null && this.armed === null)); }
+  /** The way to the stops is still being worked out. */
+  get finding(): boolean { return !this.live && this.stops.way.stale; }
+  get thinking(): boolean { return this.wantRun > 0 || this.track.busy || this.finding; }
 
   part(at: JointKey): Rig['parts'][number] | undefined { return this.rig.parts.find(p => p.at === at); }
   beam(a: JointKey, b: JointKey): Rig['beams'][number] | undefined { return this.rig.beams.find(q => (q.a === a && q.b === b) || (q.a === b && q.b === a)); }
@@ -557,8 +544,7 @@ export class Editor {
     if (!r.ok) { this.no(r.message); return false; }
     const op = ops.find(o => o.t !== 'split' && o.t !== 'unpart') ?? ops[0];
     if (op) this.host.sound(op.t === 'beam' ? op.mat : op.t === 'cut' || op.t === 'unpart' ? 'remove' : 'part');
-    if (r.fuel.length) this.host.say(fuelLost(r.fuel));
-    else if (r.dropped) this.host.say(r.dropped === 1 ? 'Its order was removed too' : `Its ${r.dropped} orders were removed too`);
+    if (r.dropped) this.host.say(r.dropped === 1 ? 'Its order was removed too' : `Its ${r.dropped} orders were removed too`);
     this.after();
     return true;
   }
@@ -570,15 +556,16 @@ export class Editor {
   redo(): void { if (!this.dropped() && this.host.mayEdit() && this.model.redo()) this.travelled(); }
   /** With something in the hand undo and redo only take that away: it was made for the rig as it is. */
   private dropped(): boolean {
-    const held = this.placing;
+    const { version } = this.model, placing = this.placing;
     if (this.ptr.drag) this.ptr.cancel();
+    // (A flag, a bar or a wait that was being pulled is back where it was by that alone.)
+    const held = placing || this.model.version !== version;
     if (held) this.host.changed();
     return held;
   }
   private travelled(): void {
     this.armed = null;
     this.card = false;
-    for (const w of this.wishes.values()) { w.take = true; w.tries = 0; }
     this.after();
   }
 
@@ -604,6 +591,7 @@ export class Editor {
 
   removeSelected(): void {
     if (this.order !== null) this.removeOrder(this.order);
+    else if (this.sel?.t === 'stop') { this.stops.remove(this.sel.id); this.after(); }
     else if (this.sel?.t === 'beam') this.alter({ t: 'cut', a: this.sel.a, b: this.sel.b });
     else if (this.sel?.t === 'part') this.alter({ t: 'unpart', at: this.sel.at });
   }
@@ -638,32 +626,6 @@ export class Editor {
 
   // --- orders -------------------------------------------------------------------------------------
 
-  /** Jump fuel the plan leaves; `without` an order, if one is given. */
-  fuel(without: number | null = null): number { return fuelLeft(this.rig, this.model.items.filter(i => i.id !== without).map(i => i.o)); }
-
-  /** The jump fuel of a whole battle. */
-  get tank(): number { return fuelTank(this.rig); }
-
-  /** The least jump fuel that lifts this rig off the ground at all. */
-  get liftFuel(): number {
-    if (this.least?.built !== this.model.built) {
-      let p = FUEL_HOP_MIN;
-      const at = { ...this.ground, vx: 0, vy: 0, tilt: 0 }, t = groundOf(this.state);
-      while (p < 100 && !((fly(t, this.body(), at, 90, p)?.top ?? 0) > LOW)) p += 2;
-      this.least = { built: this.model.built, p };
-    }
-    return this.least.p;
-  }
-  private least: { built: number; p: number } | null = null;
-
-  /** Why there cannot be another of this kind, or null. */
-  private notMove(kind: OrderKind): string | null {
-    if (kind !== 'hop' && kind !== 'tilt') return null;
-    const left = this.fuel(), need = kind === 'hop' ? this.liftFuel : 1, tank = fuelTank(this.rig);
-    if (left >= need) return null;
-    return left <= 0 ? `The jump fuel of this battle is planned already: ${tank}. A shorter hop leaves some for another.` : `${left} of ${tank} jump fuel is left, and ${kind === 'hop' ? 'a hop' : 'Balance'} of this rig needs ${need}`;
-  }
-
   /** A new order of a kind near a tick; null (and a word to the player) if there is no room. */
   addOrder(kind: OrderKind, lane: LaneId, want: number, tag: string | null = null): number | null {
     if (!this.host.mayEdit()) return null;
@@ -671,24 +633,17 @@ export class Editor {
     this.land();
     const right = Math.abs(turnBetween(0, this.facingFor('cannon'))) < 90;
     const chosen = this.order;
-    if (lane === 'hop' || lane === 'lean') this.order = null;
     // (Refused: what was selected stays selected, and its bar where it is.)
     const keep = (): null => { this.order = chosen; this.host.changed(); return null; };
     const last = [...this.model.items].filter(i => laneOf(i.o) === lane && i.o.t === kind).sort((a, b) => a.o.at - b.o.at).at(-1)?.o as { angle?: number } | undefined;
     const make = (at: number): Order => {
       switch (kind) {
-        case 'left': case 'right': return { t: 'drive', at, len: STEP, dir: kind === 'left' ? -1 : 1 };
         case 'brace': return { t: 'brace', at, len: STEP };
-        case 'tilt': return { t: 'tilt', at, len: STEP, to: 0 };
-        case 'level': return { t: 'level', at };
-        case 'hop': return this.freshHop(at, right);
         case 'guard': return { t: 'guard', at, len: STEP, part: part! };
         case 'overcharge': return { t: 'overcharge', at, angle: last?.angle ?? (right ? 10 : 170) };
         case 'fire': return this.shotFor(part!, at);
       }
     };
-    const no = this.notMove(kind);
-    if (no) { this.no(no); return keep(); }
     const probe = make(0);
     const long = 'len' in probe;
     const blocks = blocksOf(this.model.items, groupOf(probe), this.rig);
@@ -700,8 +655,6 @@ export class Editor {
     const r = this.model.add(make(at), tag);
     if (!r.ok) { this.no(r.message); return keep(); }
     this.host.sound('order');
-    // (To land there, and level: the background run will say what that takes.)
-    if (kind === 'hop') { const o = this.model.get(r.value)!.o as HopOrder, f = this.flightOf(o); this.wishes.set(r.value, { x: f?.x ?? this.rig.x, y: f?.y ?? this.rig.y, tilt: 0, top: null, bias: 0, tries: 4, loose: false, fresh: true }); }
     return r.value;
   }
 
@@ -824,8 +777,6 @@ export class Editor {
     this.armed = null;
     this.lane = laneOf(it.o);
     this.sel = 'part' in it.o ? { t: 'part', at: it.o.part } : { t: 'core' };
-    const k = kindOf(it.o);
-    if (isMove(k)) this.moveKind = k;
     if (frame) this.frame();
   }
 
@@ -834,7 +785,7 @@ export class Editor {
   /** Where it all goes is only known when the run is done: then once more. */
   private reframe = false;
 
-  changeOrder(patch: Partial<Record<'at' | 'len' | 'angle' | 'power' | 'fuse' | 'spin' | 'to', number>>, tag: string | null = null): boolean {
+  changeOrder(patch: Partial<Record<'at' | 'len' | 'angle' | 'power' | 'fuse', number>>, tag: string | null = null): boolean {
     const it = this.item;
     if (!it || !this.host.mayEdit()) return false;
     if ((patch.angle !== undefined || patch.power !== undefined) && it.o.t === 'fire') {
@@ -848,16 +799,6 @@ export class Editor {
     if (!r.ok) { this.no(r.message); return false; }
     this.after();
     return true;
-  }
-
-  /** The other way. */
-  changeKind(kind: MoveKind): void {
-    const it = this.item;
-    if (it?.o.t !== 'drive' || kindOf(it.o) === kind) return;
-    this.moveKind = kind;
-    const r = this.model.replace(it.id, { ...it.o, dir: kind === 'left' ? -1 : 1 });
-    if (!r.ok) { this.no(r.message); return; }
-    this.after();
   }
 
   removeOrder(id: number): void {
@@ -909,10 +850,7 @@ export class Editor {
   aimTarget(): AimTarget | null {
     if (!this.host.mayEdit()) return null;
     const o = this.item?.o;
-    if (o?.t === 'hop') return null;
     if (o && 'angle' in o) return { part: o.t === 'fire' ? o.part : null, item: this.item, angle: o.angle, power: 'power' in o ? o.power : 100, fixed: !('power' in o) };
-    // The handle points where the top of the rig is to point.
-    if (o?.t === 'tilt') return { part: null, item: this.item, angle: (450 - o.to) % 360, power: 100, fixed: true };
     if (o) return null;
     if (this.sel?.t !== 'part') return null;
     const p = this.part(this.sel.at);
@@ -973,7 +911,7 @@ export class Editor {
     } else if (o?.t === 'overcharge') {
       const c = this.track.place(null, at) ?? this.rig;
       this.path = shellPath(groundOf(this.state), this.state.wind, shellIndex('surge'), c.x, c.y, t.angle, 100).points;
-    } else if (o && run) this.path = this.wayOf(at, at + 150);
+    }
   }
 
   /** How much further off a shot may come down because the plan's own shots before it take ground away. */
@@ -1008,15 +946,6 @@ export class Editor {
   /** What the path comes to, in words that promise no more than is known. */
   private words(): string { return this.friend ? `hits your team-mate ${this.friend}!` : this.miss ? aimWords(this.miss, this.arrive, this.spread, this.guards) : ''; }
 
-  /** Where the Core goes between two ticks, by the last run. */
-  private wayOf(from: number, to: number): number[] | null {
-    const run = this.track.upTo(to);
-    if (!run) return null;
-    const out: number[] = [];
-    for (let i = from; i <= Math.min(to, run.ticks); i += 3) out.push(run.x[i]!, run.y[i]!);
-    return out.length > 3 ? out : null;
-  }
-
   private aimDrag(t: AimTarget, gx: number, gy: number): Drag {
     const base = this.model.build;
     let id = t.item?.id ?? null;
@@ -1044,13 +973,6 @@ export class Editor {
         if (!it) return;
         // (The others follow with the same aim; the exact one is worked out when the hand lets go.)
         if (it.o.t === 'fire') this.aimMany([it, ...this.mates(it)].map(q => ({ it: q, angle: a.angle, power: a.power })), 'aim', base);
-        else if (it.o.t === 'tilt') {
-          // As far over as there is fuel for.
-          let to = leanOf(a.angle);
-          while (to !== 0 && fuelCost({ ...it.o, to }) > this.fuel(id)) { to -= Math.sign(to); this.stuck = true; }
-          this.model.replace(id, { ...it.o, to }, 'aim');
-          this.after();
-        }
         else {
           this.model.replace(id, { ...it.o, angle: a.angle } as Order, 'aim');
           this.after();
@@ -1062,224 +984,13 @@ export class Editor {
     };
   }
 
-  // --- a hop: the rig is dragged to where it should land ---
-
-  private readonly wishes = new Map<number, Wish>();
-  /** How many corrections may still follow the player's last change, and the hop that is being corrected right now. */
-  private corrections = 0;
-  private amending: number | null = null;
-  /** A hop does not yet land where it was put. */
-  get correcting(): boolean { return !this.live && this.thinking && [...this.wishes.values()].some(w => w.tries > 0); }
-  private wishVersion = -1;
-  /** The hop under the hand, or being corrected. */
-  private hopping: number | null = null;
   private bodyFor: { built: number; mass: number; b: Body } | null = null;
-  private reach: { key: string; list: Flight[] } | null = null;
-
-  private body(): Body {
+  /** The outline of the rig as built. */
+  body(): Body {
     const mass = this.track.mass;
     if (this.bodyFor?.built !== this.model.built || this.bodyFor.mass !== mass) this.bodyFor = { built: this.model.built, mass, b: bodyOf(this.rig, mass) };
     return this.bodyFor.b;
   }
-  /** How the rig stands and moves when a hop at `at` starts. */
-  private startAt(at: number): Start {
-    const p = this.track.place(null, at), q = at > 1 ? this.track.place(null, at - 2) : null;
-    return p ? { x: p.x, y: p.y, vx: q ? (p.x - q.x) * 30 : 0, vy: q ? (p.y - q.y) * 30 : 0, tilt: p.tilt } : { ...this.ground, vx: 0, vy: 0, tilt: 0 };
-  }
-  private flightOf(o: HopOrder, path: number[] | null = null): Flight | null { return fly(groundOf(this.state), this.body(), this.startAt(o.at), o.angle, o.power, path); }
-  /** Everything a hop at that moment can reach with the fuel there is for it. */
-  private reachOf(at: number, id: number | null): Flight[] {
-    const s = this.startAt(at), most = Math.min(100, this.fuel(id));
-    const key = `${this.model.built}|${at}|${most}|${Math.round(s.x / 4)}|${Math.round(s.y / 4)}|${Math.round(s.vx / 8)}|${Math.round(s.vy / 8)}|${this.track.mass}`;
-    if (this.reach?.key !== key) this.reach = { key, list: flights(groundOf(this.state), this.body(), s, most) };
-    return this.reach.list;
-  }
-  /**
-   * A new hop: clearly beside the rig, one and a half widths on, so that the rig and where it lands do not overlap.
-   * It goes the way asked for, or the other way if there is nothing to land on; and it leaves fuel for another hop if
-   * it can.
-   */
-  private freshHop(at: number, right: boolean): Order {
-    const left = this.fuel(), most = Math.min(left, 100), s = this.startAt(at), t = groundOf(this.state), b = this.body(), safe = this.state.ruin.next;
-    const all = flights(t, b, s, most), clear = b.wide * 2 + 8, some = Math.min(most, left - this.liftFuel - 8);
-    const isSafe = (f: Flight): boolean => f.x > safe.left && f.x < safe.right && f.y + b.low < safe.floor;
-    for (const [dir, power] of [[right ? 1 : -1, some], [right ? 1 : -1, most], [right ? -1 : 1, some], [right ? -1 : 1, most]] as const) {
-      const list = all.filter(f => f.power <= power && (f.x - s.x) * dir >= clear && (isSafe(f) || !all.some(isSafe)));
-      const goal = s.x + dir * b.wide * 3.3;
-      let near = list[0];
-      for (const f of list) if (Math.abs(f.x - goal) < Math.abs(near!.x - goal)) near = f;
-      if (!near) continue;
-      const f = solve(t, b, s, power, list, goal, near.y, null) ?? near, q = (f.x - s.x) * dir >= clear ? f : near;
-      return { t: 'hop', at, angle: q.angle, power: Math.max(FUEL_HOP_MIN, q.power) };
-    }
-    // Too heavy, or too little fuel: as far as it goes.
-    let far: Flight | null = null;
-    for (const f of all) if ((f.x - s.x) * (right ? 1 : -1) > (far ? (far.x - s.x) * (right ? 1 : -1) : -5)) far = f;
-    return { t: 'hop', at, angle: far?.angle ?? (right ? 70 : 110), power: Math.max(FUEL_HOP_MIN, Math.min(left, far?.power ?? most)) };
-  }
-
-  /** What is wished of a hop; one that came from elsewhere is taken as it is. */
-  private wishOf(it: OrderItem): Wish {
-    let w = this.wishes.get(it.id);
-    if (!w) {
-      const real = this.landing(it.o as HopOrder), f = real ?? this.flightOf(it.o as HopOrder);
-      w = { x: f?.x ?? this.rig.x, y: f?.y ?? this.rig.y, tilt: !real || Math.abs(real.turned) < 12 ? 0 : real.turned, top: null, bias: 0, tries: 0, loose: false, take: this.thinking };
-      this.wishes.set(it.id, w);
-    }
-    return w;
-  }
-
-  /** Where the last run set the rig down after a hop, and how far it had turned by then, whole turns included. */
-  private landing(o: HopOrder): { x: number; y: number; tilt: number; turned: number; at: number } | null {
-    const j = this.track.jump(o.at), run = j?.lands != null ? this.track.upTo(j.lands) : null, p = j?.lands != null ? this.track.place(null, j.lands) : null;
-    if (!run || !p || !j?.happens) return null;
-    let turned = run.tilt[o.at]!;
-    for (let i = o.at + 1; i <= j.lands!; i++) { let d = run.tilt[i]! - run.tilt[i - 1]!; d -= Math.round(d / 360) * 360; turned += d; }
-    return { ...p, turned, at: j.lands! };
-  }
-
-  /** After a run: brings the hops nearer to what was wished, one after the other, as each starts where the one before ended. */
-  private correctHops(): void {
-    for (const it of this.model.items) {
-      const w = it.o.t === 'hop' ? this.wishes.get(it.id) : undefined;
-      if (!w?.take) continue;
-      const real = this.landing(it.o as HopOrder);
-      w.take = false;
-      if (real) { w.x = real.x; w.y = real.y; w.tilt = Math.abs(real.turned) < 12 ? 0 : real.turned; w.top = null; w.bias = 0; }
-    }
-    if (this.corrections <= 0) { for (const w of this.wishes.values()) w.tries = 0; return; }
-    for (const it of [...this.model.items].filter(i => i.o.t === 'hop').sort((a, b) => a.o.at - b.o.at)) {
-      const w = this.wishes.get(it.id), o = it.o as HopOrder;
-      if (!w || w.tries <= 0) continue;
-      const real = this.landing(o);
-      if (!real) { w.tries = 0; return; }
-      if (w.loose) { w.x = real.x; w.y = real.y; w.loose = false; w.bias = 0; }
-      const off = real.x - w.x, lie = real.turned - w.tilt, b = this.body();
-      // It struck something the simple flight knows nothing of: show that as it is.
-      const blocked = Math.abs(off) > 170;
-      if (blocked) { w.x = real.x; w.y = real.y; }
-      if ((blocked || Math.abs(off) < 7) && Math.abs(lie) < 5) { w.y = real.y; w.tries = 0; continue; }
-      w.tries--;
-      let next: HopOrder = o;
-      if (!blocked && Math.abs(off) >= 7) {
-        const f = this.flightOf(o);
-        if (f) {
-          w.bias = real.x - f.x;
-          const q = solve(groundOf(this.state), b, this.startAt(o.at), Math.min(100, this.fuel(it.id)), this.reachOf(o.at, it.id), w.x - w.bias, w.y, w.top ?? f.top);
-          if (q) next = { ...next, angle: q.angle, power: q.power };
-        }
-      }
-      const per = turnPerSpin(b, { power: next.power, ticks: Math.max(10, real.at - o.at) });
-      next = withSpin(next, (o.spin ?? 0) * (o.power / next.power) - lie / (per || -1));
-      if (JSON.stringify(next) === JSON.stringify(o)) { w.tries = 0; continue; }
-      this.hopping = this.amending = it.id;
-      this.corrections--;
-      if (this.model.amend(it.id, next)) { this.refresh(); this.wantRun = 1; } else w.tries = 0;
-      this.hopping = this.amending = null;
-      this.host.changed();
-      return;
-    }
-  }
-
-  /** The three grips of the chosen hop in CSS pixels: the rig where it lands (held below its feet), the top of the arc, and its turning. */
-  get hopGrips(): { ghost: { x: number; y: number }; top: { x: number; y: number }; turn: { x: number; y: number } } | null {
-    const it = this.item;
-    if (it?.o.t !== 'hop' || !this.host.mayEdit()) return null;
-    const g = this.ghostOf(it), c = this.cam, b = this.body(), r = GRIP[this.host.touch ? 'touch' : 'mouse'], x = c.toScreenX(g.x), y = c.toScreenY(g.y);
-    // (Its turning grip sticks out on the side it hops to, so that the three keep clear of each other.)
-    const side = g.x >= this.startAt(it.o.at).x ? 0 : 180, a = ((side + g.tilt) * Math.PI) / 180, far = b.wide * c.k + r + 12;
-    const { w, h } = this.host.size(), v = this.host.view();
-    return {
-      ghost: { x, y: Math.min(h - v.b - r - 2, y + b.low * c.k + r + 9) },
-      top: this.arcTop(it, g),
-      turn: { x: Math.max(v.l + r, Math.min(w - v.r - r, x + Math.cos(a) * far)), y: Math.max(r + 4, y - Math.sin(a) * far) },
-    };
-  }
-  private arcTop(it: OrderItem, g: { x: number; y: number }): { x: number; y: number } {
-    const p = this.hopPath(it), c = this.cam;
-    let x = (this.startAt(it.o.at).x + g.x) / 2, y = this.startAt(it.o.at).y;
-    if (p) for (let i = 0; i < p.length; i += 2) if (p[i + 1]! < y) { y = p[i + 1]!; x = p[i]!; }
-    // (A flat little hop: the grip keeps clear of the rig.)
-    // Over the rig at its highest, so that it hides neither rig.
-    return { x: c.toScreenX(x), y: Math.max(this.host.small() ? 72 : this.host.view().t + 16, c.toScreenY(y - this.body().high) - GRIP[this.host.touch ? 'touch' : 'mouse'] - 6) };
-  }
-  private hopPath(it: OrderItem): number[] | null {
-    const o = it.o as HopOrder, w = this.wishes.get(it.id), real = this.landing(o);
-    if (this.hopping !== it.id && real && !(w && w.tries > 0)) return this.wayOf(o.at, real.at);
-    const path: number[] = [this.startAt(o.at).x, this.startAt(o.at).y];
-    return this.flightOf(o, path) ? path : null;
-  }
-  /** The rig as it lands: where it was put while the hand moves it, then what the run says. */
-  private ghostOf(it: OrderItem): { x: number; y: number; tilt: number; sure: boolean } {
-    const w = this.wishOf(it), real = this.hopping === it.id || w.tries > 0 ? null : this.landing(it.o as HopOrder);
-    return real ? { x: real.x, y: real.y, tilt: real.turned, sure: true } : { x: w.x, y: w.y, tilt: w.tilt, sure: false };
-  }
-
-  /** One change of the chosen hop: to a place, a height of the arc, or a lie. */
-  private wishHop(it: OrderItem, to: { x?: number; y?: number; top?: number; tilt?: number }, tag: string | null): void {
-    const o = it.o as HopOrder, w = this.wishOf(it), s = this.startAt(o.at), most = Math.min(100, this.fuel(it.id));
-    if (to.top !== undefined) w.top = to.top;
-    if (to.tilt !== undefined) w.tilt = to.tilt;
-    let next = o;
-    if (to.x !== undefined || to.top !== undefined) {
-      const f = solve(groundOf(this.state), this.body(), s, most, this.reachOf(o.at, it.id), (to.x ?? w.x) - w.bias, to.y ?? w.y, w.top);
-      if (!f) return;
-      w.x = f.x + w.bias; w.y = f.y;
-      // (A longer flight needs less spin for the same turn.)
-      const was = this.flightOf(o);
-      next = withSpin({ ...o, angle: f.angle, power: f.power }, (o.spin ?? 0) * (was ? (o.power * was.ticks) / (f.power * f.ticks) : 1));
-    }
-    w.tries = 4; w.loose = false; w.take = false;
-    if (to.tilt !== undefined) { const real = this.landing(o); if (real) next = withSpin(next, (o.spin ?? 0) - (real.turned - w.tilt) / (turnPerSpin(this.body(), { power: o.power, ticks: real.at - o.at }) || -1)); }
-    if (JSON.stringify(next) !== JSON.stringify(o) && !this.model.replace(it.id, next, tag).ok) return;
-    // (Hops after this one start elsewhere now; this one is what was wished.)
-    const held = this.hopping;
-    this.hopping = it.id;
-    this.after();
-    this.hopping = held;
-  }
-
-  private hopDrag(which: 'ghost' | 'top' | 'turn', p: Press): Drag {
-    const id = this.order!, c = this.cam, from = this.hopGrips!, it0 = this.item!, g = this.ghostOf(it0), w0 = this.wishOf(it0), k = c.k;
-    const mid = { x: c.toScreenX(g.x), y: c.toScreenY(g.y) }, top0 = this.startAt(it0.o.at).y - c.toWorldY(from.top.y);
-    let a0 = Math.atan2(mid.y - p.y0, p.x0 - mid.x), turn = w0.tilt;
-    this.hopping = id;
-    this.aiming = true;
-    this.model.seal();
-    const free = (): void => { this.aiming = false; this.hopping = null; this.model.seal(); this.host.changed(); };
-    return {
-      move: (x, y): void => {
-        const it = this.model.get(id);
-        if (!it) return;
-        if (which === 'ghost') this.wishHop(it, { x: g.x + (x - p.x0) / k, y: g.y + (y - p.y0) / k }, 'hop');
-        else if (which === 'top') this.wishHop(it, { top: Math.max(4, top0 - (y - p.y0) / k) }, 'hop');
-        else {
-          const a = Math.atan2(mid.y - y, x - mid.x);
-          let d = a - a0;
-          d -= Math.round(d / (2 * Math.PI)) * 2 * Math.PI;
-          a0 = a;
-          turn = Math.max(-400, Math.min(400, turn + (d * 180) / Math.PI));
-          // Near a whole turn it lands upright.
-          const whole = Math.round(turn / 360) * 360;
-          this.wishHop(it, { tilt: Math.abs(turn - whole) < 9 ? whole : Math.round(turn) }, 'hop');
-        }
-      },
-      up: (): void => { free(); this.card = true; this.frame(); },
-      cancel: free,
-    };
-  }
-
-  /** With the arrow keys. False: no hop is chosen. */
-  nudgeHop(dx: number, dy: number): boolean {
-    const it = this.item;
-    if (it?.o.t !== 'hop' || !this.host.mayEdit()) return false;
-    const w = this.wishOf(it);
-    this.wishHop(it, dx ? { x: w.x + dx * 12, y: w.y } : { top: Math.max(4, (w.top ?? this.flightOf(it.o)?.top ?? 30) + dy * 8) }, 'hop');
-    return true;
-  }
-
-  /** Lands level again. */
-  levelHop(): void { const it = this.item; if (it?.o.t === 'hop' && this.host.mayEdit()) this.wishHop(it, { tilt: 0 }, null); }
 
   /** Pulls back when the shell would land outside the picture. The gun keeps its place on the screen. */
   private keepEndInView(): void {
@@ -1339,10 +1050,10 @@ export class Editor {
   astray(): { x: number; y: number; text: string } | null {
     const o = this.item?.o, gun = this.gun;
     if (!o && !gun && !this.head.shown) return null;
-    const p = o?.t === 'hop' ? this.ghostOf(this.item!) : this.placeOf(gun?.at ?? null), c = this.cam, { w, h } = this.host.size(), v = this.host.view();
+    const p = this.placeOf(gun?.at ?? null), c = this.cam, { w, h } = this.host.size(), v = this.host.view();
     const x = c.toScreenX(p.x), y = c.toScreenY(p.y);
     if (x > v.l - 10 && x < w - v.r + 10 && y > 10 && y < h - v.b + 10) return null;
-    return { x, y, text: o?.t === 'hop' ? 'Show the hop' : gun ? 'Show the gun' : 'Show the rig' };
+    return { x, y, text: gun ? 'Show the gun' : 'Show the rig' };
   }
 
   showMap(): void {
@@ -1353,40 +1064,41 @@ export class Editor {
     this.cam.fitBox(Math.min(x0, n.left), y0, Math.max(x1, n.right), y1, 160);
   }
 
+  /** The ground around the rig that it can get to, and its stops: near enough to tell the places apart. */
+  showRoute(): void {
+    this.view = 'route';
+    const small = this.host.small(), b = this.stops.extent(small ? 950 : 1500), fit = (up: number): void => this.cam.fitBox(b.x0, b.y0 - up, b.x1, b.y1, small ? 20 : 60, 1);
+    fit(0);
+    // (A flag under the overview cannot be pulled, and the overview would move instead: the picture goes down until none lies there.)
+    for (let i = 0, up = 0; i < 8; i++) { const d = this.stops.covered(); if (d <= 0) break; up += (2 * d) / this.cam.tk; fit(up); }
+    // (Nor can one under a button at the foot of the picture be tapped: then a little to the side, or up.)
+    const c = this.cam, x = c.tx, y = c.ty, k = c.tk;
+    let least = this.stops.hidden(), at = [x, y] as const;
+    for (const [dx, dy] of ASIDE) {
+      if (least === 0) break;
+      c.lookAt(x + dx / k, y + dy / k, k);
+      const n = this.stops.hidden();
+      if (n < least) { least = n; at = [c.tx, c.ty]; }
+    }
+    c.lookAt(at[0], at[1], k);
+  }
+
   /** The gun, the whole path and room for the handle; or the rig if nothing is being aimed. */
   showAim(): void {
-    const t = this.aimTarget(), o = this.item?.o;
-    if (!t && o?.t !== 'drive' && o?.t !== 'hop') { this.showRig(); return; }
+    const t = this.aimTarget();
+    if (!t) { this.showRig(); return; }
     this.view = 'aim';
-    if (t) this.computePath(t);
+    this.computePath(t);
     const [bx0, by0, bx1, by1] = this.box();
     let x0 = bx0, y0 = by0, x1 = bx1, y1 = by1;
-    const p = o?.t === 'tilt' || o?.t === 'drive' ? this.wayOf(o.at, this.overAt(o) ?? o.at + o.len + 20) : o?.t === 'hop' ? this.hopPath(this.item!) : this.path;
-    const jump = o?.t === 'hop', body = jump || o?.t === 'tilt' || o?.t === 'drive';
-    if (jump) {
-      // The rig, everything it can reach from there, and room for the grips around it.
-      const at = this.startAt(o.at), b = this.body(), all = this.reachOf(o.at, this.item!.id), r = Math.max(b.wide, b.low) + 30;
-      // (Later in the plan, far from where it stands now: only the place of the hop.)
-      const xs = [...(Math.abs(this.rig.x - at.x) < 420 ? [this.rig.x] : []), at.x, ...all.map(f => f.x)], ys = [at.y, this.ghostOf(this.item!).y];
-      this.cam.fitBox(Math.min(...xs) - r, Math.min(...ys) - r - 60, Math.max(...xs) + r, Math.max(...ys) + b.low + 26, this.host.small() ? 10 : 30, this.host.small() ? 1.9 : 2.6);
-      return;
-    }
-    // The whole rig has to fit where it lands.
-    if (p && body) { const r = (bx1 - bx0) * 0.6, ex = p[p.length - 2]!, ey = p[p.length - 1]!; x0 = Math.min(x0, ex - r); x1 = Math.max(x1, ex + r); y1 = Math.max(y1, ey + r); }
-    if (t?.part != null && isWeapon(this.part(t.part)?.kind ?? 'wheel')) {
+    const p = this.path;
+    if (t.part !== null && isWeapon(this.part(t.part)?.kind ?? 'wheel')) {
       const reach = throwOf(this.part(t.part)!.kind, this.state.wind), gx = worldX(this.rig, t.part), gy = worldY(this.rig, t.part);
       const who = this.targets().find(q => reach && inReach(reach, q.x - gx, q.y - gy));
       if (who) { x0 = Math.min(x0, who.x - 70); x1 = Math.max(x1, who.x + 70); y0 = Math.min(y0, who.y - 90); y1 = Math.max(y1, who.y + 60); }
     }
     if (p) for (let i = 0; i < p.length; i += 2) { x0 = Math.min(x0, p[i]!); x1 = Math.max(x1, p[i]!); y0 = Math.min(y0, p[i + 1]!); y1 = Math.max(y1, p[i + 1]!); }
     const c = this.cam;
-    if (body) {
-      // A long way, or a fall from a cliff, must not make the rig a dot and take its handle off the screen.
-      const H = by1 - by0, far = this.host.small() ? (t ? 0.3 : 1.5) : 3, wide = this.host.small() ? 7 : 9;
-      y1 = Math.min(y1, by1 + far * H); y0 = Math.max(y0, by0 - Math.max(1, far) * H);
-      x0 = Math.max(x0, bx0 - wide * H); x1 = Math.min(x1, bx1 + wide * H);
-    }
-    if (!t) { c.fitBox(x0, y0, x1, y1, 24, this.host.small() ? 2.4 : 3.2); return; }
     const gx = t.part === null ? this.rig.x : worldX(this.rig, t.part), gy = t.part === null ? this.rig.y : worldY(this.rig, t.part);
     const room = this.sizes.far + this.sizes.grip + 14;
     if (this.host.small() && t.part !== null && !t.fixed) {
@@ -1401,8 +1113,7 @@ export class Editor {
     }
     // The handle has a size on the screen, so the room it needs in the world depends on the zoom.
     for (let i = 0; i < 4; i++) {
-      let m = room / c.tk;
-      if (body && this.host.small()) m = Math.min(m, (by1 - by0) * 1.3); // or it would zoom out for ever
+      const m = room / c.tk;
       c.fitBox(Math.min(x0, gx - m), Math.min(y0, gy - m), Math.max(x1, gx + m), Math.max(y1, Math.min(gy + m, by1 + 20)), this.host.small() ? 14 : 34, this.host.small() ? 2.4 : 3.2);
     }
     if (t.part === null || t.fixed) return;
@@ -1575,26 +1286,23 @@ export class Editor {
   press(p: Press, button: number, pan: () => Drag): Drag | null {
     const x = p.x0, y = p.y0;
     const t = this.aimTarget();
-    const grips = button !== 2 ? this.hopGrips : null;
-    if (grips) {
-      const near = GRIP[p.touch ? 'touch' : 'mouse'] + (p.touch ? 8 : 6);
-      let which: 'ghost' | 'top' | 'turn' | null = null, d = near;
-      for (const k of ['ghost', 'top', 'turn'] as const) { const q = Math.hypot(grips[k].x - x, grips[k].y - y); if (q < d) { d = q; which = k; } }
-      // The rig itself can be taken anywhere, too.
-      const g = this.ghostOf(this.item!), b = this.body(), c = this.cam;
-      if (!which && Math.abs(c.toScreenX(g.x) - x) < b.wide * c.k + 6 && Math.abs(c.toScreenY(g.y) - y) < b.low * c.k + 6) which = 'ghost';
-      if (which) return this.hopDrag(which, p);
-    }
     if (t && button !== 2) {
       const h = handleOf(this.shape(t), this.sizes);
       if (Math.hypot(h.x - x, h.y - y) < this.sizes.grip + (p.touch ? 12 : 9)) return this.aimDrag(t, x - h.x, y - h.y);
     }
+    // (Where a flag stands at the rig, a hand on the rig means the rig.)
+    const flag = this.live || !this.host.mayEdit() || this.armed !== null || this.onRig(x, y, p.touch) ? null : this.stops.hit(x, y, p.touch);
+    if (flag) {
+      if (button !== 2) return this.stops.drag(flag, p, () => { if (this.tool === 'cut') { this.stops.remove(flag.id); this.after(); } else this.pickStop(flag.id); });
+      this.stops.remove(flag.id); this.after();
+      return null;
+    }
     if (this.head.shown) {
-      // Later in the battle there is nothing to build: a drag moves the picture, a tap on the rig goes back to the start.
+      // Later in the battle there is nothing to build: a drag moves the picture, a tap on the rig goes back to the start, one on the ground sends it there.
       const at = this.placeOf(null), b = this.body(), c = this.cam, on = Math.abs(c.toScreenX(at.x) - x) < b.wide * c.k + 12 && Math.abs(c.toScreenY(at.y) - y) < b.low * c.k + 12;
       return button === 2 ? null : {
         move: (px, py): void => { if (Math.hypot(px - x, py - y) < (p.touch ? 9 : 4)) return; const next = pan(); this.ptr.swap(next); next.move(px, py); },
-        up: (): void => { if (on) { this.head.toStart(); this.host.say('Back at the start: here you can build'); } else this.clear(); this.host.changed(); },
+        up: (): void => { if (on) { this.head.toStart(); this.host.say('Back at the start: here you can build'); } else this.sendTo(x, y); this.host.changed(); },
         cancel: () => undefined,
       };
     }
@@ -1670,7 +1378,8 @@ export class Editor {
       if (k !== null) this.hoverAt = { x, y, spot: { k, t: this.spots.points.includes(k) ? 'beam' : 'joint' } };
       else if (this.armed !== null) { this.hoverAt = { x, y, spot: null }; if (this.goesElsewhere(what)) this.unpoint(); else this.point(x, y); }
     } else this.unpoint();
-    return was?.k !== this.hoverAt?.spot?.k || this.hoverAt !== null;
+    const free = this.stops.point(over && !this.host.touch && this.hoverAt === null && this.sends(x, y) ? { x, y } : null);
+    return free || was?.k !== this.hoverAt?.spot?.k || this.hoverAt !== null;
   }
   private hoverAt: { x: number; y: number; spot: Spot | null } | null = null;
 
@@ -1712,13 +1421,53 @@ export class Editor {
       this.clear();
       this.sel = { t: 'core' };
       this.card = true;
-      this.lane = 'move';
-    } else {
-      this.clear();
-      if (what.t === 'rig' || this.view === 'map') this.showRig();
-    }
+    } else if (what.t === 'rig') { this.clear(); this.showRig(); }
+    // (A tap that just missed a joint is meant for the rig.)
+    else if (build && this.byRig(x, y)) this.clear();
+    else this.sendTo(x, y);
     this.host.changed();
   }
+
+  /** The button Move: the ground it can get to, and taps that send it there; pressed again, back to the rig. */
+  toggleMove(): void {
+    const back = this.view === 'route' && this.moving;
+    this.clear();
+    this.armed = null;
+    // (With Remove in the hand a tap there would do nothing, or take a flag away.)
+    if (this.tool === 'cut') this.tool = this.mat;
+    if (back) this.showRig(); else this.showRoute();
+  }
+
+  /** A tap on the free ground: another stop; or, with something chosen, only that is let go. */
+  private sendTo(x: number, y: number): void {
+    const busy = this.sel !== null && this.sel.t !== 'stop';
+    this.clear();
+    if (this.live) { if (this.view === 'map') this.showRig(); return; }
+    if (busy || this.tool === 'cut' || !this.host.mayEdit()) return;
+    this.land();
+    if (this.stops.add(x, y)) this.refresh();
+  }
+  /** Whether a click there would send the rig there. */
+  private sends(x: number, y: number): boolean {
+    if (this.live || this.armed !== null || this.sel !== null || this.tool === 'cut' || !this.host.mayEdit() || this.stops.hit(x, y, false)) return false;
+    if (this.head.shown) return true;
+    return hitTest(this.rigShown(), this.cam, x, y, false, this.closeUp).t === 'empty' && (!this.closeUp || !this.byRig(x, y));
+  }
+  /** On the rig as the picture shows it: near enough to build, on a joint, a beam or a part; from afar, or later in the plan, anywhere on it. */
+  private onRig(x: number, y: number, touch: boolean): boolean {
+    if (!this.head.shown && this.closeUp) return hitTest(this.rigShown(), this.cam, x, y, touch, true).t !== 'empty';
+    const at = this.placeOf(null), b = this.body(), c = this.cam;
+    return Math.abs(c.toScreenX(at.x) - x) < b.wide * c.k && y > c.toScreenY(at.y - b.high) && y < c.toScreenY(at.y + b.low);
+  }
+  /** So near to the rig that a hand there is building. */
+  private byRig(x: number, y: number): boolean {
+    const b = this.onScreen(), m = Math.max(this.host.touch ? 42 : 24, 25 * this.cam.k);
+    return x > b.left - m && x < b.right + m && y > b.top - m && y < b.bottom + m;
+  }
+  /** The mouse is over ground the rig could be sent to, or (without a mouse) the player is looking for a place: what it can reach is of use. */
+  private get pointing(): boolean { return this.stops.pointing || this.view === 'route' || (this.host.touch && this.model.stops.length === 0 && !this.closeUp); }
+
+  pickStop(id: number): void { this.clear(); this.armed = null; this.sel = { t: 'stop', id }; this.card = true; this.host.changed(); }
 
   /** A part of the rig, chosen by a tap on it or on its lane. A gun with shots shows its first. */
   pickPart(at: JointKey): void {
@@ -1782,10 +1531,8 @@ export class Editor {
     this.drawJoins(g);
     this.drawFinger(g);
     if (!this.head.shown) this.drawStart(g);
+    if (!this.live) this.stops.draw(g, performance.now(), this.item !== null || this.gun !== null || this.placing, this.pointing && !this.ptr.drag);
     this.drawShots(g);
-    if (it?.t === 'hop') { this.drawHop(g, this.item!); return; }
-    if (it && !('angle' in it)) this.drawWay(g, it);
-    const lean = it?.t === 'tilt' ? it : null;
     this.markGun(g);
     const t = this.aimTarget();
     if (!t) { this.drawTargets(); return; }
@@ -1797,11 +1544,11 @@ export class Editor {
     const place = it ? this.track.place(t.part, at) : null;
     const px = place ? c.toScreenX(place.x) : 0, py = place ? c.toScreenY(place.y) : 0;
     const p = t.part !== null ? this.part(t.part) : undefined;
-    const arc = p && isWeapon(p.kind) ? { mid: p.facing, half: PARTS[partIndex(p.kind)]!.arc } : p?.kind === 'dome' ? { mid: p.facing, half: 65 } : lean ? { mid: 90, half: 90 } : null;
-    const label = lean ? `${leanText(lean.to)}   jump fuel ${fuelCost(lean)}${this.stuck ? ', all there is' : ''}` : this.stuck ? `${t.angle}°  as far as its other shots allow` : t.item || p?.kind === 'dome' ? `${t.angle}°${t.fixed ? '' : `   ${t.power}%`}` : 'Drag to aim a shot';
+    const arc = p && isWeapon(p.kind) ? { mid: p.facing, half: PARTS[partIndex(p.kind)]!.arc } : p?.kind === 'dome' ? { mid: p.facing, half: 65 } : null;
+    const label = this.stuck ? `${t.angle}°  as far as its other shots allow` : t.item || p?.kind === 'dome' ? `${t.angle}°${t.fixed ? '' : `   ${t.power}%`}` : 'Drag to aim a shot';
     drawAim(g, {
-      ...s, sizes: this.sizes, arc, ...(lean ? { zero: 90 } : {}), path: lean ? null : this.path, sure: t.part === null ? 1 : Math.max(0, 1 - this.arrive / 26 - this.spread / 260), sx: x => c.toScreenX(x), sy: y => c.toScreenY(y),
-      from: place && Math.hypot(px - s.x, py - s.y) > (lean ? 60 : 14) ? { x: px, y: py, text: `at ${seconds(at)} s` } : null,
+      ...s, sizes: this.sizes, arc, path: this.path, sure: t.part === null ? 1 : Math.max(0, 1 - this.arrive / 26 - this.spread / 260), sx: x => c.toScreenX(x), sy: y => c.toScreenY(y),
+      from: place && Math.hypot(px - s.x, py - s.y) > 14 ? { x: px, y: py, text: `at ${seconds(at)} s` } : null,
       label, held: this.aiming && this.host.touch, labels: this.labels,
     });
     if (this.pathSplit > 0 && this.path) {
@@ -2006,25 +1753,6 @@ export class Editor {
   verdict(): { text: string; bad: boolean } | null {
     const o = this.item?.o;
     if (!o) return null;
-    if (o.t === 'hop') {
-      const j = this.track.jump(o.at);
-      if (!j) return null;
-      if (!j.happens) return { text: 'No jump: it does not stand on the ground then', bad: true };
-      if (j.why) return { text: j.why === 'weak' ? 'Too weak: it does not leave the ground' : 'It does not come down again in this battle', bad: true };
-      const at = j.lands === null ? null : this.track.place(null, j.lands);
-      if (!at) return null;
-      const how = this.endsBadly(o, j.lands!);
-      return { text: `Lands at ${seconds(j.lands!)} s${lying(at.tilt)}, ${fuelCost(o)} fuel${how}`, bad: Math.abs(at.tilt) > 55 || how !== '' };
-    }
-    if (o.t === 'drive' || o.t === 'tilt') {
-      const over = this.overAt(o);
-      if (over !== null) return { text: `Falls over at ${seconds(over)} s${this.endsBadly(o, o.at + o.len) || (o.t === 'drive' ? ': Balance would hold it' : '')}`, bad: true };
-      const to = o.at + o.len, a = this.track.place(null, o.at), b = this.track.place(null, to);
-      if (!a || !b || (this.track.upTo(to)?.ticks ?? 0) < to) return null;
-      const how = this.endsBadly(o, to);
-      if (how) return { text: `${o.t === 'drive' ? `Moves ${distanceText(Math.abs(b.x - a.x))} to the ${b.x > a.x ? 'right' : 'left'}` : `At ${seconds(to)} s${lying(b.tilt) || ' it stands upright'}`}${how}`, bad: true };
-      return o.t === 'drive' ? { text: Math.abs(b.x - a.x) < 25 ? 'It gets nowhere: something is in the way' : `Moves ${distanceText(Math.abs(b.x - a.x))} to the ${b.x > a.x ? 'right' : 'left'}`, bad: Math.abs(b.x - a.x) < 25 } : { text: `At ${seconds(to)} s${lying(b.tilt) || ' it stands upright'}`, bad: false };
-    }
     if (o.t === 'fire') {
       const t = this.aimTarget();
       if (t) this.computePath(t);
@@ -2038,66 +1766,8 @@ export class Editor {
     return null;
   }
 
-  /** A hop: where it can go, its arc, the rig as it lands, and the three grips. */
-  private drawHop(g: CanvasRenderingContext2D, it: OrderItem): void {
-    const o = it.o as HopOrder, c = this.cam, at = this.ghostOf(it), v = this.verdict(), b = this.body(), low = b.low;
-    // The ground it can reach.
-    g.lineCap = 'round'; g.strokeStyle = 'rgba(165,217,119,.34)'; g.lineWidth = Math.max(5, 6 * c.k);
-    g.beginPath();
-    const seen = new Set<string>();
-    for (const f of this.reachOf(o.at, it.id)) {
-      const key = `${Math.round(f.x / 9)}:${Math.round(f.y / 24)}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      const x = c.toScreenX(f.x), y = c.toScreenY(f.y + low);
-      g.moveTo(x - 5 * c.k, y); g.lineTo(x + 5 * c.k, y);
-    }
-    g.stroke();
-    const path = this.hopPath(it);
-    if (path && path.length > 3) {
-      g.strokeStyle = 'rgba(212,245,181,.9)'; g.lineWidth = 2; g.setLineDash([2, 7]);
-      g.beginPath();
-      for (let i = 0; i < path.length; i += 2) g.lineTo(c.toScreenX(path[i]!), c.toScreenY(path[i + 1]!));
-      g.stroke(); g.setLineDash([]);
-    }
-    const start = this.startAt(o.at), away = Math.hypot(start.x - this.rig.x, start.y - this.rig.y) > 30;
-    if (away) { this.outline(g, start, 'rgba(200,225,240,.35)', true); this.labels.put({ x: c.toScreenX(start.x), y: c.toScreenY(start.y - low), gap: 8, text: `here at ${seconds(o.at)} s`, tone: 'info', rank: 3 }); }
-    const bad = at.sure && (v?.bad ?? false);
-    const foot = this.outline(g, at, bad ? 'rgba(255,170,130,.85)' : at.sure ? 'rgba(212,245,181,.95)' : 'rgba(212,245,181,.6)', false);
-    const grips = this.hopGrips, r = GRIP[this.host.touch ? 'touch' : 'mouse'];
-    if (grips) {
-      for (const k of ['ghost', 'top', 'turn'] as const) {
-        const q = grips[k];
-        g.fillStyle = 'rgba(14,24,30,.92)'; g.strokeStyle = '#a5d977'; g.lineWidth = 2;
-        g.beginPath(); g.arc(q.x, q.y, r, 0, Math.PI * 2); g.fill(); g.stroke();
-        this.labels.round(q.x, q.y, r);
-        const a = r * 0.55, t = r * 0.3;
-        g.strokeStyle = '#e6fbd4'; g.lineWidth = 1.8; g.lineJoin = 'round';
-        g.beginPath();
-        if (k === 'ghost') { g.moveTo(q.x - a, q.y); g.lineTo(q.x + a, q.y); for (const d of [-1, 1]) { g.moveTo(q.x + d * (a - t), q.y - t); g.lineTo(q.x + d * a, q.y); g.lineTo(q.x + d * (a - t), q.y + t); } }
-        else if (k === 'top') { g.moveTo(q.x, q.y - a); g.lineTo(q.x, q.y + a); for (const d of [-1, 1]) { g.moveTo(q.x - t, q.y + d * (a - t)); g.lineTo(q.x, q.y + d * a); g.lineTo(q.x + t, q.y + d * (a - t)); } }
-        else { const R = a * 0.9, e = Math.PI * 1.25; g.arc(q.x, q.y, R, e + Math.PI * 0.45, e + Math.PI * 2); const ex = q.x + Math.cos(e) * R, ey = q.y + Math.sin(e) * R; g.moveTo(ex - t * 1.3, ey + t * 0.2); g.lineTo(ex, ey); g.lineTo(ex - t * 0.1, ey + t * 1.4); }
-        g.stroke();
-      }
-    }
-    // (On a phone the card says it: here it would lie over the rig.)
-    if (this.host.small()) return;
-    const text = this.hopping === it.id || !at.sure ? `${fuelCost(o)} of ${this.fuel(it.id)} fuel` : v?.text ?? `${fuelCost(o)} fuel`;
-    this.labels.put({ x: c.toScreenX(at.x), y: Math.max(foot, grips ? grips.ghost.y + r : 0), gap: 8, side: 'below', text, tone: bad ? 'warn' : 'good', rank: 8, far: true });
-  }
-
-  /** A pale outline of the rig as it will stand (or lie) at a tick of the last run, with its words. */
-  private drawGhost(g: CanvasRenderingContext2D, tick: number, text: string, falling = false): void {
-    const at = this.track.place(null, tick);
-    if (!at) return;
-    // On its side or its roof: say so in the colour of a warning.
-    const over = falling || Math.abs(at.tilt) > 55;
-    const low = this.outline(g, at, over ? 'rgba(255,170,130,.75)' : 'rgba(200,244,170,.7)', false);
-    this.labels.put({ x: this.cam.toScreenX(at.x), y: low, gap: 12, side: 'below', text, tone: over ? 'warn' : 'good', rank: 8, far: true });
-  }
-
   /** The rig at another place, in lines. Returns the height of its lowest part on the screen. */
-  private outline(g: CanvasRenderingContext2D, at: { x: number; y: number; tilt: number }, color: string, dashed: boolean): number {
+  outline(g: CanvasRenderingContext2D, at: { x: number; y: number; tilt: number }, color: string, dashed: boolean): number {
     const c = this.cam, a = (-at.tilt * Math.PI) / 180, cos = Math.cos(a), sin = Math.sin(a);
     const X = (k: JointKey): number => c.toScreenX(at.x + (worldX(this.rig, k) - this.rig.x) * cos - (worldY(this.rig, k) - this.rig.y) * sin);
     const Y = (k: JointKey): number => c.toScreenY(at.y + (worldX(this.rig, k) - this.rig.x) * sin + (worldY(this.rig, k) - this.rig.y) * cos);
@@ -2143,42 +1813,12 @@ export class Editor {
     this.labels.put({ x, y, gap: r + 6, side: left ? 'left' : 'right', text: lanesOf(this.rig).find(l => l.id === this.lane)!.name, tone: 'aim', rank: 6 });
   }
 
-  /** The tick at which the rig goes over during a bar, or up to two seconds later; null: it does not. */
-  private overAt(o: { at: number; len: number }): number | null { return this.track.falls(o.at, o.at + o.len + 120); }
-
-  /** A drive: the way the Core goes, with an end mark. */
-  private drawWay(g: CanvasRenderingContext2D, o: Order): void {
-    if (o.t === 'tilt' || o.t === 'drive') {
-      // How the rig stands at the end of it; or where it goes over.
-      const to = o.at + o.len, end = Math.min(to, this.track.upTo(to)?.ticks ?? 0), over = this.overAt(o);
-      if (over !== null) this.drawGhost(g, over, `Falls over at ${seconds(over)} s`, true);
-      else if (o.t === 'tilt' && end > o.at) { const v = this.verdict(); this.drawGhost(g, end, v?.text ?? '', v?.bad ?? false); }
-      if (o.t === 'tilt') return;
-    }
-    const way = o.t === 'drive' ? this.wayOf(o.at, o.at + o.len + 20) : null;
-    if (!way) return;
-    const c = this.cam;
-    g.strokeStyle = 'rgba(127,208,226,.9)';
-    g.lineWidth = 2;
-    g.lineCap = 'round';
-    g.setLineDash([2, 7]);
-    g.beginPath();
-    for (let i = 0; i < way.length; i += 2) g.lineTo(c.toScreenX(way[i]!), c.toScreenY(way[i + 1]!));
-    g.stroke();
-    g.setLineDash([]);
-    g.beginPath();
-    const ex = c.toScreenX(way[way.length - 2]!), ey = c.toScreenY(way[way.length - 1]!);
-    g.arc(ex, ey, 9, 0, Math.PI * 2);
-    g.stroke();
-    const v = this.overAt(o as Extract<Order, { t: 'drive' }>) === null ? this.verdict() : null;
-    if (v) this.labels.put({ x: ex, y: ey, gap: 16, text: v.text, tone: v.bad ? 'warn' : 'info', rank: 7, far: true });
-  }
-
   /** Middle of a selected thing on the screen, for the bar beside it. */
   anchor(): { x: number; y: number } | null {
     const s = this.sel, c = this.cam;
     if (s?.t === 'beam') return { x: c.toScreenX((worldX(this.rig, s.a) + worldX(this.rig, s.b)) / 2), y: c.toScreenY((worldY(this.rig, s.a) + worldY(this.rig, s.b)) / 2) };
     if (s?.t === 'part') return { x: c.toScreenX(worldX(this.rig, s.at)), y: c.toScreenY(worldY(this.rig, s.at)) };
+    if (s?.t === 'stop') { const q = this.model.stops.find(k => k.id === s.id); return q ? { x: c.toScreenX(q.x), y: c.toScreenY(q.y) - 24 } : null; }
     return s ? { x: c.toScreenX(this.rig.x), y: c.toScreenY(this.rig.y) } : null;
   }
 
@@ -2186,17 +1826,8 @@ export class Editor {
   tell(text: string): void { this.host.say(text); }
 }
 
-/** `spin`, whole and within its limits; none at all if there is none. */
-function withSpin(o: HopOrder, spin: number): HopOrder {
-  const rest: HopOrder = { t: 'hop', at: o.at, angle: o.angle, power: o.power }, n = Math.max(-100, Math.min(100, Math.round(spin)));
-  return n === 0 ? rest : { ...rest, spin: n };
-}
-
 /** What is said wherever nobody is known. */
-export const NOBODY = 'Nobody in sight. Drive toward the middle, or fire to see who answers.';
-
-/** ", leaning 12°" */
-const lying = (tilt: number): string => (Math.abs(tilt) > 125 ? ', on its roof' : Math.abs(tilt) > 55 ? ', on its side' : Math.abs(tilt) >= 4 ? `, leaning ${Math.abs(tilt)}°` : '');
+export const NOBODY = 'Nobody in sight. Go toward the middle, or fire to see who answers.';
 
 const sides = (o: Offer): string => (o.twin ? ', both sides' : o.only ? ', this side only' : '');
 

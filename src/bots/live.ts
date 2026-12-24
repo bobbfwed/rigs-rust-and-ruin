@@ -4,7 +4,7 @@
 // done before, by the bot's plan (plan.ts). A Core that is torn out looks after itself (sim/live.ts).
 
 import {
-  GEARS, GEAR_GYRO, GRAVITY, HOP_FULL_MASS, HOP_RELOAD, HOP_SPEED, HOP_SPIN, HOP_SPIN_MASS, PARTS, SHELLS, allied, combatTicks, coreState, fuelNow, groundOf, guardLeft, inArc, levelReady, loaded, partIndex, seesNow, shellIndex, shellPath, swungOver, turnBetween, wholeAngle,
+  GEAR_JETS, GEAR_LEGS, GRAVITY, HOP_FULL_MASS, HOP_RELOAD, HOP_SPEED, HOP_SPIN, HOP_SPIN_MASS, PARTS, SHELLS, allied, combatTicks, coreState, flies, fuelMost, fuelNow, groundOf, guardLeft, inArc, levelReady, loaded, partIndex, seesNow, shellIndex, shellPath, swungOver, turnBetween, wholeAngle,
 } from '../sim/index';
 import { GRID, jointX, jointY } from '../sim/index';
 import type { Combat, LiveAct, Part } from '../sim/index';
@@ -13,15 +13,18 @@ import type { Rng } from '../sim/fixed';
 import { grounded, jointOf, rigMass, rigTilt } from '../sim/physics';
 import { shapeOf } from '../sim/place';
 import { isGun } from './builder';
+import { drawnFor } from './drawings';
 import type { Drawing } from './drawings';
+import { Wings } from './flight';
+import type { Sky, Style } from './flight';
 import { meets } from './gunner';
 import type { Foe } from './gunner';
-import { hopTo } from './pilot';
-import type { Jets } from './pilot';
 import { drawingOf, legsOf } from './plan';
 import type { BotLevel } from './plan';
-import { HOP, floorsOf, reachSteps, wayTo } from './ways';
-import type { Legs, Reach, Way } from './ways';
+import { hopTo } from '../route/pilot';
+import type { Jets } from '../route/pilot';
+import { HOP, floorsOf, reachSteps, wayTo } from '../route/ways';
+import type { Legs, Reach, Way } from '../route/ways';
 
 interface Skill {
   /** Ticks from seeing somebody to the first shot, and longest wait beyond the reload. */
@@ -37,12 +40,15 @@ interface Skill {
   tries: number;
   /** Keeps the rig upright all the time, not only once it has fallen over. */
   balance: boolean;
+  /** How it flies, and how many of the shells that come its way it leaps away from. */
+  wings: Style;
+  dodges: number;
 }
 
 const SKILLS: Readonly<Record<BotLevel, Skill>> = {
-  easy: { reacts: 130, dawdles: 200, angle: 13, power: 14, learns: 0.95, leads: 0, tries: 1, balance: false },
-  medium: { reacts: 60, dawdles: 80, angle: 7, power: 8, learns: 0.8, leads: 0.5, tries: 2, balance: true },
-  hard: { reacts: 20, dawdles: 12, angle: 2.5, power: 2.5, learns: 0.6, leads: 0.9, tries: 3, balance: true },
+  easy: { reacts: 130, dawdles: 200, angle: 10, power: 11, learns: 0.9, leads: 0, tries: 1, balance: false, wings: { speed: 140, lean: 16, band: 34, risks: 0.6 }, dodges: 0 },
+  medium: { reacts: 60, dawdles: 80, angle: 7, power: 8, learns: 0.8, leads: 0.5, tries: 2, balance: true, wings: { speed: 220, lean: 36, band: 16, risks: 0.72 }, dodges: 0.6 },
+  hard: { reacts: 20, dawdles: 12, angle: 2.5, power: 2.5, learns: 0.6, leads: 0.9, tries: 3, balance: true, wings: { speed: 270, lean: 40, band: 14, risks: 0.8 }, dodges: 0.95 },
 };
 
 /** It looks this often, and looks for a new place this often, in ticks. */
@@ -69,6 +75,16 @@ const CLOSES_IN = 1100;
 const TOLL = 1600;
 /** A foe that a gun cannot hit from here is left alone by it for this long. */
 const HOPELESS = 100;
+/** Whoever flies does not stay in one place: what it is worth to be somewhere else, with a full tank, and how far off that has to be. */
+const RESTLESS = 60;
+const ELSEWHERE = 260;
+/** Held fast on the road a flier looks for places only from the air for this long. */
+const ROADLESS = 600;
+/** Less fuel than this is kept for the way down. */
+const DODGE_FUEL = 90;
+/** The act `lean` is sent anew only when the angle has changed by so much, and so many ticks after the last. */
+const LEAN_STEP = 4;
+const LEAN_TICKS = 12;
 /** Angles for that question, up from the straight line. */
 const LOBS = [0, 24, 42, 60];
 /** Angles it goes through for one weapon before it takes the best. */
@@ -87,6 +103,12 @@ export class LiveBot {
   private jets: Jets = { mass: 1, facing: [] };
   private way: Way | null = null;
   private search: Generator<void, Way | null> | null = null;
+  /** For a rig with thrusters: its flights; whether they burn, and the last angle it turned to. */
+  private wings: Wings | null = null;
+  private burning = false;
+  private roadless = -1;
+  private leanTo = 0;
+  private turnedAt = 0;
   private at = 0;
   private wayAt = -RETHINK;
   private hopAt = -HOP_RELOAD;
@@ -142,13 +164,15 @@ export class LiveBot {
   private begin(c: Combat): void {
     this.c = c;
     this.rng = makeRng(hash3(c.before.seed, c.before.round * 16 + this.seat, 1301));
-    this.plan = drawingOf(c.before.seed, this.seat);
+    this.plan = drawnFor(c.before, this.seat, drawingOf(c.before.seed, this.seat));
+    this.wings = null; this.burning = false; this.leanTo = 0; this.turnedAt = 0; this.roadless = -1;
     const rig = c.rigs[this.seat];
     if (rig) {
       const shape = shapeOf(rig);
       this.legs = { ...legsOf(rig, shape, true), toll: this.toll };
       this.low = shape.bottom;
-      this.jets = { mass: rigMass(c.world, c.rigOf[this.seat]!), facing: rig.parts.filter((p) => p.kind === 'thruster').map((p) => p.facing) };
+      this.jets = { mass: rigMass(c.world, c.rigOf[this.seat]!), facing: rig.parts.filter((p) => p.kind === 'thruster').map(() => 90) };
+      if (rig.parts.some((p) => p.kind === 'thruster')) this.wings = new Wings(shape, c.rigOf[this.seat]!, this.skill.wings, rig.gear === 'jets');
     }
     this.way = null; this.search = null; this.at = 0; this.wayAt = -RETHINK; this.hopAt = -HOP_RELOAD; this.dir = 0; this.braced = false; this.upright = false; this.leanAt = -1; this.level = false;
     this.markAt = 0; this.tries = 0; this.backUntil = -1; this.toll.clear(); this.goodAt = 0; this.seenAt = 0; this.roams = 0; this.hopeless.clear(); this.wary = false;
@@ -176,8 +200,29 @@ export class LiveBot {
 
   /** Looks for a way to a good place, a little in every tick: first where it can get to, then from where it could hit somebody. */
   private* seek(c: Combat, x: number, y: number): Generator<void, Way | null> {
-    const reach = yield* reachSteps(groundOf(c.before), x, y, this.legs!, new Set(), PLACES);
-    if (coreState(c, this.seat) !== 'seated') return null;
+    // Who flies looks from the air first, and drives (without a hop) only where it cannot take off.
+    if (this.wings && flies(c, this.seat)) {
+      const sky: Sky = yield* this.wings.look(c, this.seat);
+      const to = yield* this.choose(c, x, sky.reach);
+      const f = sky.reach.floors;
+      // (Close by, or when it gets no further than the ruin that way, it looks for a road.)
+      const n = c.ruin.next;
+      const out = (px: number, py: number): number => Math.max(0, n.left - px, px - n.right) + 2 * Math.max(0, py - n.floor);
+      if (to >= 0 && (Math.abs(f.x[to]! - x) > 90 || Math.abs(f.y[to]! - y) > 90) && (out(f.x[to]!, f.y[to]!) === 0 || out(f.x[to]!, f.y[to]!) < out(x, y) - (c.tick < this.roadless ? 60 : 150))) {
+        if (flies(c, this.seat) && !this.wings.flight) this.wings.go(c, sky, to);
+        return null;
+      }
+    }
+    if (this.wings && c.tick < this.roadless) return null;
+    const hops = !flies(c, this.seat);
+    const reach = yield* reachSteps(groundOf(c.before), x, y, hops ? this.legs! : { ...this.legs!, hop: () => false }, new Set(), PLACES);
+    const best = yield* this.choose(c, x, reach);
+    return best >= 0 ? wayTo(reach, best) : null;
+  }
+
+  /** The best of all places that it can get to, or -1. */
+  private* choose(c: Combat, x: number, reach: Reach): Generator<void, number> {
+    if (coreState(c, this.seat) !== 'seated') return -1;
     const list = this.places(c, this.look(c), reach);
     let best = -1;
     let bestScore = -Infinity;
@@ -193,7 +238,7 @@ export class LiveBot {
         if (this.wary) score += hits ? 0 : WORTH_COVER;
         else if (hits) { score += WORTH_A_SHOT; shot = true; }
         yield;
-        if (coreState(c, this.seat) !== 'seated') return null;
+        if (coreState(c, this.seat) !== 'seated') return -1;
       }
       if (score > bestScore) { bestScore = score; best = p.node; }
     }
@@ -209,7 +254,7 @@ export class LiveBot {
         if (d < least) { least = d; best = i; }
       }
     }
-    return best >= 0 ? wayTo(reach, best) : null;
+    return best;
   }
 
   /** Whether one of its guns could hit one of these from a place where its Core would be at x, y. Two flights a tick: they are what takes time. */
@@ -270,6 +315,7 @@ export class LiveBot {
     const near = this.wary ? 900 : this.plan!.near;
     const far = this.wary ? 2200 : this.plan!.far;
     const margin = 130 + legs.half;
+    const restless = this.wings && foe ? (RESTLESS * fuelNow(c, this.seat)) / fuelMost(c, this.seat) : 0;
     const all: { node: number; score: number }[] = [];
     for (let i = 0; i < f.x.length; i += 2) {
       const cost = reach.cost[i]!;
@@ -286,6 +332,7 @@ export class LiveBot {
         // In the middle of several it is everybody's target.
         for (let k = 1; k < seen.length; k++) if ((seen[k]!.x - fx) * (seen[k]!.x - fx) + (seen[k]!.y - fy) * (seen[k]!.y - fy) < 750 * 750) score -= 90;
       } else score -= Math.abs(goal - fx) * 0.7;
+      if (this.wings && !this.wary && Math.abs(fx - x) < ELSEWHERE) score -= restless;
       for (const m of this.mates) { const d = Math.abs(m.x - fx) + Math.abs(m.y - fy); if (d < 450) score -= (450 - d) * 0.6; }
       all.push({ node: i, score });
     }
@@ -323,6 +370,7 @@ export class LiveBot {
     const tilt = rigTilt(w, r);
     const on = grounded(w, r);
     const lies = tilt > 50 || tilt < -50;
+    if (this.fly(c, acts, on, lies)) return;
     this.balance(c, acts, tilt, on, lies);
     if (seen.length > 0) { this.seenAt = c.tick; this.roams = 0; }
     const hp = w.rigHp[r]!;
@@ -362,7 +410,7 @@ export class LiveBot {
         const ready = c.tick >= this.hopAt + HOP_RELOAD;
         if (how === HOP && on && (x - way.x[this.at]!) * dir > -10) {
           const up = way.y[this.at + 1]! - foot;
-          const h = ready ? hopTo(way.x[this.at + 1]! - x, up, dir, vx, this.jets, fuelNow(c, this.seat)) : null;
+          const h = ready ? hopTo(way.x[this.at + 1]! - x, up, dir, vx, this.jets, Math.floor(fuelNow(c, this.seat))) : null;
           if (h) this.leap(c, acts, h.angle, h.power, up);
           else if (c.tick > this.hopAt + 60) {
             dir = 0;
@@ -374,41 +422,82 @@ export class LiveBot {
     }
     dir = this.comeFree(c, acts, dir, x, y, foot, on);
     if (dir !== this.dir) { acts.push({ t: 'drive', dir: dir as -1 | 0 | 1 }); this.dir = dir; }
-    const brace = dir === 0 && on && Math.abs(vx) < 20 && !lies;
+    const brace = dir === 0 && on && Math.abs(vx) < (this.wings ? 60 : 20) && !lies;
     if (brace !== this.braced) { acts.push({ t: 'brace', on: brace }); this.braced = brace; }
+  }
+
+  /** In the air it does nothing else. True: it flies. */
+  private fly(c: Combat, acts: LiveAct[], on: boolean, lies: boolean): boolean {
+    const { wings } = this;
+    if (!wings) return false;
+    const can = flies(c, this.seat);
+    const run = c.runs.find((q) => q.seat === this.seat)!;
+    // Shot out from under itself, thrown up, or driven over an edge: down, softly.
+    if (can && !wings.flight && !on && c.tick - run.footing > 14) wings.land(c);
+    else if (can && !wings.flight && on && !lies && fuelNow(c, this.seat) > DODGE_FUEL) {
+      const shell = this.skill.dodges > 0 ? wings.threat(c, this.seat) : null;
+      if (shell && rngFloat(this.rng) < this.skill.dodges) wings.dodge(c, shell);
+    }
+    const hands = can ? wings.fly(c, this.seat, this.burning) : null;
+    if (!can) wings.flight = null;
+    const burn = hands !== null && hands.burn;
+    if (burn !== this.burning) { acts.push({ t: 'burn', on: burn }); this.burning = burn; }
+    if (!hands) {
+      if (this.leanTo !== 0) { acts.push({ t: 'lean', to: lies ? null : 0 }); this.leanTo = 0; }
+      return false;
+    }
+    if (this.dir !== 0) { acts.push({ t: 'drive', dir: 0 }); this.dir = 0; }
+    if (this.braced) { acts.push({ t: 'brace', on: false }); this.braced = false; }
+    if (this.level) { acts.push({ t: 'level', on: false }); this.level = false; }
+    const change = Math.abs(hands.lean - this.leanTo);
+    if (run.lean === null || (change >= LEAN_STEP && c.tick >= this.turnedAt + LEAN_TICKS) || (hands.lean === 0 && this.leanTo !== 0)) {
+      this.leanTo = hands.lean;
+      this.turnedAt = c.tick;
+      acts.push({ t: 'lean', to: hands.lean });
+    }
+    // Where it was meant to drive is of no use from where it will come down.
+    this.way = null;
+    this.at = 0;
+    this.wayAt = c.tick - RETHINK / 2;
+    this.markX = -1e6;
+    return true;
   }
 
   /** On its wheels, and back on them when it lies: by the device that it has. */
   private balance(c: Combat, acts: LiveAct[], tilt: number, on: boolean, lies: boolean): void {
     const gear = c.world.rigGear[c.rigOf[this.seat]!]!;
     const run = c.runs.find((q) => q.seat === this.seat)!;
-    const fuel = fuelNow(c, this.seat);
-    if (gear !== GEAR_GYRO) {
-      if (lies && (on || GEARS[gear]!.id === 'jets') && levelReady(c, this.seat) >= 1) { acts.push({ t: 'level', on: true }); }
+    if (gear === GEAR_LEGS) {
+      if (lies && on && levelReady(c, this.seat) >= 1) { acts.push({ t: 'level', on: true }); }
       return;
     }
-    // Lying: level with the ground under it, which may be a slope. Otherwise upright, which costs less.
-    if (lies && on && !this.level && fuel > 3) {
+    // Lying: level with the ground under it, which may be a slope. Otherwise upright.
+    if (lies && on && !this.level && levelReady(c, this.seat) > 0) {
       if (run.lean !== null) acts.push({ t: 'lean', to: null });
       acts.push({ t: 'level', on: true });
       this.level = true;
       this.upright = false;
-    } else if (this.level && ((tilt < 25 && tilt > -25) || fuel <= 0)) {
+    } else if (this.level && ((tilt < 25 && tilt > -25) || levelReady(c, this.seat) <= 0)) {
       acts.push({ t: 'level', on: false });
       this.level = false;
       this.leanAt = c.tick;
     }
     if (this.level) return;
-    if (run.lean === null && fuel > 3 && (this.skill.balance || lies) && c.tick >= this.leanAt) { acts.push({ t: 'lean', to: 0 }); this.upright = true; this.leanAt = c.tick + 40; }
+    // Side jets that hold a rig on a slope keep the tank from filling: at rest it does without them.
+    if (gear === GEAR_JETS && on && this.dir === 0 && tilt < 35 && tilt > -35) {
+      if (run.lean !== null) acts.push({ t: 'lean', to: null });
+      return;
+    }
+    if (run.lean === null && (this.skill.balance || lies) && c.tick >= this.leanAt) { acts.push({ t: 'lean', to: 0 }); this.upright = true; this.leanAt = c.tick + 40; }
     else if (!this.skill.balance && this.upright && tilt < 15 && tilt > -15 && on) { acts.push({ t: 'lean', to: null }); this.upright = false; }
   }
 
-  /** A hop; without the gyro with the spin that sets the rig down level. */
+  /** A hop; on legs, which do not turn it in the air, with the spin that sets the rig down level. */
   private leap(c: Combat, acts: LiveAct[], angle: number, power: number, down: number): void {
     const w = c.world;
     const r = c.rigOf[this.seat]!;
     let spin = 0;
-    if (w.rigGear[r] !== GEAR_GYRO) {
+    if (w.rigGear[r] === GEAR_LEGS) {
       const lift = this.jets.mass > HOP_FULL_MASS ? HOP_FULL_MASS / this.jets.mass : 1;
       const v = ((HOP_SPEED * lift * power) / 100) * sinDeg(angle);
       const time = (v + Math.sqrt(Math.max(0, v * v + 2 * GRAVITY * down))) / GRAVITY;
@@ -442,14 +531,22 @@ export class LiveBot {
     if (!on || c.tick - this.markAt < HELD_TICKS) return dir;
     if (this.tries === 0) this.freeX = x;
     this.markAt = c.tick;
-    const fuel = fuelNow(c, this.seat);
+    const fuel = Math.floor(fuelNow(c, this.seat));
     const gear = c.world.rigGear[c.rigOf[this.seat]!]!;
     // Under a low roof a hop only knocks its head.
     const reach = this.way && this.at < this.way.nodes.length ? floorsOf(groundOf(c.before)).room[this.way.nodes[this.at]!]! : 440;
     const open = reach > this.legs!.tall + 50;
+    // Who flies has no need to dig itself out: up, as long as there is fuel, and no road for a while.
+    if (this.wings && fuel > DODGE_FUEL && flies(c, this.seat)) {
+      this.roadless = c.tick + ROADLESS;
+      if (this.way) this.dread(this.way, this.at);
+      this.way = null;
+      this.wayAt = -RETHINK * 9;
+      return 0;
+    }
     const step = this.tries++ % 3;
-    if (step === 0 && open && fuel >= 30 && c.tick >= this.hopAt + HOP_RELOAD) this.leap(c, acts, dir > 0 ? 65 : 115, Math.min(70, fuel), 0);
-    else if (step <= 1 && gear !== GEAR_GYRO && levelReady(c, this.seat) >= 1) { acts.push({ t: 'level', on: true }); } else {
+    if (step === 0 && open && fuel >= 30 && !flies(c, this.seat) && c.tick >= this.hopAt + HOP_RELOAD) this.leap(c, acts, dir > 0 ? 65 : 115, Math.min(70, fuel), 0);
+    else if (step <= 1 && gear === GEAR_LEGS && levelReady(c, this.seat) >= 1) { acts.push({ t: 'level', on: true }); } else {
       this.tries = this.tries - step + 2;
       if (this.way) this.dread(this.way, this.at);
       this.freeDir = dir;

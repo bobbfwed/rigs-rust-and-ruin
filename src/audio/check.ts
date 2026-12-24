@@ -7,7 +7,7 @@ import { Bank } from './bank';
 import { RATE as RATE_OF, filter, loudness, peak } from './dsp';
 import { AudioEngine } from './index';
 import { OPEN } from './place';
-import { SOUND, SOUNDS, SOUND_IDS } from './sounds';
+import { SOUND, SOUNDS, SOUND_IDS, isUi } from './sounds';
 import type { SoundId } from './sounds';
 
 const RATE = 48000;
@@ -34,7 +34,7 @@ export async function render(id: SoundId): Promise<AudioBuffer> {
   const { ctx, audio } = await stage(r.loop ? 3 : (await bankOfAll()).pick(SOUND[id])!.duration * 1.02 + 0.1 + LEAD);
   void ctx.suspend(LEAD).then(() => {
     if (r.loop) audio.player!.level(SOUND[id], 1, OPEN, 0, 1);
-    else if (SOUND[id] >= SOUND.placeTimber) audio.player!.playUi(SOUND[id]);
+    else if (isUi(SOUND[id])) audio.player!.playUi(SOUND[id]);
     else audio.player!.play(SOUND[id], 1, OPEN, 0, 0, 1, 99);
     return ctx.resume();
   });

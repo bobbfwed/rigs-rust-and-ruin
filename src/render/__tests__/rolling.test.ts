@@ -136,15 +136,16 @@ describe('the devices', () => {
     expect(groundUnder(w, 0, 100, 50)).toBe(150);
   });
 
-  it('the jet on the side that has to go up blows hardest', () => {
+  it('side jets blow down at the end that goes up and up at the other, and only while they really push', () => {
     const { w, r } = rig('wheel', 'jets');
     const v = shown(w);
-    expect(v.rigs.blows(w, r, 0)).toBe(0);
-    w.rigLevelT[r] = 0.2;
+    w.rigLevelT[r] = 1;
     w.rigLevelDir[r] = 1;
-    expect(v.rigs.blows(w, r, 0)).toBeGreaterThan(v.rigs.blows(w, r, 1) * 2);
+    expect([v.rigs.blows(w, r, 0), v.rigs.blows(w, r, 1)]).toEqual([0, 0]);
+    w.rigWork[r] = 1;
+    expect([v.rigs.blows(w, r, 0), v.rigs.blows(w, r, 1)]).toEqual([1, -1]);
     w.rigLevelDir[r] = -1;
-    expect(v.rigs.blows(w, r, 1)).toBeGreaterThan(v.rigs.blows(w, r, 0) * 2);
+    expect([v.rigs.blows(w, r, 0), v.rigs.blows(w, r, 1)]).toEqual([-1, 1]);
   });
 });
 

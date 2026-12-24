@@ -2,9 +2,9 @@
 // try the result under its own weight before it is handed in.
 
 import {
-  Draft, GEARS, MATERIALS, PARTS, REFUND, beamLength, beamPrice, coreMendCost, gearOf, isWheel, materialIndex, partIndex, partPrice, restLoads, tuneCost,
+  Draft, GEARS, MATERIALS, PARTS, REFUND, THRUST_MASS, beamLength, beamPrice, coreMendCost, flightOf, gearOf, isWheel, jointX, jointY, materialIndex, partIndex, partPrice, restLoads, tuneCost,
 } from '../sim/index';
-import type { Beam, BuildOp, MatchState, MaterialId, PartId, Rig } from '../sim/index';
+import type { Beam, BuildOp, JointKey, MatchState, MaterialId, PartId, Rig } from '../sim/index';
 import { rngFloat } from '../sim/fixed';
 import type { Rng } from '../sim/fixed';
 import type { Drawing, Fitting, Slot } from './drawings';
@@ -28,6 +28,14 @@ export interface Built {
 
 export const isGun = (kind: PartId): boolean => PARTS[partIndex(kind)]!.shell !== undefined;
 const gunsOf = (rig: Rig): number => rig.parts.filter((p) => isGun(p.kind)).length;
+
+/** Rigs that fly get their thrusters from this round on, all that they need at once: so many times their mass, and never less than the second number later. */
+const FLIES_FROM = 2;
+const LIFT = 1.36;
+const LIFT_LEAST = 1.27;
+/** Until they can hover this long, in seconds, they buy tanks: this, and more every round. */
+const HOVER = 8;
+const HOVER_STEP = 2;
 
 /** A weapon for a place, by the character's taste, that is for sale and affordable; 'later' if one is worth saving for. */
 function choose(taste: Drawing['taste'], slot: Slot, round: number, credits: number, rig: Rig, rng: Rng): PartId | 'later' | null {
@@ -84,17 +92,61 @@ export function* buildRig(state: MatchState, seat: number, plan: Drawing, thrift
   const material = (mat: MaterialId, a: number, b: number): MaterialId =>
     thrift.cheap && mat === 'steel' && !cab.has(a * 65536 + b) && beamLength(a, b) <= MATERIALS[materialIndex('timber')]!.sound ? 'timber' : mat;
   const most = Math.max(2, Math.round(Math.min(plan.guns * thrift.guns, 1 + round * 1.25 * thrift.guns)));
+  // --- what a rig flies by ---
+  /** Free places for a part, in pairs from the middle outward: one side alone would turn it over. */
+  const pairs = (kind: PartId): JointKey[][] => {
+    const out: JointKey[][] = [];
+    for (const f of plan.bays.flatMap((b) => b.fittings)) {
+      if (!('kind' in f) || f.kind !== kind || !draft.has(f.at)) continue;
+      const pair = out.find((p) => jointX(p[0]!) === -jointX(f.at) && jointY(p[0]!) === jointY(f.at));
+      if (pair) pair.push(f.at); else out.push([f.at]);
+    }
+    return out.filter((p) => p.length === 2).map((p) => p.filter((at) => !draft.partAt(at))).filter((p) => p.length > 0);
+  };
+  /** Whether a flier can carry so much more. Before it has its thrusters: whether the first pair could. */
+  const light = (more: number): boolean => {
+    if (!plan.flies) return true;
+    const { mass, lift } = flightOf(draft.rig);
+    return (round < FLIES_FROM ? 2 * THRUST_MASS : lift) >= (mass + more) * LIFT_LEAST;
+  };
+  /** Thrusters, all that it needs or none, then tanks. False: it cannot fly like this. */
+  const wings = (): boolean => {
+    if (!plan.flies) return true;
+    if (round < FLIES_FROM) return light(0);
+    const buy: JointKey[] = [];
+    let { mass, lift } = flightOf(draft.rig);
+    for (const p of pairs('thruster')) {
+      // (The other one of a pair of which one is lost always: with one side stronger it turns over.)
+      if (lift >= mass * LIFT && p.length === 2) continue;
+      buy.push(...p);
+      lift += THRUST_MASS * p.length;
+      mass += PARTS[partIndex('thruster')]!.mass * p.length;
+    }
+    if (lift < mass * LIFT_LEAST || buy.length * partPrice('thruster') > draft.rig.credits) return light(0);
+    for (const at of buy) add({ t: 'part', at, kind: 'thruster', facing: 90 });
+    // Then what turns it in the air: without side jets it swings past every place it flies to.
+    if (round > FLIES_FROM && gearOf(draft.rig).id !== 'jets') {
+      if (left() < GEARS.find((g) => g.id === 'jets')!.price) return true;
+      add({ t: 'gear', to: 'jets' });
+    }
+    for (const p of pairs('tank')) {
+      if (flightOf(draft.rig).seconds >= HOVER + HOVER_STEP * round || p.length * partPrice('tank') > left() * (gunsOf(draft.rig) < 2 ? 0.5 : 0.8) || !light(24)) break;
+      for (const at of p) add({ t: 'part', at, kind: 'tank', facing: 90 });
+    }
+    return true;
+  };
   const fit = (f: Fitting): void => {
     if (draft.partAt(f.at) || !draft.has(f.at)) return;
     // The side away from everybody gets its weapons later.
     if ('kind' in f) {
+      if (f.kind === 'thruster' || f.kind === 'tank') return;
       const dear = f.kind !== 'wheel' && gunsOf(draft.rig) < Math.min(3, most);
       // Another wheel is one like those it has, or it would stand crooked.
       const kind = f.kind === 'wheel' ? draft.rig.parts.find((p) => isWheel(p.kind))?.kind ?? 'wheel' : f.kind;
       if (!dear && left() >= partPrice(kind)) add({ t: 'part', at: f.at, kind, facing: restFacing(kind, kind === 'thruster' && f.side !== 0 ? f.side : side) });
       return;
     }
-    if (gunsOf(draft.rig) >= most) return;
+    if (gunsOf(draft.rig) >= most || !light(30)) return;
     const kind = choose(plan.taste, f.slot, round, left(), draft.rig, rng);
     if (kind === 'later') { if (gunsOf(draft.rig) >= 3 && keep < 400) keep += 200; } else if (kind) add({ t: 'part', at: f.at, kind, facing: restFacing(kind, side) });
   };
@@ -117,6 +169,7 @@ export function* buildRig(state: MatchState, seat: number, plan: Drawing, thrift
     return whole || i <= stage;
   };
   for (let i = 0; i <= stage; i++) lay(i);
+  wings();
   const by = (list: readonly Fitting[]): Fitting[] => [...list].sort((p, q) => Number(q.side === side) - Number(p.side === side));
   for (let i = 0; i <= stage; i++) for (const f of by(plan.bays[i]!.fittings)) fit(f);
   // What it gets about on: once it has two weapons, for a share of its money.
@@ -157,13 +210,14 @@ export function* buildRig(state: MatchState, seat: number, plan: Drawing, thrift
     // One bay in ten rounds would be a poor show: it always builds before it saves for weapons.
     const had = ops.length;
     if (!lay(i)) break;
-    // Under a low roof it grows no further, or it would be set down somewhere else.
-    if (!fits(draft.rig)) {
+    // Under a low roof it grows no further, or it would be set down somewhere else. And no heavier than it can fly.
+    if (!fits(draft.rig) || !light(0) && !wings()) {
       const again = ops.splice(0).slice(0, had);
       draft = new Draft(old, round);
       for (const op of again) add(op);
       break;
     }
+    wings();
     for (const f of by(plan.bays[i]!.fittings)) fit(f);
   }
   // Whatever is left over goes into what it gets about on, and makes the frame stronger.
@@ -171,7 +225,7 @@ export function* buildRig(state: MatchState, seat: number, plan: Drawing, thrift
   if (left() > 250) {
     for (const b of [...draft.rig.beams]) {
       if (left() < 120) break;
-      if (b.mat === 'timber') add({ t: 'beam', a: b.a, b: b.b, mat: 'steel' });
+      if (b.mat === 'timber' && light(10)) add({ t: 'beam', a: b.a, b: b.b, mat: 'steel' });
     }
   }
 
@@ -193,5 +247,6 @@ export function* buildRig(state: MatchState, seat: number, plan: Drawing, thrift
     const again = ops.splice(0);
     for (const op of again) add(op);
   }
+  wings();
   return { draft, ops };
 }

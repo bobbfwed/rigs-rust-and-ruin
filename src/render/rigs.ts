@@ -7,21 +7,22 @@
 //   wide: beams keep a thickness of about 3 pixels with a dark outline, the outline of the rig is all team
 //   colour with a bright moonlit edge, and a soft halo lifts it off the ground.
 
-import { GEAR_GYRO, GEAR_JETS, GEAR_LEGS, ENGINE_SPEED, MATERIALS, MAT_CABLE, MAT_CRADLE, PARTS, PART_THRUSTER, PART_TRACK, TREAD_GRIP } from '../sim/constants';
+import { GEAR_GYRO, GEAR_JETS, GEAR_LEGS, ENGINE_SPEED, MATERIALS, MAT_CABLE, MAT_CRADLE, PARTS, PART_TANK, PART_THRUSTER, PART_TRACK, TREAD_GRIP } from '../sim/constants';
 import { CRADLE_BEAMS, F_CORE, F_DEAD, F_DEBRIS, F_FOOT, F_RUBBLE } from '../sim/physics';
 import type { World } from '../sim/physics';
 import { solidAt } from '../sim/terrain';
 import { GRID, jointX, jointY } from '../sim/types';
 import { Chains, drawBelt } from './belts';
-import { GYRO_X, GYRO_Y, HIP_X, HIP_Y, JET_X, JET_Y, PIPE_X, PIPE_Y, drawStrut, groundUnder, legsOut } from './devices';
+import { GYRO_X, GYRO_Y, HIP_X, HIP_Y, PIPE_X, PIPE_Y, POD_MOUTH, POD_OUT, drawStrut, findPods, groundUnder, legsOut } from './devices';
 import type { Lights } from './lights';
 import { MOON_X, MOON_Y, OUTLINE, SEAT_COLOR, TEAM_LINE } from './palette';
 import {
-  DETAIL, P_CORE, P_CORE_OUT, P_CRACK, P_CRACKED, P_FOOT, P_GYRO, P_JET, P_JOINT, P_JOINT_TEAM, P_LANTERN, P_LEG, P_LEG_FOOT, P_LIGHT, P_MOUNT, P_PART, P_PIPE, P_RING,
-  P_SEAL, P_SPLIT, P_STRAP, R_GLOW, R_HEAT, R_TUBE, R_WARM, RigSheet, STRIP, THICK, WIDE_CABLE, WIDE_DEBRIS, WIDE_HULL, WideSheet, detailFor, rowOf,
+  DETAIL, P_CORE, P_CORE_OUT, P_CRACK, P_CRACKED, P_FOOT, P_GYRO, P_JOINT, P_JOINT_TEAM, P_LANTERN, P_LEG, P_LEG_FOOT, P_LIGHT, P_MOUNT, P_PART, P_PIPE, P_POD, P_RING,
+  P_SEAL, P_SPLIT, P_STRAP, P_TANK_WORN, P_TANK_WRECK, R_GLOW, R_HEAT, R_TUBE, R_WARM, RigSheet, STRIP, THICK, WIDE_CABLE, WIDE_DEBRIS, WIDE_HULL, WideSheet, detailFor, rowOf,
 } from './rigArt';
-import { G_EMBER, G_FIRE, G_HOT, G_LANTERN, G_SEAT, G_WHITE, S_CLOD, CLODS } from './sprites';
+import { FLAMES, G_FIRE, G_HOT, G_LANTERN, G_SEAT, G_WHITE, S_CLOD, S_FLAME, S_JET, CLODS } from './sprites';
 import type { Sprites } from './sprites';
+import { GLASS_HIGH, GLASS_LOW, GLASS_W, GLASS_X, TANK_WORN } from './tankArt';
 import { TAU, clamp, context, hash01, makeCanvas, mix, rgba } from './util';
 import type { Ctx } from './util';
 import { WHEEL_KIND, WHEEL_SIZE, W_TRACK } from './wheelArt';
@@ -100,6 +101,16 @@ export function cableSag(len: number, load: number, slack = 0): number {
 /** Pieces a hanging cable is drawn in. */
 const sagPieces = (len: number, wide: boolean): number => Math.min(wide ? 6 : 14, Math.max(wide ? 3 : 5, Math.ceil(len / (wide ? 80 : 28))));
 
+/** Mouth of a thruster below its joint, and how long its flame is at full power, in units. */
+export const NOZZLE = 8.2;
+export const FLAME = 50;
+/** How near the ground must be for a flame to strike it. */
+export const FLAME_REACH = 84;
+/** Below this share of its fuel a rig's flames stutter now and then. */
+const LOW_FUEL = 0.1;
+/** Seconds that thrusters cough on after the last drop. */
+const COUGH = 1.1;
+
 /** Seconds a rig takes to come out of the dark, or to go. */
 const FADE = 0.4;
 
@@ -136,6 +147,25 @@ export class Rigs {
   private guide = new Int32Array(512).fill(-1);
   private guideAngle = new Float32Array(512);
   private readonly lantern = new Int32Array(32).fill(-1);
+  /** How strongly the thrusters of each rig burn, 0 to 1: the strongest of `fire`. */
+  readonly burn = new Float32Array(32);
+  /** Seconds that they still cough because the fuel has run out. */
+  readonly cough = new Float32Array(32);
+  private readonly wasBurn = new Uint8Array(32);
+  /** Every joint that had a thruster, rig by rig; those of rig r are from thrFrom[r] up to thrFrom[r + 1]. */
+  thr = new Int32Array(0);
+  readonly thrFrom = new Int32Array(33);
+  /** By thruster: how strong its flame is, 0 to 1. It dies down a little more slowly than the push does. */
+  private fire = new Float32Array(0);
+  /** By thruster: the way from its mouth down to the ground, at most FLAME_REACH. */
+  room = new Float32Array(0);
+  /** By joint: 1 where a fuel tank was at the start. */
+  private hadTank = new Uint8Array(0);
+  /** Joints with the side jets of each rig (left, right), and how hard each blows: above 0 downward, below 0 upward. */
+  readonly podJ = new Int32Array(64).fill(-1);
+  readonly pod = new Float32Array(64);
+  private gx = new Float32Array(0);
+  private gy = new Float32Array(0);
   private readonly jet = new Float32Array(32);
   private readonly jetX = new Float32Array(32);
   private readonly jetY = new Float32Array(32);
@@ -202,6 +232,7 @@ export class Rigs {
     this.guide.fill(-1);
     this.spin.fill(0); this.aimLeft.fill(0); this.kick.fill(0); this.turn.fill(0);
     this.slip.fill(0); this.gyroRate.fill(0); this.legLast.fill(0);
+    this.burn.fill(0); this.cough.fill(0); this.wasBurn.fill(0); this.pod.fill(0); this.podJ.fill(-1);
     this.jet.fill(0); this.coreTurn.fill(0); this.hurt.fill(0); this.dark.fill(0);
     this.order = new Int32Array(w.nb);
     for (let i = 0; i < w.nb; i++) this.order[i] = i;
@@ -244,7 +275,30 @@ export class Rigs {
       this.readTuning(w, r);
     }
     this.readTracks(w);
+    this.gx = gx;
+    this.gy = gy;
+    this.hadTank = new Uint8Array(w.nj);
+    const thr: number[] = [];
+    for (let r = 0; r < w.nr; r++) {
+      this.thrFrom[r] = thr.length;
+      for (let j = w.rigJ0[r]!; j < w.rigJ1[r]!; j++) {
+        if (w.jPart[j] === PART_THRUSTER) thr.push(j);
+        else if (w.jPart[j] === PART_TANK) this.hadTank[j] = 1;
+      }
+      this.pods(w, r);
+    }
+    this.thrFrom.fill(thr.length, w.nr);
+    this.thr = Int32Array.from(thr);
+    this.fire = new Float32Array(thr.length);
+    this.room = new Float32Array(thr.length).fill(FLAME_REACH);
   }
+
+  /** Finds the joints that carry the side jets, now that some may have gone. */
+  private pods(w: World, r: number): void {
+    if (w.rigGear[r] !== GEAR_JETS) { this.podJ[r * 2] = -1; this.podJ[r * 2 + 1] = -1; return; }
+    findPods(this.gx, this.gy, w.rigJ0[r]!, w.rigJ1[r]!, (j) => w.jPart[j]! < 0 && w.jKey[j]! >= 0 && (w.jFlags[j]! & (F_CORE | F_DEAD | F_DEBRIS)) === 0, this.podJ, r * 2);
+  }
+  private podGone(w: World, j: number): boolean { return j >= 0 && (w.jFlags[j]! & (F_DEAD | F_DEBRIS)) !== 0; }
 
   /** Steps of engine and tread, read back from what they did to the first wheel. */
   private readTuning(w: World, r: number): void {
@@ -378,10 +432,53 @@ export class Rigs {
       } else if (this.jet[r]! > 0) this.jet[r] = this.jet[r]! - dt;
       this.frameOf(w, r, jx, jy);
       this.device(w, r, dt);
+      this.thrust(w, r, dt);
       if (this.hurt[r]! > 0) this.hurt[r] = this.hurt[r]! - dt * 3;
       if (this.dark[r]! > 0) this.dark[r] = this.dark[r]! - dt;
     }
   }
+
+  /** Thrusters catch, burn, die down, or cough because they are dry; side jets open and close. */
+  private thrust(w: World, r: number, dt: number): void {
+    const on = w.rigBurn[r]!;
+    if (on !== 0) this.cough[r] = 0;
+    else if (this.wasBurn[r] !== 0 && w.rigDry[r] !== 0 && dt > 0) this.cough[r] = COUGH;
+    else if (this.cough[r]! > 0) this.cough[r] = Math.max(0, this.cough[r]! - dt);
+    this.wasBurn[r] = on;
+    const beat = Math.floor(w.tick / 4), dying = Math.exp(-11 * dt);
+    const cough = this.cough[r]! > 0 && hash01(beat, r + 40) < this.cough[r]! * 0.5 ? 0.6 : 0;
+    const stutter = on !== 0 && w.rigFull[r]! < LOW_FUEL && hash01(beat, r + 80) < 0.3 ? 0.4 : 1;
+    const dx = -this.sin[r]!, dy = this.cos[r]!;
+    let most = 0;
+    for (let i = this.thrFrom[r]!; i < this.thrFrom[r + 1]!; i++) {
+      const j = this.thr[i]!;
+      // (dt 0: the world was set to another moment, and everything is as it is there.)
+      let v = this.burns(w, j) ? Math.max(w.jThrust[j]! * stutter, cough, dt === 0 || stutter < 1 ? 0 : this.fire[i]! * dying) : 0;
+      if (v < 0.03) v = 0;
+      this.fire[i] = v;
+      if (v > most) most = v;
+      if (v > 0 && (w.tick % 2 === 0 || dt === 0)) this.room[i] = this.clear(w, w.jx[j]! + dx * NOZZLE, w.jy[j]! + dy * NOZZLE, dx, dy);
+    }
+    this.burn[r] = most;
+    if (w.rigGear[r] !== GEAR_JETS) return;
+    if (this.podGone(w, this.podJ[r * 2]!) || this.podGone(w, this.podJ[r * 2 + 1]!)) this.pods(w, r);
+    for (let k = 0; k < 2; k++) {
+      const i = r * 2 + k, want = this.blows(w, r, k);
+      this.pod[i] = dt === 0 ? want : this.pod[i]! + (want - this.pod[i]!) * Math.min(1, dt * 16);
+      if (want === 0 && this.pod[i]! < 0.03 && this.pod[i]! > -0.03) this.pod[i] = 0;
+    }
+  }
+  /** Units from a point along a direction until the ground begins. */
+  private clear(w: World, x: number, y: number, dx: number, dy: number): number {
+    const t = w.terrain;
+    for (let d = 0; d < FLAME_REACH; d += 4) if (y + dy * d >= w.floorY || (t && solidAt(t, x + dx * d, y + dy * d))) return d;
+    return FLAME_REACH;
+  }
+  /** Whether a joint has a thruster that can burn. */
+  burns(w: World, j: number): boolean { return w.jPart[j] === PART_THRUSTER && (w.jFlags[j]! & (F_DEAD | F_DEBRIS)) === 0; }
+  /** Middle of a side jet in the world (0: left, 1: right); without a joint for it, the side of the cradle. */
+  podX(r: number, k: number): number { const j = this.podJ[r * 2 + k]!, q = k === 0 ? -1 : 1; return j < 0 ? this.placeX(r, q * 24, 0) : this.x[j]! + q * POD_OUT * this.cos[r]!; }
+  podY(r: number, k: number): number { const j = this.podJ[r * 2 + k]!, q = k === 0 ? -1 : 1; return j < 0 ? this.placeY(r, q * 24, 0) : this.y[j]! + q * POD_OUT * this.sin[r]!; }
 
   /** Turns a wheel by the ground it has covered; and on, where it spins on the spot or in the air. */
   private roll(w: World, j: number, part: number, dt: number): void {
@@ -470,12 +567,14 @@ export class Rigs {
   /** A point of the cradle's own frame in the world. */
   placeX(r: number, x: number, y: number): number { return this.midX[r]! + x * this.cos[r]! - y * this.sin[r]!; }
   placeY(r: number, x: number, y: number): number { return this.midY[r]! + x * this.sin[r]! + y * this.cos[r]!; }
-  /** How hard a side jet blows (0: left, 1: right), 0 to 1. The one on the side that has to go up does the work. */
+  /**
+   * How hard a side jet should blow (0: left, 1: right): above 0 downward, below 0 upward. Clockwise is dir 1: the left end goes
+   * up and the right one down. They blow only while they really push; a rig that needs no help is held without fire.
+   */
   blows(w: World, r: number, side: number): number {
-    const t = w.rigLevelT[r]!;
-    if (t <= 0 || w.rigGear[r] !== GEAR_JETS || w.rigOut[r] !== 0) return 0;
+    if (w.rigWork[r] === 0 || w.rigGear[r] !== GEAR_JETS || w.rigOut[r] !== 0) return 0;
     const dir = w.rigLevelDir[r]!;
-    return (dir === 0 ? 0.5 : (dir > 0) === (side === 0) ? 1 : 0.3) * (1 - 0.45 * t);
+    return dir === 0 ? 0.3 : (dir > 0) === (side === 0) ? 1 : -1;
   }
 
   // --- once per frame ----------------------------------------------------------------------------
@@ -519,11 +618,48 @@ export class Rigs {
       const pull = w.rigThrottle[r]!;
       if (pull !== 0 && w.rigOut[r] === 0 && this.dark[r]! <= 0) this.lights.add((pull > 0 ? boxX1[r]! : boxX0[r]!) + 46 * pull, y[c]! + 14, 92, 0.42 * Math.abs(pull), G_LANTERN);
       if (this.jet[r]! > 0) this.lights.add(x[c]!, y[c]! + 34, 120, this.jet[r]! * 2.6, G_FIRE);
-      for (let k = 0; k < 2; k++) {
-        const v = this.blows(w, r, k);
-        if (v > 0) this.lights.add(this.placeX(r, k === 0 ? -JET_X : JET_X, JET_Y + 14), this.placeY(r, k === 0 ? -JET_X : JET_X, JET_Y + 14), 96, 0.9 * v, G_FIRE);
-      }
     }
+  }
+
+  /**
+   * Burning rigs light the ground, but only the `most` nearest to it that are in the picture: working out a light on the ground costs
+   * more than all the flames together.
+   */
+  fireLights(w: World, f: Frame, most: number, reach: number): void {
+    const { fireOf } = this;
+    fireOf.fill(0);
+    for (let r = 0; r < w.nr; r++) {
+      if (this.burn[r]! <= 0 || w.rigAlive[r] === 0 || this.shown[r]! < 0.5) continue;
+      if (this.boxX1[r]! + 160 < f.left || this.boxX0[r]! - 160 > f.right || this.boxY1[r]! + 160 < f.top || this.boxY0[r]! - 160 > f.bottom) continue;
+      let near = FLAME_REACH;
+      for (let i = this.thrFrom[r]!; i < this.thrFrom[r + 1]!; i++) if (this.fire[i]! > 0 && this.room[i]! < near) near = this.room[i]!;
+      // (By the rig as well, so that two at the same height do not take turns.)
+      fireOf[r] = this.burn[r]! * (1.5 - near / FLAME_REACH) + 0.001 * (32 - r);
+    }
+    for (let n = 0; n < most; n++) {
+      let best = -1, high = 0;
+      for (let r = 0; r < w.nr; r++) if (fireOf[r]! > high) { high = fireOf[r]!; best = r; }
+      if (best < 0) return;
+      fireOf[best] = 0;
+      this.fireLight(w, best, reach);
+    }
+  }
+  private readonly fireOf = new Float32Array(32);
+
+  /** One light for all flames of a rig, below them; stronger where they strike the ground. */
+  private fireLight(w: World, r: number, reach: number): void {
+    let n = 0, sx = 0, sy = 0, near = FLAME_REACH;
+    for (let i = this.thrFrom[r]!; i < this.thrFrom[r + 1]!; i++) {
+      const j = this.thr[i]!;
+      if (!this.burns(w, j)) continue;
+      n++;
+      sx += this.x[j]!;
+      sy += this.y[j]!;
+      if (this.room[i]! < near) near = this.room[i]!;
+    }
+    if (n === 0) return;
+    const down = NOZZLE + Math.min(26, near * 0.6), v = this.burn[r]! * (0.88 + 0.24 * hash01(Math.floor(this.clock * 24), r));
+    this.lights.add(sx / n - this.sin[r]! * down, sy / n + this.cos[r]! * down, reach + 8 * Math.min(5, n), v * (1.35 - 0.5 * (near / FLAME_REACH)), G_FIRE);
   }
 
   draw(g: Ctx, w: World, f: Frame): void {
@@ -895,22 +1031,40 @@ export class Rigs {
       const ex = (this.midX[r]! - left) * K, ey = (this.midY[r]! - top) * K;
       const c = this.cos[r]! * K, s = this.sin[r]! * K;
       const out = gear === GEAR_LEGS ? legsOut(w.rigOut[r] === 0 ? w.rigLevelT[r]! : 0) * Math.min(1, 0.25 + this.legNew[r]! * 8) : 0;
-      if (gear === GEAR_JETS && this.dark[r]! <= 0) {
-        for (let k = 0; k < 2; k++) {
-          const v = this.blows(w, r, k);
-          if (v <= 0) continue;
-          g.globalCompositeOperation = 'lighter';
-          const q = k === 0 ? -1 : 1;
-          this.flame(g, f, this.sprites, this.placeX(r, q * JET_X, JET_Y - 5), this.placeY(r, q * JET_X, JET_Y - 5), Math.atan2(c, -s) - q * 0.14, (14 + 34 * v) * (0.85 + 0.3 * hash01(Math.floor(this.clock * 60), r * 2 + k)), Math.min(1, v * 1.4));
-          g.globalCompositeOperation = 'source-over';
-        }
-      }
+      if (gear === GEAR_JETS && this.dark[r]! <= 0) this.sideJets(g, f, r, big);
       if (out > 0.02) this.legs(g, art, f, r, out);
-      if (!wide) this.fittings(g, art, ex, ey, c, s, gear, this.engine[r]!, out > 0.02);
+      if (wide) continue;
+      this.fittings(g, art, ex, ey, c, s, gear, this.engine[r]!, out > 0.02);
+      if (gear === GEAR_JETS) for (let k = 0; k < 2; k++) this.podArt(g, art, (this.podX(r, k) - left) * K, (this.podY(r, k) - top) * K, c, s, k);
     }
   }
 
-  /** Exhausts, side jets and folded legs on a cradle whose frame in device pixels is given. Also for the build screen. */
+  /** A side jet at a point in device pixels, on a rig that lies along (c, s). Also for the build screen. */
+  podArt(g: Ctx, art: RigSheet, ex: number, ey: number, c: number, s: number, side: number): void {
+    const q = side === 0 ? -1 : 1;
+    g.setTransform(c * q, s * q, -s, c, ex, ey);
+    art.put(g, P_POD);
+  }
+
+  /** The thin pale jets at both ends of a rig. */
+  private sideJets(g: Ctx, f: Frame, r: number, big: number): void {
+    const { K, left, top } = f;
+    for (let k = 0; k < 2; k++) {
+      const v = this.pod[r * 2 + k]!;
+      if (v === 0) continue;
+      const a = Math.min(1, Math.abs(v)), d = v > 0 ? 1 : -1;
+      const c = -this.sin[r]! * d, s = this.cos[r]! * d;
+      const long = (12 + 30 * a) * (0.86 + 0.28 * hash01(Math.floor(this.clock * 50), r * 2 + k)) * Math.sqrt(big);
+      g.globalCompositeOperation = 'lighter';
+      g.globalAlpha = 0.35 + 0.65 * a;
+      g.setTransform(c * K, s * K, -s * K, c * K, (this.podX(r, k) + c * (POD_MOUTH - 1) - left) * K, (this.podY(r, k) + s * (POD_MOUTH - 1) - top) * K);
+      this.sprites.draw(g, S_JET, long / 2, 0, long / 2, 4.6 * big);
+    }
+    g.globalAlpha = 1;
+    g.globalCompositeOperation = 'source-over';
+  }
+
+  /** Exhausts and folded legs on a cradle whose frame in device pixels is given. Also for the build screen. */
   fittings(g: Ctx, art: RigSheet, ex: number, ey: number, c: number, s: number, gear: number, engine: number, busy: boolean): void {
     for (let i = 0; i < engine; i++) {
       const px = PIPE_X[i]!;
@@ -918,14 +1072,7 @@ export class Rigs {
       g.setTransform(c, s, -s, c, ex + px * c - py * s, ey + px * s + py * c);
       art.put(g, P_PIPE);
     }
-    if (gear === GEAR_JETS) {
-      for (let q = -1; q <= 1; q += 2) {
-        // Turned a little outward.
-        const co = c + q * 0.14 * s, si = s - q * 0.14 * c;
-        g.setTransform(co, si, -si, co, ex + q * JET_X * c - JET_Y * s, ey + q * JET_X * s + JET_Y * c);
-        art.put(g, P_JET);
-      }
-    } else if (gear === GEAR_LEGS && !busy) {
+    if (gear === GEAR_LEGS && !busy) {
       for (let q = -1; q <= 1; q += 2) {
         g.setTransform(c * q, s * q, -s, c, ex + q * HIP_X * c - HIP_Y * s, ey + q * HIP_X * s + HIP_Y * c);
         art.put(g, P_LEG);
@@ -979,17 +1126,13 @@ export class Rigs {
     const flare = this.sprites;
     // Flames go behind the machines that make them.
     g.globalCompositeOperation = 'lighter';
-    for (let r = 0; r < w.nr; r++) {
-      const v = this.jet[r]!;
-      if (v <= 0 || w.rigOut[r] !== 0 || this.mask[r] === 0) continue;
-      const a = Math.min(1, v * 4);
-      const flick = 0.85 + 0.3 * hash01(Math.floor(this.clock * 60), r);
-      for (let j = w.rigJ0[r]!; j < w.rigJ1[r]!; j++) {
-        if ((jFlags[j]! & (F_DEAD | F_DEBRIS)) !== 0) continue;
-        if (jPart[j] === PART_THRUSTER) this.flame(g, f, flare, x[j]!, y[j]!, this.partAngle(j) + Math.PI, 40 * a * flick, a);
-        else if ((jFlags[j]! & F_FOOT) !== 0) this.flame(g, f, flare, x[j]!, y[j]!, Math.atan2(-this.jetY[r]!, -this.jetX[r]!), 24 * a * flick, a);
-      }
+    const beat = Math.floor(this.clock * 30);
+    for (let glow = 1; glow >= 0; glow--) {
+      // First the glow of all, added to the picture; then the flames, which cover it: added up they would go pale before a bright sky.
+      if (glow === 0) g.globalCompositeOperation = 'source-over';
+      for (let r = 0; r < w.nr; r++) this.flames(g, w, f, r, big, beat, glow === 1);
     }
+    g.globalAlpha = 1;
     g.globalCompositeOperation = 'source-over';
     for (let j = 0; j < w.nj; j++) {
       const fl = jFlags[j]!;
@@ -1018,8 +1161,14 @@ export class Rigs {
         }
         g.setTransform(S * 0.8, 0, 0, S * 0.8, ex, ey);
         art.put(g, live ? P_JOINT_TEAM + seat : P_JOINT);
+      } else if (p === PART_TANK) {
+        const c = (live && this.ok[r] !== 0 ? this.cos[r]! : Math.cos(this.turn[j]!)) * S, s = (live && this.ok[r] !== 0 ? this.sin[r]! : Math.sin(this.turn[j]!)) * S;
+        g.setTransform(c, s, -s, c, ex, ey);
+        this.tank(g, art, w.jPartWear[j]!, live ? w.rigFull[r]! : 0, S);
+        g.setTransform(S * 0.8, 0, 0, S * 0.8, ex, ey);
+        art.put(g, live ? P_JOINT_TEAM + seat : P_JOINT);
       } else if (p >= 0) {
-        const ang = this.partAngle(j);
+        const ang = p !== PART_THRUSTER ? this.partAngle(j) : (live && this.ok[r] !== 0 ? Math.atan2(this.sin[r]!, this.cos[r]!) : this.turn[j]!) - Math.PI / 2;
         const back = this.kick[j]! * this.kick[j]! * 7;
         const c = Math.cos(ang);
         const s = Math.sin(ang);
@@ -1031,6 +1180,11 @@ export class Rigs {
         art.put(g, P_MOUNT);
         art.put(g, live ? P_JOINT_TEAM + seat : P_JOINT);
       } else {
+        if (this.hadTank[j] !== 0) {
+          const c = Math.cos(this.turn[j]!) * S, s = Math.sin(this.turn[j]!) * S;
+          g.setTransform(c, s, -s, c, ex, ey);
+          art.put(g, P_TANK_WRECK);
+        }
         if ((fl & F_FOOT) !== 0 && !wide) {
           const b = this.guide[j]!;
           const t = b >= 0 && w.bBroken[b] === 0 ? this.footTurn(w, b, j) : 0;
@@ -1056,7 +1210,7 @@ export class Rigs {
       const px = x[j]!;
       const py = y[j]!;
       if (px < left || px > f.right || py < top || py > f.bottom) continue;
-      const gun = jPart[j]! >= 0;
+      const gun = jPart[j]! >= 0 && jPart[j] !== PART_TANK;
       g.globalAlpha = gun ? 0.7 : 0.42;
       const q = gun ? 9 : 6.5;
       flare.draw(g, G_SEAT + (SEAT_COLOR[w.rigSeat[r]! & 7]!), px, py, q, q);
@@ -1065,25 +1219,79 @@ export class Rigs {
     g.globalCompositeOperation = 'source-over';
   }
 
+  /** A fuel tank under the canvas's transform, S device pixels per unit. `full`: 0 to 1. Also for the build screen. */
+  tank(g: Ctx, art: RigSheet, worn: number, full: number, S: number): void {
+    art.put(g, worn >= TANK_WORN ? P_TANK_WORN : P_PART + PART_TANK);
+    if (S < 1.3) return;
+    const h = (GLASS_LOW - GLASS_HIGH) * full;
+    if (h <= 0) return;
+    g.fillStyle = full < 0.25 ? '#ff6a3a' : '#ffd27a';
+    g.fillRect(GLASS_X, GLASS_LOW - h, GLASS_W, h);
+  }
+
   private footTurn(w: World, b: number, j: number): number {
     const c = w.bA[b]!;
     const d = w.bB[b]!;
     return Math.atan2(this.y[d]! - this.y[c]!, this.x[d]! - this.x[c]!) - this.guideAngle[j]!;
   }
 
-  private flame(g: Ctx, f: Frame, s: Sprites, x: number, y: number, ang: number, len: number, a: number): void {
+  /** The flames of one rig: its thrusters always toward its bottom, whatever their facing; in a hop also the feet of the cradle. */
+  private flames(g: Ctx, w: World, f: Frame, r: number, big: number, beat: number, glow: boolean): void {
+    const hop = w.rigOut[r] === 0 ? Math.min(1, Math.max(0, this.jet[r]! * 4)) : 0;
+    if ((hop <= 0 && this.burn[r]! <= 0) || !this.seen(w, r, f)) return;
+    if (glow && f.K / f.ratio < WIDE_BELOW) { this.farGlow(g, w, f, r, Math.max(hop, this.burn[r]!)); return; }
+    for (let i = this.thrFrom[r]!; i < this.thrFrom[r + 1]!; i++) {
+      const j = this.thr[i]!, v = Math.max(hop, this.fire[i]!);
+      if (v > 0 && this.burns(w, j)) this.flame(g, f, this.x[j]!, this.y[j]!, -this.sin[r]!, this.cos[r]!, NOZZLE * big, FLAME, v, big, beat + j * 7, hop > 0 ? FLAME_REACH : this.room[i]!, glow);
+    }
+    if (hop <= 0) return;
+    for (let j = w.rigJ0[r]!; j < w.rigJ1[r]!; j++) {
+      if ((w.jFlags[j]! & (F_DEAD | F_DEBRIS | F_FOOT)) === F_FOOT) this.flame(g, f, this.x[j]!, this.y[j]!, -this.jetX[r]!, -this.jetY[r]!, 3, 30, hop, big * 0.6, beat + j * 7, FLAME_REACH, glow);
+    }
+  }
+
+  /** From afar all flames of a rig share one glow. */
+  private farGlow(g: Ctx, w: World, f: Frame, r: number, v: number): void {
+    let n = 0, sx = 0, sy = 0, x0 = Infinity, x1 = -Infinity;
+    for (let i = this.thrFrom[r]!; i < this.thrFrom[r + 1]!; i++) {
+      const j = this.thr[i]!, x = this.x[j]!;
+      if (!this.burns(w, j)) continue;
+      n++;
+      sx += x;
+      sy += this.y[j]!;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+    }
+    if (n === 0) return;
+    const { K, left, top } = f, px = f.ratio / K;
+    g.setTransform(K, 0, 0, K, -left * K, -top * K);
+    g.globalAlpha = 0.5 * v;
+    this.sprites.draw(g, G_FIRE, sx / n - this.sin[r]! * 26, sy / n + this.cos[r]! * 26, (x1 - x0) * 0.6 + 34 + 10 * px, 34 + 10 * px);
+  }
+
+  /**
+   * One flame, `from` units below a joint along (dx, dy), `long` at full power `v` = 1. `beat` picks its shape of the moment; `room` is the way to
+   * the ground: a flame that is longer splashes along it. Two pictures each, for there may be fifty of them.
+   */
+  private flame(g: Ctx, f: Frame, x: number, y: number, dx: number, dy: number, from: number, long: number, v: number, big: number, beat: number, room: number, glow: boolean): void {
     const { K, left, top } = f;
-    const c = Math.cos(ang) * K;
-    const d = Math.sin(ang) * K;
+    const s = this.sprites;
+    const flick = 0.84 + 0.32 * hash01(beat, 11);
+    const all = long * (0.3 + 0.7 * v) * flick * Math.sqrt(big);
+    const len = Math.min(all, Math.max(9, room + 5));
+    const c = dx * K, d = dy * K;
     g.setTransform(c, d, -d, c, (x - left) * K, (y - top) * K);
-    g.globalAlpha = 0.5 * a;
-    s.draw(g, G_EMBER, 8 + len * 0.45, 0, len * 0.75, len * 0.36);
-    g.globalAlpha = 0.9 * a;
-    s.draw(g, G_FIRE, 8 + len * 0.35, 0, len * 0.6, len * 0.2);
-    g.globalAlpha = a;
-    s.draw(g, G_HOT, 7 + len * 0.22, 0, len * 0.4, len * 0.13);
-    s.draw(g, G_WHITE, 7 + len * 0.1, 0, len * 0.22, len * 0.085);
-    g.globalAlpha = 1;
+    if (glow) {
+      g.globalAlpha = 0.34 * v;
+      s.draw(g, G_FIRE, from + len * 0.3, 0, 26 * big + len * 0.25, 22 * big);
+      if (len >= all) return;
+      const over = Math.min(1, (all - len) / 24);
+      g.globalAlpha = 0.75 * over * v;
+      s.draw(g, G_HOT, from + len - 3, 0, 5 * big, (14 + 16 * over) * big);
+      return;
+    }
+    g.globalAlpha = Math.min(1, 0.45 + 0.7 * v);
+    s.draw(g, S_FLAME + ((beat & 0x7fffffff) % FLAMES), from - 1.5 + len / 2, 0, len / 2 + 1.5, (long === FLAME ? 11 : 7) * big * (0.8 + 0.2 * v));
   }
 
   private stones(g: Ctx, w: World, f: Frame, big: number): void {

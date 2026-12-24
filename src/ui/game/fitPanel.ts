@@ -2,8 +2,8 @@
 // device that sets it level ("Level"). Two tiles in the shop open a panel each.
 
 import { GEARS, TUNE_MOST, ENGINE_PULL, ENGINE_SPEED, TREAD_GRIP, isWheel } from '../../sim/constants';
-import { GEAR_NAMES, applyBuild, gearOf, tuneCost, tuned } from '../../sim/index';
-import type { BuildOp, GearId, Order, TuneId } from '../../sim/index';
+import { GEAR_NAMES, gearOf, tuneCost, tuned } from '../../sim/index';
+import type { GearId, TuneId } from '../../sim/index';
 import { h } from '../dom';
 import type { Child } from '../dom';
 import type { PlanModel } from './planModel';
@@ -21,32 +21,10 @@ const row = (id: GearId): (typeof GEARS)[number] => GEARS.find(g => g.id === id)
 export const GEAR_TITLE: Record<GearId, string> = { gyro: 'Gyro', jets: 'Side jets', legs: 'Push-off legs' };
 /** For and against, in the numbers of the rules. */
 export const GEAR_TEXT: Record<GearId, { good: string; bad: string }> = {
-  gyro: { good: 'Holds the rig level while it drives and flies. Only this one can also lean it.', bad: 'Slow, and burns jump fuel all the while.' },
-  jets: { good: 'Snap the rig level in well under a second, also in the air.', bad: `${row('jets').fuel} fuel for each go. They cannot hold it: a tall rig falls again on a slope.` },
-  legs: { good: 'No fuel. They push the rig up out of a hole and set it down level.', bad: `Only from the ground, ${row('legs').reload / 60} s until the next go, ${row('legs').mass} heavier.` },
+  gyro: { good: 'Free. Levels, holds and leans the rig on the ground.', bad: 'Slow. In the air it turns a large rig only little by little.' },
+  jets: { good: 'Turn even the largest rig at once, on the ground and in the air, and hold it.', bad: `${row('jets').fuel} fuel a second while they push, and without fuel they do nothing.` },
+  legs: { good: 'No fuel. They push the rig up out of a hole and set it down level.', bad: `Only from the ground, ${row('legs').reload / 60} s to load, ${row('legs').mass} heavier. A tall rig falls again on a steep slope.` },
 };
-
-/** The orders that another device cannot carry out, if it is fitted now. */
-export const lostWith = (to: GearId, orders: readonly Order[]): readonly Order[] => orders.filter(o => (to === 'gyro' ? false : o.t === 'tilt'));
-
-/**
- * Fits another device: the orders that only the old one could do go with it, all in one step for undo. Returns what
- * to say about it: why not, or what went with it; nothing if all is well (the panel marks the new one).
- */
-export function fitGear(m: PlanModel, to: GearId): { ok: boolean; text: string } {
-  const build: BuildOp[] = [...m.build, { t: 'gear', to }], fits = applyBuild(m.state, m.seat, build);
-  if (!fits.ok) return { ok: false, text: fits.message };
-  const gone = lostWith(to, m.items.map(i => i.o)), rest = m.items.filter(i => !gone.includes(i.o));
-  let r = m.set(build, rest), lost = gone.length;
-  if (!r.ok) {
-    // The marks for getting level may stand too close for this one, or cost too much.
-    const without = rest.filter(i => i.o.t !== 'level');
-    lost += rest.length - without.length;
-    r = m.set(build, without);
-  }
-  if (!r.ok) return { ok: false, text: r.message };
-  return { ok: true, text: lost ? `${GEAR_TITLE[to]} fitted. ${lost === 1 ? 'An order' : `${lost} orders`} of the old device went with it` : '' };
-}
 
 const pips = (n: number): HTMLElement => h('span', { class: 'pips', attrs: { 'aria-label': `${n} of ${TUNE_MOST} steps` } }, Array.from({ length: TUNE_MOST }, (_, i) => h('i', { class: i < n ? 'on' : '' })));
 
@@ -80,7 +58,7 @@ export function fitPanel(o: FitHost): HTMLElement {
   }
   const has = gearOf(rig).id;
   return h('div', { class: 'fit panel', attrs: { 'data-panel': 'fit', 'data-fit-panel': 'level', role: 'group', 'aria-label': 'Level' } },
-    head('Level', 'Gets the rig level with the ground again. One at a time.'),
+    head('Level', 'Gets the rig level again, and turns it. One at a time.'),
     h('div', { class: 'fit-cards' }, GEARS.map((g) => {
       const on = g.id === has, t = GEAR_TEXT[g.id];
       return h('button', { class: `fit-card${on ? ' on' : ''}${!on && g.price > money ? ' dear' : ''}`, disabled: !o.editing, attrs: { 'data-gear': g.id, 'aria-pressed': String(on), 'aria-label': `${GEAR_TITLE[g.id]}${on ? ', fitted' : g.price ? `, ${g.price}` : ', free'}` }, onclick: () => { if (!on) o.gear(g.id); } },

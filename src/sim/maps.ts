@@ -452,17 +452,19 @@ const quarry: MapDef = {
     ...stratum(ROCK, [3570, 1900, 3930, 1900, 4150, 2040, 4650, 2285, 4990, 2290], [4990, 2318, 4700, 2400, 4300, 2330, 4000, 2320, 3570, 2320], 4400, 2240),
     ...stratum(ROCK, [4560, 2645, 4990, 2430, 5200, 2292, 5660, 2288], [5660, 2420, 5300, 2440, 5100, 2540, 4800, 2660, 4560, 2670], 5350, 2360),
     ...stratum(ROCK, [6330, 2660, 6800, 2690, 7350, 2830, 7640, 2730, 7900, 2600, 8120, 2482], [8120, 2620, 7800, 2860, 7400, 2960, 6900, 2830, 6330, 2688], 7300, 2880),
-    // Islands over the benches, high enough over the roads for a grown rig (320 on the left, 260 on the right). Whoever
+    // Islands over the benches, high enough over the roads for a grown rig (300 on the left, 260 on the right). Whoever
     // starts on one drops onto the road; up again it takes thrusters.
     ...isle(DIRT, [260, 1888, 600, 1884, 880, 1696, 960, 1696, 1200, 1836], 95, 0.4, 10),
     ...isle(ROCK, [2420, 1406, 2520, 1400, 2800, 1400, 2846, 1403], 60, 0.45, 6),
+    ...isle(ROCK, [3610, 996, 3628, 957, 3662, 957, 3696, 1000, 3945, 1000, 3970, 1003], 40, 0.6, 3),
     ...isle(ROCK, [5700, 1240, 5760, 1236, 6060, 1236, 6230, 1240], 34, 0.6, 3),
     ...isle(DIRT, [6570, 1460, 6700, 1302, 6770, 1300, 6930, 1424, 7170, 1424, 7235, 1382, 7310, 1400], 90, 0.45, 5),
     ...isle(ROCK, [7870, 1868, 8000, 1845, 8500, 1846, 8580, 1802, 8650, 1802, 8760, 1872], 90, 0.35, 5),
-    // The crown over the summit, which stays dry to the end.
-    ...isle(ROCK, [4330, 1130, 4420, 1120, 4680, 990, 4900, 856, 5080, 850], 60, 0.6, 6),
-    ...isle(ROCK, [4000, 624, 4110, 628, 4330, 760, 4500, 842, 4690, 852], 80, 0.5, 8),
-    ...isle(DIRT, [4320, 622, 4700, 596, 5130, 610], 86, 0.55, 8),
+    // The last hill, on the summit: whoever comes up either road can drive on to its top, where it stays dry longest. A ramp
+    // that began at one end of the summit, as there was once, shuts off whoever comes from the other.
+    shape(ROCK, [4215, 1230, 4245, 1176, 4585, 966, 4695, 966, 5035, 1180, 5065, 1230], 6, 0, 40),
+    // The crown over it, high above any rig on the hill. Only thrusters get up there.
+    ...isle(DIRT, [4270, 442, 4640, 416, 5030, 430], 86, 0.55, 8),
     // Over the openings of the workings in both roads: whoever drives up need not leap them, until they are shot away.
     girder(1835, 2060, 2045, 2062), girder(8135, 2262, 8345, 2290), girder(5835, 1529, 6045, 1545),
     girder(90, 1926, 280, 1888),
@@ -475,11 +477,11 @@ const quarry: MapDef = {
     slab(ANCHOR, 7800, 7860, 2250, 14),
     slab(ANCHOR, 0, 9600, 3380, 20),
   ],
-  starts: [430, 1780, 1620, 1950, 2660, 1310, 4800, 2190, 5890, 1140, 7100, 1330, 8300, 1750, 9395, 2245],
-  extra: { 8: [450, 550, 100, 550, 0, 300, 400, 450] },
-  picks: { 2: [2, 5], 3: [2, 3, 5], 4: [1, 2, 4, 6], 5: [1, 2, 4, 5, 7], 6: [0, 1, 2, 4, 5, 6], 7: [0, 1, 2, 4, 5, 6, 7] },
+  starts: [430, 1780, 1620, 1950, 2660, 1310, 3810, 900, 5890, 1140, 7100, 1330, 8300, 1750, 9395, 2245],
+  extra: { 8: [250, 550, 100, 0, 0, 300, 400, 450] },
+  picks: { 2: [2, 5], 3: [1, 3, 5], 4: [1, 2, 4, 6], 5: [1, 2, 4, 5, 7], 6: [0, 1, 2, 4, 5, 6], 7: [0, 1, 2, 4, 5, 6, 7] },
   teams: { extra: { few: [200, 0], many: [0, 50] }, live: { few: [0, 150], many: [250, 0] } },
-  ruinPlan: plan([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], [9600, 9600, 9600, 9600, 9600, 9600, 9600, 9600, 9600, 9600, 9600, 9600], [3400, 3400, 3400, 3050, 2700, 2340, 2020, 1780, 1600, 1440, 1310, 1196]),
+  ruinPlan: plan([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], [9600, 9600, 9600, 9600, 9600, 9600, 9600, 9600, 9600, 9600, 9600, 9600], [3400, 3400, 3400, 3050, 2700, 2340, 2020, 1780, 1600, 1440, 1310, 1180]),
 };
 
 /** Long Gorge: two countries full of tunnels, a canyon between them, and a pillar in it that both can reach. */

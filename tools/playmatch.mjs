@@ -1,4 +1,4 @@
-// Plays a whole solo match against bots through the page, by its own controls: aims, copies its orders,
+// Plays a whole solo match against bots through the page, by its own controls: sends the rig somewhere, aims, copies its orders,
 // mends, presses Ready, skips the rest of each battle after a moment, reads the summary.
 //   node tools/playmatch.mjs [mouse|touch] [http://localhost:5173/] [--size=...] [--watch=<ms of each battle>] [--picture=<file>]
 //     [--map=shelf] [--seats=8] [--teams] [--live] (live rounds: drives, aims, hops and fires by hand for a while, then skips)
@@ -23,6 +23,7 @@ try {
   await startSolo(t, { planMs: 0, playerCount: Number(opt('seats', '4')), live, ...(args.includes('--teams') ? { teams: true } : {}), ...(opt('map', '') ? { map: opt('map', '') } : {}) });
   // Every task longer than 50 ms, with the round and phase it ended in.
   await t.ev(`window.__long=[];new PerformanceObserver(l=>{for(const e of l.getEntries())window.__long.push([Math.round(e.duration),__app.room?.match?.round??0,__app.room?.phase??''])}).observe({type:'longtask'})`);
+  const ways = [];
   let rounds = 0, bets = 0, watched = 0, lastSeated = false;
   while (rounds < 30) {
     if (await t.ev('__app.room.phase') === 'finished') break;
@@ -40,6 +41,13 @@ try {
           if (h) await t.drag(h, [h[0], h[1] - 18]);
           await open(g); for (const s of [8, 14]) await t.tap(...await lane(g, s));
         }
+      }
+      if (!live) {
+        // Toward whoever is known, or the middle of the map: a place well within reach.
+        await t.ev('__game.ed.clear();__game.changed()');
+        await t.press('[data-do="move"]'); await t.until('(__game.ed.stops.reach.points?.length??0)>2', 20000); await sleep(700);
+        const p = await t.ev(`(()=>{const e=__game.ed,c=__game.pic.r.camera,n=e.state.ruin.next,to=e.targets()[0]?.x??(n.left+n.right)/2,s=Math.sign(to-e.rig.x)||1,q=e.stops.reach.points;let best=null;for(let i=0;i<q.length;i+=2){const d=(q[i]-e.rig.x)*s,x=c.toScreenX(q[i]),y=c.toScreenY(q[i+1])-6;if(d>60&&d<700&&q[i]>n.left+60&&q[i]<n.right-60&&q[i+1]<n.floor-20&&document.elementFromPoint(x,y)?.classList.contains('world')&&(!best||d>best[2]))best=[x,y,d]}return best})()`);
+        if (p) { await t.tap(p[0], p[1]); const s0 = Date.now(); await t.until('!__game.ed.finding', 20000); ways.push([Date.now() - s0, await t.ev('__game.ed.stops.way.missed?.why??"there"')]); }
       }
       await t.ev('__game.ed.clear();__game.ed.showRig();__game.changed()');
       await sleep(300);
@@ -76,7 +84,7 @@ try {
       // Out: watching, one battle after the other.
       const r = await t.ev('__app.room.match.round');
       watched++;
-      if (watched === 1 && await t.at('[data-do="double"]')) { await t.press('[data-do="double"]'); if (await t.ev('__app.state.online.runner.rate') !== 2) throw new Error('watching twice as fast does not work'); }
+      if (watched === 1 && await t.at('[data-do="double"]')) { await t.press('[data-do="double"]'); if (await t.ev('__app.room.phase==="battle"&&__app.room.match.round===' + r + '&&__app.state.online.runner.rate!==2')) throw new Error('watching twice as fast does not work'); }
       if (watched === 3 && await t.at('[data-do="rush"]')) { await t.press('[data-do="rush"]'); if (!await t.until('__app.room.phase==="finished"', 120000)) throw new Error('running to the end did not reach it'); console.log('ran to the end'); break; }
       await skip();
       if (!await t.until(`__app.room.phase==="finished" || __app.room.match.round>${r} || !!__game?.summary`, 60000)) throw new Error('the battle did not end for somebody watching');
@@ -100,6 +108,7 @@ try {
   console.log(`end: ${await t.ev('document.querySelector(".over-title").textContent')}`);
   console.log(`bets placed: ${bets}; ${await t.ev('document.querySelector(".bets")?.textContent ?? "no bets shown"')}`);
   if (opt('picture', '')) await t.picture(opt('picture', ''));
+  if (ways.length) console.log(`ways worked out: ${ways.map(([ms, how]) => `${ms} ms ${how}`).join(', ')}`);
   const long = await t.ev('window.__long');
   for (const phase of ['planning', 'battle', 'finished']) {
     const l = long.filter((e) => e[2] === phase).sort((a, b) => b[0] - a[0]);

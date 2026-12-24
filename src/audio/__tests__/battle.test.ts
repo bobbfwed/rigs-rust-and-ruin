@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { shellIndex } from '../../sim/constants';
-import { EV, addRig, createWorld, eject, explodeAt, fire, hashWorld, hop, launch, levelOnce, noteCrate, setControls, step, tilt } from '../../sim/physics';
+import { PART_TANK, shellIndex } from '../../sim/constants';
+import { EV, addRig, burn, createWorld, eject, explodeAt, fire, hashWorld, hop, launch, levelOnce, noteCrate, setControls, step, tilt } from '../../sim/physics';
 import type { World } from '../../sim/physics';
 import { RigDraft, bigRig, starterRig, towerRig } from '../../sim/presets';
 import { battle } from '../../sim/scenarios';
@@ -196,19 +196,79 @@ describe('how many and how loud', () => {
     expect(giant.rate).toBeLessThan(small.rate);
   });
 
-  it('side jets are heard once for each go; legs as they shoot out and as they fold away', () => {
+  it('side jets hiss as long as they push; legs are heard as they shoot out and as they fold away', () => {
     const go = (gear: 'jets' | 'legs', unseen: number[]): Notes => {
       const w = floor();
       const rig = starterRig(0, 0, 460);
       rig.gear = gear;
       const r = addRig(w, rig);
-      return run(w, 200, { unseen, before: (i) => { if (i === 40) levelOnce(w, r); } });
+      return run(w, 200, { unseen, before: (i) => { if (gear === 'legs') { if (i === 40) levelOnce(w, r); } else if (i === 40) tilt(w, r, 1); else if (i === 80) tilt(w, r, 0); } });
     };
     const jets = go('jets', [0]), legs = go('legs', [0]);
-    expect([jets.count('sideJets'), jets.count('legsOut'), jets.count('legsIn')]).toEqual([1, 0, 0]);
-    expect([legs.count('sideJets'), legs.count('legsOut'), legs.count('legsIn')]).toEqual([0, 1, 1]);
-    // Legs in the dark keep quiet.
+    expect([jets.count('sideOn') > 0, jets.count('legsOut'), jets.count('legsIn')]).toEqual([true, 0, 0]);
+    expect(jets.most.get('hiss')).toBeGreaterThan(0.2);
+    expect(jets.loops.get('hiss')).toBe(0);
+    expect([legs.count('sideOn'), legs.count('legsOut'), legs.count('legsIn')]).toEqual([0, 1, 1]);
+    // In the dark both keep quiet.
     expect(go('legs', [1]).count('legsOut')).toBe(0);
+    expect(go('jets', [1]).most.get('hiss') ?? 0).toBe(0);
+  });
+
+  it('thrusters catch, roar, and go out or cough; the roar steps back when it goes on, and ends with the rig', () => {
+    const go = (o: { off?: number; dry?: boolean; unseen?: number[]; dies?: number }): { n: Notes; at: (tick: number) => number } => {
+      const w = floor();
+      const rig = starterRig(0, 0, 460);
+      rig.parts.push({ at: jointKey(-2, 0), kind: 'thruster', facing: 0, wear: 0 }, { at: jointKey(2, 0), kind: 'thruster', facing: 0, wear: 0 });
+      const r = addRig(w, rig);
+      // (Pinned down, so that it stays within hearing.)
+      w.jw[w.rigCore[r]!] = 0;
+      const n = new Notes(), s = new BattleSound(n, () => 0.5), roar: number[] = [];
+      for (let i = 0; i < 700; i++) {
+        burn(w, r, i >= 40 && i < (o.off ?? 1e9));
+        w.rigDry[r] = o.dry && i >= (o.off ?? 1e9) ? 1 : 0;
+        if (i === o.dies) { burn(w, r, false); w.rigAlive[r] = 0; }
+        step(w);
+        n.tick = i;
+        s.take(w, ear, null, o.unseen ? { hidden: o.unseen, spot: (): boolean => false, from: (): { dir: 1; up: 0; far: 1 } => ({ dir: 1, up: 0, far: 1 }) } : null);
+        roar.push(n.loops.get('burn') ?? 0);
+      }
+      return { n, at: (tick) => roar[tick]! };
+    };
+    const long = go({});
+    expect(long.n.count('burnOn')).toBe(1);
+    expect(long.at(60)).toBeGreaterThan(0.2);
+    expect(long.at(690)).toBeLessThan(long.at(60) * 0.85);
+    expect(long.at(690)).toBeGreaterThan(long.at(60) * 0.5);
+    const off = go({ off: 200 }), dry = go({ off: 200, dry: true });
+    expect([off.n.count('burnOff'), off.n.count('sputter'), off.at(230)]).toEqual([1, 0, 0]);
+    expect([dry.n.count('burnOff'), dry.n.count('sputter'), dry.at(230)]).toEqual([0, 1, 0]);
+    expect(go({ dies: 200 }).at(230)).toBe(0);
+    // From the dark one hears that somebody takes off, and where, but not the roar.
+    const dark = go({ unseen: [1] });
+    expect(dark.n.count('burnOn')).toBe(1);
+    expect(dark.n.played.find((p) => p.id === 'burnOn')!.pan).toBeGreaterThan(0.5);
+    expect(dark.n.most.get('burn') ?? 0).toBe(0);
+  });
+
+  it('eight burning rigs are one roar, not much louder than two', () => {
+    const roar = (rigs: number): number => {
+      const w = floor();
+      const n = new Notes(), s = new BattleSound(n, () => 0.5);
+      for (let k = 0; k < rigs; k++) { const rig = starterRig(k, k * 120 - 400, 460); rig.parts.push({ at: jointKey(-2, 0), kind: 'thruster', facing: 0, wear: 0 }); addRig(w, rig); }
+      for (let i = 0; i < 40; i++) { for (let r = 0; r < rigs; r++) burn(w, r, i > 5); step(w); s.take(w, ear, null, null); }
+      return n.loops.get('burn')!;
+    };
+    expect(roar(8)).toBeGreaterThan(roar(1));
+    expect(roar(8)).toBeLessThan(roar(1) * 3);
+  });
+
+  it('a fuel tank has a bang of its own, deeper the fuller it was', () => {
+    const at = (full: number): Note & { all: SoundId[] } => {
+      const n = still((_, emit) => { emit(EV.PART_LOST, 0, 450, 0, 3, PART_TANK); emit(EV.TANK, 0, 450, 0, full, 30 + 46 * full, -1); });
+      return { ...n.played.find((p) => p.id === 'tankBlast')!, all: n.played.map((p) => p.id) };
+    };
+    expect(at(1).all).toEqual(['tankBlast']);
+    expect(at(1).gain).toBeGreaterThan(at(0).gain * 1.3);
   });
 
   it('a rig hidden in the dark does not give itself away by its engine', () => {

@@ -10,9 +10,9 @@ import type { Ctx } from './util';
 /** Middle of the gyro, and the size of its ring. */
 export const GYRO_X = 14.6;
 export const GYRO_Y = -14;
-/** Mouth of the right side jet; the left one lies opposite. They blow down and a little outward. */
-export const JET_X = 24.4;
-export const JET_Y = 17;
+/** A side jet sits this far outside its joint, and its two mouths this far above and below it. */
+export const POD_OUT = 3.4;
+export const POD_MOUTH = 5.6;
 /** Where the legs are fixed: under the cradle, this far to each side. */
 export const HIP_X = 13;
 export const HIP_Y = 21.5;
@@ -23,7 +23,7 @@ export const PIPE_Y = -31;
 /** Pictures by device, drawn once into the sheet: their boxes (left, top, width, height) and how. */
 export const BOX_GYRO = [-6, -6, 12, 12] as const;
 export const BOX_RING = [-5, -5, 10, 10] as const;
-export const BOX_JET = [-4.5, -8, 9, 16] as const;
+export const BOX_POD = [-4.5, -7.5, 9, 15] as const;
 export const BOX_LEG = [-10, -2.6, 13, 7] as const;
 export const BOX_FOOT = [-6, -4, 12, 6] as const;
 export const BOX_PIPE = [-2.8, -2.4, 5.6, 14] as const;
@@ -60,33 +60,56 @@ export function paintRing(g: Ctx): void {
   disc(g, 0, 0, 1);
 }
 
-/** One side jet, its mouth downward; the canvas's origin is at its mouth. */
-export function paintJet(g: Ctx): void {
+/** A side jet at the end of a rig: a small body with a mouth above and one below. The canvas's origin is its middle, its joint lies at -x. */
+export function paintPod(g: Ctx): void {
   g.fillStyle = OUTLINE;
-  roundRect(g, -3, -7.6, 6, 6.2, 1.2);
+  g.fillRect(-4.4, -1.3, 4, 2.6);
+  roundRect(g, -2.4, -3.6, 5.2, 7.2, 1.4);
   g.fill();
-  g.beginPath();
-  g.moveTo(-2, -3);
-  g.lineTo(-4, 0.9);
-  g.lineTo(4, 0.9);
-  g.lineTo(2, -3);
-  g.fill();
+  for (const s of [-1, 1]) {
+    g.beginPath();
+    g.moveTo(-1.5, 3 * s);
+    g.lineTo(-2.9, 6.5 * s);
+    g.lineTo(3.3, 6.5 * s);
+    g.lineTo(1.9, 3 * s);
+    g.fill();
+  }
   g.fillStyle = MID;
-  roundRect(g, -2.5, -7.1, 5, 5, 0.9);
+  roundRect(g, -1.8, -3, 4, 6, 0.9);
   g.fill();
   g.fillStyle = 'rgba(4,6,14,.4)';
-  g.fillRect(0.4, -7, 2, 4.8);
-  g.fillStyle = LIT;
-  g.beginPath();
-  g.moveTo(-1.6, -2.4);
-  g.lineTo(-3.3, 0.2);
-  g.lineTo(3.3, 0.2);
-  g.lineTo(1.6, -2.4);
-  g.fill();
-  g.fillStyle = RUST;
-  g.fillRect(-3.3, -0.3, 6.6, 0.8);
+  g.fillRect(0.6, -2.8, 1.5, 5.6);
+  for (const s of [-1, 1]) {
+    g.fillStyle = LIT;
+    g.beginPath();
+    g.moveTo(-1, 3.2 * s);
+    g.lineTo(-2.2, 5.6 * s);
+    g.lineTo(2.6, 5.6 * s);
+    g.lineTo(1.4, 3.2 * s);
+    g.fill();
+    g.fillStyle = RUST;
+    g.fillRect(-2.2, s > 0 ? 5.2 : -5.9, 4.8, 0.7);
+  }
   g.fillStyle = rgba(RIM_BRIGHT, 0.9);
-  g.fillRect(-2.2, -7.1, 4.4, 0.6);
+  g.fillRect(-1.4, -3, 3.2, 0.55);
+}
+
+/**
+ * The joints at the two ends of a rig that carry its side jets: far out, at about the height of the Core, and without a
+ * part of their own. `x`, `y` by joint in units around the Core, as built. Writes left and right (-1: none) to `out` from `at` on.
+ */
+export function findPods(x: ArrayLike<number>, y: ArrayLike<number>, j0: number, j1: number, free: (j: number) => boolean, out: Int32Array, at: number): void {
+  for (let k = 0; k < 2; k++) {
+    const side = k === 0 ? -1 : 1;
+    let best = -1, far = -Infinity;
+    for (let j = j0; j < j1; j++) {
+      const lx = x[j]! * side;
+      if (lx < 12 || !free(j)) continue;
+      const v = lx - 0.4 * Math.abs(y[j]!);
+      if (v > far) { far = v; best = j; }
+    }
+    out[at + k] = best;
+  }
 }
 
 /** A leg folded away under the cradle; the origin is its hip, it lies toward the middle (-x). */

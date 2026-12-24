@@ -4,12 +4,12 @@ import { h } from '../dom';
 import { HINTS } from '../lines';
 
 const KEY = 'rrr.hints', TIPS = 'rrr.tips';
-export type HintId = 'goal' | 'beam' | 'triangle' | 'aim' | 'line' | 'ready' | TipId;
+export type HintId = 'goal' | 'beam' | 'triangle' | 'go' | 'aim' | 'line' | 'ready' | TipId;
 /** Not part of the row: each comes once, at the moment it is of use. */
 export type TipId = 'join' | 'lift';
 const ALL_TIPS: readonly TipId[] = ['join', 'lift'];
 const TEXT: Record<HintId | 'readyLive', { title: string; text: string }> = HINTS;
-const ORDER: readonly HintId[] = ['goal', 'beam', 'triangle', 'aim', 'line', 'ready'];
+const ORDER: readonly HintId[] = ['goal', 'beam', 'triangle', 'go', 'aim', 'line', 'ready'];
 
 export class Hints {
   private at: number;
@@ -79,7 +79,7 @@ export class Hints {
     let x = right ? p.x + gap : p.x - gap - w;
     let y = p.y - hh / 2;
     if (!right && x < 8) { x = Math.max(8, Math.min(W - w - 8, p.x - w / 2)); y = p.y > H / 2 ? p.y - gap - hh : p.y + gap; }
-    if (id === 'line' || id === 'ready' || id === 'lift') { x = Math.max(8, Math.min(W - w - 8, p.x - w / 2)); y = p.y > H / 2 ? p.y - gap - hh : p.y + gap; }
+    if (id === 'line' || id === 'ready' || id === 'lift' || id === 'go') { x = Math.max(8, Math.min(W - w - 8, p.x - w / 2)); y = p.y > H / 2 ? p.y - gap - hh : p.y + gap; }
     box.style.left = `${Math.round(x)}px`;
     box.style.top = `${Math.round(Math.max(8, Math.min(H - hh - 8, y)))}px`;
     dot.style.left = `${p.x}px`;

@@ -5,9 +5,9 @@ import { ROCK } from '../../sim/constants';
 import { groundOf } from '../../sim/ground';
 import { buildTerrain } from '../../sim/terrain';
 import { CHARACTERS } from '../drawings';
-import { RUN_UP, hopTo } from '../pilot';
+import { RUN_UP, hopTo } from '../../route/pilot';
 import { botPlan, characterOf } from '../plan';
-import { floorsOf, reachFrom, wayTo } from '../ways';
+import { floorsOf, reachFrom, wayTo } from '../../route/ways';
 
 function round(s: MatchState): MatchState {
   const c = startCombat(s, s.rigs.map((r) => (r.alive ? botPlan(s, r.seat, 'medium') : null)));

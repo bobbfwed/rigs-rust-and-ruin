@@ -5,9 +5,9 @@
 import { PARTS, SHELLS, shellIndex } from './constants';
 import { cosDeg, makeRng, rngRange, sinDeg } from './fixed';
 import { mapById } from './maps';
-import { F_DEAD, F_DEBRIS, addRig, createWorld, eject, explodeAt, fire, hashWorld, holdLevel, hop, launch, levelOnce, setControls, step } from './physics';
+import { F_DEAD, F_DEBRIS, addRig, burn, createWorld, eject, explodeAt, fire, hashWorld, holdLevel, hop, launch, leanTo, levelOnce, setControls, setDown, step } from './physics';
 import type { World } from './physics';
-import { bigRig, refit } from './presets';
+import { bigRig, refit, starterRig } from './presets';
 import { surfaceBelow } from './terrain';
 import { jointKey } from './types';
 import type { GearId, PartId, Rig } from './types';
@@ -121,6 +121,58 @@ export function summary(world: World): BattleResult {
 /** The whole fixed battle: 1,200 ticks. The hash must be the same wherever it runs. */
 export function runBattle(ticks = 1200): BattleResult {
   const b = battle();
+  for (let i = 0; i < ticks; i++) b.tick();
+  return summary(b.world);
+}
+
+/**
+ * A second script, for what flies: four rigs with thrusters and tanks, by gyro and by side jets, a light and a heavy one of each. They
+ * take off, lean to and fro, run dry and fall, light again, are shot at until their tanks go up, and are set down at the end.
+ */
+export function flight(seed = 20261224): Battle {
+  const world = createWorld({ map: 'terraces', seed, wind: -30 });
+  const t = world.terrain!;
+  const rigs: Rig[] = [];
+  for (let seat = 0; seat < 4; seat++) {
+    const heavy = seat >= 2;
+    const x = 5700 + seat * 260;
+    const base = refit(heavy ? bigRig(seat, x, 0) : starterRig(seat, x, 0), { gear: seat % 2 === 0 ? 'gyro' : 'jets' });
+    const bolt = (gx: number, gy: number, kind: PartId): Rig['parts'][number] => ({ at: jointKey(gx, gy), kind, facing: 90, wear: 0 });
+    const thrusters = heavy ? [-2, -4, -6].flatMap((gy) => [bolt(-6, gy, 'thruster'), bolt(6, gy, 'thruster')]) : [bolt(-2, 0, 'thruster'), bolt(2, 0, 'thruster')];
+    const tanks = heavy ? [-8, -10, -12].map((gy) => bolt(0, gy, 'tank')) : [bolt(-2, -2, 'tank'), bolt(2, -2, 'tank')];
+    const rig = { ...base, parts: [...base.parts, ...thrusters, ...tanks] };
+    rig.y = Math.round(surfaceBelow(t, x, 300)) - 120;
+    rigs.push(rig);
+    addRig(world, rig);
+  }
+  const LEANS = [0, 25, -30, null, 40, 0, -15] as const;
+  const tick = (): void => {
+    const now = world.tick;
+    for (let r = 0; r < world.nr; r++) {
+      // Dry for a while in every turn, at another time for each.
+      const phase = (now + r * 70) % 420;
+      const dry = phase >= 300;
+      world.rigDry[r] = dry ? 1 : 0;
+      world.rigFull[r] = dry ? 0 : 1 - phase / 300;
+      const over = now >= 1000;
+      burn(world, r, over || (now > 60 && !dry && (now + r * 31) % 90 < 62));
+      if (over) setDown(world, r);
+      leanTo(world, r, over ? 0 : LEANS[Math.floor(now / 75 + r) % LEANS.length]!, over || phase < 40);
+      holdLevel(world, r, phase >= 200 && phase < 260);
+    }
+    // Shells into them, more and more, until tanks burn.
+    if (now > 200 && now % 60 === 0) {
+      const r = Math.floor(now / 60) % world.nr;
+      const j = world.rigCore[r]!;
+      explodeAt(world, world.jx[j]!, world.jy[j]! - (r >= 2 ? 90 : 25), shellIndex(now % 120 === 0 ? 'cannon' : 'mortar'), (r + 1) % world.nr);
+    }
+    step(world);
+  };
+  return { world, rigs, tick };
+}
+
+export function runFlight(ticks = 1200): BattleResult {
+  const b = flight();
   for (let i = 0; i < ticks; i++) b.tick();
   return summary(b.world);
 }

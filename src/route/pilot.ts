@@ -2,7 +2,7 @@
 // hops where the way does, holds the rig upright when it leans, and brakes at the end. What it did is the plan:
 // the battle repeats it exactly as long as nobody interferes.
 
-import { COMBAT_TICKS, FUEL_HOLD_TICKS, FUEL_LEAN_DEGREES, GRAVITY, HOP_FULL_MASS, HOP_RELOAD, HOP_SPEED, THRUSTER_PUSH, fuelNow, startRehearsal, stepCombat } from '../sim/index';
+import { COMBAT_TICKS, GRAVITY, HOP_FULL_MASS, HOP_RELOAD, HOP_SPEED, THRUSTER_PUSH, fuelNow, startRehearsal, stepCombat } from '../sim/index';
 import type { BuildOp, MatchState, Order, Rig } from '../sim/index';
 import { atan2Deg, cosDeg, sinDeg } from '../sim/fixed';
 import { grounded, rigMass, rigTilt } from '../sim/physics';
@@ -112,7 +112,7 @@ export function* ride(state: MatchState, seat: number, build: BuildOp[], first: 
   const run = c.runs[0]!;
   // It does not end before the pilot says so.
   run.lastEnd = Infinity;
-  const jets: Jets = { mass: rigMass(w, r), facing: c.rigs[seat]!.parts.filter((p) => p.kind === 'thruster').map((p) => p.facing) };
+  const jets: Jets = { mass: rigMass(w, r), facing: c.rigs[seat]!.parts.filter((p) => p.kind === 'thruster').map(() => 90) };
   const orders: Order[] = [];
   const give = (o: Order): void => { run.orders.push({ ...o }); orders.push(o); };
   const out: Ride = { rig: c.rigs[seat]!, orders, x: [w.jx[core]!], y: [w.jy[core]!], tilt: [0], air: [false], still: 0, alive: true, bad: false, broken: 0, badAt: -1, leapt: -1 };
@@ -192,13 +192,13 @@ export function* ride(state: MatchState, seat: number, build: BuildOp[], first: 
         } else if (on && t > hopped + 60 && Math.abs(x - lastX) < 1.2) {
           // Something holds it: one hop, or it is no use.
           if (++stuck > 12) {
-            if (opt.balance && t >= hopped + HOP_RELOAD && fuelNow(c, seat) >= 45) { give({ t: 'hop', at: t, angle: dir > 0 ? 65 : 115, power: Math.min(65, fuelNow(c, seat)) }); hopped = t; stuck = 0; } else if (t > 150) stopped = true;
+            if (opt.balance && t >= hopped + HOP_RELOAD && fuelNow(c, seat) >= 45) { give({ t: 'hop', at: t, angle: dir > 0 ? 65 : 115, power: Math.min(65, Math.floor(fuelNow(c, seat))) }); hopped = t; stuck = 0; } else if (t > 150) stopped = true;
           }
         } else stuck = 0;
         if (stopped) {
           stopAt = t;
           // Braking hard throws a tall rig forward: it is held for a moment.
-          if (opt.balance && Math.abs(vx) > 50 && on && fuelNow(c, seat) >= 10 && t >= lean) { give({ t: 'tilt', at: t, len: 60, to: 0 }); lean = t + 60; }
+          if (opt.balance && Math.abs(vx) > 50 && on && t >= lean) { give({ t: 'tilt', at: t, len: 60, to: 0 }); lean = t + 60; }
         }
         else if (go) give({ t: 'drive', at: t, len: LOOK, dir });
       }
@@ -215,11 +215,8 @@ export function* ride(state: MatchState, seat: number, build: BuildOp[], first: 
         if (airborne > 2 || off > 24 || off < -24) {
           const want = Math.abs(slope) < 12 || Math.abs(slope) >= 40 ? 0 : -Math.round(slope);
           const len = 40;
-          const cost = Math.ceil(len / FUEL_HOLD_TICKS) + Math.ceil(Math.abs(want) / FUEL_LEAN_DEGREES);
-          // Fuel for the next hop comes first, unless it is going over.
-          let need = 0;
-          for (let j = at + 1; j <= Math.min(last, at + 45) && !stopped; j++) if (way.how[j] === HOP) { need = 80; break; }
-          if (fuelNow(c, seat) - cost >= (off > 55 || off < -55 ? 0 : need)) { give({ t: 'tilt', at: t, len, to: want }); lean = t + len; }
+          give({ t: 'tilt', at: t, len, to: want });
+          lean = t + len;
         }
       }
     }

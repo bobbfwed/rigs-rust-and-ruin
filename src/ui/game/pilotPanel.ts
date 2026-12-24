@@ -3,13 +3,14 @@
 
 import { append, h, morph } from '../dom';
 import type { Child } from '../dom';
-import { levelCost, loaded } from '../../sim/index';
+import { FUEL_PER_TANK, FUEL_TANK, loaded } from '../../sim/index';
+import { flightArt, shortOf } from './flightSigns';
 import { GEAR_TITLE } from './fitPanel';
 import type { Combat, JointKey, PartId } from '../../sim/index';
 import { art } from './pictures';
 import type { Art } from './pictures';
 import { HOP_LEAST, gauges, hasGun, kindOf } from './pilot';
-import type { Hold, Pilot } from './pilot';
+import type { Gauges, Hold, Pilot } from './pilot';
 import { STICK_R, Thumb } from './stick';
 import { tilePicture } from './tileArt';
 import { isGuard, isWeapon, lanesOf } from './timelineMath';
@@ -28,8 +29,8 @@ const REST = 66;
 
 export class PilotPanel {
   readonly el = h('div', { class: 'pilot', hidden: true });
-  /** The field of the driving stick on a phone: the stick comes to where the thumb lands in it. */
-  private readonly stick = h('div', { class: 'pilot-stick', hidden: true, attrs: { 'data-do': 'stick', role: 'slider', 'aria-label': 'Drive' } }, h('span', null, art('left'), art('right'), h('b')));
+  /** The field of the stick on a phone: the stick comes to where the thumb lands in it. It drives, and flies (stick.ts). */
+  private readonly stick = h('div', { class: 'pilot-stick', hidden: true, attrs: { 'data-do': 'stick', role: 'slider', 'aria-label': 'Drive' } }, h('span', null, art('left'), art('right'), flightArt('thrust'), h('b')));
   private readonly left = h('div', { class: 'pilot-left' });
   private readonly right = h('div', { class: 'pilot-right' });
   private readonly act = h('div', { class: 'pilot-act' });
@@ -88,15 +89,14 @@ export class PilotPanel {
     } else if (b === this.stick) {
       const box = this.stick.getBoundingClientRect(), rim = REST - 4;
       // It comes to the thumb, but never leaves the screen.
-      const thumb = new Thumb(this.p, by, Math.max(box.left + rim, e.clientX), box.left + rim);
-      const y = Math.max(box.top + rim, Math.min(box.bottom - rim, e.clientY));
-      const at = (x: number): void => {
-        thumb.move(x);
+      const top = box.top + rim, low = box.bottom - rim, thumb = new Thumb(this.p, by, Math.max(box.left + rim, e.clientX), Math.max(top, Math.min(low, e.clientY)), box.left + rim, top, low);
+      const at = (q: PointerEvent): void => {
+        thumb.move(q.clientX, q.clientY);
         // (Drawn no further right than this, or it would slip under the buttons beside it.)
-        this.showStick(Math.min(thumb.mid - box.left, REST + 14), box.bottom - y, x - thumb.mid, thumb.side);
+        this.showStick(Math.min(thumb.mid - box.left, REST + 14), box.bottom - thumb.high, q.clientX - thumb.mid, this.p.flies ? q.clientY - thumb.high : 0, thumb.side, thumb.lift);
       };
-      at(e.clientX);
-      this.fingers.set(e.pointerId, { up: () => { thumb.up(); this.showStick(); }, move: (q) => { at(q.clientX); this.host.changed(); } });
+      at(e);
+      this.fingers.set(e.pointerId, { up: () => { thumb.up(); this.showStick(); }, move: (q) => { at(q); this.host.changed(); } });
     } else if (b === this.pad) {
       const at = (q: PointerEvent): void => {
         const r = this.pad.getBoundingClientRect(), dx = q.clientX - (r.left + r.width / 2), dy = q.clientY - (r.top + r.height / 2), d = Math.hypot(dx, dy);
@@ -118,18 +118,19 @@ export class PilotPanel {
     const g = gauges(c, seat), rig = c.rigs[seat]!;
     const guns = p.mode === 'rig' ? rig.parts.filter(q => isWeapon(q.kind)) : [], load = guns.map(q => (hasGun(c, seat, q.at) ? Math.round(loaded(c, seat, q.at) * 20) : -20));
     const near = this.host.danger(), lesson = p.mode === 'rig' ? this.host.lesson() : null;
-    const key = [near ? `${near.text}${near.dir}` : '', p.mode, small, [...p.held].join(), p.levelOn, p.lying || p.stuck, Math.round(g.level * 20), g.levelling, lesson, p.guards, p.guns.join(), p.armed('eject'), p.armed('surge'), Math.round(g.jump * 20), Math.round(g.guard / 30), g.fuel, load.join(), Math.round(g.core * 50)].join('|');
+    const key = [near ? `${near.text}${near.dir}` : '', p.mode, small, [...p.held].join(), p.levelOn, p.lying || p.stuck, Math.round(g.level * 20), g.levelling, lesson, p.guards, p.guns.join(), p.armed('eject'), p.armed('surge'), Math.round(g.jump * 20), Math.round(g.hop * 20), Math.round(g.guard / 30), g.fuel, g.dry, g.most, p.flies, p.air, p.coming, load.join(), Math.round(g.core * 50)].join('|');
     const aims = p.mode === 'rig' && this.host.touch;
     this.pad.hidden = !aims;
     this.stick.hidden = !this.host.touch || (p.mode !== 'rig' && p.mode !== 'core');
     if (aims) this.showPad();
+    this.stick.classList.toggle('flies', p.flies);
     if (key === this.key) return;
     this.key = key;
     this.el.className = `pilot is-${p.mode}`;
     const keys = !this.host.touch;
-    const hold = (what: Hold, a: Art, name: string, k: string, cls = '', ring = -1): HTMLElement => h('button', {
+    const hold = (what: Hold, a: Art | HTMLElement, name: string, k: string, cls = '', ring = -1): HTMLElement => h('button', {
       class: `pbtn ${cls}${p.held.has(what) ? ' down' : ''}`, style: ring >= 0 ? `--ring:${Math.round(ring * 100)}%` : '', attrs: { 'data-hold': what, 'aria-label': name, 'aria-pressed': String(p.held.has(what)) },
-    }, art(a), h('small', { text: name }), keys ? h('kbd', { text: k }) : null);
+    }, typeof a === 'string' ? art(a) : a, h('small', { text: name }), keys ? h('kbd', { text: k }) : null);
     const press = (id: string, a: Art, name: string, k: string, run: () => void, cls = '', pressed = false): HTMLElement => {
       this.runs.set(id, run);
       return h('button', { class: `pbtn p-small ${cls}${pressed ? ' down' : ''}`, attrs: { 'data-do': id, 'aria-label': name, 'aria-pressed': String(pressed) } }, art(a), h('small', { text: name }), keys ? h('kbd', { text: k }) : null);
@@ -143,19 +144,21 @@ export class PilotPanel {
       put(this.act, hold('jump', 'hop', g.jump >= 1 ? 'Jump' : 'wait', 'Space', `big loads${g.jump < 1 ? ' wait' : ''}`, g.jump));
       return;
     }
-    const hop = hold('jump', 'hop', 'Hop', 'W', `big${g.fuel < HOP_LEAST ? ' wait' : ''}`), brace = hold('brace', 'brace', 'Brace', 'S', keys ? '' : 'big');
+    // (Thrusters that lift the rig burn for as long as it is held; else it is a hop, which has to load again.)
+    const hop = p.flies ? hold('jump', flightArt('thrust'), g.dry ? 'No fuel' : 'Thrust', 'W', `big thrust${g.dry ? ' wait' : ''}`)
+      : hold('jump', 'hop', 'Hop', 'W', `big loads${g.fuel < HOP_LEAST || g.hop < 1 ? ' wait' : ''}`, g.hop), brace = hold('brace', 'brace', 'Brace', 'S', keys ? '' : 'big');
     put(this.left, keys ? [h('div', { class: 'pair' }, hop, brace), h('div', { class: 'pair' }, hold('left', 'left', 'Left', 'A', 'big'), hold('right', 'right', 'Right', 'D', 'big'))] : [hop, brace]);
     const names = new Map(lanesOf(rig).filter(l => l.part).map(l => [l.part!.at, l.name]));
     const guards = rig.parts.some(q => isGuard(q.kind));
     put(this.row,
       lesson && h('p', { class: 'lesson', attrs: { role: 'status' }, text: lesson }),
-      h('div', { class: 'bars' }, this.warn(near), this.bar('Core', g.core, `${Math.round(g.core * 100)}%`), this.bar('Jump fuel', g.fuel / g.tank, String(g.fuel))),
+      h('div', { class: 'bars' }, this.warn(near), this.bar('Core', g.core, `${Math.round(g.core * 100)}%`), this.fuel(g)),
       h('div', { class: 'pilot-tools scrolls-x' },
         guns.map((q, i) => this.gun(c, seat, q.at, names.get(q.at) ?? '', i + 1, load[i]! / 20)),
         guns.length > 1 ? press('all-guns', 'salvo', 'All', '0', () => p.pick(c, seat, null), '', p.guns.length === guns.length) : null,
-        this.level(g, levelCost(rig), press),
-        // (Only the gyro can lean.)
-        p.gear === 'gyro' ? [hold('leanl', 'leanl', 'Lean', 'Q', 'p-small'), hold('leanr', 'leanr', 'Lean', 'E', 'p-small')] : null,
+        this.level(g, press),
+        // (On the ground push-off legs cannot lean it, in the air every rig can.)
+        hold('leanl', 'leanl', 'Lean', 'Q', 'p-small'), hold('leanr', 'leanr', 'Lean', 'E', 'p-small'),
         guards ? press('guards', 'guard', g.guard > 0 ? `Shield ${Math.ceil(g.guard / 60)} s` : 'Used up', 'F', () => p.setGuards(c, seat, !p.guards), g.guard > 0 ? '' : 'wait', p.guards) : null,
         press('surge', 'overcharge', p.armed('surge') ? 'Press again' : 'Overcharge', 'R', () => this.host.surge(), p.armed('surge') ? 'armed' : '')));
     this.more();
@@ -163,16 +166,15 @@ export class PilotPanel {
     put(this.act, eject, hold('fire', 'fire', 'Fire', 'Space', 'big fire'));
   }
 
-  /** Level with the ground, by the device of this rig: how far it has loaded, and what it costs. It calls when the rig lies or is stuck. */
-  private level(g: ReturnType<typeof gauges>, cost: number, press: (id: string, a: Art, name: string, k: string, run: () => void, cls?: string, pressed?: boolean) => HTMLElement): HTMLElement {
-    const p = this.p, once = p.gear !== 'gyro', dry = once ? g.fuel < cost : g.fuel <= 0, busy = g.levelling && (once || p.levelOn);
+  /** Level with the ground, by the device of this rig: whether it is held, and for legs how far they have loaded. It calls when the rig lies or is stuck. */
+  private level(g: Gauges, press: (id: string, a: Art, name: string, k: string, run: () => void, cls?: string, pressed?: boolean) => HTMLElement): HTMLElement {
+    const p = this.p, once = p.gear === 'legs', dry = p.gear === 'jets' && g.dry, busy = g.levelling && (once || p.levelOn);
     const name = busy && p.lying ? 'Getting up' : busy && once ? 'Working' : p.levelOn ? 'Holds level' : dry ? 'No fuel' : g.level < 1 ? 'Loading' : 'Level';
     const calls = (p.lying || p.stuck) && !busy && !p.levelOn && g.level >= 1;
     const b = press('level', p.gear, name, 'T', () => p.level(), `loads${calls ? ' calls' : ''}${g.level < 1 || dry ? ' wait' : ''}`, p.levelOn || busy);
     b.style.setProperty('--ring', `${Math.round(g.level * 100)}%`);
     b.dataset.gear = p.gear;
-    b.setAttribute('aria-label', `${name}: ${GEAR_TITLE[p.gear]}${cost && once ? `, ${cost} fuel` : ''}`);
-    if (once && cost && name === 'Level') b.children[1]!.textContent = `Level, ${cost}`;
+    b.setAttribute('aria-label', `${name}: ${GEAR_TITLE[p.gear]}`);
     return b;
   }
 
@@ -181,6 +183,18 @@ export class PilotPanel {
   }
   private bar(name: string, part: number, text: string): HTMLElement {
     return h('span', { class: `pbar${part < 0.3 ? ' low' : ''}`, style: `--part:${Math.max(0, Math.min(100, part * 100)).toFixed(0)}%` }, h('small', { text: name }), h('b', { text }));
+  }
+  /**
+   * The fuel: a bar as wide as the rig has room for, with a mark where each tank ends. What went up with a lost tank
+   * stays as a dark end. A rig that flies reads its seconds in the air, any other the units. It moves while fuel comes back.
+   */
+  private fuel(g: Gauges): HTMLElement {
+    const all = Math.max(1, g.tank), pct = (n: number): string => `${Math.max(0, Math.min(100, (n / all) * 100)).toFixed(1)}%`, short = shortOf(g.seconds, g.fuel / Math.max(1, g.most)), back = this.p.coming && g.fuel < g.most;
+    const marks: string[] = [];
+    for (let q = FUEL_TANK; q < all - 1; q += FUEL_PER_TANK) marks.push(pct(q));
+    const text = g.dry || g.fuel <= 0 ? 'empty' : g.seconds === null ? String(g.fuel) : `${g.seconds < 10 ? g.seconds.toFixed(1) : Math.round(g.seconds)} s`;
+    return h('span', { class: `pbar fuel${short === 'no' ? '' : short === 'low' ? ' short' : ' low'}${back ? ' coming' : ''}`, style: `--part:${pct(g.fuel)};--most:${pct(g.most)}`, attrs: { 'data-fuel': String(g.fuel), 'data-most': String(g.most), role: 'img', 'aria-label': `Fuel ${g.fuel} of ${g.most}${g.seconds === null ? '' : `, ${text} in the air`}${back ? ', coming back' : ''}` } },
+      marks.map(m => h('i', { class: 'mark', style: `left:${m}` })), flightArt('fuel'), h('small', { text: back ? 'Fuel +' : 'Fuel' }), h('b', { text }));
   }
   private gun(c: Combat, seat: number, at: JointKey, name: string, n: number, ready: number): HTMLElement {
     const on = this.p.guns.includes(at), lost = ready < 0;
@@ -191,11 +205,12 @@ export class PilotPanel {
   }
 
   /** The stick under the thumb; without numbers: at rest. */
-  private showStick(x = REST, up = REST, dx = 0, side = 0): void {
+  private showStick(x = REST, up = REST, dx = 0, dy = 0, side = 0, lift = false): void {
     const base = this.stick.firstElementChild as HTMLElement, knob = base.lastElementChild as HTMLElement;
     base.style.left = `${x.toFixed(1)}px`; base.style.bottom = `${up.toFixed(1)}px`;
-    knob.style.transform = `translateX(${Math.max(-STICK_R, Math.min(STICK_R, dx)).toFixed(1)}px)`;
-    base.className = side < 0 ? 'to-l' : side > 0 ? 'to-r' : '';
+    const far = Math.max(1, Math.hypot(dx, dy) / STICK_R);
+    knob.style.transform = `translate(${(dx / far).toFixed(1)}px,${(dy / far).toFixed(1)}px)`;
+    base.className = `${side < 0 ? 'to-l' : side > 0 ? 'to-r' : ''}${lift ? ' to-u' : ''}`;
   }
 
   private showPad(): void {

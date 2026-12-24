@@ -114,7 +114,7 @@ describe('a hop', () => {
       return fuelNow(c, 0);
     };
     for (const at of [bumps[0]!, bumps[bumps.length >> 1]!]) expect(left(at)).toBe(FUEL_TANK - 60);
-    // In real flight it still needs a thruster.
+    // In real flight there is none.
     expect(left(flights[flights.length >> 1]!)).toBe(FUEL_TANK);
   });
 });

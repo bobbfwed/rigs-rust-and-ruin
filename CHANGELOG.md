@@ -2,6 +2,19 @@
 
 What changed in each release, for players. Newest first.
 
+## 0.1.07 - 24 December 2026
+
+**Build it light enough and it flies.**
+
+- Thrusters fly now. With enough of them for its weight, a rig takes off for as long as you hold W: no charging, no waiting. In the air, Q and E lean the rig, and it flies that way. On a phone, one thumb on the stick does both.
+- Fuel comes back during a battle, a moment after you last used some. The plain hop is as it was, 2 seconds between two.
+- New: fuel tanks. Every battle starts with more fuel. With enough of them a small rig stays up for the whole battle. They explode when they are shot, so mind where you hang them.
+- While you build, you see whether your rig flies, for how long, and whether its thrusters sit too far to one side.
+- Side jets work for as long as you hold them, for a little fuel, and turn even the largest rigs quickly. The gyro no longer needs fuel.
+- Planned battles: click where your rig should go, several places in a row, with waits if you like. The game works out how to drive, hop or fly there, shows when you arrive, and says why if there is no way. The rows for moving are gone from the timeline.
+- Some bots fly, too.
+- Drowned Quarry: a new road up from both sides, and nobody starts in a trap any more.
+
 ## 0.1.06 - 24 December 2026
 
 **Drive over the holes, build longer, and take the wheel yourself.**

@@ -1,7 +1,7 @@
 // What players do while a battle runs: the Core by hand in every round, the whole rig in a live match.
 import { describe, expect, it } from 'vitest';
 import {
-  CALM_TICKS, COMBAT_TICKS, CORE_JUMP_RELOAD, DOME_TICKS, FUEL_TANK, HOP_RELOAD, LEAP_WAIT, LIVE_TICKS, PARTS, checkPlan, combatTicks, coreState, createMatch, finishCombat, fuelNow, giveLive, guardLeft, hashState,
+  CALM_TICKS, COMBAT_TICKS, CORE_JUMP_RELOAD, DOME_TICKS, FUEL_REGEN, FUEL_TANK, HOP_RELOAD, LEAP_WAIT, LIVE_TICKS, PARTS, checkPlan, combatTicks, coreState, createMatch, finishCombat, fuelNow, giveLive, guardLeft, hashState,
   jointKey as k, jumpReady, loaded, partIndex, readLive, startCombat, stepCombat,
 } from '../index';
 import type { Combat, LiveAct, LiveInput, MatchState, Plan } from '../index';
@@ -36,10 +36,11 @@ describe('live acts from outside', () => {
     expect(readLive({ t: 'jump', angle: 45.4, power: 900 })).toEqual({ t: 'jump', angle: 45, power: 100 });
     expect(readLive({ t: 'lean', to: null })).toEqual({ t: 'lean', to: null });
     expect(readLive({ t: 'lean', to: 400 })).toEqual({ t: 'lean', to: 90 });
+    expect(readLive({ t: 'burn', on: true, more: 1 })).toEqual({ t: 'burn', on: true });
     expect(readLive({ t: 'hop', angle: 90, power: 50, spin: 0 })).toEqual({ t: 'hop', angle: 90, power: 50 });
     expect(readLive({ t: 'fire', part: CANNON, angle: 40, power: 0, fuse: 1e5 })).toEqual({ t: 'fire', part: CANNON, angle: 40, power: 1, fuse: 600 });
     for (const bad of [null, undefined, 7, 'eject', [], {}, { t: 'eject' }, { t: 'eject', angle: NaN }, { t: 'steer', x: '1' }, { t: 'steer', x: Infinity }, { t: 'jump', angle: 1 }, { t: 'drive', dir: 2 },
-      { t: 'brace', on: 1 }, { t: 'lean' }, { t: 'fire', part: -1, angle: 1, power: 1 }, { t: 'fire', part: CANNON, angle: 1, power: 1, fuse: 'x' }, { t: 'guard', part: CANNON }, { t: '__proto__' }]) expect(readLive(bad), JSON.stringify(bad)).toBeNull();
+      { t: 'brace', on: 1 }, { t: 'burn' }, { t: 'burn', on: 1 }, { t: 'lean' }, { t: 'fire', part: -1, angle: 1, power: 1 }, { t: 'fire', part: CANNON, angle: 1, power: 1, fuse: 'x' }, { t: 'guard', part: CANNON }, { t: '__proto__' }]) expect(readLive(bad), JSON.stringify(bad)).toBeNull();
   });
 
   it('for nobody, or for no real tick, do nothing', () => {
@@ -171,7 +172,7 @@ describe('a live match', () => {
     expect(at[220]! - at[160]!).toBeGreaterThan(30);
     expect(most).toBe(1);
     expect(shots).toBe(1);
-    expect(fuelNow(c, 0)).toBeLessThan(FUEL_TANK - 60);
+    expect(c.runs[0]!.spent).toBe(60 * 60);
     shots = shells = 0;
     const planned = run(flatMatch([150, 600]), acts, [], each);
     expect(Math.abs(coreX(planned, 0) - 150)).toBeLessThan(5);
@@ -204,11 +205,12 @@ describe('a live match', () => {
   it('a hop asked for a moment too soon after the last one comes when it may, and only once', () => {
     const at: number[] = [];
     let fuel = FUEL_TANK;
-    const each = (c: Combat): void => { const f = fuelNow(c, 0); if (f < fuel) at.push(c.tick - 1); fuel = f; };
+    let spent = 0;
+    const each = (c: Combat): void => { const f = fuelNow(c, 0); if (f < fuel) at.push(c.tick - 1); fuel = f; spent = c.runs[0]!.spent / 60; };
     const second = 20 + HOP_RELOAD;
     run(liveMatch([150, 600]), by(0, [20, { t: 'hop', angle: 90, power: 30 }], [second - LEAP_WAIT - 5, { t: 'hop', angle: 90, power: 30 }], [second - 20, { t: 'hop', angle: 90, power: 40 }]), [], each);
     expect(at).toEqual([20, second]);
-    expect(fuel).toBe(FUEL_TANK - 70);
+    expect(spent).toBe(70);
   });
 
   it('a gun fires to both sides, as far on the other one as on its own; in a planned battle only to its own', () => {
@@ -247,8 +249,9 @@ describe('a live match', () => {
     }
     expect(shots).toBeLessThanOrEqual(Math.ceil(LIVE_TICKS / PARTS[partIndex('cannon')]!.reload));
     expect(shots).toBeGreaterThan(5);
-    expect(spent).toBeLessThanOrEqual(FUEL_TANK);
-    expect(hops).toBe(FUEL_TANK / 20);
+    // What comes back is less than small hops use, one right after the other.
+    expect(spent).toBeLessThanOrEqual(FUEL_TANK + (FUEL_REGEN * LIVE_TICKS) / 60);
+    expect(hops).toBeGreaterThan(FUEL_TANK / 20);
     expect(hops).toBeLessThanOrEqual(Math.ceil(LIVE_TICKS / HOP_RELOAD));
     expect(domeOn).toBeLessThanOrEqual(DOME_TICKS);
     expect(domeOn).toBeGreaterThan(DOME_TICKS * 0.8);

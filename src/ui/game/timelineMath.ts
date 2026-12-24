@@ -2,8 +2,7 @@
 // Reload times and limits come from the tables of the simulation, and whether a plan holds is always
 // decided by its `checkPlan`; this only looks for a place worth trying.
 
-import { COMBAT_TICKS, HOP_RELOAD, PARTS, TICK_RATE, gearOf, partIndex } from '../../sim/index';
-import { GYRO_TICKS } from '../../sim/constants';
+import { COMBAT_TICKS, PARTS, TICK_RATE, partIndex } from '../../sim/index';
 import type { JointKey, Order, PartId, Rig } from '../../sim/index';
 
 export const ROUND_TICKS = COMBAT_TICKS;
@@ -11,39 +10,34 @@ export const ROUND_TICKS = COMBAT_TICKS;
 export const STEP = TICK_RATE / 2;
 export const FINE = TICK_RATE / 10;
 
-export type LaneId = 'move' | 'hop' | 'brace' | 'lean' | 'core' | `p${number}`;
+export type LaneId = 'route' | 'brace' | 'core' | `p${number}`;
 export interface Lane { id: LaneId; name: string; part?: { at: JointKey; kind: PartId } }
 export interface Block { from: number; to: number }
 
-/** "Too little jump fuel now: the hop at 12.0 s and Balance at 15.0 s are gone" */
-export function fuelLost(gone: readonly Order[]): string {
-  const list = [...gone].sort((a, b) => a.at - b.at).map(o => `${o.t === 'hop' ? 'the hop' : o.t === 'level' ? 'Level' : 'Balance'} at ${seconds(o.at)} s`);
-  const text = list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)!}`;
-  return `Too little jump fuel now: ${text} ${list.length === 1 ? 'is' : 'are'} gone`;
-}
+/** The orders that move the rig: worked out by the game from the player's stops. */
+export { isMove } from '../../route/index';
 
 export const PART_NAME: Record<PartId, string> = {
-  wheel: 'Wheel', bigwheel: 'Big wheel', giantwheel: 'Giant wheel', track: 'Track', thruster: 'Thruster', cannon: 'Cannon', scatter: 'Scatter', mortar: 'Mortar', drill: 'Drill', railgun: 'Railgun',
+  wheel: 'Wheel', bigwheel: 'Big wheel', giantwheel: 'Giant wheel', track: 'Track', thruster: 'Thruster', tank: 'Fuel tank', cannon: 'Cannon', scatter: 'Scatter', mortar: 'Mortar', drill: 'Drill', railgun: 'Railgun',
   cluster: 'Cluster', howitzer: 'Howitzer', emp: 'EMP', flak: 'Flak', dome: 'Dome', repair: 'Repair bay',
 };
-const NO_ORDERS: ReadonlySet<PartId> = new Set<PartId>(['wheel', 'bigwheel', 'giantwheel', 'track', 'thruster', 'repair']);
+const NO_ORDERS: ReadonlySet<PartId> = new Set<PartId>(['wheel', 'bigwheel', 'giantwheel', 'track', 'thruster', 'tank', 'repair']);
 const GUARDS: ReadonlySet<PartId> = new Set<PartId>(['flak', 'dome']);
 export const isGuard = (kind: PartId): boolean => GUARDS.has(kind);
 export const isWeapon = (kind: PartId): boolean => !GUARDS.has(kind) && !NO_ORDERS.has(kind);
 
 export function laneOf(o: Order): LaneId {
   if (o.t === 'fire' || o.t === 'guard') return `p${o.part}`;
-  if (o.t === 'tilt' || o.t === 'level') return 'lean';
-  return o.t === 'overcharge' ? 'core' : o.t === 'drive' ? 'move' : o.t;
+  return o.t === 'overcharge' ? 'core' : o.t === 'brace' ? 'brace' : 'route';
 }
 
-/** What moves the rig first, each in a row of its own as all of it may go on at once; then every weapon and defence in the order they were bolted on, the Core last. */
+/** The way of the rig first, which is only read, and Brace, which may lie over it; then every weapon and defence in the order they were bolted on, the Core last. */
 export function lanesOf(rig: Rig): Lane[] {
   const parts = rig.parts.filter(p => !NO_ORDERS.has(p.kind)).sort((a, b) => Number(isGuard(a.kind)) - Number(isGuard(b.kind)));
   const count = new Map<PartId, number>();
   for (const p of parts) count.set(p.kind, (count.get(p.kind) ?? 0) + 1);
   const seen = new Map<PartId, number>();
-  const out: Lane[] = [{ id: 'move', name: 'Move' }, { id: 'hop', name: 'Hop' }, { id: 'brace', name: 'Brace' }, { id: 'lean', name: gearOf(rig).id === 'gyro' ? 'Balance' : 'Level' }];
+  const out: Lane[] = [{ id: 'route', name: 'Route' }, { id: 'brace', name: 'Brace' }];
   for (const p of parts) {
     const n = (seen.get(p.kind) ?? 0) + 1;
     seen.set(p.kind, n);
@@ -53,33 +47,14 @@ export function lanesOf(rig: Rig): Lane[] {
   return out;
 }
 
-/** Close to upright, a lean becomes upright. */
-export const UPRIGHT_SNAP = 7;
-/** The lean for a handle in this direction (degrees, 0 right, 90 up): degrees from upright, right above 0. */
-export function leanOf(angle: number): number {
-  let to = 90 - angle;
-  if (to < -180) to += 360;
-  return Math.abs(to) <= UPRIGHT_SNAP ? 0 : Math.max(-90, Math.min(90, to));
-}
-export const leanText = (to: number): string => (to === 0 ? 'upright' : `${Math.abs(to)}° ${to > 0 ? 'right' : 'left'}`);
-
 export const snap = (t: number, step: number): number => Math.round(t / step) * step;
 
-/** Orders of one group get in each other's way. The jets work while the rig drives, for example, and a brace holds it still for as long as it lasts. */
-export function groupOf(o: Order): string {
-  return o.t === 'fire' || o.t === 'guard' ? `p${o.part}` : o.t === 'level' ? 'tilt' : o.t;
-}
-
-/** The parts of a drive during which the rig is braced and stands still. */
-export function heldParts(items: readonly { o: Order }[], drive: { at: number; len: number }): Block[] {
-  return items.flatMap(({ o }) => (o.t === 'brace' && o.at < drive.at + drive.len && o.at + o.len > drive.at ? [{ from: Math.max(o.at, drive.at), to: Math.min(o.at + o.len, drive.at + drive.len) }] : []));
-}
+/** Orders of one group get in each other's way. */
+export const groupOf = (o: Order): string => (o.t === 'fire' || o.t === 'guard' ? `p${o.part}` : o.t);
 
 /** Ticks from the start of an order until the next of its group can start: its length, or the reload. */
 export function busyOf(o: Order, rig: Rig): number {
   if ('len' in o) return o.len;
-  if (o.t === 'hop') return HOP_RELOAD;
-  if (o.t === 'level') return gearOf(rig).reload || GYRO_TICKS;
   const part = o.t === 'fire' ? rig.parts.find(p => p.at === o.part) : undefined;
   return part ? PARTS[partIndex(part.kind)]!.reload : ROUND_TICKS;
 }

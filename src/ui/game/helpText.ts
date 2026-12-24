@@ -19,28 +19,31 @@ const BUILD: Lines = [
 const LIVE: Lines = [
   ['Aim', 'The arrow at the gun is the direction, its scale the power. Only the first bit of the flight is shown: watch where a shot goes, and correct. The mouse has full power about a hand from the gun, or at the edge of the window.'],
   ['Fire', 'Goes on for as long as it is held, each gun as soon as it is loaded.'],
-  ['Hop', 'Hold it and let go: the longer it was held, the further. Together with left or right it goes that way. Uses jump fuel; driving needs none.'],
+  ['Hop', 'Hold it and let go: the longer, the further. Together with left or right it goes that way. Uses fuel, which comes back after a moment; driving needs none.'],
+  ['Fly', 'With enough thrusters W burns them for as long as you hold it. In the air Q and E lean the rig, and it flies that way. On a phone: stick up, and sideways. Ease off early: fuel runs out, and you fall.'],
   ['Brace', 'Digs in while it is held: far less recoil and push.'],
-  ['Level', 'Sets the rig level with the ground when it lies on its side or sits askew, by the device you have fitted: the gyro holds it so for as long as you like and burns fuel, side jets snap it round at once for a lot of fuel, legs push it up from the ground for nothing.'],
+  ['Level', 'Sets the rig level with the ground when it lies on its side or sits askew, by the device you have fitted. Gyro: free, holds it level. Side jets: faster, also in the air, for a little fuel. Legs: push it up from the ground, once every 5 s.'],
   ['Eject', 'Throws your Core out of a rig that is lost: press it twice. You steer it from then on: left, right, and small jumps. Roll it to where it is safe.'],
 ];
 const PLANNED: Lines = [
+  ['Tap the ground', 'The rig goes there, and finds the way by itself: it drives, hops or, if it can, flies. Tap again for the next place. Move shows the ground it can get to; My rig takes you back to building.'],
+  ['Tap a flag, or pull it', 'Tap it to let the rig wait there, or to take the stop away. Pull it to another place. A red flag is not reached, and says why. The pale rig stands where yours will be, with the second at which it is there.'],
+  ['A warning sign on the way', 'Something breaks there, or the rig falls over: usually a deep drop. It goes there all the same, if you leave it so.'],
+  ['The Route line', 'What the rig does when: only to be read. Tap it to see that moment. Pull at the small flag of a stop to make the rig wait there longer.'],
   ['Tap a gun, pull its handle', 'Aims it. The dots are its flight; at their end stands by how much it misses whoever is known there. The broken line is as far as the gun throws at all.'],
   ['"If its flak misses it"', `A flak gun in sight covers that place. Fire several guns at once: it stops one or two of them, and after ${FLAK_SHOTS} shots it is empty. A railgun it cannot stop. An EMP shell that gets through switches it off, and no dome holds EMP.`],
-  ['Tap a line of the timeline', 'A shot or a hop at that second. Pull on Move to drive, on Brace to stand fast, also over a drive.'],
+  ['Tap a line of the timeline', 'A shot at that second, from wherever the rig is by then. Pull on Brace to stand fast; the rig goes on afterwards.'],
   ['Pull along the seconds', 'Shows your rig at that moment of the plan: where it is, what has broken. Play runs from there, up to four times as fast. Nothing is used up by it.'],
   ['Fire all', 'A shot for every loaded weapon at once, from the playhead on. Guns of one kind are then aimed together; "All" in the bar of a shot switches that on and off.'],
   ['Repeat, in the bar of a shot', 'The same shot again and again until the battle ends, as fast as the gun loads.'],
-  ['Tap a hop, pull the pale rig', 'To where you want to land. Pull the top of the arc up to get over a wall, and the turning grip to land at an angle, or after a somersault. Longer hops take more jump fuel.'],
-  ['Pull on the Balance line', 'Keeps the rig from falling over on hills, when it brakes or lands, and stands it up if it fell. On a slope it leans along a little. Pull its handle to lean it over instead. Uses jump fuel, like hops; driving needs none. With side jets or legs fitted the line is called Level: tap it where they should set the rig level, once.'],
   ['Eject, during the battle', 'Throws your Core out of a rig that is lost: press it twice. A Core that is out, also one that was torn out, is steered by you: left, right, and small jumps. Roll it to where it is safe.'],
 ];
 const LIVE_KEYS: Lines = [
-  ['A, D or arrows', 'Drive, or roll a loose Core'], ['Mouse', 'Aim: direction and power'], ['Space or left button', 'Fire, for as long as it is held (a loose Core jumps)'], ['W or up', 'Hop: hold it, then let go'], ['S or down', 'Brace'],
-  ['T', 'Level with the ground'], ['Q, E', 'Lean (only with the gyro)'], ['1 to 9, 0', 'Choose a gun; once more for all of its kind; all guns'], ['F, R', 'Shields, overcharge (twice)'], ['X', 'Eject the Core (twice)'], ['Wheel', 'Zoom'],
+  ['A, D or arrows', 'Drive, or roll a loose Core'], ['Mouse', 'Aim: direction and power'], ['Space or left button', 'Fire, for as long as it is held (a loose Core jumps)'], ['W or up', 'Hop, or thrust while held'], ['S or down', 'Brace'],
+  ['T', 'Level with the ground'], ['Q, E', 'Lean; in the air every rig can'], ['1 to 9, 0', 'Choose a gun; once more for all of its kind; all guns'], ['F, R', 'Shields, overcharge (twice)'], ['X', 'Eject the Core (twice)'], ['Wheel', 'Zoom'],
 ];
 const PLAN_KEYS: Lines = [
-  ['Space', 'Play the plan, and pause'], ['Arrows', 'Move a chosen hop; else the view'], ['Shift while dragging', 'Tenths of a second on the timeline'], ['X, in the battle', 'Eject the Core (twice)'], ['A, D, Space', 'Steer a loose Core'],
+  ['Space', 'Play the plan, and pause'], ['Right click on a flag', 'Takes that stop away'], ['Arrows', 'Move the view'], ['Shift while dragging', 'Tenths of a second on the timeline'], ['X, in the battle', 'Eject the Core (twice)'], ['A, D, Space', 'Steer a loose Core'],
 ];
 const KEYS: Lines = [
   ['1 to 6', 'Material'], ['L', 'Lift the rig, or set it down'], ['Page up, down', 'Lift it higher, or lower'], ['Ctrl Z, Ctrl Y', 'Undo, redo'], ['Delete', 'Remove what is selected'], ['Right click', 'Remove a beam or part'], ['+ and −', 'Zoom the view'], ['M', 'My rig, wide view'], ['Esc', 'Let go, close'], ['?', 'This list'],

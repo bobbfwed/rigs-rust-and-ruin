@@ -43,6 +43,11 @@ order. Read it first and update it first.
 | 2026-12-23 | **Shots hurt team-mates.** Damage in live rounds is good so far; the owner goes on testing. |
 | 2026-12-23 | **Getting level again** is a device the player chooses, each with trade-offs, and one button: "level with the ground". |
 | 2026-12-23 | **Small shell holes must not stop a rig.** Bigger wheels, tracks, and upgrades for speed and traction are the way across bigger ones. |
+| 2026-12-24 | **Jump fuel comes back** during a battle. The plain hop keeps its cooldown. **Fuel tanks** are parts: every battle starts with more fuel; with enough of them a rig can fly for the whole battle. |
+| 2026-12-24 | **Flying:** with thrusters there is no hop and no cooldown. W burns them for as long as it is held. They always point down on the rig, and Q and E angle the rig in the air to steer. |
+| 2026-12-24 | **Side jets** stay a choice for the whole rig (not parts to place). They use a little fuel while they work and turn even large rigs well. |
+| 2026-12-24 | **A destroyed fuel tank explodes,** stronger the fuller it is, but cannot kill a healthy Core by itself. |
+| 2026-12-24 | **Planned rounds are moved by clicking** the places to go to, several in a row with waits. The game works out how to get there. The rows Move, Hop and Balance leave the timeline; shots and Brace stay. |
 | 2026-12-22 | First push as soon as there is something to see, so the owner can set up Pages. Later pushes wait for the owner. |
 
 ## 2. The game
@@ -106,14 +111,22 @@ Aim: 5 to 8 rounds, 10 to 20 minutes.
 dear and a large target; a track climbs best and is slow. Engine (speed, pull) and tread (grip, climbing) have three steps each for the
 whole rig and stay with the Core. No single small hole may hold up even the first rig for longer than about a second.
 
-**Level with the ground.** One button, by a device chosen while building: the gyro (free, slow, burns fuel, the only one that can hold the
-rig and lean it), side jets (at once, also in the air, 40 fuel each time), push-off legs (no fuel, lift the rig out of a hole, only
-from the ground, heavy, 5 s to load). In a live battle guns swing over to the side that is aimed at.
+**Level with the ground.** One button, by a device chosen while building: the gyro (free, no fuel, strong on the ground, slow in the air for
+large rigs), side jets (as long as they are held, fast even for the largest rigs, a little fuel while they push), push-off legs (no fuel, lift the rig
+out of a hole, only from the ground, heavy, 5 s to load). In a live battle guns swing over to the side that is aimed at.
 
-**Moving.** Hops cost **jump fuel**: a tank per combat, enough for two useful hops (160, a full
-hop costs 100), more with thrusters, and at least 2 seconds between hops. In a live round a hop asked for while the wheels
-are off the ground is kept for half a second and starts at the next touch. A hop can be given spin, and a **tilt** order leans the
-rig over or stands it back on its wheels.
+**Fuel.** A rig holds 160, and 120 more for every **fuel tank**. Every battle starts full. Fuel comes back (8 a second) once neither hop
+nor thruster has used any for a second. A destroyed tank explodes by how much was in it; all tanks together take at most 30% of a Core in one battle.
+
+**Moving.** A rig without enough thrusters **hops**: it costs its power in fuel (a full hop 100), needs firm ground and 2 seconds from one hop to the next. A
+live hop asked for a moment too soon is kept for half a second.
+
+**Flying.** A rig flies if its thrusters lift at least 1.15 times its weight (240 each). It then burns them for as long as wanted (18 fuel a second each)
+and has no hop. Thrusters push toward the top of the rig, each at its own joint, so a lopsided rig leans. In the air every rig can be angled (Q, E); let go,
+it comes upright. Large rigs pay for it: tanks and thrusters are heavy, so size remains a trade-off.
+
+**Planned rounds** are moved by clicking up to 8 places, each with a wait. The game finds the way (drive, drop, hop, fly), tries it out alone on the real
+ground, and shows the route, the times of arrival, what breaks on the way, and why a place cannot be reached.
 
 ### 2.3 Weapons and what they do to the ground
 
@@ -285,4 +298,6 @@ Draw at the end: more Core left, then more rig left, then more damage dealt.
    what is being built: from where the rig will be at that second, found by rehearsing its own plan.
 2. **Which way of getting level is the most fun?** The player chooses one of three while building (gyro, side jets, push-off
    legs), each with a drawback. After some play: is one of them always the best, or never worth its price?
-3. **Live rounds:** 40 seconds and weaker shells were set by bot matches. "Good so far" (owner, 2026-12-23); more play to come.
+3. **How long may large rigs fly?** Small ones can stay up for a whole battle with 8 tanks, large ones for 10 to 15 seconds with the same money per weight.
+   Recommendation: leave it so.
+4. **Live rounds:** 40 seconds and weaker shells were set by bot matches. "Good so far" (owner, 2026-12-23); more play to come.

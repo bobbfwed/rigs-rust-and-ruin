@@ -17,7 +17,7 @@ export type MaterialId = 'timber' | 'steel' | 'stone' | 'cable' | 'plate' | 'rea
 /** Things bolted onto a joint. The tables with their numbers are in `constants.ts`. */
 export type PartId =
   // getting around (every kind that rolls: `isWheel` in constants.ts)
-  | 'wheel' | 'bigwheel' | 'giantwheel' | 'track' | 'thruster'
+  | 'wheel' | 'bigwheel' | 'giantwheel' | 'track' | 'thruster' | 'tank'
   // weapons
   | 'cannon' | 'scatter' | 'mortar' | 'drill' | 'railgun' | 'cluster' | 'howitzer' | 'emp'
   // defence
@@ -53,9 +53,9 @@ export interface Part {
 }
 
 /**
- * What sets a rig level again; one at a time, chosen while building. `gyro` comes with every cradle: slow, burns jump
- * fuel, but can hold the rig level (or leaning) while it drives and flies. `jets` snap it round at once, also in the
- * air, for a lot of fuel. `legs` need no fuel and push it up out of a hole, but only from the ground, and are heavy.
+ * What sets a rig level again; one at a time, chosen while building. `gyro` comes with every cradle: free, holds the rig
+ * level (or leaning) on the ground, slow, and weak for large rigs in the air. `jets` do the same much faster and for the
+ * largest rigs, for a little fuel while they push. `legs` push it up out of a hole, but only from the ground, and are heavy.
  * Numbers: GEARS in constants.ts.
  */
 export type GearId = 'gyro' | 'jets' | 'legs';
@@ -223,13 +223,15 @@ export type Order =
   | { t: 'drive'; at: number; len: number; dir: -1 | 1 }
   /**
    * `angle` in whole degrees (as `Part.facing`), `power` 1 to 100. `spin` -100 to 100 (none: 0): the jets
-   * push unevenly and turn the rig as it flies, clockwise above 0. Costs jump fuel, see fuel.ts.
+   * push unevenly and turn the rig as it flies, clockwise above 0. Costs jump fuel, see fuel.ts. A rig that flies does not hop.
    */
   | { t: 'hop'; at: number; angle: number; power: number; spin?: number }
+  /** Fires the thrusters for that long. They push along the rig's own upright, so a rig that leans flies to that side. */
+  | { t: 'burn'; at: number; len: number }
   /**
    * Turns the rig to an angle and holds it there, also while it drives, brakes or flies. `to` in whole degrees
    * from upright, -90 to 90, clockwise above 0 (`Rehearsal.tilt` counts the other way round); 0 keeps it
-   * upright, or stands it up. Costs jump fuel, see fuel.ts. Only with the gyro.
+   * upright, or stands it up. On the ground only gyro and side jets do it, in the air every rig can.
    */
   | { t: 'tilt'; at: number; len: number; to: number }
   /** Sets the rig level with the ground under it, once, by whatever gear it has. */
@@ -256,11 +258,13 @@ export type LiveAct =
   /** Holds until the next one. */
   | { t: 'drive'; dir: -1 | 0 | 1 }
   | { t: 'brace'; on: boolean }
-  /** Level with the ground under it. The gyro holds it so until `on` is false; jets and legs do it once for every `on`. */
+  /** Level with the ground under it. Gyro and jets hold it so until `on` is false; the legs do it once for every `on`. */
   | { t: 'level'; on: boolean }
-  /** As `to` of the order `tilt`; holds; null: let go. Only with the gyro. */
+  /** As `to` of the order `tilt`; holds; null: let go. */
   | { t: 'lean'; to: number | null }
   | { t: 'hop'; angle: number; power: number; spin?: number }
+  /** The thrusters: they burn until the next one. */
+  | { t: 'burn'; on: boolean }
   | { t: 'fire'; part: JointKey; angle: number; power: number; fuse?: number }
   | { t: 'guard'; part: JointKey; on: boolean }
   | { t: 'surge'; angle: number };
@@ -272,10 +276,15 @@ export interface LiveInput {
   act: LiveAct;
 }
 
+/** A place a rig is sent to in a planned round, in world units, and how many ticks it waits there. */
+export interface Stop { x: number; y: number; wait: number }
+
 /** Everything one player decides in one round. Kept secret by the host until all plans are in. */
 export interface Plan {
   build: BuildOp[];
   orders: Order[];
+  /** Planned rounds: the places its player clicked, from which the orders for moving were worked out. Only for that player's own screen; the battle ignores it. */
+  stops?: Stop[];
 }
 
 /** `cost`, `left`: only for MONEY, what it would have cost and what there was. */

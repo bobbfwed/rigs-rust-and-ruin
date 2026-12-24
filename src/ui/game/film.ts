@@ -8,6 +8,7 @@ import { carveTerrain } from '../../sim/terrain';
 import { copyGround, fallAway } from '../../sim/ground';
 import { EV, EV_STRIDE, F_RUBBLE, addDome, addRig, createWorld, rigTilt } from '../../sim/physics';
 import type { World } from '../../sim/physics';
+import { PART_THRUSTER } from '../../sim/constants';
 import type { Carve } from '../../sim/types';
 
 /** Tipped this far, in degrees, a rig is lying down. */
@@ -15,7 +16,7 @@ const OVER = 75;
 /** Numbers kept of each shell in every tick. */
 const SHELL = 10;
 
-interface Shot { joints: Float32Array; flags: Uint8Array; load: Int8Array; broken: Uint8Array; rig: Float32Array; rubble: Float32Array; shells: Float32Array; domes: Float32Array; events: Float64Array | null; carves: number }
+interface Shot { joints: Float32Array; flags: Uint8Array; load: Int8Array; broken: Uint8Array; rig: Float32Array; rubble: Float32Array; shells: Float32Array; domes: Float32Array; events: Float64Array | null; carves: number; parts: Int8Array; /** By thruster (see `jets`), how strongly it burns, 0 to 255. */ thrust: Uint8Array }
 
 export type MarkKind = 'breaks' | 'over' | 'loose' | 'lost';
 /** Something the player should know of, at a moment of the battle. `n`: how many beams broke there. */
@@ -28,8 +29,15 @@ export class Film {
   private lying = false;
   private outBefore = false;
   readonly rig: Rig;
+  /** The joints with a thruster. */
+  readonly jets: readonly number[];
 
-  constructor(private readonly c: Combat, private readonly seat: number) { this.rig = c.rigs[seat]!; this.take(); }
+  constructor(private readonly c: Combat, private readonly seat: number) {
+    const w = c.world, r = c.rigOf[seat]!;
+    this.rig = c.rigs[seat]!;
+    this.jets = Array.from({ length: w.rigJ1[r]! - w.rigJ0[r]! }, (_, i) => w.rigJ0[r]! + i).filter(j => w.jPart[j] === PART_THRUSTER);
+    this.take();
+  }
 
   /** The last tick there is a picture of. */
   get ticks(): number { return this.shots.length - 1; }
@@ -42,7 +50,11 @@ export class Film {
     const joints = new Float32Array(j1 * 2);
     for (let j = 0; j < j1; j++) { joints[j * 2] = w.jx[j]!; joints[j * 2 + 1] = w.jy[j]!; }
     // (Most ticks nothing breaks: then the list of the tick before does.)
-    let flags: Uint8Array = w.jFlags.slice(0, j1), broken: Uint8Array = w.bBroken.slice(0, b1);
+    let flags: Uint8Array = w.jFlags.slice(0, j1), broken: Uint8Array = w.bBroken.slice(0, b1), parts: Int8Array = w.jPart.slice(0, j1);
+    if (last && same(parts, last.parts)) parts = last.parts;
+    // (Most of the time none burns, or all of them do at full strength.)
+    let thrust: Uint8Array = NO_FIRE;
+    if (this.jets.some(j => w.jThrust[j]! > 0)) { thrust = Uint8Array.from(this.jets, j => Math.min(255, Math.ceil(w.jThrust[j]! * 255))); if (last && same(thrust, last.thrust)) thrust = last.thrust; }
     if (last && same(flags, last.flags)) flags = last.flags;
     if (last && same(broken, last.broken)) broken = last.broken;
     const load = new Int8Array(b1);
@@ -62,10 +74,10 @@ export class Film {
     let domes = NONE;
     if (w.nd > 0) { domes = new Float32Array(w.nd * 3); for (let d = 0; d < w.nd; d++) { domes[d * 3] = w.dOn[d]!; domes[d * 3 + 1] = w.dFace[d]!; domes[d * 3 + 2] = w.dLeft[d]!; } }
     const core = w.rigCore[r]!, root = w.jBody[core]!, tilt = rigTilt(w, r);
-    const rig = Float32Array.of(w.rigAlive[r]!, w.rigOut[r]!, w.rigHp[r]!, w.rigThrottle[r]!, w.rigHop[r]!, w.rigHopX[r]!, w.rigHopY[r]!, w.rigHopPower[r]!, w.rigTilting[r]!, w.bodyTouch[root]!, w.shSerial, w.rigX0[r]!, w.rigY0[r]!, w.rigX1[r]!, w.rigY1[r]!, w.rigLevelT[r]!, w.rigLevelDir[r]!);
+    const rig = Float32Array.of(w.rigAlive[r]!, w.rigOut[r]!, w.rigHp[r]!, w.rigThrottle[r]!, w.rigHop[r]!, w.rigHopX[r]!, w.rigHopY[r]!, w.rigHopPower[r]!, w.rigTilting[r]!, w.bodyTouch[root]!, w.shSerial, w.rigX0[r]!, w.rigY0[r]!, w.rigX1[r]!, w.rigY1[r]!, w.rigLevelT[r]!, w.rigLevelDir[r]!, w.rigBurn[r]!, w.rigFull[r]!, w.rigDry[r]!, w.rigWork[r]!);
     const events = tick > 0 && w.nev > 0 ? w.events.slice(0, w.nev * EV_STRIDE) : null;
     this.carves = w.newCarves;
-    this.shots.push({ joints, flags, load, broken, rig, rubble, shells, domes, events, carves: w.newCarves.length });
+    this.shots.push({ joints, flags, load, broken, rig, rubble, shells, domes, events, carves: w.newCarves.length, parts, thrust });
     this.note(tick, w, r, Math.abs(tilt));
   }
 
@@ -85,14 +97,14 @@ export class Film {
   }
 
   /** Bytes it takes, for the measuring. */
-  get size(): number { return this.shots.reduce((n, s) => n + s.joints.byteLength + s.load.byteLength + s.rubble.byteLength + s.shells.byteLength + (s.events?.byteLength ?? 0) + 200, 0); }
+  get size(): number { return this.shots.reduce((n, s) => n + s.joints.byteLength + s.load.byteLength + s.rubble.byteLength + s.shells.byteLength + s.rig.byteLength + (s.events?.byteLength ?? 0) + 200, 0); }
 
   shot(tick: number): Shot { return this.shots[Math.max(0, Math.min(this.ticks, Math.round(tick)))]!; }
   holes(tick: number): readonly Carve[] { return this.carves.slice(0, this.shot(tick).carves); }
 }
 
-const NONE = new Float32Array(0);
-const same = (a: Uint8Array, b: Uint8Array): boolean => { if (a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; };
+const NONE = new Float32Array(0), NO_FIRE = new Uint8Array(0);
+const same = (a: ArrayLike<number>, b: ArrayLike<number>): boolean => { if (a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; };
 
 /** What the plan does to the rig, in one line. Null: nothing to speak of. */
 export function filmWords(marks: readonly Mark[]): { text: string; bad: boolean; at: number } | null {
@@ -102,7 +114,7 @@ export function filmWords(marks: readonly Mark[]): { text: string; bad: boolean;
   if (loose) return { text: `Your Core comes out of its cradle at ${s(loose.at)}`, bad: true, at: loose.at };
   const n = marks.reduce((m, k) => m + k.n, 0), first = marks.find(m => m.kind === 'breaks');
   if (over && !first) return { text: `Falls over at ${s(over.at)}`, bad: true, at: over.at };
-  if (first) return { text: `${n} ${n === 1 ? 'beam breaks' : 'beams break'}, the first at ${s(first.at)}${over ? `; falls over at ${s(over.at)}` : ''}`, bad: true, at: first.at };
+  if (first) return { text: `${n === 1 ? 'A beam breaks at' : `${n} beams break, the first at`} ${s(first.at)}${over ? `; falls over at ${s(over.at)}` : ''}`, bad: true, at: first.at };
   return null;
 }
 
@@ -147,7 +159,9 @@ export class FilmStage {
       w.jx[j] = x; w.jy[j] = y;
       w.jvx[j] = (x - w.jpx[j]!) * 60; w.jvy[j] = (y - w.jpy[j]!) * 60;
       w.jFlags[j] = s.flags[j]!;
+      w.jPart[j] = s.parts[j]!;
     }
+    film.jets.forEach((j, i) => { w.jThrust[j] = (s.thrust[i] ?? 0) / 255; });
     for (let b = 0; b < s.broken.length; b++) { w.bBroken[b] = s.broken[b]!; w.bLoad[b] = s.load[b]! / 100; }
     const n = Math.min(s.rubble.length / 4, w.jx.length - this.first);
     for (let i = 0; i < n; i++) {
@@ -160,6 +174,7 @@ export class FilmStage {
     w.bodyTouch[w.jBody[w.rigCore[0]!]!] = q[9]!;
     w.rigX0[0] = q[11]!; w.rigY0[0] = q[12]!; w.rigX1[0] = q[13]!; w.rigY1[0] = q[14]!;
     w.rigLevelT[0] = q[15]!; w.rigLevelDir[0] = q[16]!;
+    w.rigBurn[0] = q[17]!; w.rigFull[0] = q[18]!; w.rigDry[0] = q[19]!; w.rigWork[0] = q[20]!;
     w.shSerial = q[10]!;
     w.ns = s.shells.length / SHELL;
     for (let i = 0; i < w.ns; i++) {

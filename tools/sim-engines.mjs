@@ -1,4 +1,4 @@
-// Runs the fixed battle of src/sim/scenarios.ts, two rounds of a live match between bots in two teams, and a planned
+// Runs the two fixed battles of src/sim/scenarios.ts (one on the ground, one of rigs that fly, with fuel tanks that go up), two rounds of a live match between bots in two teams, and a planned
 // battle with Cores steered by hand, in Node and in every browser found on this PC
 // (headless), twice each, and compares the hashes. Every engine must compute the same battle.
 // Usage: node tools/sim-engines.mjs
@@ -14,7 +14,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const entry = `
-import { runBattle } from './src/sim/scenarios';
+import { runBattle, runFlight } from './src/sim/scenarios';
 import { createMatch, finishCombat, giveLive, hashState, startCombat, stepCombat } from './src/sim/index';
 import { botPlan } from './src/bots/plan';
 import { LiveBot } from './src/bots/live';
@@ -46,7 +46,8 @@ export function twice() {
   const ms = performance.now() - t0;
   const b = runBattle();
   const more = short(rounds(true) + rounds(false));
-  return { first: a.hash + more, second: b.hash + more, ticks: a.ticks, beams: a.beams, broken: a.broken, carves: a.carves, finite: a.finite && b.finite, msPerTick: ms / a.ticks };
+  const f = runFlight(), g = runFlight();
+  return { first: a.hash + f.hash + more, second: b.hash + g.hash + more, ticks: a.ticks, beams: a.beams, broken: a.broken, carves: a.carves, finite: a.finite && b.finite && f.finite && g.finite, msPerTick: ms / a.ticks };
 }
 `;
 const BROWSERS = [

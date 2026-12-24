@@ -364,8 +364,8 @@ describe('alone, and with bots', () => {
   });
 
   it('whatever is held goes back to rest when a seat changes hands, and when a new host takes over', async () => {
-    const holds: LiveAct[] = [{ t: 'brace', on: true }, { t: 'guard', part: 7 as never, on: true }, { t: 'guard', part: 9 as never, on: true }, { t: 'lean', to: 90 }, { t: 'level', on: true }];
-    const rest: LiveAct[] = [{ t: 'brace', on: false }, { t: 'guard', part: 7 as never, on: false }, { t: 'guard', part: 9 as never, on: false }, { t: 'lean', to: null }, { t: 'level', on: false }];
+    const holds: LiveAct[] = [{ t: 'brace', on: true }, { t: 'guard', part: 7 as never, on: true }, { t: 'guard', part: 9 as never, on: true }, { t: 'lean', to: 90 }, { t: 'level', on: true }, { t: 'burn', on: true }];
+    const rest: LiveAct[] = [{ t: 'brace', on: false }, { t: 'guard', part: 7 as never, on: false }, { t: 'guard', part: 9 as never, on: false }, { t: 'lean', to: null }, { t: 'level', on: false }, { t: 'burn', on: false }];
     let made = 0;
     const bracing: GameRules<FakeBattle> = { ...fakeRules, liveBot: () => { made++; let first = true; return { think: (): LiveAct[] => { const acts = first ? holds : []; first = false; return acts; } }; } };
     const t = await battle(3, { rules: bracing });

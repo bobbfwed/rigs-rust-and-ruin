@@ -4,12 +4,13 @@
 
 import { beamLength } from '../sim/build';
 import { MATERIALS, materialIndex } from '../sim/constants';
-import { rngFloat, rngRange } from '../sim/fixed';
+import { hash3, makeRng, rngFloat, rngRange } from '../sim/fixed';
 import type { Rng } from '../sim/fixed';
 import { jointKey } from '../sim/types';
-import type { GearId, JointKey, MaterialId, PartId, TuneId } from '../sim/types';
+import type { GearId, JointKey, MatchState, MaterialId, PartId, TuneId } from '../sim/types';
 
-export type Character = 'crawler' | 'tower' | 'hopper' | 'broadside' | 'scavenger' | 'bastion' | 'gantry';
+/** Those that drive (and hop). Who plays what is drawn in plan.ts; some of them fly instead, see `drawnFor`. */
+export type Character = 'crawler' | 'tower' | 'hopper' | 'broadside' | 'scavenger' | 'bastion' | 'gantry' | 'flier';
 export const CHARACTERS: readonly Character[] = ['crawler', 'tower', 'hopper', 'broadside', 'scavenger', 'bastion', 'gantry'];
 
 /** What goes on a joint: a part, or a place for a weapon of a kind that is chosen when it is bought. */
@@ -42,11 +43,13 @@ export interface Drawing {
   /** How it moves: how gladly it hops, and how far it goes for a crate. */
   hops: number;
   crates: number;
+  /** It flies: its bays have places for thrusters and tanks, and it never weighs more than they lift. Everybody else has neither. */
+  flies?: true;
 }
 
 const MATS: Readonly<Record<string, MaterialId>> = { S: 'steel', T: 'timber', K: 'stone', C: 'cable', P: 'plate', R: 'reactive' };
 const PARTS: Readonly<Record<string, Slot | PartId>> = {
-  w: 'wheel', j: 'thruster', f: 'flak', d: 'dome', r: 'repair', l: 'light', a: 'arc', h: 'heavy', e: 'emp',
+  w: 'wheel', j: 'thruster', t: 'tank', f: 'flak', d: 'dome', r: 'repair', l: 'light', a: 'arc', h: 'heavy', e: 'emp',
 };
 const SLOTS: ReadonlySet<string> = new Set(['light', 'arc', 'heavy', 'emp']);
 
@@ -161,17 +164,17 @@ function tower(rng: Rng): string[] {
   return bays;
 }
 
-/** Light, on sprung-out legs, with thrusters under raised wings. */
+/** Light, on sprung-out legs, with raised wings: it hops with the jets of its cradle, so it has to stay light. */
 function hopper(rng: Rng): string[] {
   const span = rngRange(rng, 9, 11);
   return [
-    'S4,-1-8,1 S4,3-8,1 S8,1-9,4 S4,3-9,4 w9,4',
-    'T2,-4-6,-4 T4,-1-6,-4 j4,-1 l0,-5',
+    'S4,-1-8,1 S4,3-8,1 S8,1-9,4 S4,3-9,4 w9,4 l2,-4',
+    'T2,-4-6,-4 T4,-1-6,-4 l0,-5',
     `T6,-4-${span},-7 T4,-1-7,-1 T7,-1-6,-4 T7,-1-8,1 T7,-1-${span},-7 l6,-4`,
-    `T2,-4-5,-8 T6,-4-5,-8 T5,-8-${span},-7 j${span},-7`,
+    `T2,-4-5,-8 T6,-4-5,-8 T5,-8-${span},-7 l${span},-7`,
     'S0,-5-0,-9 T2,-4-0,-9 T5,-8-0,-9 a0,-9',
     `T${span},-7-${span + 4},-9 T7,-1-${span + 1},-4 T${span + 1},-4-${span},-7 T${span + 1},-4-${span + 4},-9 l${span + 4},-9`,
-    'S8,1-7,-1 P9,4-11,1 S8,1-11,1 S11,1-7,-1 j7,-1 P7,-1-6,-4',
+    'S8,1-7,-1 P9,4-11,1 S8,1-11,1 S11,1-7,-1 l7,-1 P7,-1-6,-4',
     'T0,-9-3,-12 T5,-8-3,-12 >T-3,-12-3,-12 a3,-12 e2,-2',
     `T5,-8-8,-11 T3,-12-8,-11 T${span},-7-8,-11 l8,-11`,
     `T${span + 4},-9-${span + 6},-6 T${span + 1},-4-${span + 6},-6 P${span + 1},-4-${span + 1},-1 T${span + 1},-1-11,1 T${span + 1},-1-7,-1 f0,-2`,
@@ -287,7 +290,31 @@ function gantry(rng: Rng): string[] {
   ];
 }
 
-const MAKE: Readonly<Record<Character, (rng: Rng) => string[]>> = { crawler, tower, hopper, broadside, scavenger, bastion, gantry };
+/**
+ * Compact, or it would not get through anywhere: a hull with its thrusters in pairs close to the middle, so that it lifts off level. The
+ * tanks sit so far from the Core that their blast does not reach it, and later behind plate. Mostly of timber: every beam has to be lifted.
+ */
+function flier(rng: Rng): string[] {
+  const top = rngRange(rng, -10, -9);
+  return [
+    // The cab alone, with as little as it takes: so two thrusters are enough at first.
+    'j4,-1 l0,-5 l2,-4',
+    'T4,-1-8,-1 T4,3-8,-1 T2,-4-8,-1 T4,3-9,1 T8,-1-9,1 t9,1 j8,-1',
+    'T2,-4-6,-5 T0,-5-6,-5 T8,-1-6,-5 a6,-5',
+    'T0,-5-0,-10 T6,-5-0,-10 T2,-4-0,-10 a0,-10 f0,-2',
+    'T8,-1-10,-4 T6,-5-10,-4 a10,-4',
+    'S4,3-8,3 T8,-1-8,3 T9,1-8,3 w8,3',
+    `T10,-4-9,${top} T6,-5-9,${top} t9,${top}`,
+    'P9,1-11,-1 P10,-4-11,-1 T8,-1-11,-1 l11,-1 j2,2',
+    `T6,-5-5,-10 T0,-10-5,-10 T9,${top}-5,-10 l5,-10 r2,0`,
+    'T0,-10-0,-14 T5,-10-0,-14 h0,-14 e2,-2',
+    `T5,-10-6,-14 T9,${top}-6,-14 T0,-14-6,-14 a6,-14 j5,-10`,
+    `P10,-4-12,-7 P9,${top}-12,-7 T6,-5-12,-7 l12,-7`,
+    'T0,-14-3,-18 T6,-14-3,-18 >T-3,-18-3,-18 t3,-18',
+  ];
+}
+
+const MAKE: Readonly<Record<Character, (rng: Rng) => string[]>> = { crawler, tower, hopper, broadside, scavenger, bastion, gantry, flier };
 
 type Taste = Drawing['taste'];
 const taste = (light: Taste['light'], arc: Taste['arc'], heavy: Taste['heavy']): Taste => ({ light, arc, heavy, emp: [['emp', 1]] });
@@ -296,22 +323,25 @@ const UNDER: Readonly<Record<Character, Undercarriage>> = {
   crawler: { wheels: ['track'], tune: ['tread', 'engine', 'engine', 'tread'], gear: 'legs' },
   // It would fall as soon as anything let go of it.
   tower: { wheels: ['bigwheel'], tune: ['engine'], gear: 'gyro' },
-  hopper: { wheels: ['bigwheel'], tune: ['engine', 'engine', 'tread', 'engine'], gear: 'jets' },
+  hopper: { wheels: ['bigwheel'], tune: ['engine', 'tread', 'engine'], gear: 'gyro' },
   broadside: { wheels: ['giantwheel', 'bigwheel'], tune: ['engine', 'tread', 'engine'], gear: 'gyro' },
   // Whatever was to be had: see `drawing`.
   scavenger: { wheels: ['bigwheel'], tune: ['tread', 'engine'], gear: 'jets' },
   bastion: { wheels: ['track'], tune: ['engine', 'engine'], gear: 'legs' },
   gantry: { wheels: ['giantwheel'], tune: ['engine'], gear: 'gyro' },
+  // The wheels are only what it lands on. The jets turn it quickly also when it has grown.
+  flier: { wheels: [], tune: [], gear: 'jets' },
 };
 
 const WAYS: Readonly<Record<Character, Omit<Drawing, 'character' | 'bays' | 'under'>>> = {
   crawler: { near: 180, far: 520, guns: 9, hops: 0.3, crates: 1, taste: taste([['cannon', 1.5], ['scatter', 3], ['railgun', 0.6]], [['drill', 2], ['cluster', 2], ['mortar', 0.7]], [['railgun', 1]]) },
   tower: { near: 500, far: 950, guns: 8, hops: 0, crates: 0.4, taste: taste([['cannon', 1.6], ['emp', 0.3], ['cluster', 1.2], ['mortar', 0.6]], [['mortar', 3], ['cluster', 1]], [['howitzer', 1]]) },
-  hopper: { near: 150, far: 420, guns: 8, hops: 1, crates: 1.4, taste: taste([['scatter', 3], ['cannon', 1]], [['cluster', 2], ['drill', 1.5], ['mortar', 0.7]], [['railgun', 1]]) },
+  hopper: { near: 220, far: 600, guns: 8, hops: 1, crates: 1.4, taste: taste([['cannon', 2.2], ['scatter', 1.5]], [['cluster', 2], ['drill', 1.2], ['mortar', 1.5]], [['railgun', 1]]) },
   broadside: { near: 280, far: 650, guns: 12, hops: 0.1, crates: 0.7, taste: taste([['cannon', 2.2], ['scatter', 1.5], ['railgun', 1.3], ['cluster', 0.7]], [['cluster', 1.5], ['mortar', 1], ['drill', 1]], [['railgun', 1], ['howitzer', 1]]) },
   scavenger: { near: 230, far: 580, guns: 10, hops: 0.6, crates: 2, taste: taste([['scatter', 2], ['cannon', 1.5], ['emp', 0.4], ['drill', 0.6]], [['drill', 1.5], ['mortar', 1], ['cluster', 1.5]], [['howitzer', 1], ['railgun', 1]]) },
   bastion: { near: 350, far: 780, guns: 8, hops: 0, crates: 0.5, taste: taste([['cannon', 1.5], ['scatter', 1.5], ['cluster', 0.8], ['drill', 0.5]], [['mortar', 1.5], ['drill', 2]], [['howitzer', 1]]) },
   gantry: { near: 320, far: 750, guns: 9, hops: 0.2, crates: 0.8, taste: taste([['cannon', 1.5], ['scatter', 1.5], ['railgun', 1.3], ['cluster', 0.6]], [['drill', 2], ['cluster', 2], ['mortar', 0.8]], [['railgun', 2], ['howitzer', 0.7]]) },
+  flier: { near: 420, far: 850, guns: 9, hops: 0, crates: 1, flies: true, taste: taste([['cannon', 3], ['scatter', 0.8]], [['mortar', 2], ['cluster', 1.5], ['drill', 0.7]], [['railgun', 1], ['howitzer', 0.7]]) },
 };
 
 /** The drawing of a character; `rng` decides what may differ from one rig to the next. */
@@ -323,4 +353,17 @@ export function drawing(character: Character, rng: Rng): Drawing {
     under = { ...under, wheels: wheels[rngRange(rng, 0, 2)]!, gear: rngFloat(rng) < 0.5 ? 'jets' : 'legs' };
   }
   return { character, ...WAYS[character], under, bays };
+}
+
+/** One seat in so many is a flier. (All four maps have the room: measured, they win on each. A map without any would have to be left out here.) */
+const FLIERS = 5;
+
+/** Whether a computer player in this seat flies. Only in live rounds: a planned one has to know its whole way beforehand. */
+export function isFlier(state: Pick<MatchState, 'seed' | 'live'>, seat: number): boolean {
+  return state.live === true && (seat + (hash3(state.seed, 31, 1204) % FLIERS)) % FLIERS === 0;
+}
+
+/** The drawing a seat builds by and fights with in this match: that of its character, or a flier's. */
+export function drawnFor(state: MatchState, seat: number, own: Drawing): Drawing {
+  return isFlier(state, seat) ? drawing('flier', makeRng(hash3(state.seed, seat, 1205))) : own;
 }

@@ -2,11 +2,10 @@
 // another computer and may be anything: it is rebuilt from known fields only, and never makes this throw.
 
 import {
-  BAR_MIN, BUILD_OPS_MAX, COMBAT_TICKS, DOME_TICKS, FLAK_TICKS, FUSE_MAX, GYRO_TICKS, HOP_RELOAD, ORDERS_MAX, PARTS, partIndex,
+  BAR_MIN, BUILD_OPS_MAX, COMBAT_TICKS, DOME_TICKS, FLAK_TICKS, FUSE_MAX, GYRO_TICKS, HOP_RELOAD, ORDERS_MAX, PARTS, STOPS_MAX, partIndex,
 } from './constants';
-import { fuelCost, fuelTank } from './fuel';
 import { GEAR_NAMES, applyBuild, gearOf, isGear, isJointKey, isMaterial, isPart, partName } from './build';
-import type { BuildOp, MatchState, Order, Plan, Refusal } from './types';
+import type { BuildOp, MatchState, Order, Plan, Refusal, Stop } from './types';
 
 /** `notes`: what was left out or changed, in words for the player. */
 export type PlanCheck = { ok: true; value: Plan; notes: string[] } | Refusal;
@@ -81,6 +80,7 @@ function readOrder(x: unknown): Order | null {
     }
     case 'tilt': return len !== null && isNum(x.to) ? { t: 'tilt', at, len, to: Math.max(-90, Math.min(90, Math.round(x.to))) + 0 } : null;
     case 'level': return { t: 'level', at };
+    case 'burn': return len !== null ? { t: 'burn', at, len } : null;
     case 'guard': return len !== null && isJointKey(x.part) ? { t: 'guard', at, len, part: x.part } : null;
     case 'overcharge': return angle !== null ? { t: 'overcharge', at, angle } : null;
     case 'fire': {
@@ -92,14 +92,28 @@ function readOrder(x: unknown): Order | null {
   }
 }
 
-const RANK: Readonly<Record<Order['t'], number>> = { drive: 0, brace: 1, tilt: 2, level: 3, hop: 4, guard: 5, fire: 6, overcharge: 7 };
+/** The places a player clicked, for that player's own screen: whole numbers, and no more than a route may have. Null: unreadable. */
+function readStops(x: unknown): Stop[] | null {
+  if (!Array.isArray(x)) return null;
+  const out: Stop[] = [];
+  for (const s of (x as unknown[]).slice(0, STOPS_MAX)) {
+    if (!isObj(s) || !isNum(s.x) || !isNum(s.y) || !isNum(s.wait)) return null;
+    out.push({ x: Math.round(s.x) + 0, y: Math.round(s.y) + 0, wait: Math.max(0, Math.min(COMBAT_TICKS, Math.round(s.wait))) + 0 });
+  }
+  return out;
+}
+
+const RANK: Readonly<Record<Order['t'], number>> = { drive: 0, brace: 1, tilt: 2, level: 3, hop: 4, burn: 5, guard: 6, fire: 7, overcharge: 8 };
 function before(a: Order, b: Order): number {
   const pa = 'part' in a ? a.part : 0;
   const pb = 'part' in b ? b.part : 0;
   return a.at - b.at || RANK[a.t] - RANK[b.t] || pa - pb;
 }
 
-/** Judges a plan from outside: the build must be legal, the orders in order. Orders without their part are left out. */
+/**
+ * Judges a plan from outside: the build must be legal, the orders in order. Orders without their part are left out. Whether there
+ * is fuel for what is planned does not matter here: what cannot be done at its moment does not happen.
+ */
 export function checkPlan(state: MatchState, seat: number, plan: unknown): PlanCheck {
   const rig = state.rigs[seat];
   // A player who is out may hand in an empty plan (a bet, for example, travels with it).
@@ -120,6 +134,8 @@ export function checkPlan(state: MatchState, seat: number, plan: unknown): PlanC
   if (!built.ok) return built;
   // In a live match everything else is done by hand, in the battle.
   if (state.live) return { ok: true, value: { build, orders: [] }, notes: [] };
+  const stops = plan.stops === undefined ? [] : readStops(plan.stops);
+  if (!stops) return UNREADABLE;
   const parts = new Map(built.value.parts.map((p) => [p.at, p]));
 
   const notes = new Set<string>();
@@ -130,7 +146,6 @@ export function checkPlan(state: MatchState, seat: number, plan: unknown): PlanC
     if (isObj(raw) && raw.t === 'eject') continue;
     const o = readOrder(raw);
     if (!o) return UNREADABLE;
-    if (o.t === 'tilt' && gear.id !== 'gyro') { notes.add(`Only the gyro can lean the rig: those orders were left out. This rig has ${GEAR_NAMES[gear.id]}.`); continue; }
     if (o.t === 'fire' || o.t === 'guard') {
       const part = parts.get(o.part);
       if (!part) { notes.add('Orders for a part that is gone were left out.'); continue; }
@@ -151,15 +166,12 @@ export function checkPlan(state: MatchState, seat: number, plan: unknown): PlanC
   let braced = 0;
   let hop = -HOP_RELOAD;
   let tilting = 0;
+  let burning = 0;
   let level = -Infinity;
-  const tank = fuelTank(built.value);
-  let fuel = tank;
   let surges = 0;
   const ready = new Map<number, number>();
   const onFor = new Map<number, number>();
   for (const o of orders) {
-    fuel -= fuelCost(o, built.value);
-    if (fuel < 0) return refuse('FUEL', `Not enough jump fuel: the tank holds ${tank} for one battle.`);
     if (o.t === 'drive') {
       if (o.at < driving) return refuse('OVERLAP', 'Two bars of the same kind overlap.');
       driving = o.at + o.len;
@@ -171,12 +183,15 @@ export function checkPlan(state: MatchState, seat: number, plan: unknown): PlanC
       if (o.at < tilting) return refuse('OVERLAP', 'Two bars of the same kind overlap.');
       tilting = o.at + o.len;
     } else if (o.t === 'level') {
-      if (gear.id === 'gyro') {
-        // The gyro does one thing at a time: a lean or this.
-        if (o.at < tilting) return refuse('OVERLAP', 'The gyro is still busy at that moment.');
+      if (gear.reload === 0) {
+        // Gyro and jets do one thing at a time: a lean or this.
+        if (o.at < tilting) return refuse('OVERLAP', `The ${GEAR_NAMES[gear.id]} would still be busy at that moment.`);
         tilting = Math.min(COMBAT_TICKS, o.at + GYRO_TICKS);
       } else if (o.at < level + gear.reload) return refuse('RELOAD', `The ${GEAR_NAMES[gear.id]} need ${seconds(gear.reload)} from one go to the next.`);
       level = o.at;
+    } else if (o.t === 'burn') {
+      if (o.at < burning) return refuse('OVERLAP', 'Two bars of the same kind overlap.');
+      burning = o.at + o.len;
     } else if (o.t === 'hop') {
       if (o.at < hop + HOP_RELOAD) return refuse('RELOAD', `The jets need ${seconds(HOP_RELOAD)} between two hops.`);
       hop = o.at;
@@ -194,6 +209,6 @@ export function checkPlan(state: MatchState, seat: number, plan: unknown): PlanC
       onFor.set(o.part, total);
     } else if (++surges > 1) return refuse('ONCE', 'The Core can be overcharged once in a battle.');
   }
-  return { ok: true, value: { build, orders }, notes: [...notes] };
+  return { ok: true, value: { build, orders, ...(stops.length > 0 ? { stops } : {}) }, notes: [...notes] };
 }
 

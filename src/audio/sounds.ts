@@ -413,16 +413,13 @@ const ROWS = {
     return finish(drive(x, 1.5), 0.15);
   }),
 
-  /** Side jets: a thump as they light, then a hard hiss that breaks off. */
-  sideJets: row(-15.5, 2, 10, 2, (rnd) => {
-    const x = silence(0.95);
-    thud(x, rnd, 0, 88, 0.07, 1.3);
-    const env = (t: number): number => (t < 0.012 ? t / 0.012 : t < 0.42 ? 1 - 0.45 * (t / 0.42) : 0.55 * Math.exp(-(t - 0.42) / 0.05));
-    noise(x, rnd, { seconds: 0.9, gain: 1.1, env, pass: 'high', cutoff: glide(1500, 2700, 0.25) });
-    noise(x, rnd, { seconds: 0.9, gain: 1.7, env: (t) => env(t) * (0.8 + 0.2 * Math.sin(t * 310)), pass: 'band', cutoff: glide(950, 480, 0.2), q: 0.8 });
-    drive(x, 1.4);
-    strike(x, rnd, 0.47, 690, SHEET.slice(0, 4), 0.02, 0.2);
-    return finish(x, 0.12);
+  /** Side jets open: a valve, and a short breath. Their hiss (`hiss`) goes on from there. */
+  sideOn: row(-25, 1, 14, 2, (rnd) => {
+    const x = silence(0.32);
+    strike(x, rnd, 0, 930, SHEET.slice(0, 4), 0.011, 0.5);
+    noise(x, rnd, { at: 0.004, seconds: 0.3, gain: 0.9, env: hit(0.07, 0.008), pass: 'band', cutoff: glide(3100, 1900, 0.08), q: 0.8 });
+    noise(x, rnd, { seconds: 0.12, gain: 0.5, env: hit(0.02, 0.003), pass: 'low', cutoff: 420 });
+    return finish(x, 0.06);
   }),
   /** Legs shoot out: a bolt drawn back, compressed air, and two iron feet on the ground. */
   legsOut: row(-17, 2, 20, 2, (rnd) => {
@@ -624,6 +621,64 @@ const ROWS = {
     for (const hz of [196, 294]) strike(x, rnd, 0.52, hz, [1, 2, 2.756], 0.38, 0.5, 0.003);
     return finish(x, 0.4);
   }),
+
+  // ---------------------------------------------------------------------------------- flying, and what it flies on
+  // (Last, because the number of a sound decides the chance in it: so those above stay exactly as they are.)
+  /** Thrusters catch: a soft thump of gas, and up into the roar. */
+  burnOn: row(-19.5, 2, 12, 3, (rnd) => {
+    const x = silence(0.75);
+    tone(x, { seconds: 0.4, hz: glide(168, 74, 0.05), gain: 0.8, env: hit(0.075, 0.012), bend: 0.4 });
+    noise(x, rnd, { seconds: 0.7, gain: 1.8, env: hit(0.13, 0.03), pass: 'band', cutoff: glide(340, 780, 0.09), q: 0.7 });
+    noise(x, rnd, { seconds: 0.7, gain: 1.4, env: hit(0.17, 0.035), pass: 'low', cutoff: 260 });
+    return finish(drive(x, 1.3), 0.2);
+  }),
+  /** And let go: the last of the gas burns off, the bell ticks. */
+  burnOff: row(-25, 1, 12, 2, (rnd) => {
+    const x = silence(0.8);
+    noise(x, rnd, { seconds: 0.6, gain: 1.6, env: hit(0.11, 0.015), pass: 'band', cutoff: glide(640, 260, 0.12), q: 0.8 });
+    for (const t of [0.24, 0.39, 0.62]) strike(x, rnd, t + rnd() * 0.04, between(rnd, 1300, 1700), BAR.slice(0, 2), 0.012, 0.11);
+    return finish(x, 0.15);
+  }),
+  /** The last drop: coughs further and further apart. */
+  sputter: row(-19, 2, 40, 2, (rnd) => {
+    const x = silence(1.3);
+    let t = 0;
+    for (let i = 0; i < 7; i++) {
+      const g = 1 - i * 0.1;
+      tone(x, { at: t, seconds: 0.14, hz: glide(210, 88, 0.02), gain: 0.7 * g, env: hit(0.028, 0.003), bend: 0.5 });
+      noise(x, rnd, { at: t, seconds: 0.16, gain: 1.7 * g, env: hit(0.032, 0.004), pass: 'band', cutoff: glide(1100, 480, 0.04), q: 0.8 });
+      t += 0.075 + i * 0.026 + rnd() * 0.045;
+    }
+    noise(x, rnd, { at: t, seconds: 0.35, gain: 0.35, env: hit(0.12, 0.03), pass: 'high', cutoff: 2300 });
+    return finish(drive(x, 1.3), 0.15);
+  }),
+  /** A fuel tank goes up: no crack like a shell's but a deep breath that catches, rolls and is gone. Then the drum comes down. */
+  tankBlast: row(-13, 3, 4, 2, (rnd) => {
+    const x = silence(2.1);
+    noise(x, rnd, { seconds: 0.09, gain: 0.8, env: swell(0.09), pass: 'band', cutoff: 1500, q: 0.8 });
+    tone(x, { at: 0.035, seconds: 1.1, hz: glide(190, 47, 0.09), gain: 1.1, env: hit(0.23, 0.02), bend: 0.6 });
+    noise(x, rnd, { at: 0.03, seconds: 1.6, gain: 2.4, env: hit(0.21, 0.045), pass: 'band', cutoff: glide(900, 330, 0.25), q: 0.6 });
+    // The fire rolls upward and tears.
+    noise(x, rnd, { at: 0.08, seconds: 1.7, gain: 2, env: (t) => swell(1.7, 0.6)(t) * Math.exp(-t / 0.42) * (0.6 + 0.4 * Math.sin(t * 47 + 4 * Math.sin(t * 17))), pass: 'low', cutoff: glide(1500, 300, 0.4), q: 0.8 });
+    drive(x, 1.8);
+    for (const [t, hz] of [[0.02, 236], [0.92, 262], [1.06, 247]] as const) strike(x, rnd, t, hz, SHEET, 0.07, t > 0.5 ? 0.3 : 0.45);
+    grains(x, rnd, { at: 0.25, seconds: 1.5, count: 45, low: 900, high: 3600, tau: 0.003, gain: 0.22, when: 1.4 });
+    return finish(x, 0.3);
+  }),
+  /** Thrusters at work. Heard for up to forty seconds on end: so mostly low, broad, without a tone to it, and never quite the same for six seconds. */
+  burn: loop(-25, 6, 1.4, (x, rnd) => {
+    const s = x.length / RATE;
+    noise(x, rnd, { seconds: s, gain: 1.5, env: (t) => 0.8 + 0.12 * Math.sin(t * 5.1 + Math.sin(t * 1.7)) + 0.08 * Math.sin(t * 13.7), pass: 'low', cutoff: (t) => 250 + 40 * Math.sin(t * 1.1), q: 0.7 });
+    noise(x, rnd, { seconds: s, gain: 0.75, env: (t) => 0.75 + 0.25 * Math.sin(t * 7.3 + 2 * Math.sin(t * 2.3)), pass: 'band', cutoff: (t) => 560 + 90 * Math.sin(t * 0.9 + 1), q: 0.6 });
+    // Small tears in the flame.
+    grains(x, rnd, { seconds: s, count: 110, low: 300, high: 1100, tau: 0.006, gain: 0.2, when: 1 });
+  }),
+  /** Side jets at work: a soft hiss. */
+  hiss: loop(-29, 3, 0.6, (x, rnd) => {
+    const s = x.length / RATE;
+    noise(x, rnd, { seconds: s, gain: 0.7, env: (t) => 0.85 + 0.15 * Math.sin(t * 9 + Math.sin(t * 4)), pass: 'band', cutoff: (t) => 2300 + 260 * Math.sin(t * 2.1), q: 0.7 });
+    noise(x, rnd, { seconds: s, gain: 0.35, env: 1, pass: 'band', cutoff: 760, q: 0.8 });
+  }),
 } satisfies Record<string, SoundRow>;
 
 export type SoundId = keyof typeof ROWS;
@@ -631,6 +686,9 @@ export const SOUND_IDS = Object.keys(ROWS) as SoundId[];
 export const SOUNDS: readonly SoundRow[] = SOUND_IDS.map((id) => ROWS[id]);
 /** Number of each sound, for lists by number. */
 export const SOUND: Readonly<Record<SoundId, number>> = Object.fromEntries(SOUND_IDS.map((id, i) => [id, i])) as Record<SoundId, number>;
+
+/** Whether it belongs to the interface: those are heard past everything that dampens a battle. */
+export const isUi = (sound: number): boolean => sound >= SOUND.placeTimber && sound <= SOUND.win;
 
 /** Makes one take of a sound at its proper loudness, never above full scale. */
 export function bake(sound: number, take: number): Float32Array<ArrayBuffer> {
@@ -645,7 +703,6 @@ export function bake(sound: number, take: number): Float32Array<ArrayBuffer> {
 /** The order of making: what a player can hear first comes first. */
 export function bakeOrder(): { sound: number; take: number }[] {
   const jobs: { sound: number; take: number; at: number }[] = [];
-  const ui = SOUND.placeTimber;
-  SOUNDS.forEach((r, sound) => { for (let take = 0; take < r.takes; take++) jobs.push({ sound, take, at: (sound >= ui || sound === SOUND.wind ? 0 : 1000) + take * 200 + sound }); });
+  SOUNDS.forEach((r, sound) => { for (let take = 0; take < r.takes; take++) jobs.push({ sound, take, at: (isUi(sound) || sound === SOUND.wind ? 0 : 1000) + take * 200 + sound }); });
   return jobs.sort((a, b) => a.at - b.at).map(({ sound, take }) => ({ sound, take }));
 }

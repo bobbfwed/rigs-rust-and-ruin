@@ -144,6 +144,21 @@ describe('what became of the own shots', () => {
     s.rigs[1]!.x = s.rigs[0]!.x + 7000;
     expect(play(s, [{ t: 'fire', at: 30, part: gun, angle: 45, power: 50 }]).reports()[0]!.text).toMatch(/nobody in sight/);
   });
+  it('tells of a fuel tank that goes up, whose shell did it, and what it did', () => {
+    const tank = (s: MatchState, seat: number): void => { const r = s.rigs[seat]!; r.sealed = false; for (const [x, y] of [[-2, -2], [2, -2], [-2, 2], [2, 2]] as const) r.parts.push({ at: jointKey(x, y), kind: 'tank', facing: 90, wear: 0.97 }); };
+    const shots = (dir: 1 | -1): Order[] => [30, 290, 550, 810].map((at, i) => ({ t: 'fire', at, part: gun, angle: dir > 0 ? 4 + i * 3 : 176 - i * 3, power: 90 }));
+    const aimed = (s: MatchState, seat: number, facing: number): void => { s.rigs[seat]!.parts.find(p => p.at === gun)!.facing = facing; };
+    // Theirs.
+    const a = near(260); tank(a, 1); aimed(a, 0, 20);
+    expect(play(a, shots(1)).reports().map(r => r.text).join(' | ')).toMatch(/hit Dent: .*fuel tanks? exploded/);
+    // The own one, by the other's shell.
+    const b = near(260); tank(b, 0); aimed(b, 1, 160);
+    const c = startCombat(b, [null, { build: [], orders: shots(-1) }]), log = new ShotLog(c, 0, seat => ['Ann', 'Dent'][seat]!);
+    while (!combatDone(c)) { stepCombat(c); log.take(); }
+    const lost = log.losses().join(' ');
+    expect(lost).toMatch(/fuel tanks? exploded \(hit by Dent\)\./);
+    expect(lost).toMatch(/an exploding fuel tank \(hit by Dent\)/);
+  });
   it('names what the own rig was lost to', () => {
     const s = testMatch(2), me = s.rigs[0]!;
     s.round = 5;

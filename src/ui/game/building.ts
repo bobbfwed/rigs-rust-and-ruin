@@ -1,7 +1,8 @@
 // What a hand means while it builds: the joint, the point on a beam, or the free point it is nearest to, and the
 // steps of the plan that make a beam or a part there. What is allowed and what it costs stays with the rules.
 
-import { MATERIALS, beamLength, cradleKeys, isWheel, liesOn, materialIndex, pullLeft, splitOps, splitPoints, squeezeLeft, wholeAngle } from '../../sim/index';
+import { FLY_LEAST, GRAVITY, GYRO_AIR, JOINT_MASS, MATERIALS, PARTS, PARTS_MAX, THRUST_MASS, beamLength, cradleKeys, flightOf, fuelTank, gearOf, isWheel, liesOn, materialIndex, partIndex, pullLeft, splitOps, splitPoints, squeezeLeft, wholeAngle } from '../../sim/index';
+import type { FlightOf } from '../../sim/index';
 import { GRID, jointKey, jointX, jointY } from '../../sim/types';
 import type { Beam, BuildOp, JointKey, MaterialId, PartId, Rig } from '../../sim/types';
 import { beamAt, jointsOf, worldX, worldY } from './hit';
@@ -117,6 +118,52 @@ export function mirrorOf(rig: Rig, op: BuildOp, before: Rig): Mirrored {
   return none;
 }
 export const mirrorOps = (rig: Rig, op: BuildOp, before = rig): BuildOp[] => mirrorOf(rig, op, before).ops;
+
+/**
+ * How far the middle of the thrusters stands beside the middle of the weight, in units, to the right above 0. They push
+ * along the rig's own upright, each at its own joint: what is off to one side turns the rig over. Null: no thrusters.
+ */
+export function thrustOff(rig: Rig): number | null {
+  const jets = rig.parts.filter(p => p.kind === 'thruster');
+  if (!jets.length) return null;
+  // (Core and cradle weigh the same on both sides.)
+  let pull = 0;
+  for (const b of rig.beams) pull += beamLength(b.a, b.b) * MATERIALS[materialIndex(b.mat)]!.mass * ((jointX(b.a) + jointX(b.b)) / 2) * GRID;
+  for (const k of jointsOf(rig)) pull += JOINT_MASS * jointX(k) * GRID;
+  for (const p of rig.parts) pull += PARTS[partIndex(p.kind)]!.mass * jointX(p.at) * GRID;
+  return jets.reduce((n, p) => n + jointX(p.at) * GRID, 0) / jets.length - pull / flightOf(rig).mass;
+}
+/**
+ * What thrusters beside the middle do to the rig in the air: 0 nothing that is felt, 1 long thrust leans it and in the end tips it
+ * over, short bursts do not, 2 it tips over within a second or two. The cradle's gyro always pushes with the same force; up to
+ * that the rig stays upright. Side jets hold whatever one can build. (Tried with rigs of 190 to 970, in an empty sky.)
+ */
+function tips(rig: Rig, f: FlightOf, off: number): 0 | 1 | 2 {
+  const turns = gearOf(rig).id === 'jets' ? 0 : (f.lift * GRAVITY * Math.abs(off)) / GYRO_AIR;
+  return turns > 1.75 ? 2 : turns > 1 ? 1 : 0;
+}
+
+/** How many more thrusters would lift it, each with its own weight. Null: more than a rig has room for. */
+function missing(rig: Rig, f: FlightOf): number | null {
+  const own = PARTS[partIndex('thruster')]!.mass;
+  for (let n = 1; rig.parts.length + n <= PARTS_MAX; n++) if (f.lift + n * THRUST_MASS >= (f.mass + n * own) * FLY_LEAST) return n;
+  return null;
+}
+
+/** What the building screen says about flying, as soon as there is a thruster or a tank. `side`: a second line, about thrusters that stand to one side. */
+export function flightWords(rig: Rig): { text: string; tone: 'good' | 'info' | 'warn'; side: string | null } | null {
+  const jets = rig.parts.some(p => p.kind === 'thruster');
+  if (!jets && !rig.parts.some(p => p.kind === 'tank')) return null;
+  const f = flightOf(rig), off = thrustOff(rig) ?? 0;
+  if (!jets) return { text: `Fuel for ${Math.floor(fuelTank(rig) / 100)} full hops`, tone: 'info', side: null };
+  if (!f.flies) {
+    const n = missing(rig, f);
+    return { text: `Too heavy to fly: lifts ${Math.round(f.lift)} of ${Math.ceil(f.mass * FLY_LEAST)}`, tone: 'warn', side: n === null ? null : n === 1 ? 'One more thruster would do it' : `${n} more thrusters would do it` };
+  }
+  // (They push up the side they are on.)
+  const how = tips(rig, f, off), at = off > 0 ? 'right' : 'left', to = off > 0 ? 'left' : 'right';
+  return { text: `Flies: ${Math.round(f.seconds)} s on a full tank`, tone: 'good', side: how === 0 ? null : how === 1 ? `Thrusters a bit ${at}: long thrust tips it ${to}` : `Thrusters too far ${at}: it tips over to the ${to}` };
+}
 
 /** How much of its strength a beam of this length keeps when it is squeezed and when it is pulled: shares of a short one. */
 export function strengthOf(mat: MaterialId, a: JointKey, b: JointKey): { squeeze: number; pull: number } {

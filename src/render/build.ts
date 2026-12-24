@@ -2,11 +2,12 @@
 // points a new beam can reach, the beam being drawn, the aim of a gun with its path. Drawing only: what
 // is shown comes from the caller, who also decides what is allowed.
 
-import { GEAR_GYRO, MATERIALS, MAT_CABLE, MAT_CRADLE, PARTS, PART_TRACK, REACH_DOWN, REACH_SIDE, REACH_UP, gearIndex, materialIndex, partIndex } from '../sim/constants';
+import { GEAR_GYRO, GEAR_JETS, MATERIALS, MAT_CABLE, MAT_CRADLE, PARTS, PART_TANK, PART_THRUSTER, PART_TRACK, REACH_DOWN, REACH_SIDE, REACH_UP, gearIndex, materialIndex, partIndex } from '../sim/constants';
 import { cradleKeys } from '../sim/physics';
 import { GRID, jointKey, jointX, jointY } from '../sim/types';
 import type { JointKey, MaterialId, PartId, Rig } from '../sim/types';
 import { Chains, drawBelt } from './belts';
+import { POD_OUT, findPods } from './devices';
 import type { Ground } from './ground';
 import { Sway, drawHoist } from './hoist';
 import type { Lights } from './lights';
@@ -147,7 +148,10 @@ export class BuildPainter {
   private keys: number[] = [];
   private part: number[] = [];
   private facing: number[] = [];
+  private partWear: number[] = [];
   private lantern = -1;
+  /** Joints with the side jets, left and right; -1: at the cradle. */
+  private readonly podJ = new Int32Array(2).fill(-1);
   /** Plates over the joints where a beam that was split is bent a little: x, y, and the way it ran. */
   private plates: number[] = [];
   private readonly sway = new Sway();
@@ -167,7 +171,7 @@ export class BuildPainter {
     if (rig === this.rig) return;
     this.rig = rig;
     const at = new Map<number, number>();
-    this.x = []; this.y = []; this.a = []; this.b = []; this.mat = []; this.from = []; this.keys = []; this.part = []; this.facing = [];
+    this.x = []; this.y = []; this.a = []; this.b = []; this.mat = []; this.from = []; this.keys = []; this.part = []; this.facing = []; this.partWear = [];
     const joint = (key: JointKey): number => {
       let j = at.get(key);
       if (j === undefined) {
@@ -178,6 +182,7 @@ export class BuildPainter {
         this.y.push(rig.y + jointY(key) * GRID);
         this.part.push(-1);
         this.facing.push(0);
+        this.partWear.push(0);
       }
       return j;
     };
@@ -193,11 +198,13 @@ export class BuildPainter {
       const j = joint(p.at);
       this.part[j] = partIndex(p.kind);
       this.facing[j] = p.facing;
+      this.partWear[j] = p.wear;
     }
     const tracks: number[] = [];
     this.part.forEach((p, j) => { if (p === PART_TRACK) tracks.push(j); });
     const links = this.a.map((_, i) => i).filter((i) => this.part[this.a[i]!] === PART_TRACK && this.part[this.b[i]!] === PART_TRACK);
     this.chains.find(tracks, tracks.length, links.map((i) => this.a[i]!), links.map((i) => this.b[i]!), new Uint8Array(links.length), links.length);
+    findPods(this.x.map((x) => x - rig.x), this.y.map((y) => y - rig.y), 0, this.x.length, (j) => this.part[j]! < 0 && j !== core, this.podJ, 0);
     this.over = 0;
     for (let j = 0; j < this.x.length; j++) if (Math.abs(this.x[j]! - rig.x) < 32) this.over = Math.max(this.over, rig.y - 20 - this.y[j]!);
     this.plates = [];
@@ -263,6 +270,10 @@ export class BuildPainter {
     const gear = gearIndex(rig.gear);
     const cx = (rig.x - left) * K, cy = (rig.y - top) * K;
     this.rigs.fittings(g, art, cx, cy, K, 0, gear, rig.engine ?? 0, false);
+    if (gear === GEAR_JETS) for (let q = 0; q < 2; q++) {
+      const j = this.podJ[q]!, side = q === 0 ? -1 : 1;
+      this.rigs.podArt(g, art, ((j < 0 ? rig.x + side * 24 : x[j]! + side * POD_OUT) - left) * K, ((j < 0 ? rig.y : y[j]!) - top) * K, K, 0, q);
+    }
     world();
     if (view.reach) this.reach(g, view.reach, rig, k);
 
@@ -435,7 +446,7 @@ export class BuildPainter {
     }
     if (p >= 0) {
       const aimed = view.aim && view.aim.at === this.keys[j];
-      this.gun(g, f, p, this.x[j]!, this.y[j]!, aimed ? view.aim!.angle : this.facing[j]!, big);
+      this.gun(g, f, p, this.x[j]!, this.y[j]!, aimed ? view.aim!.angle : this.facing[j]!, big, this.partWear[j]!);
       art.put(g, P_JOINT_TEAM + seat);
       return;
     }
@@ -449,11 +460,18 @@ export class BuildPainter {
   }
 
   /** Leaves the canvas centred on the part, upright. */
-  private gun(g: Ctx, f: Frame, part: number, x: number, y: number, facing: number, big: number): void {
+  private gun(g: Ctx, f: Frame, part: number, x: number, y: number, facing: number, big: number, wear = 0): void {
     const { K, left, top } = f;
     const art = this.rigs.sheet(detailFor(K));
     const S = K * big;
-    const ang = (-facing * Math.PI) / 180;
+    if (part === PART_TANK) {
+      // Stands upright, and always full: every battle starts that way.
+      g.setTransform(S, 0, 0, S, (x - left) * K, (y - top) * K);
+      this.rigs.tank(g, art, wear, 1, S);
+      return;
+    }
+    // (Thrusters always point down.)
+    const ang = (-(part === PART_THRUSTER ? 90 : facing) * Math.PI) / 180;
     const c = Math.cos(ang);
     const s = Math.sin(ang);
     const flip = s * MOON_X - c * MOON_Y < 0 ? -1 : 1;

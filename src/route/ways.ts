@@ -7,7 +7,7 @@ import type { Terrain } from '../sim/terrain';
 import { CELL } from '../sim/types';
 
 /** Width of a column. */
-const COL = 20;
+export const COL = 20;
 /** Floors with less air above them are left out. */
 const LEAST_ROOM = 60;
 const MOST_ROOM = 460;
@@ -103,6 +103,12 @@ export interface Legs {
    * it, a way through a place where a corner would touch a roof or a ledge costs more, also on a slope.
    */
   outline?: Float32Array;
+  /** The steepest way up that its wheels manage to the left and to the right, as height per width. Missing: what most rigs do. */
+  up?: readonly [number, number];
+  /** Only what it gets done in this battle: no help from the winch, and leaps are looked at closely. */
+  alone?: true;
+  /** Ways that cost more are of no use. */
+  most?: number;
   /** What it costs more to go to a node, for places where it was held before. */
   toll?: ReadonlyMap<number, number>;
 }
@@ -216,6 +222,7 @@ export function* reachSteps(t: Terrain, x: number, y: number, legs: Legs, shut: 
     return top;
   };
   const outline = legs.outline;
+  const most = legs.most ?? Infinity;
   const toll = legs.toll;
   const foot = Math.max(1, Math.round((legs.half * 0.7) / COL));
   /** The height of the floor so many columns to one side, as long as it goes on without a step; else that of the node. */
@@ -272,9 +279,22 @@ export function* reachSteps(t: Terrain, x: number, y: number, legs: Legs, shut: 
   const tall = Math.min(MOST_ROOM - 20, Math.max(LEAST_ROOM, legs.tall * 1.1));
   const span = Math.max(2, Math.min(4, Math.round((legs.half * 1.2) / COL)));
   const clear = (ax: number, ay: number, bx: number, by: number, lift: number): boolean => {
-    // (By the longer side: a steep leap must not slip through a thin floor between two looks.)
+    // (By the longer side.)
     const steps = Math.max(1, Math.ceil(Math.max(Math.abs(bx - ax), Math.abs(by - ay)) / 16));
     for (let k = 1; k < steps; k++) if (solidAt(t, ax + ((bx - ax) * k) / steps, ay + ((by - ay) * k) / steps - lift)) return false;
+    return true;
+  };
+  /** Whether nothing is in the way of a leap, 28 above the higher end at its top. In short steps, so that it does not slip through a thin floor. */
+  const arc = (ax: number, ay: number, bx: number, by: number): boolean => {
+    const top = Math.min(ay, by) - 28;
+    const rise = Math.sqrt(ay - top);
+    const at = rise / (rise + Math.sqrt(by - top));
+    const steps = Math.ceil((Math.abs(bx - ax) + ay + by - 2 * top) / 7);
+    for (let k = 1; k < steps; k++) {
+      const s = k / steps;
+      const q = (s - at) / at;
+      if (solidAt(t, ax + (bx - ax) * s, top + (ay - top) * q * q)) return false;
+    }
     return true;
   };
   cost[start] = 0;
@@ -284,19 +304,21 @@ export function* reachSteps(t: Terrain, x: number, y: number, legs: Legs, shut: 
     const a = pop();
     if (done[a]) continue;
     done[a] = 1;
+    if (cost[a]! > most) break;
     if (++count >= every) { count = 0; yield; }
     const ax = f.x[a]!;
     const ay = f.y[a]!;
     const col = Math.floor(ax / COL);
     for (const dir of [1, -1]) {
       let walked = false;
+      const steep = legs.up ? legs.up[dir > 0 ? 1 : 0]! : UP;
       // Wheels bridge small holes: also straight to the next columns but one.
       for (let k = 1; k <= span; k++) {
         const c = col + dir * k;
         if (c < 0 || c >= f.cols) break;
         for (let b = f.first[c]!; b < f.first[c + 1]!; b++) {
           const up = ay - f.y[b]!;
-          if (up > UP * k * COL + 3 || -up > DOWN * k * COL + 3 || f.room[b]! < tall) continue;
+          if (up > steep * k * COL + 3 || -up > DOWN * k * COL + 3 || f.room[b]! < tall) continue;
           if (k > 1 && !clear(ax, ay, f.x[b]!, f.y[b]!, 6)) continue;
           if (k === 1) walked = true;
           relax(a, b, k * COL + (k > 1 ? 14 : 0) + Math.max(0, up) * 1.2 + (k > 1 ? 0 : Math.abs(up) > 14 ? 10 : 0), WALK);
@@ -311,10 +333,15 @@ export function* reachSteps(t: Terrain, x: number, y: number, legs: Legs, shut: 
             const up = ay - f.y[b]!;
             const add = k * COL + COST_HOP + Math.max(0, up) * 2 + Math.max(0, -up - 120) * 1.5;
             if (cost[a]! + add >= cost[b]! || up > 90 || up < -260 || f.room[b]! < tall) continue;
-            // The arc: over the middle at the height of the hop.
-            const mx = (ax + f.x[b]!) / 2;
-            const my = Math.min(ay, f.y[b]!) - 40;
-            if (!legs.hop(k * COL, up) || !clear(ax, ay - 12, mx, my, 0) || !clear(mx, my, f.x[b]!, f.y[b]! - 12, 0)) continue;
+            if (!legs.hop(k * COL, up)) continue;
+            if (legs.alone) {
+              if (!arc(ax, ay - 12, f.x[b]!, f.y[b]! - 12)) continue;
+            } else {
+              // Roughly, for what lies some battles ahead: over the middle at the height of the hop. A thin floor in between may be gone by then.
+              const mx = (ax + f.x[b]!) / 2;
+              const my = Math.min(ay, f.y[b]!) - 40;
+              if (!clear(ax, ay - 12, mx, my, 0) || !clear(mx, my, f.x[b]!, f.y[b]! - 12, 0)) continue;
+            }
             relax(a, b, add, HOP);
           }
         }
@@ -334,6 +361,7 @@ export function* reachSteps(t: Terrain, x: number, y: number, legs: Legs, shut: 
         }
         if (hit) break;
       }
+      if (legs.alone) continue;
       // (Only a wall holds it: over an edge it would simply fall.)
       if (!solidAt(t, ax + dir * 16, ay - 14) && !solidAt(t, ax + dir * 30, ay - 24)) continue;
       // Held by a wall: after a battle of pushing against it the winch carries it to the nearest place beyond.
@@ -354,11 +382,28 @@ export function* reachSteps(t: Terrain, x: number, y: number, legs: Legs, shut: 
   return out;
 }
 
+/** About how many ticks it takes to every node, for a rig that drives so many units a second. */
+export function ticksTo(r: Reach, speed: number): Float32Array {
+  const { floors: f, cost, prev, how } = r;
+  const out = new Float32Array(cost.length).fill(Infinity);
+  const order = Array.from(cost.keys()).filter((n) => cost[n]! < Infinity).sort((a, b) => cost[a]! - cost[b]! || a - b);
+  for (const n of order) {
+    const p = prev[n]!;
+    if (p < 0) { out[n] = 0; continue; }
+    const wide = Math.abs(f.x[n]! - f.x[p]!);
+    const up = f.y[p]! - f.y[n]!;
+    out[n] = out[p]! + (how[n] === HOP ? 110 : how[n] === DROP ? 50 + Math.sqrt(Math.max(0, -up)) * 3 : how[n] === PUSH ? Infinity : ((wide + Math.max(0, up) * 1.5) / speed) * 60);
+  }
+  return out;
+}
+
 export interface Way {
   x: number[];
   y: number[];
   how: number[];
   nodes: number[];
+  /** Cost from the start to each node. */
+  cost: number[];
 }
 
 /** The nodes from the start to a place, or null if there is no way. */
@@ -367,5 +412,5 @@ export function wayTo(r: Reach, to: number): Way | null {
   const nodes: number[] = [];
   for (let n = to; n >= 0; n = r.prev[n]!) nodes.push(n);
   nodes.reverse();
-  return { x: nodes.map((n) => r.floors.x[n]!), y: nodes.map((n) => r.floors.y[n]!), how: nodes.map((n) => r.how[n]!), nodes };
+  return { x: nodes.map((n) => r.floors.x[n]!), y: nodes.map((n) => r.floors.y[n]!), how: nodes.map((n) => r.how[n]!), nodes, cost: nodes.map((n) => r.cost[n]!) };
 }

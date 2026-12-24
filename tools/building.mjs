@@ -201,6 +201,19 @@ try {
     const a = await S(); await t.down(...g); await t.move(g[0], Math.max(10, g[1] - 70), 10); await sleep(80); await t.up(); await sleep(150); await rest(); const b = await S();
     return (b.high > 8 && b.y < a.y - 8 && b.ops === 0) || { g, b };
   });
+  // --- flying: the first rig weighs about 290, two thrusters just carry it
+  const word = () => t.ev('document.querySelector("[data-fly]")?.innerText.replace(/\\s+/g," ")??""');
+  await check('a thruster is put on without asking for a direction, and the row says whether the rig flies', async () => {
+    await wipe(); await look(0, 0, small ? 1.6 : 2.2); const out = [await word()];
+    await t.press('[data-tool="thruster"]'); await t.tap(...await joint(2, 2)); out.push(await word()); await picture('fly-one');
+    await t.tap(...await joint(-2, 2)); out.push(await word()); await picture('fly-two');
+    const s = await S(), up = await t.ev('__game.ed.model.rig.parts.filter(p=>p.kind==="thruster").every(p=>p.facing===90)&&__game.ed.handle===null');
+    return (out[0] === '' && /^Too heavy to fly: lifts \d+ of \d+ One more thruster/.test(out[1]) && /^Flies: \d+ s on a full tank$/.test(out[2]) && up && s.parts.filter((p) => /thruster/.test(p)).length === 2) || { out, up, parts: s.parts, say: s.say };
+  });
+  await check('a tank more: more seconds, and Undo takes them back', async () => {
+    const n = async () => Number(/(\d+) s/.exec(await word())?.[1]), a = await n(); await t.press('[data-tool="tank"]'); await t.tap(...await joint(0, 2)); const b = await n(); await picture('fly-tank'); await t.press('[data-do="undo"]'); const c = await n();
+    return (b > a * 1.3 && c === a) || { a, b, c, say: (await S()).say };
+  });
   await check('no room for it: said at the hand, and at the rig afterwards', async () => {
     // (Most places have room: then nothing may be said.)
     await wipe(); await look(0, 6, small ? 1.2 : 1.6); await t.press('[data-tool="cable"]'); await sleep(100); await rest();

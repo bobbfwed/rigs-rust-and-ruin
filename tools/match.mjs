@@ -25,6 +25,7 @@ import { seesNow } from './src/sim/index';
 import { giveLive } from './src/sim/index';
 import { LiveBot } from './src/bots/live';
 import { botPlan, characterOf } from './src/bots/plan';
+import { isFlier } from './src/bots/drawings';
 import { fuzzMatch } from './src/sim/fuzz';
 
 // Whether the place where a rig was seen lies within the sight of the viewer at the end of the battle.
@@ -41,7 +42,7 @@ export function play(job, others) {
   let s = createMatch({ map: job.map, seed: job.seed, seats: job.seats, ...(teams ? { teams } : {}), ...(job.live ? { live: true } : {}) });
   const byX = s.rigs.map((r) => r.seat).sort((a, b) => s.rigs[a].x - s.rigs[b].x);
   const levels = s.rigs.map((r) => job.level === 'mix' ? LEVELS[(r.seat + job.seed) % 3] : job.levels ? job.levels[r.seat % job.levels.length] : job.level);
-  const out = { rounds: 0, outs: [], winner: -1, winnerStart: -1, winnerLevel: '', dealt: {}, guns: {}, gunsOf: s.rigs.map(() => ({})), beams: [], worth: [], credits: [], idle: 0, plans: 0, noShot: 0, mute: 0, chances: 0, saw: s.rigs.map(() => 0), knows: [], income: [], lost: [], characters: s.rigs.map((r) => characterOf(job.seed, r.seat)), botWorst: 0, ticks: 0, botMs: 0, stepMs: 0, met: 0, hurt: 0, crates: 0, mateHits: 0, foeHits: 0, matePoints: 0, foePoints: 0, thinkMs: 0, thinkWorst: 0, acts: 0, loose: 0, west: '', hands: { n: 0, drives: 0, held: 0, lies: 0, waits: 0, battles: 0, mute: 0, way: 0 }, heldAt: {}, waitsAt: {} };
+  const out = { rounds: 0, outs: [], winner: -1, winnerStart: -1, winnerLevel: '', dealt: {}, guns: {}, gunsOf: s.rigs.map(() => ({})), beams: [], worth: [], credits: [], idle: 0, plans: 0, noShot: 0, mute: 0, chances: 0, saw: s.rigs.map(() => 0), knows: [], income: [], lost: [], characters: s.rigs.map((r) => (isFlier(s, r.seat) ? 'flier' : characterOf(job.seed, r.seat))), botWorst: 0, ticks: 0, botMs: 0, stepMs: 0, met: 0, hurt: 0, crates: 0, mateHits: 0, foeHits: 0, matePoints: 0, foePoints: 0, thinkMs: 0, thinkWorst: 0, acts: 0, loose: 0, west: '', hands: { n: 0, drives: 0, held: 0, lies: 0, waits: 0, battles: 0, mute: 0, way: 0 }, heldAt: {}, waitsAt: {} };
   while (!s.over) {
     const b0 = performance.now();
     const plans = s.rigs.map((r) => { if (!r.alive) return null; const t = performance.now(); const p = of(r.seat).botPlan(s, r.seat, levels[r.seat]); out.botWorst = Math.max(out.botWorst, performance.now() - t); return p; });
@@ -108,6 +109,7 @@ export function play(job, others) {
     if (job.live) for (const run of c.runs) { const j = c.world.rigCore[c.rigOf[run.seat]]; out.hands.battles++; if (!shotBy[run.seat]) out.hands.mute++; out.hands.way += Math.abs(c.world.jx[j] - cameFrom[run.seat]); }
     SHELLS.forEach((row, i) => { if (c.world.dealtBy[i] > 0) out.dealt[row.id] = (out.dealt[row.id] ?? 0) + c.world.dealtBy[i]; });
     out.dealt.crash = (out.dealt.crash ?? 0) + c.world.dealtBy[SHELLS.length];
+    if (c.world.dealtBy[SHELLS.length + 1] > 0) out.dealt.tank = (out.dealt.tank ?? 0) + c.world.dealtBy[SHELLS.length + 1];
     const next = finishCombat(c);
     out.stepMs += performance.now() - c0;
     next.rigs.forEach((r, i) => { if (s.rigs[i].alive && !r.alive) out.outs.push({ round: s.round, how: r.out.how, self: r.out.by === i, core: s.rigs[i].core, level: levels[i] }); });
@@ -290,7 +292,7 @@ function report(done, wall, cores, failed) {
   console.log(`Characters, wins per match (1 = its share): ${kinds.map((k) => `${k} ${(done.filter((d) => d.result.winner >= 0 && d.result.characters[d.result.winner] === k).length / Math.max(0.01, done.reduce((a, d) => a + d.result.characters.filter((c) => c === k).length / d.job.seats, 0))).toFixed(2)}`).join(', ')}`);
 
   // Weapons: what they do, and whether those who win have more of them than their share.
-  const family = { cannon: ['cannon'], scatter: ['pellet'], mortar: ['mortar'], drill: ['drill'], cluster: ['cluster', 'bomblet'], railgun: ['rail'], howitzer: ['howitzer'], emp: ['emp'], flak: [], dome: [], repair: [], thruster: [], wheel: [], bigwheel: [], giantwheel: [], track: [] };
+  const family = { cannon: ['cannon'], scatter: ['pellet'], mortar: ['mortar'], drill: ['drill'], cluster: ['cluster', 'bomblet'], railgun: ['rail'], howitzer: ['howitzer'], emp: ['emp'], flak: [], dome: [], repair: [], thruster: [], tank: ['tank'], wheel: [], bigwheel: [], giantwheel: [], track: [] };
   const sum = (f) => done.reduce((a, d) => a + f(d), 0);
   const total = sum((d) => Object.values(d.result.dealt).reduce((a, b) => a + b, 0));
   let winGuns = 0;

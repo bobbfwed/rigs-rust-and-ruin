@@ -16,8 +16,8 @@ yet. There is also a [test page for the physics](https://bobbfwed.github.io/rigs
 - **Build.** Your rig is made of beams and joints around a fragile Core. Put them wherever you
   like: tall, wide, lopsided. Triangles hold, squares fold, and the beams change colour to show
   what they are carrying. Every round brings more to build with.
-- **Fight.** Drive, hop, aim and fire yourself, all at the same time. Or choose planned battles: lay
-  out 20 seconds on a timeline, drag along it to see where your rig will be, and watch all plans
+- **Fight.** Drive, hop, fly, aim and fire yourself, all at the same time. Or choose planned battles: click
+  where your rig should go, set your shots on a timeline of 20 seconds, and watch all plans
   play out at once.
 - **Ruin.** Crossfire, recoil, collisions, collapsing towers. Whatever is still attached to your Core afterwards is yours to rebuild.
 - **The ground goes too.** Maps have several levels, with caves, ledges and bridges, and every
@@ -30,9 +30,11 @@ The last Core standing wins, or the last team with a Core.
 
 ![A live battle: the arrow at the cannon shows direction and power](docs/screens/live.png)
 
-![Planning a round instead: the rig climbs a hill in the rehearsal, the timeline below](docs/screens/planning.png)
+![Flying: the rig leans to the right on two thrusters, with 13 seconds of fuel left](docs/screens/flying.png)
 
-![Planning a hop on a phone: drag the outline to where the rig should land](docs/screens/phone-jump.png)
+![Planning a round instead: two stops with their times of arrival, and a shot fired on the way](docs/screens/planning.png)
+
+![The same on a phone: tap where the rig should go](docs/screens/phone-route.png)
 
 There is no account and no server: one player hosts from the browser, and friends join with a room
 code. Empty seats can be filled with bots. It is being made for desktop and for phones held
@@ -42,6 +44,7 @@ The design and the build order are in [PLAN.md](PLAN.md).
 
 ## Release history
 
+- **0.1.07** (24 December 2026): rigs that fly, fuel that comes back, fuel tanks, and planned battles where you click where to go.
 - **0.1.06** (24 December 2026): live battles by default with new controls, rigs that cross shell holes, bigger wheels and tracks, three ways to get level, longer beams with joints anywhere.
 - **0.1.05** (23 December 2026): live rounds, teams, a rehearsal on the timeline, hops set by dragging, and a Core you can eject and steer.
 - **0.1.04** (23 December 2026): those who hide stay hidden; several faults in planning and hosting fixed; fairer starts.

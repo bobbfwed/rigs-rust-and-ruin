@@ -6,7 +6,7 @@ import { hop, tilt } from '../sim/physics';
 import * as check from './check';
 import { AudioEngine, UI_SOUNDS } from './index';
 import { OPEN } from './place';
-import { SOUND, SOUNDS, SOUND_IDS } from './sounds';
+import { SOUNDS, SOUND_IDS, isUi } from './sounds';
 import type { SoundId } from './sounds';
 
 const audio = new AudioEngine();
@@ -14,7 +14,7 @@ const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) 
 
 const TITLES: [string, SoundId][] = [
   ['Weapons', 'scatter'], ['Explosions and ground', 'boomSmall'], ['Struck', 'hitTimber'], ['Under load', 'creakTimber'], ['Breaking', 'snapTimber'],
-  ['Getting about', 'landLight'], ['Dome, Core, crate, thunder', 'domeHit'], ['Without end (touch again to stop)', 'engine'],
+  ['Getting about', 'landLight'], ['Dome, Core, crate, thunder', 'domeHit'], ['Without end (touch again to stop)', 'engine'], ['Flying and fuel (the last two without end)', 'burnOn'],
 ];
 const list = $('list');
 let far = 0;
@@ -38,7 +38,7 @@ function button(to: HTMLElement, text: string, act: (b: HTMLButtonElement) => vo
 
 let box = list;
 SOUND_IDS.forEach((id, i) => {
-  if (i >= SOUND.placeTimber) return;
+  if (isUi(i)) return;
   const title = TITLES.find((t) => t[1] === id);
   if (title) box = group(title[0]);
   button(box, id, (b) => {

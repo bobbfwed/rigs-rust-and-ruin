@@ -21,7 +21,7 @@
 | `combatTicks(state): number` | How long the battle of a round lasts: 20 s planned, 40 s live. |
 | `giveLive(combat, input)` | A live act (see below). Counts from the start of its tick, or of the next one if that has passed. |
 | `readLive(raw): LiveAct \| null` | A live act from outside, rebuilt from known fields. |
-| `coreState(combat, seat)`, `jumpReady`, `loaded`, `guardLeft`, `levelReady`, `levelling` | For the buttons of a running battle: is the Core in its cradle, what is ready, and whether the rig is being set level right now. |
+| `coreState(combat, seat)`, `jumpReady`, `loaded`, `guardLeft`, `levelReady`, `levelling`, `flies` | For the buttons of a running battle: is the Core in its cradle, what is ready, whether the rig is being set level right now, and whether its thrusters lift it (then they burn instead of a hop). |
 | `allied(state, a, b)`, `teamOf(state, seat)`, `wonBy(state, seat)` | Teams. Use these instead of comparing seats. |
 | `finishCombat(combat): MatchState` | Clean-up, money, shrinking, winner; the planning phase of the next round. |
 | `hashState(state): string` | For comparing browsers. |
@@ -31,8 +31,9 @@
 | `rehearse(state, seat, plan)` | The battle with this rig alone: where its Core and its guns are, and how it lies (`tilt`), at every tick. `startRehearsal` gives the same as a `Combat` to step and draw. |
 | `aimPath(state, seat, plan, aim, rehearsal)` | The path of a shot fired at a moment of the plan, exactly as it will fly, and the `pose` of the rig then. Keep the rehearsal while only the aim changes. |
 | `standUp(state, seat, plan, at)` | The `tilt` order that puts a rig lying on its side at that moment back on its wheels, with the right length; or null. |
-| `gearOf(rig)`, `tuned(rig, what)`, `tuneCost(rig, what)`, `levelCost(rig)` | The device that sets a rig level, the steps of engine and tread and what the next one costs, and the fuel of one go of the device. |
-| `fuelTank(rig)`, `fuelCost(order, rig)`, `fuelLeft(rig, orders, at)`, `fuelNow(combat, seat)` | Jump fuel: of a plan at any moment, and in a running battle. |
+| `gearOf(rig)`, `tuned(rig, what)`, `tuneCost(rig, what)` | The device that sets a rig level, the steps of engine and tread and what the next one costs. |
+| `fuelTank(rig)`, `fuelCost(order)`, `fuelNow(combat, seat)`, `fuelMost(combat, seat)` | Jump fuel: what a rig as built can hold, what a hop costs, and in a running battle what is there and what there is room for. |
+| `flightOf(rig)` | For the building screen: mass, what the thrusters lift (as a mass), whether it flies, and for how many seconds it can hover on a full tank. |
 | `incomeForecast(state, seat)` | What comes in after the round if the rigs stay as they are. What came is in `Rig.earned`. |
 | `seesNow(state or combat, viewer, seat)` | Whether a seat sees a rig at this moment. Viewer -1 (no rig) sees all. |
 | `whereabouts(state, viewer)` | While planning: every other rig the seat knows of, where it is or where it was last seen. |
@@ -74,6 +75,8 @@ moment does nothing: it is never queued.
   ends early only when one side is left. Bots fight through `LiveBot` (`src/bots/live.ts`): the host calls `think` once per
   tick of its own battle and sends what comes back like any other act. A bot asks from which places it could hit somebody before it chooses one, goes round
   places where it does not fit or was held before, comes free with a hop, its device or by backing off, and takes cover once its Core is badly hurt.
+  In live rounds one bot seat in five is a flier (`isFlier`, `drawnFor` in `src/bots/drawings.ts`); it flies by `src/bots/flight.ts`, with the hands of
+  `src/route/autopilot.ts`. No other bot builds thrusters or tanks, and in planned rounds none does.
 
 - In a live match a gun swings over to the side that is aimed at: the middle of its arc is then the mirror image of its facing on the
   rig (`swungOver` in `plan.ts`, used by the battle, the live bots and the interface). In a planned battle it keeps its facing.
@@ -85,10 +88,24 @@ for members who are out, until the whole team is. Shots hurt team-mates but earn
 `winner` is then the best placed of them.
 
 ### Moving
-- **Jump fuel** is a budget for one battle: a tank of 160, enough for two useful hops, and 50 more per thruster. A hop costs its power (20 at
-  least), leaning one unit for every `FUEL_TILT_TICKS`. A hop needs ground under the rig (now or within the last
-  ten ticks); with a thruster there is
-  one push in the air. Otherwise nothing happens and nothing is spent.
+- **Jump fuel**: `FUEL_TANK`, and `FUEL_PER_TANK` for every fuel tank. Every battle starts full. It comes back at `FUEL_REGEN` a second once neither
+  hop nor thruster has used any for `FUEL_REST` ticks; while side jets push, nothing comes back. A lost tank takes its room and its share. Whoever has run dry needs
+  `FUEL_RELIGHT` before thrusters and jets light again. `SeatRun.fuel` counts in sixtieths of a unit: ask `fuelNow`. A plan is never refused for want of fuel: what
+  cannot be done at its moment does not happen, and whoever works out orders sees that in a rehearsal.
+- **A hop** costs its power (20 at least) and needs ground under the rig (now or within the last ten ticks). Otherwise nothing happens and nothing is spent.
+- **Flying:** a rig whose working thrusters lift `FLY_LEAST` times its mass (`THRUST_MASS` each) does not hop. The order and the act `burn` fire the thrusters, each
+  `THRUST_FUEL` a second. They push at their own joints toward the top of the rig, whatever `Part.facing` says; so a rig that leans flies to that side, and a lopsided pair
+  turns it. It is seen from afar while it burns. In the air it comes upright by itself when no angle is asked for, and so does whoever
+  touches down at no more than `LANDING_LEAN` degrees with thrusters that burn or did within `LANDING_TICKS`. Thrust fades toward the top of the map and at great speed, the sides
+  hold it back, and a rig with thrusters slips off another rig that it has hung on for a second and a half. When the time is up the crew sets down
+  whoever still flies, without fuel (`setDown`): fast from high up, softly at the end, on a free and level place nearby (`landingPlace`), and the battle does not end before they are down
+  (at most `CALM_TICKS`). Only who hangs in a chasm with rock all round stays up there and is placed by the clean-up. For drawing: `rigBurn`, `jThrust` (each flame, 0 to 1), `rigFull` (glass on the tanks, 0 to 1), `rigDry` (cough), `rigWork` with `rigLevelDir` (side jets).
+- **Turning in the air** (`tilt`, `lean`) works for every rig: by side jets, else by the gyro of the cradle, which always pushes with the same force
+  (`GYRO_AIR`): quick for small rigs, slow for large ones. A turn that it has given the rig itself (`rigSpun`) it stops `GYRO_BRAKE` times as hard, so whoever lets go does not
+  swing on; a turn from elsewhere, like lopsided thrust, it only has its plain force against. On the ground only gyro and jets lean.
+- **A fuel tank that is destroyed goes up** (`TANK_BLAST`, `tankPass` in `physics.ts`, `EV.TANK`) through the code of the shells' blasts, the harder the fuller. The harm counts for
+  whoever destroyed it. It can set off others, `TANKS_PER_TICK` in a tick; all together never take more of a Core in one battle than `TANK_CORE_MOST`. Tanks torn off do not go up.
+- **`Plan.stops`** are the places that the player of a planned round clicked. `checkPlan` keeps them (at most `STOPS_MAX`); the battle knows only the orders.
 - By hand (live acts) a hop or a Core's jump that cannot start yet, in the air or too soon after the last, is kept
   for `LEAP_WAIT` ticks and starts at the first touch of the ground.
 - `hop` takes a `spin` (-100 to 100, clockwise above 0). The order `tilt` leans the rig, also while it drives or
@@ -100,12 +117,12 @@ for members who are out, until the whole team is. Shots hurt team-mates but earn
   the points along that beam are as thick as the track and driven too. A tyre is a spring with a damper, the struts that carry a wheel are
   dampers, and the cradle takes up half of the engine's kick. Without these three a rig bounces out of every small hole and falls over.
 - **Level with the ground** (the order and the act `level`) is done by `Rig.gear` (row of `GEARS`; missing: the gyro). The gyro holds it
-  (`holdLevel`) and burns a unit of fuel every `FUEL_HOLD_TICKS`; in a plan for `GYRO_TICKS`. Jets and legs have one go at a time (`levelOnce`), and by hand
+  (`holdLevel`) for nothing, the side jets the same way but faster, for a little fuel while they really push; in a plan for `GYRO_TICKS`. The legs have one go at a time (`levelOnce`), and by hand
   or by plan one that cannot start yet is kept for `LEAP_WAIT`. Level is the slope of the ground from one end of the rig to the other, at most 45 degrees; in the
-  air that of the place where it will come down. For drawing: `rigGear`, `rigLevelT` (0 at rest, else how far a go has got, 1 for the gyro), `rigLevelDir`.
-  Leaning (`tilt`, `lean`) needs the gyro: a plan loses those orders with a note, the act does nothing. Leaning goes before level.
-  Jets and legs, which let go afterwards, set a rig no steeper than it could stand by itself. Legs work only while there is ground within their reach below
-  the rig, and the lift of the jets never adds to a hop.
+  air that of the place where it will come down. For drawing: `rigGear`, `rigLevelT` (0 at rest, else how far a go of the legs has got, 1 for gyro and
+  jets, also while they turn the rig in the air), `rigLevelDir`. Leaning goes before level.
+  The legs, which let go afterwards, set a rig no steeper than it could stand by itself. They work only while there is ground within their reach below
+  the rig.
 - **Craters in dirt have sloping sides** that follow the hillside, 24 degrees for small holes and 32 for big ones, and a mortar scoop lies along the hill.
   The thin roof over a flat railgun slot sinks in, so no tunnel mouth is left for a wheel to wedge in.
 - **Nobody is stuck for good.** A rig that drove for two seconds and got nowhere is winched a little way on
@@ -119,8 +136,30 @@ The carve shape `fall` is a whole side that has broken off (`x` to `x2`, all hei
 The Core's protection (seal of the first rounds, the most that one hit may take, the seal after heavy losses in one
 battle) is in `physics.ts` and `combat.ts`, its numbers in `constants.ts`.
 
+## Routes: "go there" (`src/route/`)
+In a planned round the player clicks places; the game works out the orders that bring the rig to them. Pure like `sim`, and in steps of a
+few milliseconds: call `next` until it is done.
+
+| Function (`src/route/index.ts`) | What it does |
+|---|---|
+| `routeSteps(state, seat, { build, orders }, stops)` | The orders for moving (`drive`, `hop`, `burn`, `tilt`, `level`), the way as rehearsed, when it is at each stop, and why the first stop that is missed is missed. `orders` are the player's own (shots, braces, guards), which are rehearsed along. The same input gives the same route. |
+| `reachSteps(state, seat, build)` | Quick and rough: the places on the ground that the rig can probably get to in this battle. |
+| `meansAir(ground, shape, x, y)` | For a rig that flies: whether a stop there means to hang in the air, or to land on the floor below (up to 120 above one on which it can stand). The page asks this, too. |
+
+- **The rehearsal has the last word.** `Trial` (`trial.ts`) is a rehearsal that can be taken back: the autopilots set a mark, try something, look at what came of it, and go
+  back if it was no good. What they did is the route, and the battle repeats it exactly as long as nobody interferes. At the end the orders go through `checkPlan` and are run
+  once more by themselves; orders that are refused are never handed out as a route.
+- **On wheels** (`drive.ts`): `ways.ts` finds the cheapest way over the floors of the map; leaps, drops and bumps are tried in several manners. How steep a rig climbs is tried out once on a
+  slope (`legs.ts`), wear included. **Through the air** (`fly.ts`): `air.ts` knows how far every place is from the ground and finds the way, `autopilot.ts` is the hands (thrusters on
+  or off, how far to lean). The bots that fly live use the same hands. `trip.ts` chooses between the two and decides where to end when a stop is missed: as near as it gets,
+  standing, not in the coming ruin. After a last stop in the air it lands; if there is no good place, it stays up there until the crew sets it down.
+- **Every loop that steps a trial has to end when the battle is over or the rig is lost.** Under them lies a net: `Trial.step` then asks for a pause and counts it as work, and
+  beyond `HARD` work `routeSteps` hands out what it has got to so far.
+- `Plan.stops` are the player's flags. The page works out the moving orders from them (`src/ui/game/way.ts` over `src/route/`), hands them in with `PlanModel.takeRoute`, and
+  they count only for the rig they were made for.
+
 ## Rules between the parts
-- `sim` imports nothing from outside `src/sim`. `bots` import only `sim`. `render` reads a `Combat`
+- `sim` imports nothing from outside `src/sim`. `route` imports only `sim`, `bots` import only `sim` and `route`. `render` reads a `Combat`
   or a `MatchState` and changes neither.
 - `net` moves messages and knows nothing of the game. `session` knows rooms, seats, chat, plans and
   time limits, and reaches the rules only through the functions above.
@@ -170,7 +209,7 @@ Ejecting and steering the Core, and in live rounds everything, is done by hand (
 There is one way for all of it (`src/session/liveHost.ts` on the host's page, `battleRun.ts` on every page).
 
 1. A page sends `{ t: 'live', battle, acts }`, at most every 80 ms (40 ms in live rounds), several acts together.
-   Of what is held (steer, drive, brace, level, lean, guard) only the newest waits; what happens once is never left out.
+   Of what is held (steer, drive, brace, level, lean, burn, guard) only the newest waits; what happens once is never left out.
 2. The host checks each act (`readLive`, a seated person with a rig in play and no bot in charge, a limit per
    seat) and gives it a tick that nobody can have run yet: the one its clock has reached, plus one. Ticks in
    the list `BattleInfo.live` never go down.
@@ -184,7 +223,7 @@ There is one way for all of it (`src/session/liveHost.ts` on the host's page, `b
    somebody who joins late (once per join). What still differs, the comparison after the battle puts right.
 6. The room is broadcast without the list; only a welcome holds it whole, for late joiners and reloads.
    Another player who takes over as host continues list and clock (`battleMs`), 75 ticks further on, as far as a
-   hidden host may have promised. Everything held (steer, drive, brace, level, lean, guard) goes back to rest whenever a seat
+   hidden host may have promised. Everything held (steer, drive, brace, level, lean, burn, guard) goes back to rest whenever a seat
    changes hands and at a hand-over; a player who is back presses it again.
 7. While the host's page is hidden its timers are slow: it then promises 75 ticks ahead, and acts take
    over a second to count.
@@ -208,4 +247,7 @@ messages; after a change of host the other team's messages are lost. Allies and 
   seats play the bots of other sources, which shows whether new ones are better.
 - `node tools/holes.mjs [--steps] [--matches=8]` drives rigs over holes of every shell and says how many get across, how long it takes and what
   holds the others; `--steps` compares wheels, tracks, engine and tread; `--root=folder` measures other sources for comparison.
+- `node tools/routes.mjs [--stops=40] [--rigs=starter,grown,tall,flyer] [--maps=...]` works out routes to places that `reachSteps` offers, compares each with the battle, and says how
+  often, how near and how soon the rig gets there, why not, and how long the computing takes. `--air`: places in the air for a rig that flies, in the open, beside a ledge and under
+  a roof; `--several`: three stops with waits; `--anywhere`; `--gear=jets|legs`; `--list` names every miss; `--root=folder` measures other sources.
 - `node tools/maps.mjs --routes` drives a rig over every map; `node tools/sim-bench.mjs` measures the physics.

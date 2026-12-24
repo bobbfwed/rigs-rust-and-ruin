@@ -6,10 +6,10 @@ import { Renderer } from '../../../render/index';
 import { calls, fakeCanvas, installFakeDom } from '../../../render/__tests__/fakeCanvas';
 import { BattleSound } from '../../../audio/battle';
 import type { Output } from '../../../audio/battle';
-import { combatDone, createMatch, finishCombat, jointKey, seesNow, startCombat, stepCombat } from '../../../sim/index';
+import { combatDone, createMatch, finishCombat, giveLive, jointKey, seesNow, startCombat, stepCombat } from '../../../sim/index';
 import type { Combat, MatchState, Plan } from '../../../sim/index';
 import { GLOW_SIGHT, SEE_ALL_ROUND } from '../../../sim/constants';
-import { EV, EV_STRIDE } from '../../../sim/physics';
+import { EV, EV_STRIDE, explodeAt, jointOf } from '../../../sim/physics';
 import { BattleCam } from '../battleCam';
 import { spotsOf } from '../miniMap';
 import { ShotLog } from '../shotLog';
@@ -77,7 +77,7 @@ class Watch {
       for (let i = 0; i < w.nr; i++) if (sees(i) && dist(x, y, w.rigCore[i]!) < 480) return true;
       return false;
     };
-    for (let n = 0; n < w.nev; n++) { const o = n * EV_STRIDE, k = w.events[o]!; if (k === EV.EXPLOSION || k === EV.CORE_LOST || k === EV.CORE_OUT) { if (may(w.events[o + 1]!, w.events[o + 2]!)) this.places.push({ x: w.events[o + 1]!, y: w.events[o + 2]!, until: c.tick + 240 }); else this.dark++; } }
+    for (let n = 0; n < w.nev; n++) { const o = n * EV_STRIDE, k = w.events[o]!; if (k === EV.EXPLOSION || k === EV.TANK || k === EV.CORE_LOST || k === EV.CORE_OUT) { if (may(w.events[o + 1]!, w.events[o + 2]!)) this.places.push({ x: w.events[o + 1]!, y: w.events[o + 2]!, until: c.tick + 240 }); else this.dark++; } }
     // A side of the map that breaks off is seen by everybody.
     const falls = w.newCarves.some(k => k.shape === 'fall') && c.before.ruin.kind === 'crumble';
     const e = r.effects;
@@ -112,7 +112,9 @@ class Watch {
 describe('rigs in the dark', () => {
   it('nothing of them reaches the picture, the camera, the overview or the summary', () => {
     let shown = 0, dark = 0, battles = 0;
-    for (const [map, seed, rounds] of [['longgorge', 4, 3], ['terraces', 11, 2]] as const) {
+    // (Chosen because much of the fighting is out of sight of those who watch. When the rules of the battle change, so does
+    // that: then look for others, rather than ask for less.)
+    for (const [map, seed, rounds] of [['longgorge', 22, 3], ['terraces', 22, 2]] as const) {
       let s: MatchState = createMatch({ map, seed, seats: 8 });
       for (let round = 0; round < rounds && !s.over; round++) {
         const plans = s.rigs.map(r => (r.alive ? botPlan(s, r.seat, (['easy', 'medium'] as const)[r.seat % 2]!) : null));
@@ -131,7 +133,7 @@ describe('rigs in the dark', () => {
     }
     expect(battles).toBe(5);
     expect(shown).toBeGreaterThan(2000);
-    expect(dark).toBeGreaterThan(20);
+    expect(dark).toBeGreaterThan(60);
     expect(calls.drawImage).toBeGreaterThan(1000);
   }, 240_000);
 
@@ -154,6 +156,27 @@ describe('rigs in the dark', () => {
     expect(seesNow(c, 0, 1)).toBe(false);
     expect(Math.abs(v.r.camera.tx - 5000)).toBeLessThan(700);
     expect(flashes).toBe(1);
+    expect(v.bad).toEqual([]);
+  });
+
+  it('neither the fire of thrusters nor a tank that goes up shows a rig far away in the dark', () => {
+    const s = createMatch({ map: 'longgorge', seed: 4, seats: 8, live: true });
+    s.round = 6;
+    s.rigs.forEach((r, i) => { r.alive = i < 2; });
+    for (const i of [0, 1]) Object.assign(s.rigs[i]!, { x: 5000 + i * 3400, y: i ? 700 : 600 });
+    for (const [x, y, kind] of [[-2, 0, 'thruster'], [2, 0, 'thruster'], [-2, -2, 'thruster'], [2, -2, 'thruster'], [0, 2, 'tank']] as const) s.rigs[1]!.parts.push({ at: jointKey(x, y), kind, facing: 90, wear: 0 });
+    const c = startCombat(s, s.rigs.map(() => null)), v = new Watch(c, 0), w = c.world, far = c.rigOf[1]!;
+    let burnt = 0, tanks = 0;
+    giveLive(c, { tick: 5, seat: 1, act: { t: 'burn', on: true } });
+    for (let i = 0; i < 90; i++) {
+      // (A shell of the second rig's own goes off beside its tank.)
+      if (i === 60) { const j = jointOf(w, far, jointKey(0, 2)); for (let n = 0; n < 4; n++) explodeAt(w, w.jx[j]!, w.jy[j]! + 4, 0, far); }
+      stepCombat(c); v.tick();
+      burnt += w.rigBurn[far]!;
+      for (let n = 0; n < w.nev; n++) if (w.events[n * EV_STRIDE] === EV.TANK) tanks++;
+    }
+    expect([seesNow(c, 0, 1), burnt > 30, tanks]).toEqual([false, true, 1]);
+    expect(v.dark).toBeGreaterThan(0);
     expect(v.bad).toEqual([]);
   });
 

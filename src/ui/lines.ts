@@ -56,7 +56,8 @@ export const HINTS = {
   join: { title: 'Join anywhere', text: 'A beam can also start or end in the middle of another beam. It gets a joint there, and the long one holds more.' },
   lift: { title: 'Room below', text: 'Lift hangs the rig on a crane, so that you can build under the Core. It is set down by itself before the battle.' },
   aim: { title: 'Aim', text: 'Tap the cannon, then pull its handle. The dots show the whole flight, wind included.' },
-  line: { title: 'Give orders', text: 'The battle lasts 20 seconds, and this is all of them. Tap where the cannon should fire; pull bars on Move to drive.' },
+  go: { title: 'Send it somewhere', text: 'Move shows the ground your rig can get to. Tap a place there: it finds the way by itself. More taps, more stops.' },
+  line: { title: 'Say when', text: 'The battle lasts 20 seconds, and this is all of them. Tap where the cannon should fire. The Route line shows where the rig is by then.' },
   ready: { title: 'Ready', text: 'Everyone plans in secret, then it all happens at once. Press Ready when it looks like a plan.' },
   readyLive: { title: 'Ready', text: 'Everyone builds in secret. Press Ready, and the battle begins: you drive, aim and fire yourself.' },
 } as const;

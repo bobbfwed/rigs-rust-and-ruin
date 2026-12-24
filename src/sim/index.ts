@@ -4,7 +4,7 @@
 // A match.
 export { createMatch, finishCombat, hashState, incomeForecast } from './match';
 export type { Income } from './match';
-export { fuelNow, startCombat, stepCombat, combatDone, combatTicks, standing } from './combat';
+export { flies, fuelMost, fuelNow, startCombat, stepCombat, combatDone, combatTicks, standing } from './combat';
 
 // What players do while a battle runs.
 export { coreState, giveLive, guardLeft, jumpReady, levelReady, levelling, loaded } from './combat';
@@ -15,8 +15,9 @@ export { allied, teamOf, wonBy } from './teams';
 
 export type { Combat, CombatOptions, Guard } from './combat';
 
-// Jump fuel.
-export { FUEL_HOLD_TICKS, FUEL_LEAN_DEGREES, fuelCost, fuelLeft, fuelTank, levelCost } from './fuel';
+// Jump fuel and flying.
+export { flightOf, fuelCost, fuelTank } from './fuel';
+export type { FlightOf } from './fuel';
 
 // Who sees whom, in the dark.
 export { seesNow, sightRange, whereabouts } from './sight';

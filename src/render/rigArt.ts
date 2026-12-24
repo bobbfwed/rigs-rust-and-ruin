@@ -7,7 +7,8 @@
 
 import { MATERIALS, PARTS } from '../sim/constants';
 import type { PartId } from '../sim/types';
-import { BOX_FOOT, BOX_GYRO, BOX_JET, BOX_LEG, BOX_PIPE, BOX_RING, paintFoot, paintGyro, paintJet, paintLeg, paintPipe, paintRing } from './devices';
+import { BOX_FOOT, BOX_GYRO, BOX_LEG, BOX_PIPE, BOX_POD, BOX_RING, paintFoot, paintGyro, paintLeg, paintPipe, paintPod, paintRing } from './devices';
+import { BOX_TANK, paintTank, paintTankWreck } from './tankArt';
 import { DARK_METAL, HOT, LANTERN_CORE, OUTLINE, RIM_BRIGHT, SEATS, TEAM, TEAM_GLOW, TEAM_LINE, TEAM_PALE } from './palette';
 import { TAU, context, disc, hash01, line, makeCanvas, mix, rgba, ring, roundRect } from './util';
 import type { Ctx } from './util';
@@ -61,16 +62,19 @@ export const P_STRAP = P_LIGHT + 15;
 // What sits on the cradle (devices.ts).
 export const P_GYRO = P_LIGHT + 16;
 export const P_RING = P_LIGHT + 17;
-export const P_JET = P_LIGHT + 18;
+export const P_POD = P_LIGHT + 18;
 export const P_LEG = P_LIGHT + 19;
 export const P_LEG_FOOT = P_LIGHT + 20;
 export const P_PIPE = P_LIGHT + 21;
-export const P_JOINT_TEAM = P_LIGHT + 22; // + seat
+/** A fuel tank that has been hit, and what is left of one that went up. */
+export const P_TANK_WORN = P_LIGHT + 22;
+export const P_TANK_WRECK = P_LIGHT + 23;
+export const P_JOINT_TEAM = P_LIGHT + 24; // + seat
 export const P_CORE = P_JOINT_TEAM + SEATS; // + seat
 const PICTURES = P_CORE + SEATS;
 
-const DEVICE_BOX = [BOX_GYRO, BOX_RING, BOX_JET, BOX_LEG, BOX_FOOT, BOX_PIPE];
-const DEVICE_ART = [paintGyro, paintRing, paintJet, paintLeg, paintFoot, paintPipe];
+const DEVICE_BOX = [BOX_GYRO, BOX_RING, BOX_POD, BOX_LEG, BOX_FOOT, BOX_PIPE, BOX_TANK, BOX_TANK];
+const DEVICE_ART: ((g: Ctx) => void)[] = [paintGyro, paintRing, paintPod, paintLeg, paintFoot, paintPipe, (g): void => paintTank(g, 1), paintTankWreck];
 
 /** Boxes of the pictures: left, top, width, height in units around their pivot. */
 function boxOf(id: number): readonly [number, number, number, number] {
@@ -454,6 +458,8 @@ function muzzle(g: Ctx, x: number, w: number, len: number): void {
 const PART_ART: Record<PartId, (g: Ctx) => void> = {
   // What rolls has pictures of its own.
   wheel: () => undefined, bigwheel: () => undefined, giantwheel: () => undefined, track: () => undefined,
+  // Stands upright on the rig, whatever its facing: drawn as it stands, not along +x.
+  tank: (g) => paintTank(g, 0),
   thruster: (g) => {
     // Pushes toward +x, so the bell opens toward -x.
     g.fillStyle = OUTLINE;

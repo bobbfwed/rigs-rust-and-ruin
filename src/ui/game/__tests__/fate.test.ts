@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { checkPlan, fuelTank, jointKey } from '../../../sim/index';
+import { jointKey } from '../../../sim/index';
 import type { PartId, Ruin } from '../../../sim/index';
 import { aimShort, aimWords, guardsOn, missOf, sameSpot, threatOf } from '../aimInfo';
 import type { Target } from '../aimInfo';
-import { Scout, fateOf, progress, warningOf, waysFor, waysText } from '../fate';
-import type { Way } from '../fate';
+import { adviceFor, fateOf, progress, warningOf } from '../fate';
 import { MotionTrack } from '../track';
 import { testMatch } from './helpers';
 
@@ -56,25 +55,12 @@ describe('how a plan ends', () => {
     expect(warningOf(null, null, 0, true, '')).toBeNull();
   });
 
-  it('says what helps, the plainest way and the best one', () => {
-    const w = (name: string, got: number, fate: Way['fate'] = 'storm'): Way => ({ name, orders: [], got, fate });
-    expect(waysText([w('Drive right', 240), w('With Balance', 250), w('Hop first', 610)], 680)).toBe('Drive right: 240 of 680. Hop first: 610.');
-    expect(waysText([w('Drive right', 700, 'safe'), w('Hop first', 900, 'safe')], 680)).toBe('Drive right: gets out.');
-    expect(waysText([w('Drive right', 0)], 680)).toMatch(/^Nothing gets far/);
-    expect(waysText([], 680)).toBe('');
+  it('says whether it can get out at all, once that is known', () => {
+    const t = threatOf(storm, 280, 360, 500)!;
+    expect(adviceFor(storm, t, null, 'Click')).toBe('Click the ground beyond the line: the rig finds its way there.');
+    expect(adviceFor(storm, t, Float32Array.of(400, 500, 1200, 480), 'Tap')).toBe('Tap the ground beyond the line: it can get there in time.');
+    expect(adviceFor(storm, t, Float32Array.of(400, 500, 900, 480), 'Tap')).toMatch(/^It cannot get out in this battle/);
   });
-
-  it('tries only legal ways, and finds out how far they come', () => {
-    const state = testMatch(2), seat = 0, x = state.rigs[0]!.x;
-    const ways = waysFor(state, seat, [], fuelTank(state.rigs[0]!), 1);
-    expect(ways.length).toBeGreaterThanOrEqual(4);
-    for (const w of ways) expect(checkPlan(state, seat, { build: [], orders: w.orders }).ok).toBe(true);
-    const s = new Scout();
-    s.start(ways.slice(0, 2));
-    while (s.busy) s.work(50, state, seat, [], e => ({ got: e.x - x, fate: 'safe' }));
-    expect(s.found.map(w => w.name)).toEqual(ways.slice(0, 2).map(w => w.name));
-    expect(Math.abs(s.found[0]!.got)).toBeGreaterThan(50);
-  }, 30000);
 
   it('a run says whether the rig was lost', () => {
     const state = testMatch(2);

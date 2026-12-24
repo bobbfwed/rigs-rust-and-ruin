@@ -3,6 +3,10 @@
 export interface QualityLevel {
   /** Fires that light the ground and the rigs in one frame, at most. */
   lights: number;
+  /** Burning rigs that light the ground, at most. */
+  fires: number;
+  /** How far that light reaches, in units: it is also drawn on every beam it reaches. */
+  fireLight: number;
   /** Share of sparks, smoke and splinters that is made. */
   particles: number;
   /** Highest pixel ratio of the picture. */
@@ -14,9 +18,9 @@ export interface QualityLevel {
 }
 
 export const QUALITY: readonly QualityLevel[] = [
-  { lights: 2, particles: 0.35, ratio: 1, mist: false, lightPx: 128 },
-  { lights: 4, particles: 0.65, ratio: 1.5, mist: true, lightPx: 192 },
-  { lights: 7, particles: 1, ratio: 2, mist: true, lightPx: 256 },
+  { lights: 2, fires: 1, fireLight: 90, particles: 0.35, ratio: 1, mist: false, lightPx: 128 },
+  { lights: 4, fires: 1, fireLight: 100, particles: 0.65, ratio: 1.5, mist: true, lightPx: 192 },
+  { lights: 7, fires: 3, fireLight: 180, particles: 1, ratio: 2, mist: true, lightPx: 256 },
 ];
 
 const WINDOW = 45;

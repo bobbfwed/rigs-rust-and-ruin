@@ -1,6 +1,6 @@
 // A rough page for feeling the physics: plain lines and circles, no art. Not part of the game.
-// Open sandbox.html. Keys: A / D drive, W or space hop, B brace, F fire, P pause, . one tick,
-// T level with the ground, Q / E lean, U stay upright (both only with the gyro), 1-8 choose the rig to steer. On a phone: left stick drives and points the hop,
+// Open sandbox.html. Keys: A / D drive, W or space hop (a rig that flies: hold to burn its thrusters), B brace, F fire, P pause, . one tick,
+// T level with the ground, Q / E lean, U stay upright (with legs only in the air), 1-8 choose the rig to steer. On a phone: left stick drives and points the hop,
 // right stick aims and fires, the slider leans the rig as long as it is pulled and gives a hop its spin.
 // Drag to move the view, wheel or + / - to zoom, click to use the tool.
 // K knocks the rig over. Above the right stick: other wheels or tracks, what sets the rig level, engine and tread.
@@ -14,29 +14,35 @@
 //   &zoom=2&loads=0&freeze=1          view, load colours off, stop after `run`
 //   ?selftest=1                       runs the fixed battle and leaves its result in window.__rrr
 
-import { DIRT, FUEL_TANK, FUEL_THRUSTER, GEARS, GEAR_GYRO, GEAR_JETS, GEAR_LEGS, GIRDER, GRAVITY, PARTS, ROCK, SHELLS, TUNE_MOST, isWheel, partIndex, shellIndex } from '../sim/constants';
+import { DIRT, FUEL_REGEN, FUEL_REST, GEARS, GEAR_GYRO, GEAR_JETS, GEAR_LEGS, GIRDER, GRAVITY, PARTS, ROCK, SHELLS, THRUST_FUEL, TUNE_MOST, isWheel, partIndex, shellIndex } from '../sim/constants';
 import { atan2Deg } from '../sim/fixed';
 import { MAPS, mapById } from '../sim/maps';
 import {
-  EV, EV_STRIDE, F_CORE, F_DEAD, F_DEBRIS, F_RUBBLE, F_TRACK, F_WHEEL, addRig, createWorld, eject, explodeAt, fire, hashWorld, holdLevel, hop,
+  EV, EV_STRIDE, F_CORE, F_DEAD, F_DEBRIS, F_RUBBLE, F_TRACK, F_WHEEL, addRig, burn, createWorld, eject, explodeAt, fire, hashWorld, holdLevel, hop,
   grounded, launch, leanTo, levelOnce, restLoads, rigTilt, setControls, step,
 } from '../sim/physics';
 import type { World } from '../sim/physics';
 import { startingRig } from '../sim/build';
-import { FUEL_HOLD_TICKS } from '../sim/fuel';
+import { flightOf, fuelTank } from '../sim/fuel';
 import { bigRig, bridgeRig, crawlerRig, layDown, refit, starterRig, stiltRig, towerRig, trackRig } from '../sim/presets';
 import { runBattle } from '../sim/scenarios';
 import { surfaceBelow } from '../sim/terrain';
-import { CELL, TICK_RATE } from '../sim/types';
+import { CELL, TICK_RATE, jointKey } from '../sim/types';
 import type { GearId, PartId, Rig } from '../sim/types';
 
 type Maker = (seat: number, x: number, y: number) => Rig;
 const goodTower: Maker = (s, x, y): Rig => towerRig(s, x, y, true);
 const badTower: Maker = (s, x, y): Rig => towerRig(s, x, y, false);
+const flyer: Maker = (s, x, y): Rig => {
+  const rig = startingRig(s, 40);
+  const bolt = (gx: number, gy: number, kind: PartId): Rig['parts'][number] => ({ at: jointKey(gx, gy), kind, facing: 90, wear: 0 });
+  return { ...rig, x, y, parts: [...rig.parts, bolt(-4, -1, 'thruster'), bolt(4, -1, 'thruster'), bolt(-2, -4, 'tank'), bolt(2, -4, 'tank')] };
+};
 /** `try` says what to look for. */
 const PRESETS: Record<string, { name: string; make: Maker[]; try?: string }> = {
   starter: { name: 'Starter', make: [starterRig] },
   first: { name: 'Rig of round 1', make: [(s, x, y): Rig => ({ ...startingRig(s, 40), x, y })], try: 'Shoot holes into the way and drive through; then with other wheels.' },
+  flyer: { name: 'Flies: two thrusters, two tanks', make: [flyer], try: 'Hold W, lean with Q and E, and land softly.' },
   tower: { name: 'Good tower', make: [goodTower] },
   badtower: { name: 'Bad tower (no bracing)', make: [badTower] },
   bridge: { name: 'Bridge', make: [bridgeRig] },
@@ -101,14 +107,15 @@ let brace = false;
 /** Where the left stick points, -1 to 1 each way (y down), and the aim being pulled on the right one. */
 const lean = { x: 0, y: 0 };
 let aim: { angle: number; power: number } | null = null;
-/** Jump fuel, as planned for the game: two good hops empty it. Here it fills again in 20 seconds. */
-const FUEL_FULL = FUEL_TANK;
-let fuel = FUEL_FULL;
+/** Jump fuel, as in the game, and for how many ticks nothing comes back yet. */
+let fuel = 0;
+let fuelFull = 0;
+let rest = 0;
 let hopWait = 0;
-let fuelFull = FUEL_FULL;
-/** The gyro is switched on to hold the rig level with the ground, and the ticks of it that are not paid for yet; ticks until the next go of jets or legs. */
+/** W is held: a rig that flies burns its thrusters. */
+let thrust = false;
+/** Gyro or jets are switched on to hold the rig level with the ground; ticks until the next go of the legs. */
 let level = false;
-let levelWork = 0;
 let levelWait = 0;
 /** Ticks since the rig fell over (-1: it stands), and how long it has been up again. */
 let fallen = -1;
@@ -198,7 +205,7 @@ function reset(startX?: number): void {
   for (let i = 0; i < rigs.length; i++) whoSel.add(new Option(`Rig ${i + 1}`, String(i)));
   who = 0;
   listGuns();
-  fuelFull = FUEL_FULL + FUEL_THRUSTER * rigs[0]!.parts.filter((p) => p.kind === 'thruster').length;
+  fuelFull = fuelTank(rigs[0]!);
   fuel = fuelFull;
   hopWait = 0;
   spinning = -1;
@@ -250,9 +257,15 @@ function script(): void {
 function tick(): void {
   script();
   if (levelWait > 0) levelWait--;
-  if (level && ++levelWork >= FUEL_HOLD_TICKS) { levelWork = 0; fuel--; }
-  if (level && fuel <= 0) toggleLevel();
-  if (!level) fuel = Math.min(fuelFull, fuel + FUEL_FULL / (20 * TICK_RATE));
+  const burning = world.nr > 0 ? burn(world, who, thrust && fuel > 0) : 0;
+  if (burning > 0) { fuel = Math.max(0, fuel - (burning * THRUST_FUEL) / TICK_RATE); rest = FUEL_REST; } else if (rest > 0) rest--;
+  else fuel = Math.min(fuelFull, fuel + FUEL_REGEN / TICK_RATE);
+  if (world.nr > 0 && world.rigWork[who] !== 0) fuel = Math.max(0, fuel - GEARS[GEAR_JETS]!.fuel / TICK_RATE);
+  if (world.nr > 0) {
+    world.rigDry[who] = fuel <= 0 ? 1 : 0;
+    // As in a battle: whoever flies and is let go comes upright.
+    if (world.rigAloft[who] !== 0 && pull === null && !upright && !level) leanTo(world, who, world.rigAir[who]! > 10 ? 0 : null);
+  }
   if (hopWait > 0) hopWait--;
   if (spinning >= 0 && ++spinning > 15 && grounded(world, who)) { spinning = -1; applyLean(); }
   const t0 = performance.now();
@@ -547,12 +560,15 @@ function fireOwn(): void {
 }
 /** Hops where the left stick points (straight up in the middle), as far as the fuel goes. */
 function hopNow(): void {
+  const rig = rigs[who];
+  if (rig && flightOf(rig).flies) { thrust = true; return; }
   const power = Math.min(Number(powerIn.value), Math.floor(fuel));
   if (world.nr === 0 || hopWait > 0 || power < 20) return;
   const angle = Math.round(90 - 60 * lean.x);
   const spin = Math.round(100 * (pull ?? 0));
   if (!hop(world, who, angle, power, spin)) return;
   fuel -= power;
+  rest = FUEL_REST;
   hopWait = 2 * TICK_RATE;
   if (spin !== 0) { spinning = 0; applyLean(); }
 }
@@ -569,32 +585,30 @@ function applyControls(): void {
 }
 /** The angle asked for: that of the slider, else upright if that is switched on. In a hop with spin it turns freely. */
 function applyLean(): void {
-  const gyro = gearSel.value === 'gyro';
   if (world.nr > 0) {
-    leanTo(world, who, spinning >= 0 || !gyro ? null : pull !== null ? Math.round(90 * pull) : upright ? 0 : null);
-    holdLevel(world, who, gyro && level && spinning < 0);
+    leanTo(world, who, spinning >= 0 ? null : pull !== null ? Math.round(90 * pull) : upright ? 0 : null);
+    holdLevel(world, who, level && spinning < 0);
   }
-  setOn('upright', upright && gyro);
+  setOn('upright', upright);
   setOn('level', level);
-  $('upright').setAttribute('aria-pressed', String(upright && gyro));
+  $('upright').setAttribute('aria-pressed', String(upright));
   $('level').setAttribute('aria-pressed', String(level));
 }
-/** Level with the ground: the gyro is switched on and off, jets and legs have one go. */
+/** Level with the ground: gyro and jets are switched on and off, the legs have one go. */
 function toggleLevel(): void {
   if (world.nr === 0) return;
-  if (gearSel.value === 'gyro') {
-    level = !level && fuel > 0;
+  if (gearSel.value !== 'legs') {
+    level = !level;
     applyLean();
     return;
   }
-  const row = GEARS.find((g) => g.id === gearSel.value)!;
-  if (levelWait > 0 || fuel < row.fuel || (row.id === 'legs' && !grounded(world, who)) || !levelOnce(world, who)) return;
-  fuel -= row.fuel;
-  levelWait = row.reload;
+  if (levelWait > 0 || !grounded(world, who) || !levelOnce(world, who)) return;
+  levelWait = GEARS[GEAR_LEGS]!.reload;
 }
 /** Steers another rig; the one before is let go. */
 function steer(rig: number): void {
-  if (world.nr > 0) { setControls(world, who, 0, false); leanTo(world, who, null); holdLevel(world, who, false); }
+  thrust = false;
+  if (world.nr > 0) { burn(world, who, false); setControls(world, who, 0, false); leanTo(world, who, null); holdLevel(world, who, false); }
   who = rig;
   spinning = -1;
   listGuns();
@@ -720,6 +734,7 @@ window.addEventListener('keyup', (e) => {
   if ((k === 'a' || k === 'arrowleft') && drive < 0) { drive = 0; applyControls(); }
   if ((k === 'd' || k === 'arrowright') && drive > 0) { drive = 0; applyControls(); }
   if (k === 'q' || k === 'e') { pull = null; applyLean(); }
+  if (k === 'w' || k === ' ' || k === 'arrowup') thrust = false;
 });
 window.addEventListener('blur', () => { drive = 0; pull = null; applyControls(); applyLean(); });
 

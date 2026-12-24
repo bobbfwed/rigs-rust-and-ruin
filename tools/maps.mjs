@@ -31,8 +31,8 @@ import { GAME_MAPS, MAPS, mapById, startsFor } from './src/sim/maps';
 import { findPlace, shapeOf } from './src/sim/place';
 import { addRig, createWorld, hop, setControls, step } from './src/sim/physics';
 import { RigDraft, starterRig } from './src/sim/presets';
-import { RUN_UP, hopTo } from './src/bots/pilot';
-import { PUSH, reachFrom } from './src/bots/ways';
+import { RUN_UP, hopTo } from './src/route/pilot';
+import { PUSH, reachFrom } from './src/route/ways';
 import { buildTerrain, rayGround, solidAt, surfaceBelow } from './src/sim/terrain';
 
 export const ids = (all) => (all ? MAPS : GAME_MAPS).map((m) => ({ id: m.id, w: m.w, h: m.h }));
@@ -362,9 +362,7 @@ try {
       const r = await run(join(dir, 'routes.mjs'), [m.id, String(seed), '0', '1']);
       if (!r.ok) { failed = true; console.log(`  ${m.id} FAILED ${r.text}`); return; }
       const v = JSON.parse(r.text);
-      // Quarry's fourth start is in its hall, a side passage: from there a grown rig has to shoot its way or wait for the winch.
-      const road = v.high.filter((_, i) => !(m.id === 'quarry' && i === 3));
-      if (v.rounds.some((x, i) => x === 'Infinity' && !(m.id === 'quarry' && i === 3)) || Math.min(...road) < 260 || Math.max(...v.high) < 320) failed = true;
+      if (v.rounds.includes('Infinity') || Math.min(...v.high) < 260 || Math.max(...v.high) < 320) failed = true;
       console.log(`  ${m.id.padEnd(10)} ${v.rounds.map((x) => (x === 'Infinity' ? 'none' : x)).join('  ')}   (${v.places} places)\n    free height: ${v.high.join('  ')}`);
     }));
   }
