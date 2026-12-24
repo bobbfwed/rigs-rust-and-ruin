@@ -78,7 +78,7 @@ export class Way {
     // (The way must never cost the player the rest of the plan.)
     if (!this.model.takeRoute(f.route.orders)) {
       complain(new Error(`These orders for moving are against the rules: ${JSON.stringify(f.route.orders)}`));
-      f = { ...f, route: { orders: [], legs: [], path: new Float32Array(0), arrive: f.stops.map(() => null), why: 'way' } };
+      f = { ...f, route: { orders: [], legs: [], path: new Float32Array(0), arrive: f.stops.map(() => null), why: 'way', nearer: false } };
       this.model.takeRoute([]);
     }
     this.found = f;
@@ -105,7 +105,7 @@ export class Way {
       do { const r = steps.next(); if (r.done) { route = r.value; break; } } while (performance.now() < until);
     } catch (e) {
       complain(e);
-      route = { orders: [], legs: [], path: new Float32Array(0), arrive: stops.map(() => null), why: 'way' };
+      route = { orders: [], legs: [], path: new Float32Array(0), arrive: stops.map(() => null), why: 'way', nearer: false };
     }
     if (!route) return false;
     this.job = null;
@@ -120,9 +120,9 @@ export class Way {
   }
 
   /** The first stop that is missed, and why. */
-  get missed(): { id: number; why: Exclude<Route['why'], null> } | null {
+  get missed(): { id: number; why: Exclude<Route['why'], null>; nearer: boolean } | null {
     const f = this.found, i = f && !f.late ? f.route.arrive.indexOf(null) : -1;
-    return i < 0 ? null : { id: f!.stops[i]!.id, why: f!.route.why ?? 'way' };
+    return i < 0 ? null : { id: f!.stops[i]!.id, why: f!.route.why ?? 'way', nearer: f!.route.nearer };
   }
 
   /**
@@ -203,13 +203,19 @@ export class Reach {
   }
 }
 
-/** Why a stop is not reached, in one plain sentence. `jets`: thrusters on the rig; `up`: how much higher the stop is than where the rig gets to. */
-export function whyText(why: Exclude<Route['why'], null>, flies: boolean, jets: number, up: number): string {
+/**
+ * Why a stop is not reached, and what the rig does instead: two short sentences, for a phone as well. `jets`: thrusters on the rig; `up`: how much
+ * higher the stop is than where the rig gets to; `nearer`: it goes nearer to it all the same; `hangs`: it was to stay in the air there for a while.
+ */
+export function whyText(why: Exclude<Route['why'], null>, flies: boolean, jets: number, up: number, nearer: boolean, hangs = false): string {
+  return `${why === 'fuel' && hangs ? 'Not enough fuel to hover there that long' : reason(why, flies, jets, up)}. ${nearer ? 'It goes as near as it can.' : 'It stays where it is.'}`;
+}
+function reason(why: Exclude<Route['why'], null>, flies: boolean, jets: number, up: number): string {
   switch (why) {
     case 'time': return 'Too far for one battle';
-    case 'fuel': return flies ? 'Not enough fuel to get there: more fuel tanks would help' : 'Not enough jump fuel to get there';
+    case 'fuel': return flies ? 'Not enough fuel: more tanks would help' : 'Not enough jump fuel';
     case 'fall': return 'It would tip over or fall on the way';
     case 'place': return 'It cannot stand there';
-    case 'way': return `No way ${up > 60 ? 'up ' : up < -60 ? 'down ' : ''}there for this rig${flies ? '' : `: it would need ${jets > 0 ? 'more ' : ''}thrusters`}`;
+    case 'way': return `No way ${up > 60 ? 'up ' : up < -60 ? 'down ' : ''}there${flies ? ' for this rig' : ` without ${jets > 0 ? 'more ' : ''}thrusters`}`;
   }
 }

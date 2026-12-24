@@ -5,7 +5,7 @@ import { FUEL_PER_TANK, FUEL_TANK, HOP_RELOAD, createMatch, flies, flightOf, giv
 import type { Combat, GearId, LiveAct, Rig } from '../../../sim/index';
 import { F_DEBRIS, jointOf, rigTilt } from '../../../sim/physics';
 import { flightWords, thrustOff } from '../building';
-import { HARD, fallsHard, impact, shortOf } from '../flightSigns';
+import { HARD, comesDown, fallsHard, impact, shortOf } from '../flightSigns';
 import { LEAN, Pilot, gauges, steepest } from '../pilot';
 
 let clock = 0, sent: LiveAct[] = [], c: Combat, p: Pilot;
@@ -51,13 +51,59 @@ describe('a rig that flies', () => {
     expect(sent.filter(a => a.t === 'lean').at(-1)).toEqual({ t: 'lean', to: p.steep });
     p.pull = -0.4; run(1);
     expect(sent.at(-1)).toEqual({ t: 'lean', to: -20 });
-    p.pull = 0; run(1);
-    expect(sent.at(-1)).toEqual({ t: 'lean', to: null });
-    p.hold('leanl', true); p.hold('leanr', true);
+    p.pull = 0; run(60);
+    // (With thrust alone it has taken out its drift by then.)
+    expect(p.leaning).toBeNull();
+    begin(); run(2); p.hold('jump', true); run(20);
+    p.hold('leanl', true); p.hold('leanr', true); run(43);
     // (A key knows no half pull: it leans less.)
     expect(sent.at(-1)).toEqual({ t: 'lean', to: 30 });
-    p.hold('leanr', false);
+    begin(); run(2); p.hold('jump', true); run(20);
+    p.hold('leanl', true); p.hold('leanr', true); run(2); p.hold('leanr', false); run(43);
     expect(sent.at(-1)).toEqual({ t: 'lean', to: -30 });
+  });
+  it('a key leans it more the longer it is held, and a short tap still moves it a little', () => {
+    p.hold('jump', true); run(20);
+    p.hold('leanr', true); run(1);
+    const first = p.leaning!;
+    run(20);
+    const later = p.leaning!;
+    run(40);
+    expect([first, later > first && later < 30, p.leaning]).toEqual([10, true, 30]);
+    begin();
+    p.hold('jump', true); run(20);
+    p.hold('leanr', true); run(3); p.hold('leanr', false);
+    expect(p.leaning).toBe(30);
+    let most = 0;
+    for (let i = 0; i < 40; i++) { run(1); most = Math.max(most, -rigTilt(c.world, c.rigOf[0]!)); }
+    expect(most).toBeGreaterThan(8);
+    expect(most).toBeLessThan(25);
+    // The page loses the keyboard in the middle of a tap: that ends as well.
+    p.hold('leanl', true); p.release();
+    expect(p.leaning).toBeNull();
+  });
+  it('thrust alone takes out the drift; without thrust it goes on as it flies', () => {
+    const speed = (): number => c.world.bodyVx[c.world.jBody[core()]!]!, push = (v: number): void => { const w = c.world, r = c.rigOf[0]!; for (let j = w.rigJ0[r]!; j < w.rigJ1[r]!; j++) w.jvx[j] = v; };
+    p.hold('jump', true); run(25); push(150); run(1);
+    expect(p.leaning).toBe(-15);
+    p.hold('jump', false); run(1);
+    expect(p.leaning).toBeNull();
+    p.hold('jump', true); run(80);
+    expect(Math.abs(speed())).toBeLessThan(75);
+    expect(sent.filter(a => a.t === 'lean').length).toBeLessThan(20);
+  });
+  it('the mark on the ground is where it really comes down', () => {
+    // (Low over its own start: there is nothing in the way there.)
+    p.hold('jump', true); run(40); p.release();
+    const w = c.world, r = c.rigOf[0]!;
+    for (let j = w.rigJ0[r]!; j < w.rigJ1[r]!; j++) w.jvx[j] = 60;
+    run(2);
+    const to = comesDown(c, 0)!;
+    expect(to).not.toBeNull();
+    let n = 0;
+    while (w.bodyTouch[w.jBody[core()]!] === 0 && n++ < 300) run(1);
+    expect(Math.abs((w.rigX0[r]! + w.rigX1[r]!) / 2 - to.x)).toBeLessThan(35);
+    expect(Math.abs(w.rigY1[r]! - to.y)).toBeLessThan(25);
   });
   it('a weak rig leans only as far as its thrust still carries it', () => {
     expect([steepest(1.15), steepest(1.3), steepest(3)]).toEqual([20, 34, 45]);

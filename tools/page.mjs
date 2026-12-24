@@ -155,7 +155,7 @@ export async function longPresses(t) {
 /** From the menu into a solo match with settings of our own, by the page's own controls. */
 export async function startSolo(t, settings = {}, { hints = false } = {}) {
   if (!await t.until('!!window.__app && !!document.querySelector("[data-menu=solo]")', 30000)) throw new Error('the menu did not come');
-  if (!hints) await t.ev('localStorage.setItem("rrr.hints","1");localStorage.setItem("rrr.tips","join,lift")');
+  if (!hints) await t.ev('localStorage.setItem("rrr.hints","1");localStorage.setItem("rrr.tips","flag,join,lift")');
   await enterName(t, 'Wren');
   await t.press('[data-menu="solo"]');
   if (!await t.until('__app.screen==="lobby" && __app.room.seats.some(s=>s.kind==="bot")', 15000)) throw new Error('no lobby');

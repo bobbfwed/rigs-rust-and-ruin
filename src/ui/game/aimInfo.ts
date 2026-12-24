@@ -180,6 +180,28 @@ export function inReach(t: Throw, dx: number, dy: number): boolean {
   return false;
 }
 
+/**
+ * The angle (whole degrees) and the power with which a shell passes through a point (from the middle of the gun, y down; it
+ * leaves the gun `out` from there), as near to the angle `now` as there is one. Null: none does.
+ */
+export function throwAt(t: Throw, dx: number, dy: number, out: number, now: number): { angle: number; power: number } | null {
+  let best: { angle: number; power: number } | null = null, d = Infinity;
+  for (let a = 0; a < 360; a++) {
+    const off = Math.abs(((a - now + 540) % 360) - 180);
+    if (off >= d) continue;
+    const c = Math.cos((a * Math.PI) / 180), s = -Math.sin((a * Math.PI) / 180), x = dx - c * out, y = dy - s * out;
+    // On the line of the barrel it is where the falling has carried it from, at one moment only.
+    const falls = t.ax * s - t.ay * c, half = (x * s - y * c) / falls;
+    if (Math.abs(falls) < 1e-6 || half <= 0 || half * 2 > t.life * t.life) continue;
+    const time = Math.sqrt(half * 2), v = ((x - t.ax * half) * c + (y - t.ay * half) * s) / time, power = Math.round((v / t.v) * 100);
+    if (power < 1 || power > 100) continue;
+    best = { angle: a, power }; d = off;
+  }
+  // What hardly falls at all is pointed there.
+  if (!best && t.ay < 40) return { angle: (Math.round((Math.atan2(-dy, dx) * 180) / Math.PI) + 360) % 360, power: 100 };
+  return best;
+}
+
 /** Why a point cannot be reached: 'high' if it could be, were it no higher than the gun. Null: it can. */
 export function outOfReach(t: Throw, dx: number, dy: number): 'far' | 'high' | null {
   return inReach(t, dx, dy) ? null : dy < 0 && inReach(t, dx, 0) ? 'high' : 'far';

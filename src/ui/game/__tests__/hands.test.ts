@@ -152,6 +152,12 @@ describe('the hints of the first live battle', () => {
     for (let t = 40; t < 1500; t += 20) h.look(t, { ...idle, fly: true }, true);
     expect(h.step).toBeNull();
     expect(new HandHints(s).step).toBeNull();
+    // The first time with a rig that flies: flying comes first of all, then driving, then firing.
+    const f = new HandHints(store()), order: (string | null)[] = [];
+    f.look(0, idle, true);
+    let t = 0;
+    for (const did of ['fly', 'drive', 'fire'] as const) { order.push(f.step); for (let i = 0; i < 80; i++) f.look(t += 20, { ...idle, [did]: true }, true); }
+    expect([order, f.step]).toEqual([['fly', 'drive', 'fire'], null]);
     const n = new HandHints(store('2:drive,fire'));
     expect(n.step).toBe('hop');
     n.look(0, idle, true);

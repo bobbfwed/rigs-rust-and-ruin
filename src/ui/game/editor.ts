@@ -20,7 +20,7 @@ import type { Body } from './hopAim';
 import { Playhead } from './playhead';
 import { SIZES, aimOf, drawAim, handleOf } from './aimArt';
 import type { AimShape, AimSizes } from './aimArt';
-import { BLOCKED, STRIKE, aimShort, aimWords, distanceText, guardsOn, inReach, missOf, outOfReach, reachLine, sameSpot, strikesMate, targetText, threatOf, throwOf } from './aimInfo';
+import { BLOCKED, STRIKE, aimShort, aimWords, distanceText, guardsOn, inReach, missOf, outOfReach, reachLine, sameSpot, strikesMate, targetText, threatOf, throwAt, throwOf } from './aimInfo';
 import type { Miss, Target, Threat } from './aimInfo';
 import { alongOne, beamOps, bodyAt, braced, metres, mirrorOf, partOps, pickSpot, placeOn, placesOf, strengthOf, strengthText, swaps } from './building';
 import type { Places, Spot } from './building';
@@ -946,7 +946,22 @@ export class Editor {
   /** What the path comes to, in words that promise no more than is known. */
   private words(): string { return this.friend ? `hits your team-mate ${this.friend}!` : this.miss ? aimWords(this.miss, this.arrive, this.spread, this.guards) : ''; }
 
-  private aimDrag(t: AimTarget, gx: number, gy: number): Drag {
+  /** The cross at the end of the path of a shot, on the screen; null if there is none to pull. */
+  crossAt(t: AimTarget): { x: number; y: number } | null {
+    const p = this.path;
+    return t.fixed || t.part === null || !p || p.length < 4 ? null : { x: this.cam.toScreenX(p[p.length - 2]!), y: this.cam.toScreenY(p[p.length - 1]!) };
+  }
+  /** The aim that brings the shell to a point of the screen, as near to the aim there is as possible; null: nothing does. */
+  private aimAt(t: AimTarget, x: number, y: number): { angle: number; power: number } | null {
+    const p = this.path, kind = t.part === null ? undefined : this.part(t.part)?.kind, shot = kind && throwOf(kind, this.state.wind);
+    if (!p || !shot) return null;
+    // (The path begins at the muzzle, that far from the middle of the gun.)
+    const out = PARTS[partIndex(kind)]!.r + 3, a = (this.pathAngle * Math.PI) / 180;
+    return throwAt(shot, this.cam.toWorldX(x) - (p[0]! - Math.cos(a) * out), this.cam.toWorldY(y) - (p[1]! + Math.sin(a) * out), out, t.angle);
+  }
+
+  /** `end`: the hand has the cross where the shell comes down, not the handle at the gun. */
+  private aimDrag(t: AimTarget, gx: number, gy: number, end = false): Drag {
     const base = this.model.build;
     let id = t.item?.id ?? null;
     const dome = t.fixed && t.part !== null;
@@ -955,8 +970,9 @@ export class Editor {
     const free = (): void => { this.aiming = false; this.model.seal(); this.stuck = false; };
     return {
       move: (x, y): void => {
-        const s = this.shape(this.aimTarget() ?? t);
-        const a = aimOf(x - gx - s.x, y - gy - s.y, this.sizes);
+        const now = this.aimTarget() ?? t, s = this.shape(now);
+        const a = end ? this.aimAt(now, x - gx, y - gy) : aimOf(x - gx - s.x, y - gy - s.y, this.sizes);
+        if (!a) return;
         this.stuck = false;
         if (dome) {
           if (this.part(t.part!)!.facing !== a.angle) { this.model.set([...base, { t: 'part', at: t.part!, kind: 'dome', facing: a.angle }], this.model.items, 'aim'); this.after(); }
@@ -977,7 +993,8 @@ export class Editor {
           this.model.replace(id, { ...it.o, angle: a.angle } as Order, 'aim');
           this.after();
         }
-        this.keepEndInView();
+        // (A picture that moved now would pull the cross away from under the hand.)
+        if (end) { const q = this.aimTarget(); if (q) this.computePath(q); } else this.keepEndInView();
       },
       up: (): void => { if (this.item?.o.t === 'fire') this.align('aim'); free(); this.card = this.order !== null; this.frame(); this.host.changed(); },
       cancel: (): void => { free(); this.host.changed(); },
@@ -1048,12 +1065,19 @@ export class Editor {
 
   /** What is being worked on lies outside the picture: where, and what it is called. */
   astray(): { x: number; y: number; text: string } | null {
-    const o = this.item?.o, gun = this.gun;
+    // (While the plan plays, it is the rig that one wants to see.)
+    const runs = this.head.playing, o = this.item?.o, gun = runs ? null : this.gun;
     if (!o && !gun && !this.head.shown) return null;
     const p = this.placeOf(gun?.at ?? null), c = this.cam, { w, h } = this.host.size(), v = this.host.view();
     const x = c.toScreenX(p.x), y = c.toScreenY(p.y);
     if (x > v.l - 10 && x < w - v.r + 10 && y > 10 && y < h - v.b + 10) return null;
-    return { x, y, text: gun ? 'Show the gun' : 'Show the rig' };
+    return { x, y, text: runs ? 'Follow the rig' : gun ? 'Show the gun' : 'Show the rig' };
+  }
+  /** The player asks for what is out of the picture. A rig that moves along the plan is then followed until they move the picture themselves. */
+  bringIn(): void {
+    if (!this.head.playing) { this.showAim(); return; }
+    this.owned = false;
+    this.showRig();
   }
 
   showMap(): void {
@@ -1288,7 +1312,11 @@ export class Editor {
     const t = this.aimTarget();
     if (t && button !== 2) {
       const h = handleOf(this.shape(t), this.sizes);
-      if (Math.hypot(h.x - x, h.y - y) < this.sizes.grip + (p.touch ? 12 : 9)) return this.aimDrag(t, x - h.x, y - h.y);
+      const near = this.sizes.grip + (p.touch ? 12 : 9);
+      if (Math.hypot(h.x - x, h.y - y) < near) return this.aimDrag(t, x - h.x, y - h.y);
+      // The cross where the shell comes down can be pulled as well.
+      const e = this.crossAt(t);
+      if (e && Math.hypot(e.x - x, e.y - y) < near) return this.aimDrag(t, x - e.x, y - e.y, true);
     }
     // (Where a flag stands at the rig, a hand on the rig means the rig.)
     const flag = this.live || !this.host.mayEdit() || this.armed !== null || this.onRig(x, y, p.touch) ? null : this.stops.hit(x, y, p.touch);

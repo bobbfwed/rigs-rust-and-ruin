@@ -27,7 +27,7 @@ import { FilmStage, filmWords } from './film';
 import { flightWords, strengthOf, strengthText } from './building';
 import { fitPanel, fitTiles } from './fitPanel';
 import type { FitHost, FitId } from './fitPanel';
-import { drawFlight, fallsHard, flightArt, shortOf } from './flightSigns';
+import { HARD, comesDown, drawFlight, drawLanding, fallsHard, flightArt, shortOf } from './flightSigns';
 import { HAND_TEXT, HandHints } from './handHints';
 import { helpParts } from './helpText';
 import { Hints } from './hints';
@@ -702,7 +702,7 @@ export class GameScreen {
   private lesson: string | null = null;
   private teachHands(): void {
     const p = this.pilot, l = this.handHints, on = p.mode === 'rig';
-    if (on) l.look(performance.now(), { drive: p.side !== 0, fire: p.held.has('fire'), hop: !p.flies && p.held.has('jump'), fly: p.air && p.leaning !== null }, p.flies);
+    if (on) l.look(performance.now(), { drive: p.side !== 0, fire: p.held.has('fire'), hop: !p.flies && p.held.has('jump'), fly: p.air && p.turning }, p.flies);
     const text = on && l.step ? HAND_TEXT[this.touch ? 'touch' : 'keys'][l.step] : null;
     if ((text === null) !== (this.lesson === null)) this.sizeDirty = true;
     this.lesson = text;
@@ -765,6 +765,9 @@ export class GameScreen {
     const first = p.guns[0], q = first === undefined ? null : gunNow(c, seat, first, p.aim.angle);
     if (q) drawLiveAim(g, { x: cam.toScreenX(q.x), y: cam.toScreenY(q.y), angle: q.angle, wanted: p.aim.angle, mid: q.mid, half: q.half, power: p.aim.power, ready: loaded(c, seat, first!), small: this.small(), words, W: this.W, H: this.H });
     if (p.flies && (p.air || p.burning)) {
+      const to = p.air ? comesDown(c, seat) : null;
+      // (Right above the ground one sees it anyway.)
+      if (to && to.y - w.rigY1[r]! > 45) drawLanding(g, cam.toScreenX(to.x), cam.toScreenY(to.y), ((w.rigX1[r]! - w.rigX0[r]!) * cam.k) / 2, to.speed >= HARD);
       const s = gauges(c, seat), part = s.fuel / Math.max(1, s.most);
       drawFlight(g, { x: cam.toScreenX(w.jx[w.rigCore[r]!]!), right: cam.toScreenX(w.rigX1[r]!), low: cam.toScreenY(w.rigY1[r]!), part, seconds: s.seconds ?? 0, short: shortOf(s.seconds, part), hard: fallsHard(c, seat), dry: s.dry, small: this.small(), now: performance.now(), W: this.W, floor: this.H - this.pads.b });
     }
@@ -841,6 +844,7 @@ export class GameScreen {
     const without = ed ? ed.seat : -1;
     if (ed && this.readyBy > 0) this.finishWay(ed);
     if (ed) ed.handedIn = this.room.seats[ed.seat]?.ready === true;
+    if (ed) this.pic.r.expect(ed.rig.x, ed.rig.y - 40, this.openK());
     const news = ed?.think(now) ?? false;
     if (news) this.dirty = true; // what the run says stands in the order's bar and in the warning too
     if (ed?.head.shown && ed.film) { this.playFilm(ed, now, dt, news); return; }
@@ -891,12 +895,14 @@ export class GameScreen {
   /** A battle opens on the own rig, or on the middle of the map for somebody who watches. */
   private look0(): void {
     const c = this.battle!, w = c.world, seat = this.ctrl.mySeat ?? -1, i = c.rigOf[seat] ?? -1, cam = this.pic.r.camera;
-    if (i >= 0) cam.lookAt(w.jx[w.rigCore[i]!]!, w.jy[w.rigCore[i]!]! - 40, this.small() ? 0.8 : 1.3);
+    if (i >= 0) cam.lookAt(w.jx[w.rigCore[i]!]!, w.jy[w.rigCore[i]!]! - 40, this.openK());
     else if (this.sceneFresh) this.overview(c.before);
     this.sceneFresh = false;
     cam.snap();
   }
   private sceneFresh = true;
+  /** How near a battle opens. */
+  private openK(): number { return this.small() ? 0.8 : 1.3; }
 
   /** The overview, for a battle or (null) while planning. */
   private drawMini(c: Combat | null): void {
@@ -1099,7 +1105,7 @@ export class GameScreen {
     const box = (el: HTMLElement): DOMRect | null => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 ? r : null; };
     const small = this.small();
     const l = box(this.left), r = box(this.right), d = box(this.dock.el), s = box(this.strip), t = box(this.top);
-    const low = this.flying ? (small ? 84 : 100) + (this.lesson ? 50 : 0) : 0;
+    const low = this.flying ? (small ? 84 : 100) + (this.lesson && !small ? 50 : 0) : 0;
     this.pads = {
       l: l ? l.right + 6 : 8,
       r: r && small ? w - r.left + 6 : 8,
@@ -1109,7 +1115,7 @@ export class GameScreen {
     };
     const c = this.pic.r.camera;
     this.el.style.setProperty('--dockh', `${hh - (d ?? s ?? { top: hh }).top + 20}px`);
-    c.padL = this.pads.l; c.padR = this.pads.r; c.padT = small ? 50 : this.pads.t; c.padB = this.pads.b + this.cardPad;
+    c.padL = this.pads.l; c.padR = this.pads.r; c.padT = small ? (this.flying && this.lesson ? 84 : 50) : this.pads.t; c.padB = this.pads.b + this.cardPad;
     if ((changed || (!small && !this.ptr.drag && Math.abs(this.pads.b - wasB) + Math.abs(this.pads.l - wasL) > 2)) && this.ed && !this.ed.owned && !this.battleShown()) { if (this.ed.view === 'aim') this.ed.showAim(); else if (this.ed.view === 'rig') this.ed.showRig(); }
   }
 
@@ -1398,7 +1404,7 @@ export class GameScreen {
     const a = ed && !this.ptr.drag && !this.summary ? ed.astray() : null, key = a ? a.text : '';
     if (key !== this.strayKey) {
       this.strayKey = key;
-      this.stray.replaceChildren(...(a ? [this.button('right', a.text, () => { this.ed?.showAim(); this.changed(); }, { id: 'show-it', cls: 'btn-cool' })] : []));
+      this.stray.replaceChildren(...(a ? [this.button('right', a.text, () => { this.ed?.bringIn(); this.changed(); }, { id: 'show-it', cls: ed!.head.playing ? 'btn-warm calls' : 'btn-cool' })] : []));
     }
     const el = this.stray.firstElementChild as HTMLElement | null;
     if (!a || !el) return;
@@ -1717,6 +1723,7 @@ export class GameScreen {
     const c = this.pic.r.camera;
     const el = (q: string): { x: number; y: number } | null => { const r = this.el.querySelector(q)?.getBoundingClientRect(); return r && r.width ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; };
     const rig = ed.rig;
+    if (id === 'flag') return ed.model.stops.length ? ed.stops.spot(ed.model.stops[ed.model.stops.length - 1]!) : null;
     if (id === 'ready') return el('[data-do="ready"]');
     if (id === 'lift') return el('[data-do="lift"]');
     if (id === 'go') return el('[data-do="move"]');
@@ -1730,7 +1737,9 @@ export class GameScreen {
   /** What would be of use to know now: joining once a beam has been built, lifting once something larger is to go under the rig. */
   private tipsFor(ed: Editor): TipId[] {
     const beams = ed.model.build.filter(b => b.t === 'beam').length, big = ed.tool === 'bigwheel' || ed.tool === 'giantwheel' || ed.tool === 'track';
-    return [...(beams > 0 ? ['join' as const] : []), ...(big || beams > 3 || ed.state.round > 1 ? ['lift' as const] : [])];
+    // (Not at one that is not reached: there is something else to say about that.)
+    const last = ed.model.stops[ed.model.stops.length - 1], there = last !== undefined && !ed.finding && ed.stops.way.arrival(last.id) !== null;
+    return [...(there ? ['flag' as const] : []), ...(beams > 0 ? ['join' as const] : []), ...(big || beams > 3 || ed.state.round > 1 ? ['lift' as const] : [])];
   }
 
   /** Doing what a hint says is as good as reading it. */
@@ -1740,6 +1749,7 @@ export class GameScreen {
     if (m.build.some(b => b.t === 'split')) this.hints.did('join');
     if (this.ed!.hangs) this.hints.did('lift');
     if (m.stops.length) this.hints.did('go');
+    if (this.ed!.sel?.t === 'stop' || m.stops.some(s => s.wait > 0)) this.hints.did('flag');
     if (m.items.some(i => i.o.t === 'fire')) this.hints.did('aim');
     if (m.items.length > 1) this.hints.did('line');
   }

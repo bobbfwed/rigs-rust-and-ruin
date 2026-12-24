@@ -460,9 +460,13 @@ const quarry: MapDef = {
     ...isle(ROCK, [5700, 1240, 5760, 1236, 6060, 1236, 6230, 1240], 34, 0.6, 3),
     ...isle(DIRT, [6570, 1460, 6700, 1302, 6770, 1300, 6930, 1424, 7170, 1424, 7235, 1382, 7310, 1400], 90, 0.45, 5),
     ...isle(ROCK, [7870, 1868, 8000, 1845, 8500, 1846, 8580, 1802, 8650, 1802, 8760, 1872], 90, 0.35, 5),
-    // The last hill, on the summit: whoever comes up either road can drive on to its top, where it stays dry longest. A ramp
+    // The last hill, on the summit: whoever comes up either road can drive on nearly to its top, where it stays dry longest. A ramp
     // that began at one end of the summit, as there was once, shuts off whoever comes from the other.
     shape(ROCK, [4215, 1230, 4245, 1176, 4585, 966, 4695, 966, 5035, 1180, 5065, 1230], 6, 0, 40),
+    // A spire between its two sides. Without it everybody ended up on the same shoulder at arm's length, and two players had
+    // finished each other off by round 4 in half of all planned matches. Shells wear it down. (Twice as high, it parts them so well
+    // that most live duels end in the flood.)
+    shape(ROCK, [4585, 1010, 4614, 880, 4628, 820, 4652, 820, 4666, 880, 4695, 1010], 5, 0, 20),
     // The crown over it, high above any rig on the hill. Only thrusters get up there.
     ...isle(DIRT, [4270, 442, 4640, 416, 5030, 430], 86, 0.55, 8),
     // Over the openings of the workings in both roads: whoever drives up need not leap them, until they are shot away.
@@ -478,8 +482,8 @@ const quarry: MapDef = {
     slab(ANCHOR, 0, 9600, 3380, 20),
   ],
   starts: [430, 1780, 1620, 1950, 2660, 1310, 3810, 900, 5890, 1140, 7100, 1330, 8300, 1750, 9395, 2245],
-  extra: { 8: [250, 550, 100, 0, 0, 300, 400, 450] },
-  picks: { 2: [2, 5], 3: [1, 3, 5], 4: [1, 2, 4, 6], 5: [1, 2, 4, 5, 7], 6: [0, 1, 2, 4, 5, 6], 7: [0, 1, 2, 4, 5, 6, 7] },
+  extra: { 8: [300, 600, 300, 0, 0, 450, 600, 550] },
+  picks: { 2: [1, 5], 3: [1, 3, 5], 4: [1, 2, 4, 6], 5: [1, 2, 4, 5, 7], 6: [0, 1, 2, 4, 5, 6], 7: [0, 1, 2, 4, 5, 6, 7] },
   teams: { extra: { few: [200, 0], many: [0, 50] }, live: { few: [0, 150], many: [250, 0] } },
   ruinPlan: plan([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], [9600, 9600, 9600, 9600, 9600, 9600, 9600, 9600, 9600, 9600, 9600, 9600], [3400, 3400, 3400, 3050, 2700, 2340, 2020, 1780, 1600, 1440, 1310, 1180]),
 };

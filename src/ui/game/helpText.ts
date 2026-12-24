@@ -30,7 +30,7 @@ const PLANNED: Lines = [
   ['Tap a flag, or pull it', 'Tap it to let the rig wait there, or to take the stop away. Pull it to another place. A red flag is not reached, and says why. The pale rig stands where yours will be, with the second at which it is there.'],
   ['A warning sign on the way', 'Something breaks there, or the rig falls over: usually a deep drop. It goes there all the same, if you leave it so.'],
   ['The Route line', 'What the rig does when: only to be read. Tap it to see that moment. Pull at the small flag of a stop to make the rig wait there longer.'],
-  ['Tap a gun, pull its handle', 'Aims it. The dots are its flight; at their end stands by how much it misses whoever is known there. The broken line is as far as the gun throws at all.'],
+  ['Tap a gun, pull its handle', 'Aims it. Or pull the cross to where the shell should come down. The dots are its flight; at their end stands by how much it misses whoever is known there. The broken line is as far as the gun throws at all.'],
   ['"If its flak misses it"', `A flak gun in sight covers that place. Fire several guns at once: it stops one or two of them, and after ${FLAK_SHOTS} shots it is empty. A railgun it cannot stop. An EMP shell that gets through switches it off, and no dome holds EMP.`],
   ['Tap a line of the timeline', 'A shot at that second, from wherever the rig is by then. Pull on Brace to stand fast; the rig goes on afterwards.'],
   ['Pull along the seconds', 'Shows your rig at that moment of the plan: where it is, what has broken. Play runs from there, up to four times as fast. Nothing is used up by it.'],

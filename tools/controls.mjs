@@ -61,7 +61,7 @@ try {
   // --- hints
   await check('the first hint says what it is all about', async () => await t.ev('document.querySelector("[data-hint]")?.dataset.hint') === 'goal' && /last one wins/.test(await t.ev('document.querySelector("[data-hint]").textContent')));
   await check('hint: Next', async () => { await t.press('[data-hint-next]'); return await t.ev('document.querySelector("[data-hint]")?.dataset.hint') === 'beam'; });
-  await check('hint: Skip all, and it is remembered', async () => { await t.press('[data-hint-skip]'); return await t.ev('!document.querySelector("[data-hint]") && localStorage.getItem("rrr.hints")!==null && localStorage.getItem("rrr.tips")==="join,lift"'); });
+  await check('hint: Skip all, and it is remembered', async () => { await t.press('[data-hint-skip]'); return await t.ev('!document.querySelector("[data-hint]") && localStorage.getItem("rrr.hints")!==null && localStorage.getItem("rrr.tips")==="flag,join,lift"'); });
 
   if (touch) await check('long press on the game screen selects nothing', () => held('game'));
 

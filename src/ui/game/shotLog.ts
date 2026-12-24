@@ -4,7 +4,7 @@
 
 import { PARTS, SHELLS, allied, combatTicks, partIndex, seesNow } from '../../sim/index';
 import type { Combat, JointKey, Order } from '../../sim/index';
-import { EV, EV_STRIDE } from '../../sim/physics';
+import { CRADLE_BEAMS, EV, EV_STRIDE } from '../../sim/physics';
 import { distanceText, missOf, throwOf } from './aimInfo';
 import type { Target } from './aimInfo';
 import { lanesOf, seconds } from './timelineMath';
@@ -28,6 +28,11 @@ interface Shell { slot: number; id: number; x: number; y: number; live: boolean;
 const NEAR = 170;
 /** So many ticks after a shell has ended a tank that goes up near there is still its doing: one sets off the next. */
 const AFTER = 45;
+/** Wear within so many ticks after a landing is its doing: the shock runs through the beams for a while. */
+const SOON_AFTER = 24;
+/** What wears a beam without breaking it. */
+type Strain = 'landing' | 'knock' | 'shot' | 'ruin';
+const STRAINS: readonly Strain[] = ['landing', 'knock', 'shot', 'ruin'];
 const count = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 export class ShotLog {
@@ -77,6 +82,52 @@ export class ShotLog {
     this.up = null;
     for (let n = 0; n < w.nev; n++) this.event(n * EV_STRIDE, blasts);
     for (const s of this.shots) if (s.state === 'flies' && s.shells.every(q => !q.live) && !this.splitting(s)) this.finish(s);
+    this.strain(blasts);
+  }
+
+  /** The wear of every own beam and part so far, and how much of it came from landings, other knocks and loads, shots, and the ruin. */
+  private worn: Float64Array | null = null;
+  private readonly from: Record<Strain, Float64Array> = { landing: new Float64Array(0), knock: new Float64Array(0), shot: new Float64Array(0), ruin: new Float64Array(0) };
+  /** The tick of the last hard landing, when that began, and those that have strained something. */
+  private landed = -1e9;
+  private first = 0;
+  private readonly hard = new Set<number>();
+  /** After every tick: what has worn, and why. The rules do not say it, but it can be told from what happens at that moment. */
+  private strain(blasts: readonly { x: number; y: number }[]): void {
+    const { me, from } = this, w = this.c.world, b0 = w.rigB0[me]! + CRADLE_BEAMS, beams = this.c.rigs[this.seat]!.beams.length, j0 = w.rigJ0[me]!, n = beams + w.rigJ1[me]! - j0;
+    const at = (k: number): number => (k < beams ? w.bWear[b0 + k]! : w.jPartWear[j0 + k - beams]!);
+    if (!this.worn) { this.worn = Float64Array.from({ length: n }, (_, k) => at(k)); for (const k of STRAINS) from[k] = new Float64Array(n); return; }
+    const near = (x: number, y: number): boolean => x > w.rigX0[me]! - 160 && x < w.rigX1[me]! + 160 && y > w.rigY0[me]! - 160 && y < w.rigY1[me]! + 160;
+    let shot = blasts.some(q => near(q.x, q.y));
+    for (let k = 0; k < w.nev; k++) {
+      const o = k * EV_STRIDE, kind = w.events[o]!;
+      if (kind === EV.LANDING && w.events[o + 3] === me) { if (this.c.tick - this.landed > SOON_AFTER) this.first = this.c.tick; this.landed = this.c.tick; }
+      if ((kind === EV.HIT && w.events[o + 3] === me && w.events[o + 7] === 0) || (kind === EV.TANK && near(w.events[o + 1]!, w.events[o + 2]!))) shot = true;
+    }
+    const r = this.c.ruin, out = w.rigX0[me]! < r.left || w.rigX1[me]! > r.right || w.rigY1[me]! > r.floor;
+    const why: Strain = shot ? 'shot' : this.c.tick - this.landed <= SOON_AFTER ? 'landing' : out ? 'ruin' : 'knock', into = from[why];
+    for (let k = 0; k < n; k++) { const now = at(k), more = now - this.worn[k]!; if (more > 0) { into[k] = into[k]! + more; if (why === 'landing') this.hard.add(this.first); } this.worn[k] = now; }
+  }
+  /** "A hard landing strained 3 beams.": what is worn by this battle and still on the rig, all that can be mended, and by what. Empty: nothing. */
+  private strained(storm: string): string {
+    if (!this.worn) return '';
+    const { me, from } = this, w = this.c.world, b0 = w.rigB0[me]! + CRADLE_BEAMS, beams = this.c.rigs[this.seat]!.beams.length, j0 = w.rigJ0[me]!, root = w.jBody[w.rigCore[me]!];
+    const sum: Record<Strain, number> = { landing: 0, knock: 0, shot: 0, ruin: 0 };
+    let nb = 0, np = 0;
+    for (let k = 0; k < this.worn.length; k++) {
+      const beam = k < beams, j = j0 + k - beams, all = STRAINS.reduce((n, q) => n + from[q][k]!, 0);
+      // (Less than that is rounded away.)
+      if (all < 0.0005 || (beam ? w.bBroken[b0 + k] !== 0 || w.jBody[w.bA[b0 + k]!] !== root : w.jPart[j]! < 0 || w.jBody[j] !== root)) continue;
+      if (beam) nb++; else np++;
+      for (const q of STRAINS) sum[q] += from[q][k]!;
+    }
+    if (nb + np === 0) return '';
+    const what = [nb ? count(nb, 'beam') : '', np ? count(np, 'part') : ''].filter(Boolean).join(' and '), total = STRAINS.reduce((n, q) => n + sum[q], 0);
+    const name: Record<Strain, string> = { landing: this.hard.size > 1 ? 'hard landings' : 'a hard landing', knock: 'knocks and heavy loads', shot: 'shots', ruin: storm };
+    // (What did next to nothing is not worth a word.)
+    const by = STRAINS.filter(q => sum[q] >= total * 0.1).sort((p, q) => sum[q] - sum[p]).map(q => name[q]);
+    if (by.length === 1) return `${by[0]!.charAt(0).toUpperCase()}${by[0]!.slice(1)} strained ${what}.`;
+    return `${what} strained: by ${by.slice(0, -1).join(', ')} and ${by.at(-1)!}.`;
   }
 
   /** New shells of the own rig, and the shots they belong to. */
@@ -276,6 +327,8 @@ export class ShotLog {
       const how = (k: string, n: number): string => (k === 'ruin' ? `${n} to ${storm}` : k === 'load' ? `${n} broke under load` : k === 'crash' ? `${n} in falls and crashes` : k === 'own' ? `${n} to your own shots` : k === 'shot' ? `${n} shot off` : k.startsWith('t') ? `${n} to an exploding fuel tank${this.setOff(Number(k.slice(1)))}` : `${n} to ${this.met(Number(k.slice(1)))}`);
       out.push(`${count(beams.reduce((n, [, v]) => n + v, 0), 'beam')} gone: ${beams.map(([k, n]) => how(k, n)).join(', ')}.`);
     }
+    const strained = this.strained(storm);
+    if (strained) out.push(strained);
     for (const [by, n] of this.tanks) out.push(`${n === 1 ? 'Your fuel tank' : `${n} of your fuel tanks`} exploded${this.setOff(by)}.`);
     return out;
   }

@@ -9,7 +9,8 @@ const READ_MS = 14000;
 /** Doing it for so long is doing it. */
 const DONE_MS = { drive: 500, fire: 350, hop: 1, fly: 1200 } as const;
 export type HandStep = keyof typeof DONE_MS;
-const STEPS: readonly HandStep[] = ['drive', 'fire', 'hop', 'fly'];
+/** Whoever has built a rig that flies wants to do that first. */
+const STEPS: readonly HandStep[] = ['fly', 'drive', 'fire', 'hop'];
 /** What a rig can do now: it hops, or it flies. The other one waits for a rig that can. */
 const fits = (s: HandStep, flies: boolean): boolean => (s === 'fly' ? flies : s === 'hop' ? !flies : true);
 

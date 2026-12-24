@@ -2124,6 +2124,20 @@ export function rigTilt(w: World, rig: number): number {
   return t > 180 ? t - 360 : t;
 }
 
+/** Whether the two joints that tell how a cradle lies are still held by two beams each. On a single one they swing about, and nobody knows which way is up. */
+export function knowsUp(w: World, rig: number): boolean {
+  const a = jointOf(w, rig, jointKey(-CRADLE_HALF, 0));
+  const b = jointOf(w, rig, jointKey(CRADLE_HALF, 0));
+  let atA = 0;
+  let atB = 0;
+  for (let i = w.rigB0[rig]!; i < w.rigB1[rig]!; i++) {
+    if (w.bBroken[i] !== 0) continue;
+    if (w.bA[i] === a || w.bB[i] === a) atA++;
+    if (w.bA[i] === b || w.bB[i] === b) atB++;
+  }
+  return atA >= 2 && atB >= 2;
+}
+
 /** Share of a blast that gets from its centre to a point, past the beams in between. */
 function shielded(w: World, nc: number, x: number, y: number, tx: number, ty: number, skipBeam: number, skipJoint: number): number {
   for (let d = 0; d < w.nd; d++) {

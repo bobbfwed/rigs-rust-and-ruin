@@ -82,7 +82,18 @@ export function standsOn(f: Floors, n: number, half: number, tall: number): bool
   return Math.abs(ends[0]! - ends[1]!) < 2 * far * COL * 0.4;
 }
 
-/** Brings the rig from where it is to one stop. Null: it stands there; otherwise why not, and then it stands as far on as it got. */
+/** So near to a flag, to each side and up or down, one sees that the rig has nearly got there. */
+const NEARLY = { side: 150, up: 60 };
+
+/** Whether a rig that stands on the ground at a place is nearly at a stop. `low`: from its Core to the ground (a stop in the air means the Core). */
+function nearly(stop: Stop, x: number, y: number, low: number): boolean {
+  return Math.abs(x - stop.x) <= NEARLY.side && Math.min(Math.abs(y - stop.y), Math.abs(y - low - stop.y)) <= NEARLY.up;
+}
+
+/**
+ * Brings the rig from where it is to one stop. Null: it stands there; otherwise why not. Then it goes as far as it gets if only the time is
+ * too short, or if that ends close to the flag; else it stays where it was: a rig that turns up somewhere far from the flag helps nobody.
+ */
 export function* toStop(trip: Trip, stop: Stop, last: boolean): Generator<void, Miss | null> {
   const { t, floors } = trip;
   trip.there = t.tick;
@@ -93,7 +104,10 @@ export function* toStop(trip: Trip, stop: Stop, last: boolean): Generator<void, 
   const start = t.mark();
   const safe: Safe[] = [];
   const missed = yield* byGround(trip, stop, last, node, limit, safe);
-  if (missed !== null && !((missed === 'way' || missed === 'place') && (yield* closest(trip, stop, start, limit + 70_000)))) yield* settle(trip, start, safe);
+  if (missed === null) return null;
+  if ((missed === 'way' || missed === 'place') && (yield* closest(trip, stop, start, limit + 70_000))) return missed;
+  // (Only who is on a real way there goes as far as the time allows.)
+  yield* settle(trip, start, missed === 'time' ? safe : safe.filter((s) => nearly(stop, s.m.x[s.m.x.length - 1]!, s.m.y[s.m.y.length - 1]! + t.shape.bottom, t.shape.bottom)));
   return missed;
 }
 
@@ -108,14 +122,14 @@ export function* needsProp(trip: Trip): Generator<void, boolean> {
   return !stands;
 }
 
-/** The best it can do: as far on as it stood well, if it comes to rest there; else where it began. */
+/** As far on as it stood well, if it comes to rest there; else where it began. */
 function* settle(trip: Trip, start: Safe['m'], safe: Safe[]): Generator<void> {
   const { t, legs, speed, keep } = trip;
   safe.sort((a, b) => a.left - b.left);
   for (const s of [...safe.slice(0, 6), { m: start, left: 0 }]) {
     t.back(s.m);
     const d = new Driver(t, legs, { x: t.px, node: -1 }, { x: [], y: [], how: [], nodes: [], cost: [] }, { until: LAST, limit: Infinity, hold: true, speed, keep, propped: trip.propped });
-    if ((yield* d.stay()) && Math.abs(t.lean) < 40 && (s.m === start || keep(t.px, t.foot))) return;
+    if ((yield* d.stay()) && (s.m === start ? Math.abs(t.lean) < 40 : Math.abs(t.lean) < 25 && keep(t.px, t.foot))) return;
   }
   t.back(start);
 }
@@ -161,7 +175,7 @@ function* byGround(trip: Trip, stop: Stop, last: boolean, node: number, limit: n
   return missed;
 }
 
-/** There is no way to a stop, or it cannot stand there: as near as it gets, and stands. */
+/** There is no way to a stop, or it cannot stand there: as near as it gets, if that is close to it. */
 function* closest(trip: Trip, stop: Stop, start: Safe['m'], limit: number): Generator<void, boolean> {
   const { t, floors: f, legs, speed, keep } = trip;
   t.back(start);
@@ -172,7 +186,7 @@ function* closest(trip: Trip, stop: Stop, start: Safe['m'], limit: number): Gene
   let best = -1;
   let least = far(t.px, t.foot) - 40;
   for (let n = 0; n < f.x.length; n++) {
-    if (time[n]! > LAST - 60 || reach.fits[n] === 2 || Math.abs(f.x[n]! - stop.x) < 30 || !keep(f.x[n]!, f.y[n]!)) continue;
+    if (time[n]! > LAST - 60 || reach.fits[n] === 2 || Math.abs(f.x[n]! - stop.x) < 30 || !nearly(stop, f.x[n]!, f.y[n]!, t.shape.bottom) || !keep(f.x[n]!, f.y[n]!)) continue;
     const d = far(f.x[n]!, f.y[n]!) + reach.cost[n]! * 0.02;
     if (d < least && standsOn(f, n, half, 0)) { least = d; best = n; }
   }
@@ -277,10 +291,17 @@ function* byAir(trip: Trip, stop: Stop, last: boolean, node: number, limit: numb
       missed = 'fall';
     } else missed = f.why;
   }
-  // As near to it as fuel and time allow.
+  // As near to it as fuel and time allow; if it is not only the time, then only if that is close to it.
+  const tried: number[] = [];
   for (const share of SHORTER) {
     t.back(start);
-    if (yield* partly(trip, air, stop, limit + 150_000, share)) return missed;
+    if (yield* partly(trip, air, stop, limit + 150_000, share, tried, missed !== 'time')) return missed;
+  }
+  t.back(start);
+  if (!t.on) {
+    // It hangs at the stop before: there it comes down.
+    const here = { x: t.px, y: t.py, wait: 0 };
+    if (yield* ends(trip, air, { x: here.x, y: here.y, floor: null }, here, limit + 250_000)) return missed;
   }
   yield* settle(trip, start, []);
   return missed;
@@ -323,9 +344,9 @@ function* down(trip: Trip, x: number, node: number, stop: Stop | null, last: boo
 
 /**
  * Flies to the place on the ground that is nearest to a stop, among those that take no more than a share of the fuel and the time that are left,
- * and are not close to one that was tried before; rather a little further off than beside a drop.
+ * and are not close to one that was tried before; rather a little further off than beside a drop. `close`: only to one that is nearly at the stop.
  */
-function* partly(trip: Trip, air: Air, stop: Stop, limit: number, share: number, tried: number[] = []): Generator<void, boolean> {
+function* partly(trip: Trip, air: Air, stop: Stop, limit: number, share: number, tried: number[] = [], close = false): Generator<void, boolean> {
   const { t, floors: f, keep } = trip;
   const body = bodyOf(t.shape);
   const reach = yield* airFrom(air, t.px, t.py, body.need, null, 9000);
@@ -337,7 +358,7 @@ function* partly(trip: Trip, air: Air, stop: Stop, limit: number, share: number,
   const edge = half + 40;
   for (let n = 0; n < f.x.length; n++) {
     const d = Math.sqrt((f.x[n]! - stop.x) * (f.x[n]! - stop.x) + 2 * (f.y[n]! - stop.y) * (f.y[n]! - stop.y)) + Math.max(0, edge - f.brink[n]!) * 3;
-    if (d >= least || !keep(f.x[n]!, f.y[n]!) || tried.some((o) => Math.abs(f.x[o]! - f.x[n]!) < 60 && Math.abs(f.y[o]! - f.y[n]!) < 60)) continue;
+    if (d >= least || (close && !nearly(stop, f.x[n]!, f.y[n]!, t.shape.bottom)) || !keep(f.x[n]!, f.y[n]!) || tried.some((o) => Math.abs(f.x[o]! - f.x[n]!) < 60 && Math.abs(f.y[o]! - f.y[n]!) < 60)) continue;
     const up = overFloor(air, body, t.shape, f.x[n]!, f.y[n]!);
     if (up === null || flightTicks(airCost(reach, f.x[n]! + body.mx, f.y[n]! - t.shape.bottom - up + body.my)) > most || !standsOn(f, n, half, t.shape.bottom - t.shape.top)) continue;
     least = d;

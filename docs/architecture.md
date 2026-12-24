@@ -99,7 +99,8 @@ for members who are out, until the whole team is. Shots hurt team-mates but earn
   touches down at no more than `LANDING_LEAN` degrees with thrusters that burn or did within `LANDING_TICKS`. Thrust fades toward the top of the map and at great speed, the sides
   hold it back, and a rig with thrusters slips off another rig that it has hung on for a second and a half. When the time is up the crew sets down
   whoever still flies, without fuel (`setDown`): fast from high up, softly at the end, on a free and level place nearby (`landingPlace`), and the battle does not end before they are down
-  (at most `CALM_TICKS`). Only who hangs in a chasm with rock all round stays up there and is placed by the clean-up. For drawing: `rigBurn`, `jThrust` (each flame, 0 to 1), `rigFull` (glass on the tanks, 0 to 1), `rigDry` (cough), `rigWork` with `rigLevelDir` (side jets).
+  (at most `CALM_TICKS`). Only who hangs in a chasm with rock all round stays up there and is placed by the clean-up.
+  Every rig on the ground keeps its brakes on from then until all is at rest, and gyro or jets go on holding it (`settle` in `combat.ts`). For drawing: `rigBurn`, `jThrust` (each flame, 0 to 1), `rigFull` (glass on the tanks, 0 to 1), `rigDry` (cough), `rigWork` with `rigLevelDir` (side jets).
 - **Turning in the air** (`tilt`, `lean`) works for every rig: by side jets, else by the gyro of the cradle, which always pushes with the same force
   (`GYRO_AIR`): quick for small rigs, slow for large ones. A turn that it has given the rig itself (`rigSpun`) it stops `GYRO_BRAKE` times as hard, so whoever lets go does not
   swing on; a turn from elsewhere, like lopsided thrust, it only has its plain force against. On the ground only gyro and jets lean.
@@ -151,8 +152,8 @@ few milliseconds: call `next` until it is done.
   once more by themselves; orders that are refused are never handed out as a route.
 - **On wheels** (`drive.ts`): `ways.ts` finds the cheapest way over the floors of the map; leaps, drops and bumps are tried in several manners. How steep a rig climbs is tried out once on a
   slope (`legs.ts`), wear included. **Through the air** (`fly.ts`): `air.ts` knows how far every place is from the ground and finds the way, `autopilot.ts` is the hands (thrusters on
-  or off, how far to lean). The bots that fly live use the same hands. `trip.ts` chooses between the two and decides where to end when a stop is missed: as near as it gets,
-  standing, not in the coming ruin. After a last stop in the air it lands; if there is no good place, it stays up there until the crew sets it down.
+  or off, how far to lean). The bots that fly live use the same hands. `trip.ts` chooses between the two and decides where to end when a stop is missed: if only the time is too short, as far on
+  as it gets, standing, not in the coming ruin; for any other reason it stays where it was, unless it gets close to the flag (`NEARLY`). `Route.nearer` says which, and so does the page (`whyText`). After a last stop in the air it lands; if there is no good place, it stays up there until the crew sets it down.
 - **Every loop that steps a trial has to end when the battle is over or the rig is lost.** Under them lies a net: `Trial.step` then asks for a pause and counts it as work, and
   beyond `HARD` work `routeSteps` hands out what it has got to so far.
 - `Plan.stops` are the player's flags. The page works out the moving orders from them (`src/ui/game/way.ts` over `src/route/`), hands them in with `PlanModel.takeRoute`, and

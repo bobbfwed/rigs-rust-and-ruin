@@ -93,6 +93,43 @@ describe('sending the rig somewhere', () => {
     expect(under([row])).toBe(0);
   });
 
+  it('a shot can be aimed by pulling the cross where it comes down, and the picture stays', () => {
+    const { e, cam } = desk(), gun = e.rig.parts.find(q => q.kind === 'cannon')!.at;
+    work(e);
+    e.selectOrder(e.addOrder('fire', `p${gun}`, 60)!);
+    const id = e.item!.id, seen = (): { x: number; y: number } => { (e as unknown as { computePath(t: unknown): void }).computePath(e.aimTarget()); return e.crossAt(e.aimTarget()!)!; };
+    e.changeOrder({ angle: 60, power: 60 }); work(e);
+    e.owned = true; cam.lookAt(e.rig.x + 300, e.rig.y - 100, 0.8); cam.snap();
+    const from = seen(), was = [cam.tx, cam.ty, cam.tk].join();
+    const d = e.press({ id: 1, touch: false, x0: from.x + 3, y0: from.y }, 0, () => { throw new Error('the picture moves'); })!;
+    for (let i = 1; i <= 10; i++) d.move(from.x + 3 - i * 6, from.y);
+    const to = seen();
+    d.up(0, 0);
+    // (By whole degrees and percents, and down to the ground there.)
+    expect(Math.abs(to.x - (from.x - 60))).toBeLessThan(25);
+    expect([e.item!.id, [cam.tx, cam.ty, cam.tk].join()]).toEqual([id, was]);
+    expect(e.item!.o).not.toMatchObject({ angle: 60, power: 60 });
+    e.undo();
+    expect(e.model.get(id)!.o).toMatchObject({ angle: 60, power: 60 });
+  });
+
+  it('the rig is followed along the plan only once the player asks, and until they move the picture', () => {
+    const { e, cam } = desk();
+    work(e);
+    e.model.setStops([e.model.stop({ x: e.rig.x + 260, y: e.rig.y, wait: 0 })]); e.refresh(); work(e);
+    e.showRig(); cam.snap(); e.panned(); cam.lookAt(e.rig.x + 5000, e.rig.y, 2); cam.snap();
+    const at = [cam.tx, cam.ty].join();
+    e.head.play(); e.head.put(60); e.head.play(); e.follow();
+    expect([cam.tx, cam.ty].join()).toBe(at);
+    expect(e.astray()!.text).toBe('Follow the rig');
+    e.bringIn(); cam.snap();
+    for (let i = 70; i < 400; i += 10) { e.head.put(i); e.head.play(); e.follow(); cam.snap(); }
+    expect(e.astray()).toBeNull();
+    e.panned(); const there = [cam.tx, cam.ty].join();
+    e.head.put(500); e.head.play(); e.follow();
+    expect([cam.tx, cam.ty].join()).toBe(there);
+  });
+
   it('taps near the rig are for building; with something chosen the first tap only lets go of it', () => {
     const d = desk(), { e } = d, gun = e.rig.parts.find(p => p.kind === 'cannon')!.at;
     e.showRig();
@@ -200,10 +237,32 @@ describe('sending the rig somewhere', () => {
     d.tap(e.rig.x + 5000, e.rig.y + 9000);
     expect(d.said.at(-1)).toMatch(/no ground/);
     expect(e.model.stops).toHaveLength(0);
-    expect(whyText('time', false, 0, 0)).toBe('Too far for one battle');
-    expect(whyText('way', false, 0, 200)).toBe('No way up there for this rig: it would need thrusters');
-    expect(whyText('way', false, 1, 200)).toBe('No way up there for this rig: it would need more thrusters');
-    expect(whyText('way', true, 4, 0)).toBe('No way there for this rig');
+    expect(whyText('time', false, 0, 0, true)).toBe('Too far for one battle. It goes as near as it can.');
+    expect(whyText('way', false, 0, 200, false)).toBe('No way up there without thrusters. It stays where it is.');
+    expect(whyText('way', false, 1, 200, false)).toBe('No way up there without more thrusters. It stays where it is.');
+    expect(whyText('way', true, 4, 0, true)).toBe('No way there for this rig. It goes as near as it can.');
+    expect(whyText('fuel', true, 4, 0, false, true)).toBe('Not enough fuel to hover there that long. It stays where it is.');
+    // One line on a phone.
+    for (const why of ['time', 'way', 'fuel', 'fall', 'place'] as const) for (const flies of [true, false]) for (const nearer of [true, false]) expect(whyText(why, flies, 1, -200, nearer).length).toBeLessThan(70);
+  });
+
+  it('the flag of a place that it cannot get to says that the rig stays where it is, and it does', () => {
+    const d = desk(), { e } = d;
+    e.showRoute();
+    // High above, for a rig without thrusters, on whatever ground there is.
+    const g = groundOf(e.state);
+    let far: { x: number; y: number } | null = null;
+    for (let dx = 0; dx < 1500 && !far; dx += 20) for (const x of [e.rig.x - dx, e.rig.x + dx]) { const y = surfaceBelow(g, x, 200); if (!far && y > 0 && y < e.rig.y - 350) far = { x, y }; }
+    e.model.setStops([e.model.stop({ ...far!, wait: 0 })]);
+    e.refresh();
+    work(e);
+    expect(e.stops.words(e.model.stops[0]!.id)).toEqual({ text: 'No way up there without thrusters. It stays where it is.', bad: true });
+    const p = e.stops.way.found!.route.path;
+    expect(Math.abs(p[p.length - 2]! - e.rig.x)).toBeLessThan(20);
+  }, 60_000);
+
+  it('nor does it lose the place in words when a way is close to the flag', () => {
+    expect(whyText('place', false, 0, 0, true)).toBe('It cannot stand there. It goes as near as it can.');
   });
 });
 
@@ -265,7 +324,7 @@ describe('the way is worked out in the background', () => {
     const m = new PlanModel(createMatch({ map: 'terraces', seed: 5, seats: 2 }), 0), way = new Way(m);
     m.setStops([m.stop({ x: 1000, y: 500, wait: 300 })]);
     // There at 100, and gone from there at `until`.
-    const hangs = (until: number): number => { const path = new Float32Array(2402); for (let t = 0; t <= 1200; t++) { path[t * 2] = 1000; path[t * 2 + 1] = t < 100 ? 500 - (100 - t) * 3 : t < until ? 500 : 500 + (t - until) * 3; } way.found = { key: m.wayKey, stops: m.stops, route: { orders: [], legs: [], path, arrive: [100], why: null } }; way.look(0); return way.waits(m.stops[0]!.id); };
+    const hangs = (until: number): number => { const path = new Float32Array(2402); for (let t = 0; t <= 1200; t++) { path[t * 2] = 1000; path[t * 2 + 1] = t < 100 ? 500 - (100 - t) * 3 : t < until ? 500 : 500 + (t - until) * 3; } way.found = { key: m.wayKey, stops: m.stops, route: { orders: [], legs: [], path, arrive: [100], why: null, nearer: false } }; way.look(0); return way.waits(m.stops[0]!.id); };
     expect(hangs(400)).toBe(300);
     expect(hangs(1200)).toBe(300);
     expect(hangs(260)).toBeGreaterThan(110);

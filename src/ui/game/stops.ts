@@ -87,6 +87,9 @@ export class Stops {
     return { x, y, top, cx: x + CLOTH.w / 2, cy: top + CLOTH.h / 2 };
   }
 
+  /** The middle of a flag's cloth on the screen. */
+  spot(s: Place): { x: number; y: number } { const f = this.flag(s); return { x: f.cx, y: f.cy }; }
+
   /** The flag under a hand, or null. */
   hit(x: number, y: number, touch: boolean): StopItem | null {
     let best: StopItem | null = null, d = NEAR[touch ? 'touch' : 'mouse'];
@@ -147,13 +150,12 @@ export class Stops {
 
   // --- in words ---
 
-  /** The one sentence that says why a stop is not reached. */
+  /** Why a stop is not reached, and what the rig does instead. */
   private whyOf(id: number): string {
     const m = this.way.missed;
     if (m?.id !== id) return 'Not reached either';
     const s = this.list.find(q => q.id === id), e = this.end;
-    if (m.why === 'fuel' && s && s.wait > 0 && this.isAloft(s)) return 'Not enough fuel to hover there that long: wait less, or add fuel tanks';
-    return whyText(m.why, this.flies, this.ed.rig.parts.filter(p => p.kind === 'thruster').length, s && e ? e.y + this.ed.body().low - s.y : 0);
+    return whyText(m.why, this.flies, this.ed.rig.parts.filter(p => p.kind === 'thruster').length, s && e ? e.y + this.ed.body().low - s.y : 0, m.nearer, !!s && s.wait > 0 && this.isAloft(s));
   }
   /** Where the Core is at the end of the way that was found. */
   private get end(): Place | null { const f = this.way.found, p = f?.late ? null : f?.route.path; return p && p.length > 1 ? { x: p[p.length - 2]!, y: p[p.length - 1]! } : null; }

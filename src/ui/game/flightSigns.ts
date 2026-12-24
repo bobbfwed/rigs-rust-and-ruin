@@ -4,7 +4,7 @@
 import { FONT } from '../../render/palette';
 import { GRAVITY } from '../../sim/index';
 import type { Combat } from '../../sim/index';
-import { surfaceBelow } from '../../sim/terrain';
+import { solidAt, surfaceBelow } from '../../sim/terrain';
 
 const SVG = {
   thrust: '<path d="M8 3h8l1.6 6H6.4z" fill="currentColor"/><path d="M7.6 11h8.8c.6 4-1.6 6.200-4.400 10.500C9.200 17.200 7 15 7.600 11z" fill="#ff9d47"/><path d="M10.300 11.500h3.400c.2 2-.6 3.200-1.700 5-1.100-1.800-1.900-3-1.700-5z" fill="#fff0c8"/>',
@@ -53,6 +53,35 @@ export function fallsHard(c: Combat, seat: number): boolean {
   if (!d || d.vy < SINKS) return false;
   const hit = impact(d.h, d.vy);
   return d.h === Infinity || (hit.speed >= HARD && hit.after < SOON);
+}
+
+/**
+ * Where a rig comes down if it is let fall now: the middle of the place, and how fast. Null: nowhere in the next seconds.
+ * In a simple way, by a few points of its box. Only reads the battle.
+ */
+export function comesDown(c: Combat, seat: number): { x: number; y: number; speed: number } | null {
+  const r = c.rigOf[seat] ?? -1, w = c.world, t = w.terrain;
+  if (r < 0 || !t || w.rigAlive[r] === 0) return null;
+  const j = w.rigCore[r]!, root = w.jBody[j]!, half = Math.max(12, (w.rigX1[r]! - w.rigX0[r]!) * 0.35), dt = 1 / 30;
+  let x = (w.rigX0[r]! + w.rigX1[r]!) / 2, y = w.rigY1[r]!, vy = w.bodyVy[root]!;
+  const vx = w.bodyVx[root]!;
+  for (let i = 0; i < 150; i++) {
+    vy += GRAVITY * dt; x += vx * dt; y += vy * dt;
+    if (vy > 0 && (solidAt(t, x, y) || solidAt(t, x - half, y) || solidAt(t, x + half, y))) return { x, y, speed: vy };
+  }
+  return null;
+}
+/** That place, flat on the ground and as wide as the rig: pale, or in the colour of a warning if it would hit too hard. */
+export function drawLanding(g: CanvasRenderingContext2D, x: number, y: number, half: number, hard: boolean): void {
+  const ink = hard ? '255,150,110' : '190,235,245', w = Math.max(16, half);
+  g.save();
+  g.lineCap = 'round';
+  for (const [color, wide] of [['rgba(6,10,22,.6)', 5], [`rgba(${ink},.85)`, 2]] as const) {
+    g.strokeStyle = color; g.lineWidth = wide;
+    g.beginPath(); g.moveTo(x - w, y - 7); g.lineTo(x - w, y); g.lineTo(x + w, y); g.lineTo(x + w, y - 7);
+    g.moveTo(x - 6, y - 14); g.lineTo(x, y - 7); g.lineTo(x + 6, y - 14); g.stroke();
+  }
+  g.restore();
 }
 
 export interface FlightSign { /** Middle, right and lower end of the rig on the screen. */ x: number; right: number; low: number; part: number; seconds: number; short: Short; /** Coming down too hard. */ hard: boolean; dry: boolean; small: boolean; now: number; W: number; /** Below this are the buttons. */ floor: number }

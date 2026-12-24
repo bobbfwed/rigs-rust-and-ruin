@@ -36,6 +36,8 @@ export interface Route {
   arrive: (number | null)[];
   /** Why the first stop that is missed is missed; null: all reached. */
   why: null | Miss;
+  /** With a stop that is missed: it goes nearer to that all the same. False: it stays where it is, at the start or at the last stop that it reaches. */
+  nearer: boolean;
 }
 
 /** Places that take about this long are still offered: the reckoning is rough. */
@@ -52,7 +54,7 @@ export function* routeSteps(state: MatchState, seat: number, plan: { build: Buil
   const list = stops.slice(0, STOPS_MAX);
   const arrive: (number | null)[] = list.map(() => null);
   let why: Route['why'] = null;
-  if (!state.rigs[seat]?.alive || !applyBuild(state, seat, plan.build).ok) return { orders: [], legs: [], path: new Float32Array(0), arrive, why: list.length > 0 ? 'way' : null };
+  if (!state.rigs[seat]?.alive || !applyBuild(state, seat, plan.build).ok) return { orders: [], legs: [], path: new Float32Array(0), arrive, why: list.length > 0 ? 'way' : null, nearer: false };
   yield;
   // (Orders of the player that the rules refuse would take what is built with them.)
   const others = checkPlan(state, seat, { build: plan.build, orders: plan.orders.filter((o) => !isMove(o)) }).ok ? plan.orders : [];
@@ -107,12 +109,16 @@ export function* routeSteps(state: MatchState, seat: number, plan: { build: Buil
   while (!run.c.done && run.tick < COMBAT_TICKS) if (run.step()) yield;
   const path = new Float32Array(run.x.length * 2);
   for (let k = 0; k < run.x.length; k++) { path[2 * k] = run.x[k]!; path[2 * k + 1] = run.y[k]!; }
-  return { orders, legs: legsOfRide(run, orders), path, arrive, why };
+  const n = arrive.filter((a) => a !== null).length;
+  const last = run.x.length - 1;
+  const from = n > 0 ? Math.min(last, arrive[n - 1]!) : 0;
+  const off = (k: number): number => { const s = list[n]!; return Math.sqrt((run.x[k]! - s.x) * (run.x[k]! - s.x) + (run.y[k]! - s.y) * (run.y[k]! - s.y)); };
+  return { orders, legs: legsOfRide(run, orders), path, arrive, why, nearer: why !== null && n < list.length && off(last) < off(from) - 30 };
 }
 
 /** What it can do on the ground in this one battle. A rig that flies does not hop. `slower`: it counts on so much less than its speed for a leap. */
 function legsFor(rig: Rig, shape: Shape, wings: boolean, slower: number): Legs {
-  return { ...legsOf(rig, shape, true, Math.min(RUN_UP, speedOf(rig)) - slower), alone: true, most: 7000, ...(wings ? { hop: () => false } : {}) };
+  return { ...legsOf(rig, shape, true, Math.min(RUN_UP, speedOf(rig)) - slower), alone: true, most: 20000, ...(wings ? { hop: () => false } : {}) };
 }
 
 /** What it does when: drives, hops, flies, falls. */

@@ -166,6 +166,40 @@ describe('a route on wheels', () => {
     }
   }, 60000);
 
+  it('stays where it is when it cannot get to a stop, unless it gets close to it; only for want of time it goes as far as it gets', () => {
+    let stays = 0;
+    for (const [map, seed] of [['terraces', 5], ['shelf', 5]] as const) {
+      const s = createMatch({ map, seed, seats: 4 });
+      const from = s.rigs[1]!;
+      const f = floorsOf(groundOf(s));
+      // Ledges far above it and to the side: no way for a rig on wheels.
+      const above = [...f.x.keys()].filter((n) => f.y[n]! < from.y - 300 && Math.abs(f.x[n]! - from.x) < 900 && f.brink[n]! > 60);
+      expect(above.length).toBeGreaterThan(0);
+      for (const n of [above[0]!, above[above.length >> 1]!, above.at(-1)!]) {
+        const r = route(s, 1, [{ x: f.x[n]!, y: f.y[n]!, wait: 0 }]);
+        // (To some there is a long way round.)
+        if (r.why === 'time') continue;
+        stays++;
+        expect([r.why, r.nearer]).toEqual(['way', false]);
+        const end = inBattle(s, 1, r);
+        expect(Math.abs(end.x - from.x) + Math.abs(end.y - from.y)).toBeLessThan(40);
+        expect(Math.abs(end.tilt)).toBeLessThan(25);
+        // After a stop that it does reach, it stays there.
+        const two = route(s, 1, [{ x: from.x + 90, y: from.y + 40, wait: 0 }, { x: f.x[n]!, y: f.y[n]!, wait: 0 }]);
+        expect(two.arrive[0]).not.toBeNull();
+        expect([two.why, two.nearer]).toEqual(['way', false]);
+        expect(Math.abs(inBattle(s, 1, two).x - from.x - 90)).toBeLessThanOrEqual(40);
+      }
+    }
+    expect(stays).toBeGreaterThan(2);
+    // A long way along the ground.
+    const s = createMatch({ map: 'longgorge', seed: 2, seats: 4 });
+    const from = s.rigs[2]!;
+    const r = route(s, 2, [{ x: from.x - 4500, y: from.y + 40, wait: 0 }, { x: from.x, y: from.y, wait: 0 }]);
+    expect([r.why, r.nearer]).toEqual(['time', true]);
+    expect(inBattle(s, 2, r).x).toBeLessThan(from.x - 1000);
+  }, 60000);
+
   it('says so when there is no room left in the plan for its orders', () => {
     const s = createMatch({ map: 'longgorge', seed: 5, seats: 4 });
     const { x, y } = s.rigs[1]!;
@@ -254,6 +288,30 @@ describe('a route through the air', () => {
       for (let t = at; t <= Math.min(at + to.wait, 1000); t += 20) expect(Math.abs(r.path[2 * t + 1]! - to.y)).toBeLessThan(45);
       inBattle(s, 1, r);
     }
+  }, 60000);
+
+  it('stays on the ground when the fuel does not last, and does not turn up in the valley instead', () => {
+    let short = 0;
+    for (const [map, seed] of [['terraces', 5], ['shelf', 5], ['quarry', 5]] as const) {
+      const d = new RigDraft(0, 0, 0);
+      for (const side of [-1, 1]) d.beam(4 * side, 3, 8 * side, 1, 'steel').beam(4 * side, -1, 8 * side, 1, 'steel').part(8 * side, 1, 'thruster');
+      const first = startingRig(0, 40);
+      const s0 = createMatch({ map, seed, seats: 4 });
+      const s = { ...s0, rigs: s0.rigs.map((r) => (r.seat === 1 ? { ...r, beams: [...first.beams, ...d.rig.beams], parts: [...first.parts, ...d.rig.parts] } : r)) };
+      const from = s.rigs[1]!;
+      const f = floorsOf(groundOf(s));
+      const above = [...f.x.keys()].filter((n) => f.y[n]! < from.y - 380 && Math.abs(f.x[n]! - from.x) < 1000 && f.brink[n]! > 100 && f.room[n]! > 300);
+      for (const n of [above[0], above[above.length >> 1], above.at(-1)]) {
+        if (n === undefined) continue;
+        const r = route(s, 1, [{ x: f.x[n]!, y: f.y[n]!, wait: 0 }]);
+        if (r.why === null || r.why === 'time') continue;
+        short++;
+        const end = inBattle(s, 1, r);
+        if (r.nearer) expect(Math.abs(end.x - f.x[n]!)).toBeLessThanOrEqual(175);
+        else expect(Math.abs(end.x - from.x) + Math.abs(end.y - from.y)).toBeLessThan(40);
+      }
+    }
+    expect(short).toBeGreaterThan(2);
   }, 60000);
 
   it('comes to an end when the rig is lost while it waits for fuel', () => {

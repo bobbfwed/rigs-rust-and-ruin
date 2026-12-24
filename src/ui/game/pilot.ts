@@ -24,6 +24,13 @@ export const LEAN = 35;
  */
 const LEAN_FAST = 45, LEAN_WEAK = 14, SPARE = 1.08, LEAN_KEY = 30;
 /**
+ * In flight a key leans the rig little at first and all the way after a moment, and even a short tap counts for so long: it
+ * is a nudge then, and not nothing. (At once 30 degrees make 200 units a second before anybody has let go.)
+ */
+const LEAN_FIRST = 10, GROW_MS = 700, TAP_MS = 250;
+/** With thrust alone, and nothing leaning it, the rig takes out its own drift: so many degrees for each unit a second, at most so many. */
+const SETTLE = 0.15, SETTLE_MOST = 15;
+/**
  * Just before it touches down it leans no more than this, whatever is held: with a light rig three of four landings at 30
  * degrees and some speed ended on the side. So many seconds before, and only while it really sinks (units a second).
  */
@@ -70,6 +77,10 @@ export class Pilot {
   /** Fuel is coming back. */
   coming = false;
   private touched = 0;
+  private drift = 0;
+  /** The key that leans it, since when; and one that was let go too soon, and counts until then. */
+  private turn: { side: -1 | 0 | 1; from: number } = { side: 0, from: 0 };
+  private tap: { side: -1 | 1; until: number } | null = null;
   private fuel = { tick: -1, left: 0, up: -1e9 };
   /** The device that sets the rig level, and whether the gyro or the side jets are held on. */
   gear: GearId = 'gyro';
@@ -144,6 +155,7 @@ export class Pilot {
     if (this.flies) { this.chargeFrom = null; this.steep = steepest((thrustersLeft(c, seat) * THRUST_MASS) / rigMass(w, r)); }
     if (r < 0 || w.bodyTouch[root] !== 0 || w.bodyAwake[root] === 0) this.touched = c.tick;
     this.air = c.tick - this.touched > AIR_TICKS;
+    this.drift = r >= 0 ? w.bodyVx[root]! : 0;
     const down = this.flies && this.air ? descent(c, seat) : null;
     this.landing = down !== null && down.vy > (this.landing ? 0 : DOWN_VY) && down.h < down.vy * DOWN_S;
     this.tank(c, r >= 0 ? fuelNow(c, seat) : 0);
@@ -160,6 +172,7 @@ export class Pilot {
     on = all.size > 0;
     if (on === this.held.has(what)) return;
     if (on) this.held.add(what); else this.held.delete(what);
+    if (what === 'leanl' || what === 'leanr') this.turned();
     if (what === 'jump') {
       if (on && this.mode === 'core') this.send({ t: 'jump', angle: 90 - this.side * 30, power: 100 });
       else if (on && this.mode === 'rig' && !this.flies) this.chargeFrom = this.now();
@@ -170,7 +183,18 @@ export class Pilot {
 
   /** Lets go of everything: the page lost the keyboard, or is hidden. */
   release(): void { this.drop(); this.chargeFrom = null; this.tell(); }
-  private drop(): void { this.held.clear(); this.holders.clear(); this.pull = 0; }
+  private drop(): void { this.held.clear(); this.holders.clear(); this.pull = 0; this.turn = { side: 0, from: 0 }; this.tap = null; }
+  /** A key that leans the rig has gone down or up; of the two the one pressed last counts. */
+  private turned(): void {
+    let side: -1 | 0 | 1 = 0;
+    for (const h of this.held) if (h === 'leanl') side = -1; else if (h === 'leanr') side = 1;
+    const { turn: was } = this, now = this.now();
+    if (side === was.side) return;
+    this.tap = side === 0 && was.side !== 0 && now - was.from < TAP_MS ? { side: was.side, until: was.from + TAP_MS } : null;
+    this.turn = { side, from: now };
+  }
+  /** The player leans the rig: a key, or the stick. */
+  get turning(): boolean { return this.turn.side !== 0 || this.pull !== 0; }
 
   /** The battle stands still for a moment: what is held stays held, but nothing is charged. */
   pause(): void { this.mode = 'none'; this.chargeFrom = null; }
@@ -224,16 +248,17 @@ export class Pilot {
   /** The thrusters are held on. */
   get burning(): boolean { return this.mode === 'rig' && this.flies && this.held.has('jump'); }
   /**
-   * Degrees to lean, null for not at all. In the air every rig can, on the ground the rules see to it. Of the two keys the
-   * one pressed last counts. The stick leans only what flies: on the ground it drives, until the thrusters burn (then also
+   * Degrees to lean, null for not at all. In the air every rig can, on the ground the rules see to it. The stick leans only what flies: on the ground it drives, until the thrusters burn (then also
    * against the underside of a ledge, or one would hang there).
    */
   get leaning(): number | null {
-    const flight = this.flies && (this.air || this.burning), key = flight ? Math.min(LEAN_KEY, this.steep) : LEAN;
-    let to = 0;
-    for (const h of this.held) if (h === 'leanl') to = -key; else if (h === 'leanr') to = key;
-    if (to === 0 && flight) to = Math.abs(this.pull) === 1 ? this.pull * this.steep : Math.round((this.pull * this.steep) / LEAN_STEP) * LEAN_STEP;
-    if (flight && this.landing) to = Math.max(-LEAN_DOWN, Math.min(LEAN_DOWN, to));
+    const flight = this.flies && (this.air || this.burning), step = (n: number): number => Math.round(n / LEAN_STEP) * LEAN_STEP;
+    if (!flight) return this.turn.side === 0 ? null : this.turn.side * LEAN;
+    const most = Math.min(LEAN_KEY, this.steep), now = this.now(), { side, from } = this.turn, tap = side === 0 && this.tap && now < this.tap.until ? this.tap.side : 0;
+    let to = side !== 0 ? side * Math.min(most, step(LEAN_FIRST + ((LEAN_KEY - LEAN_FIRST) * (now - from)) / GROW_MS)) : tap * most;
+    if (to === 0) to = Math.abs(this.pull) === 1 ? this.pull * this.steep : step(this.pull * this.steep);
+    if (to === 0 && this.burning && this.air) to = step(Math.max(-SETTLE_MOST, Math.min(SETTLE_MOST, -this.drift * SETTLE)));
+    if (this.landing) to = Math.max(-LEAN_DOWN, Math.min(LEAN_DOWN, to));
     return to === 0 ? null : to;
   }
 

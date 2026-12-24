@@ -10,7 +10,7 @@ import { cosDeg, hash3, sinDeg } from './fixed';
 import { copyGround, groundOf } from './ground';
 import { mapById } from './maps';
 import {
-  EV, EV_STRIDE, F_DEAD, F_DEBRIS, F_RUBBLE, addDome, addRig, breakAway, burn, createWorld, eject, fire, grounded, holdLevel, hop, jointOf, launch, levelOnce,
+  EV, EV_STRIDE, F_DEAD, F_DEBRIS, F_RUBBLE, addDome, addRig, breakAway, burn, createWorld, eject, fire, grounded, holdLevel, hop, jointOf, knowsUp, launch, levelOnce,
   noteCrate, noteSurge, rigMass, rigTilt, setControls, setDown, rollCore, shootDown, spendCore, step, leanTo, wearOutside,
 } from './physics';
 import type { World } from './physics';
@@ -75,6 +75,8 @@ export interface SeatRun {
   landAt: number | null;
   /** That place has been looked for. */
   sought: boolean;
+  /** What held the rig when the time ran out, and goes on holding it until everything has come to rest: an angle, or level with the ground. */
+  kept: { lean: number | null; level: boolean } | null;
   /** Tick at which it last stood on the ground, and how far its Core has been from where it began (sideways). */
   footing: number;
   furthest: number;
@@ -255,7 +257,7 @@ export function startCombat(state: MatchState, plans: readonly (Plan | null)[], 
     let lastEnd = 0;
     for (const o of orders[seat]!) lastEnd = Math.max(lastEnd, o.at + ('len' in o ? o.len : 0) + (o.t === 'hop' ? 30 : o.t === 'burn' ? 30 : o.t === 'level' ? GYRO_TICKS : 0));
     c.runs.push({
-      seat, orders: orders[seat]!, next: 0, driveUntil: 0, driveDir: 0, braceUntil: 0, tiltUntil: 0, tiltTo: 0, burnUntil: 0, fuel: 0, spent: 0, rests: 0, tanks: 0, dry: false, thrusters: jointsOf(world, r, rig, 'thruster'), drums: jointsOf(world, r, rig, 'tank'), lit: -Infinity, landing: false, landAt: null, sought: false, footing: 0, furthest: 0, lastEnd,
+      seat, orders: orders[seat]!, next: 0, driveUntil: 0, driveDir: 0, braceUntil: 0, tiltUntil: 0, tiltTo: 0, burnUntil: 0, fuel: 0, spent: 0, rests: 0, tanks: 0, dry: false, thrusters: jointsOf(world, r, rig, 'thruster'), drums: jointsOf(world, r, rig, 'tank'), lit: -Infinity, landing: false, landAt: null, sought: false, kept: null, footing: 0, furthest: 0, lastEnd,
       readyAt: new Map(), surged: false, dir: 0, brace: false, lean: null, burn: false, level: false, levelUntil: 0, levelAt: -Infinity, levelWish: -1, hopAt: -HOP_RELOAD, drove: 0, droveTo: 0, taken: false, steer: 0, jumpAt: -CORE_JUMP_RELOAD, wish: null, pilot: newPilot(),
     });
     for (const p of rig.parts) {
@@ -497,6 +499,7 @@ function giveOrders(c: Combat): void {
       }
     }
     if (w.rigOut[r] !== 0) steerCore(c, run, r);
+    else if (c.tick >= combatTicks(c.before)) settle(c, run, r);
     else if (c.before.live) holdControls(c, run, r);
     else {
       setControls(w, r, c.tick < run.driveUntil ? run.driveDir : 0, c.tick < run.braceUntil);
@@ -515,14 +518,32 @@ function steerCore(c: Combat, run: SeatRun, r: number): void {
   else autopilot(c, run, r, (angle) => coreJump(c, run, r, angle, 100));
 }
 
-/** What is held by hand in a live match, for this tick. (Its thrusters and what turns it: `pilot`.) */
+/** What is held by hand in a live match, for this tick, as long as there is time. (Its thrusters and what turns it: `pilot`.) */
 function holdControls(c: Combat, run: SeatRun, r: number): void {
   const w = c.world;
-  // When the time is up everything is let go.
-  const on = c.tick < combatTicks(c.before);
-  setControls(w, r, on ? run.dir : 0, on && run.brace);
-  if (on && run.dir !== 0 && !run.brace) { run.drove++; run.droveTo += run.dir; }
-  pilot(c, run, r, on && run.burn, on ? run.lean : null, on && run.level);
+  setControls(w, r, run.dir, run.brace);
+  if (run.dir !== 0 && !run.brace) { run.drove++; run.droveTo += run.dir; }
+  pilot(c, run, r, run.burn, run.lean, run.level);
+}
+
+/** No further over than this a rig counts as standing when the time runs out. */
+const STANDING = 45;
+
+/**
+ * The time is up: nobody drives any more, and every rig on the ground stays where it is until everything has come to rest. Its brakes
+ * are on, and what held it upright goes on doing so; whoever stood without that is held along the ground, as far as gyro or jets can.
+ */
+function settle(c: Combat, run: SeatRun, r: number): void {
+  const w = c.world;
+  const ground = c.tick - run.footing <= FOOTING_TICKS;
+  if (run.kept === null || (c.tick % WEAR_EVERY === 0 && !knowsUp(w, r))) {
+    const firm = ground && knowsUp(w, r);
+    const lean = c.before.live ? run.lean : c.tick <= run.tiltUntil ? run.tiltTo : null;
+    const level = c.before.live ? run.level : c.tick <= run.levelUntil;
+    run.kept = { lean: firm ? lean : null, level: firm && lean === null && (level || Math.abs(rigTilt(w, r)) <= STANDING) };
+  }
+  setControls(w, r, 0, ground);
+  pilot(c, run, r, false, run.kept.lean, run.kept.level);
 }
 
 /** Carries out the live acts that are due. */

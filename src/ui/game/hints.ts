@@ -6,8 +6,10 @@ import { HINTS } from '../lines';
 const KEY = 'rrr.hints', TIPS = 'rrr.tips';
 export type HintId = 'goal' | 'beam' | 'triangle' | 'go' | 'aim' | 'line' | 'ready' | TipId;
 /** Not part of the row: each comes once, at the moment it is of use. */
-export type TipId = 'join' | 'lift';
-const ALL_TIPS: readonly TipId[] = ['join', 'lift'];
+export type TipId = 'flag' | 'join' | 'lift';
+const ALL_TIPS: readonly TipId[] = ['flag', 'join', 'lift'];
+/** This one does not wait for the end of the row: what it speaks of has just been put there. */
+const AT_ONCE: TipId = 'flag';
 const TEXT: Record<HintId | 'readyLive', { title: string; text: string }> = HINTS;
 const ORDER: readonly HintId[] = ['goal', 'beam', 'triangle', 'go', 'aim', 'line', 'ready'];
 
@@ -31,11 +33,11 @@ export class Hints {
     for (const t of ALL_TIPS) if (told.split(',').includes(t)) this.told.add(t);
   }
 
-  private get tip(): TipId | null { return this.at >= ORDER.length - 1 ? this.offer.find(t => !this.told.has(t)) ?? null : null; }
+  private get tip(): TipId | null { return this.offer.find(t => !this.told.has(t) && (t === AT_ONCE || this.at >= ORDER.length - 1)) ?? null; }
   get current(): HintId | null { return this.tip ?? ORDER[this.at] ?? null; }
 
   /** The player has just done what a hint speaks of: on to the next one. */
-  did(id: HintId): void { if (id === 'join' || id === 'lift') this.tell(id); else if (ORDER[this.at] === id) this.next(); }
+  did(id: HintId): void { if (id === 'join' || id === 'lift' || id === 'flag') this.tell(id); else if (ORDER[this.at] === id) this.next(); }
 
   next(): void { const t = this.tip; if (t) { this.tell(t); return; } this.at++; if (this.at >= ORDER.length) this.done(); }
   private tell(...ids: TipId[]): void {

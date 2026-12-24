@@ -2,8 +2,12 @@
 // the rectangle of each hole.
 //
 // Tiles come in four sizes of pixel: 0.5, 1, 2 and 4 pixels per unit. The coarsest set covers the whole
-// map and is always there (about 8 to 13 MB); it fills in while finer tiles are made, a few per frame.
+// map and is always there (about 8 to 13 MB); it fills in while finer tiles are made, a quarter of one at a time.
 // Finer tiles are kept as long as there is room (`keep`), and the ones not looked at longest go first.
+//
+// Sharp and blurred ground must never stand side by side: the picture changes from one size of pixel to another only
+// when all tiles in view are ready, and then everywhere at once, blending over. Tiles are made first for the place the
+// camera is on its way to, so they are mostly ready when it gets there.
 // The back wall of holes and caves has its own tiles, at one pixel per unit, only where there is any.
 
 import { ANCHOR, GIRDER, ROCK } from '../sim/constants';
@@ -13,7 +17,7 @@ import { CELL } from '../sim/types';
 import { makeContour, traceGround } from './contour';
 import type { Contour } from './contour';
 import {
-  CRUST, CRUST_REACH, FINE, ROCK_SCALE, anchorTexture, coarseTexture, drawGirders, drawGrowth, fineTexture, rockTexture, wallTexture,
+  CRUST, CRUST_REACH, FINE, ROCK_SCALE, anchorTexture, coarseTexture, drawGirders, drawGrowth, fineTexture, rockTexture, shrunk, wallTexture,
 } from './groundArt';
 import { Shelter } from './shelter';
 import { context, makeCanvas } from './util';
@@ -23,8 +27,19 @@ export const SCALES: readonly number[] = [0.5, 1, 2, 4];
 export const TILE_PX = 512;
 /** In coarse tiles the crust is drawn wider, or it would be lost in the wide view. */
 const CRUST_WIDTH: readonly number[] = [2.5, 1.2, 0.85, 0.62];
+/** A tile is made in this many pieces along each side, or a phone would stumble over a whole one. */
+const PIECES = 2;
+const DONE = PIECES * PIECES;
+/** Milliseconds of a frame after which no further piece is begun; more while something in view is missing, and where pictures come seldom, for then nothing moves. */
+const BOX = 4, BOX_GAPS = 7, BOX_MOST = 16;
+/** Seconds in which one size of pixel blends into the other. */
+const BLEND = 0.2;
+/** A size of pixel stays in use while no more than this share of its tiles in view is missing. */
+const GAPS = 0.2;
+/** How far beyond the picture the ground is made ready while it stands still, as a share of its width and height. */
+const RING = 0.36;
 /** Side of a wall tile in units and in pixels. */
-const WALL = 512;
+const WALL = 256;
 
 interface Tile {
   level: number;
@@ -34,6 +49,8 @@ interface Tile {
   g: Ctx;
   /** False if there is no ground in it at all. */
   any: boolean;
+  /** How many of its pieces are made; it is not shown before all are. */
+  done: number;
   /** Frame it was last seen in, and the time since it was made (it fades in). */
   used: number;
   shown: number;
@@ -72,6 +89,15 @@ const ATOP = 'source-atop';
 
 const sameHole = (a: Carve, b: Carve): boolean => a.x === b.x && a.y === b.y && a.r === b.r && a.x2 === b.x2 && a.y2 === b.y2 && a.shape === b.shape;
 
+/** A part of the world, and the device pixels per unit it is seen at. */
+export interface Look { x0: number; y0: number; x1: number; y1: number; k: number }
+
+/** A pair of work canvases: the ground's mask, and one layer of the crust. */
+interface Bench { mask: HTMLCanvasElement; mg: Ctx; layer: HTMLCanvasElement; lg: Ctx }
+
+/** What a level lacks in a rectangle; the tile to make next: begun already, or its place. */
+interface Survey { missing: number; all: number; next: Tile | null; tx: number; ty: number }
+
 export class Ground {
   t: Terrain;
   readonly shelter: Shelter;
@@ -92,15 +118,20 @@ export class Ground {
   private frame = 0;
   private readonly rect = new Int32Array(4);
 
-  // Work canvases: the ground's mask, one layer of the crust, the map of materials.
-  private readonly mask: HTMLCanvasElement;
-  private readonly mg: Ctx;
-  private readonly layer: HTMLCanvasElement;
-  private readonly lg: Ctx;
+  /** The level in the picture now, the one it blends over from, and how far that has got (1: done). */
+  shownLevel = 0;
+  private lastLevel = 0;
+  private blend = 1;
+  private lastCall = 0;
+
+  // Work canvases, for whole tiles and for pieces (copying a large one costs the same however little of it is used); the map of materials.
+  private readonly benches: readonly Bench[];
   private readonly cells: HTMLCanvasElement;
   private readonly cg: Ctx;
   private coarse!: CanvasPattern;
   private fine!: CanvasPattern;
+  /** The same for the levels that are too coarse for it, so that all levels are equally dark. */
+  private readonly grain: readonly CanvasPattern[];
   private rock!: CanvasPattern;
   private anchor!: CanvasPattern;
   private wallFill!: CanvasPattern;
@@ -114,18 +145,19 @@ export class Ground {
     this.holes.push(...holes);
     let widest = 0;
     for (let l = 0; l < SCALES.length; l++) widest = Math.max(widest, Math.ceil(edgeReach(l) * SCALES[l]!));
-    const side = TILE_PX + 2 * widest + 16;
-    this.mask = makeCanvas(side, side);
-    this.mg = context(this.mask);
-    this.layer = makeCanvas(side, side);
-    this.lg = context(this.layer);
+    this.benches = [TILE_PX / PIECES, TILE_PX].map((n) => {
+      const mask = makeCanvas(n + 2 * widest + 16, n + 2 * widest + 16), layer = makeCanvas(mask.width, mask.height);
+      return { mask, mg: context(mask), layer, lg: context(layer) };
+    });
     this.cells = makeCanvas(TILE_PX / SCALES[0]! / CELL + 8, TILE_PX / SCALES[0]! / CELL + 8);
     this.cg = context(this.cells, { willReadFrequently: true });
     this.matrix = new DOMMatrix();
-    const g = this.mg;
+    const g = this.benches[0]!.mg;
     const pattern = (c: HTMLCanvasElement): CanvasPattern => g.createPattern(c, 'repeat')!;
     this.coarse = pattern(coarseTexture());
-    this.fine = pattern(fineTexture());
+    const grain = fineTexture();
+    this.fine = pattern(grain);
+    this.grain = [0, 1].map((l) => pattern(shrunk(grain, FINE * SCALES[l]!)));
     this.rock = pattern(rockTexture());
     this.anchor = pattern(anchorTexture());
     this.wallFill = pattern(wallTexture());
@@ -221,15 +253,31 @@ export class Ground {
     let t = this.free.pop();
     if (!t) {
       const canvas = makeCanvas(TILE_PX, TILE_PX);
-      t = { level, tx, ty, canvas, g: context(canvas), any: true, used: 0, shown: 0, dx0: 0, dy0: 0, dx1: 0, dy1: 0 };
+      t = { level, tx, ty, canvas, g: context(canvas), any: false, done: 0, used: 0, shown: 0, dx0: 0, dy0: 0, dx1: 0, dy1: 0 };
     }
     t.level = level; t.tx = tx; t.ty = ty; t.shown = 0; t.used = this.frame;
     t.dx0 = t.dx1 = t.dy0 = t.dy1 = 0;
+    t.any = false;
+    t.done = 0;
     this.tiles.set(this.key(level, tx, ty), t);
-    const u = TILE_PX / SCALES[level]!;
-    t.any = this.render(t, tx * u, ty * u, (tx + 1) * u, (ty + 1) * u);
-    this.made++;
     return t;
+  }
+  /** Makes the next piece of a tile. */
+  private piece(t: Tile): void {
+    const u = TILE_PX / SCALES[t.level]! / PIECES;
+    const x = t.tx * PIECES + (t.done % PIECES), y = t.ty * PIECES + Math.floor(t.done / PIECES);
+    if (this.render(t, x * u, y * u, (x + 1) * u, (y + 1) * u)) t.any = true;
+    if (++t.done < DONE) return;
+    this.made++;
+    // Only what appears before the player's eyes has to fade in.
+    const v = this.view, U = u * PIECES;
+    t.shown = v !== null && t.level === this.shownLevel && t.tx * U < v.x1 && (t.tx + 1) * U > v.x0 && t.ty * U < v.y1 && (t.ty + 1) * U > v.y0 ? 0 : 1;
+  }
+  private view: Look | null = null;
+  private readonly ahead: Look = { x0: 0, y0: 0, x1: 0, y1: 0, k: 1 };
+  private get(level: number, tx: number, ty: number): Tile | undefined {
+    const t = this.tiles.get(this.key(level, tx, ty));
+    return t && t.done === DONE ? t : undefined;
   }
 
   /** Makes the coarse set for the whole map. Takes some tens of milliseconds: call it before the battle. */
@@ -237,7 +285,12 @@ export class Ground {
     const u = TILE_PX / SCALES[0]!;
     const w = Math.ceil((this.t.w * CELL) / u);
     const h = Math.ceil((this.t.h * CELL) / u);
-    for (let ty = 0; ty < h; ty++) for (let tx = 0; tx < w; tx++) if (!this.tiles.has(this.key(0, tx, ty))) this.newTile(0, tx, ty);
+    for (let ty = 0; ty < h; ty++) for (let tx = 0; tx < w; tx++) if (!this.tiles.has(this.key(0, tx, ty))) {
+      const t = this.newTile(0, tx, ty);
+      t.any = this.render(t, tx * u, ty * u, (tx + 1) * u, (ty + 1) * u);
+      t.done = DONE;
+      this.made++;
+    }
   }
 
   private pattern(p: CanvasPattern, scale: number): CanvasPattern {
@@ -274,7 +327,7 @@ export class Ground {
     const m = Math.round(reach * s);
     const mw = pw + 2 * m;
     const mh = ph + 2 * m;
-    const mg = this.mg;
+    const { mask, mg, layer, lg } = this.benchFor(mw, mh);
     mg.setTransform(1, 0, 0, 1, 0, 0);
     mg.clearRect(0, 0, mw + 2, mh + 2);
     mg.setTransform(s, 0, 0, s, m - x0 * s, m - y0 * s);
@@ -286,7 +339,7 @@ export class Ground {
     g.beginPath();
     g.rect(px, py, pw, ph);
     g.clip();
-    g.drawImage(this.mask, m, m, pw, ph, px, py, pw, ph);
+    g.drawImage(mask, m, m, pw, ph, px, py, pw, ph);
     g.globalCompositeOperation = ATOP;
     g.setTransform(s, 0, 0, s, -ox * s, -oy * s);
     const w = x1 - x0;
@@ -304,6 +357,9 @@ export class Ground {
     if (s >= 2) {
       g.fillStyle = this.pattern(this.fine, FINE / 512);
       g.fillRect(x0, y0, w, h);
+    } else {
+      g.fillStyle = this.pattern(this.grain[tile.level]!, 1 / s);
+      g.fillRect(x0, y0, w, h);
     }
     this.fillMaterial(g, ROCK, x0, y0, x1, y1, this.pattern(this.rock, ROCK_SCALE), 'rgba(84,104,150,.26)');
     this.fillMaterial(g, ANCHOR, x0, y0, x1, y1, this.pattern(this.anchor, 1 / 3), '');
@@ -311,19 +367,18 @@ export class Ground {
 
     // The crust: "mask minus the mask moved toward the moon", tinted, five times.
     const f = CRUST_WIDTH[tile.level]!;
-    const lg = this.lg;
     g.setTransform(1, 0, 0, 1, 0, 0);
     for (const b of CRUST) {
       lg.setTransform(1, 0, 0, 1, 0, 0);
       lg.globalCompositeOperation = 'copy';
-      lg.drawImage(this.mask, 0, 0, mw, mh, 0, 0, mw, mh);
+      lg.drawImage(mask, 0, 0, mw, mh, 0, 0, mw, mh);
       lg.globalCompositeOperation = 'destination-out';
-      lg.drawImage(this.mask, 0, 0, mw, mh, b.x * f * s, b.y * f * s, mw, mh);
+      lg.drawImage(mask, 0, 0, mw, mh, b.x * f * s, b.y * f * s, mw, mh);
       lg.globalCompositeOperation = 'source-in';
       lg.fillStyle = b.color;
       lg.fillRect(0, 0, mw, mh);
       g.globalAlpha = b.alpha;
-      g.drawImage(this.layer, m, m, pw, ph, px, py, pw, ph);
+      g.drawImage(layer, m, m, pw, ph, px, py, pw, ph);
     }
     g.globalAlpha = 1;
     g.setTransform(s, 0, 0, s, -ox * s, -oy * s);
@@ -332,6 +387,11 @@ export class Ground {
     drawGrowth(g, c, s, this.bare, x0, y0, x1, y1);
     g.restore();
     return true;
+  }
+
+  private benchFor(w: number, h: number): Bench {
+    const small = this.benches[0]!;
+    return w + 2 <= small.mask.width && h + 2 <= small.mask.height ? small : this.benches[1]!;
   }
 
   private path(g: Ctx, c: Contour, smooth: boolean): void {
@@ -387,10 +447,10 @@ export class Ground {
     cg.setTransform(1, 0, 0, 1, 0, 0);
     cg.clearRect(0, 0, this.cells.width, this.cells.height);
     cg.putImageData(img, 0, 0);
-    const lg = this.lg;
     const s = g.getTransform().a;
     const pw = Math.ceil((x1 - x0) * s);
     const ph = Math.ceil((y1 - y0) * s);
+    const { layer, lg } = this.benchFor(pw, ph);
     lg.setTransform(s, 0, 0, s, -x0 * s, -y0 * s);
     lg.globalCompositeOperation = 'copy';
     lg.drawImage(this.cells, 0, 0, w, h, cx0 * CELL, cy0 * CELL, w * CELL, h * CELL);
@@ -398,14 +458,14 @@ export class Ground {
     if (tint) {
       lg.fillStyle = tint;
       lg.fillRect(x0, y0, x1 - x0, y1 - y0);
-      g.drawImage(this.layer, 0, 0, pw, ph, x0, y0, pw / s, ph / s);
+      g.drawImage(layer, 0, 0, pw, ph, x0, y0, pw / s, ph / s);
       lg.globalCompositeOperation = 'copy';
       lg.drawImage(this.cells, 0, 0, w, h, cx0 * CELL, cy0 * CELL, w * CELL, h * CELL);
       lg.globalCompositeOperation = 'source-in';
     }
     lg.fillStyle = fill;
     lg.fillRect(x0, y0, x1 - x0, y1 - y0);
-    g.drawImage(this.layer, 0, 0, pw, ph, x0, y0, pw / s, ph / s);
+    g.drawImage(layer, 0, 0, pw, ph, x0, y0, pw / s, ph / s);
   }
 
   /** Burnt earth around every hole. Stays for the whole match. */
@@ -491,7 +551,8 @@ export class Ground {
         g.drawImage(this.cells, 1, 1, n, n, 0, 0, WALL, WALL);
         g.globalCompositeOperation = 'source-in';
         g.fillStyle = this.wallFill;
-        g.fillRect(0, 0, WALL, WALL);
+        g.translate(-tx * WALL, -ty * WALL);
+        g.fillRect(tx * WALL, ty * WALL, WALL, WALL);
         g.globalCompositeOperation = 'source-over';
       }
     }
@@ -499,46 +560,129 @@ export class Ground {
     return made;
   }
 
+  /** Looks at every tile of a level in a rectangle: how many have to be made, how many there are, and the first one that is not ready. */
+  private survey(level: number, r: Look): Survey {
+    const o = this.found;
+    o.missing = o.all = 0;
+    o.next = null;
+    if (level === 0) return o;
+    const u = TILE_PX / SCALES[level]!, mx = (r.x0 + r.x1) / 2, my = (r.y0 + r.y1) / 2;
+    const tx1 = Math.floor(r.x1 / u), ty1 = Math.floor(r.y1 / u);
+    let best = Infinity;
+    for (let ty = Math.floor(r.y0 / u); ty <= ty1; ty++) {
+      for (let tx = Math.floor(r.x0 / u); tx <= tx1; tx++) {
+        // Nothing but sky, as the coarse set knows: no tile is needed there. (It knows best: it covers the whole map.)
+        if (this.sky(level, tx, ty)) continue;
+        o.all++;
+        const t = this.tiles.get(this.key(level, tx, ty));
+        if (t) t.used = this.frame;
+        if (t && t.done === DONE) continue;
+        o.missing++;
+        // From the middle outward; what is begun is finished first.
+        const d = t ? -1 : Math.abs((tx + 0.5) * u - mx) + Math.abs((ty + 0.5) * u - my);
+        if (d < best) { best = d; o.next = t ?? null; o.tx = tx; o.ty = ty; }
+      }
+    }
+    return o;
+  }
+  private readonly found: Survey = { missing: 0, all: 0, next: null, tx: 0, ty: 0 };
+  private sky(level: number, tx: number, ty: number): boolean {
+    const n = SCALES[level]! / SCALES[0]!;
+    const b = this.tiles.get(this.key(0, Math.floor(tx / n), Math.floor(ty / n)));
+    return b !== undefined && !b.any;
+  }
+
+  /** Makes missing tiles of a level in a rectangle until the time is up. False if some are left. */
+  private make(level: number, r: Look, until: number): boolean {
+    for (;;) {
+      const o = this.survey(level, r);
+      if (o.missing === 0) return true;
+      if (this.pieces > 0 && performance.now() >= until) return false;
+      const t = o.next ?? this.newTile(level, o.tx, o.ty);
+      t.used = this.frame;
+      this.piece(t);
+      this.pieces++;
+    }
+  }
+  /** Back walls where the camera is going, as long as there is time: in view they have to be there at once. */
+  private wallsAhead(r: Look, until: number): void {
+    const tx1 = Math.min(Math.ceil((this.t.w * CELL) / WALL) - 1, Math.floor(r.x1 / WALL)), ty1 = Math.min(Math.ceil((this.t.h * CELL) / WALL) - 1, Math.floor(r.y1 / WALL));
+    for (let ty = Math.max(0, Math.floor(r.y0 / WALL)); ty <= ty1; ty++) {
+      for (let tx = Math.max(0, Math.floor(r.x0 / WALL)); tx <= tx1; tx++) {
+        if (this.walls.has(ty * 256 + tx)) continue;
+        if (performance.now() >= until) return;
+        this.wallTile(tx, ty);
+      }
+    }
+  }
   /**
-   * Before drawing: patches what holes have changed in view, and makes missing tiles, at most `budget`
-   * new ones. `k` is device pixels per unit. Returns the level to draw with.
+   * While the picture stands still: the tiles round about as well, as far as there is room for them. A battle begins with a look
+   * from further away, and whoever drags or zooms finds the ground ready.
    */
-  prepare(x0: number, y0: number, x1: number, y1: number, k: number, budget: number): number {
+  private around(level: number, view: Look, goal: Look, until: number, most: number): void {
+    const w = goal.x1 - goal.x0, h = goal.y1 - goal.y0;
+    if (Math.abs(goal.x0 - view.x0) > w * 0.01 || Math.abs(goal.y0 - view.y0) > h * 0.01 || Math.abs(goal.k / view.k - 1) > 0.01) return;
+    const r = this.ahead;
+    r.x0 = goal.x0 - w * RING; r.x1 = goal.x1 + w * RING;
+    r.y0 = goal.y0 - h * RING; r.y1 = goal.y1 + h * RING;
+    if (performance.now() < until && this.gaps(level, goal) === 0 && this.survey(level, r).all <= most) this.make(level, r, until);
+  }
+  /** Pieces made in this frame: one there always is, or a very slow device would never get anywhere. */
+  private pieces = 0;
+
+  /**
+   * Before drawing: patches what holes have changed in view, makes missing tiles, and chooses the level to draw with, which it
+   * returns. `goal` is where the camera is going, `soon` a view the picture will jump to before long. `dt`: seconds since the last picture.
+   */
+  prepare(view: Look, goal: Look, dt: number, soon: Look | null = null): number {
     const t0 = performance.now();
     this.frame++;
     // Only so many tiles are mended in one frame; the rest a frame later, behind the fire.
     let mends = this.thrift ? 1 : 4;
     this.wallsLeft = !this.thrift || this.frame % 4 === 1 ? 1 : 0;
-    const level = levelFor(k);
-    const u = TILE_PX / SCALES[level]!;
-    let patched = false;
-    if (level > 0) {
-      const tx1 = Math.floor(x1 / u);
-      const ty1 = Math.floor(y1 / u);
-      for (let ty = Math.floor(y0 / u); ty <= ty1; ty++) {
-        for (let tx = Math.floor(x0 / u); tx <= tx1; tx++) {
-          let t = this.tiles.get(this.key(level, tx, ty));
-          if (!t) {
-            if (budget <= 0) continue;
-            budget--;
-            t = this.newTile(level, tx, ty);
-          }
-          t.used = this.frame;
-          if (mends > 0 && t.dx1 > t.dx0) {
-            mends--;
-            this.repair(t);
-            patched = true;
-          }
-        }
-      }
+    const want = this.wanted(view.k), there = this.wanted(goal.k);
+
+    // Tiles: where the camera is going first, for that is where it stays; then what is in view on the way.
+    const lacks = this.shownLevel !== want || this.gaps(want, view) > 0;
+    const until = t0 + Math.min(BOX_MOST, Math.max(lacks ? BOX_GAPS : BOX, (t0 - this.lastCall) * 0.22));
+    this.lastCall = t0;
+    this.pieces = 0;
+    this.view = view;
+    // A long way is over in a moment: only its end counts.
+    const long = Math.abs(goal.x0 - view.x0) > (view.x1 - view.x0) * 0.5 || Math.abs(goal.y0 - view.y0) > view.y1 - view.y0;
+    if (this.shownLevel === want && !long) {
+      // Under way at this scale: what comes into view next, before what lies at the end of the way.
+      const ahead = this.ahead, far = TILE_PX / SCALES[want]! * 0.75;
+      const dx = Math.max(-far, Math.min(far, (goal.x0 + goal.x1 - view.x0 - view.x1) * 0.3));
+      const dy = Math.max(-far, Math.min(far, (goal.y0 + goal.y1 - view.y0 - view.y1) * 0.3));
+      ahead.x0 = view.x0 + Math.min(0, dx); ahead.x1 = view.x1 + Math.max(0, dx);
+      ahead.y0 = view.y0 + Math.min(0, dy); ahead.y1 = view.y1 + Math.max(0, dy);
+      // (On the way to another scale these tiles are needed for a moment only.)
+      if (this.make(want, want === there ? ahead : view, until)) this.make(there, goal, until);
+    } else if (this.make(there, goal, until)) this.make(want, view, until);
+
+    this.wallsAhead(goal, until);
+    if (soon && performance.now() < until && this.gaps(there, goal) === 0) {
+      const l = this.wanted(soon.k);
+      if (this.make(l, soon, until)) this.wallsAhead(soon, until);
     }
+    this.around(there, view, goal, until, soon ? this.keep * 0.45 : this.keep * 0.8);
+
+    if (this.blend < 1) this.blend = Math.min(1, this.blend + dt / BLEND);
+    this.choose(want, there, view);
+    const level = this.shownLevel;
+
+    const before = mends;
+    mends = this.mend(level, view, mends);
+    if (this.blend < 1) mends = this.mend(this.lastLevel, view, mends);
+    let patched = mends < before;
     // Coarse tiles stand in for missing ones. In view they are mended soon, others one per frame.
     let spare = 1;
     for (const t of this.tiles.values()) {
       if (t.dx1 <= t.dx0) continue;
       const tu = TILE_PX / SCALES[t.level]!;
       if (t.level === 0) {
-        const seen = level === 0 && t.tx * tu < x1 && (t.tx + 1) * tu > x0 && t.ty * tu < y1 && (t.ty + 1) * tu > y0;
+        const seen = level === 0 && t.tx * tu < view.x1 && (t.tx + 1) * tu > view.x0 && t.ty * tu < view.y1 && (t.ty + 1) * tu > view.y0;
         if (mends > 0 && (seen || spare-- > 0)) {
           mends--;
           this.repair(t);
@@ -554,6 +698,60 @@ export class Ground {
       if (this.patchMs > this.worstPatchMs) this.worstPatchMs = this.patchMs;
     }
     return level;
+  }
+
+  /** Mends the tiles of a level in view, at most so many; returns how many more it might be. */
+  private mend(level: number, r: Look, most: number): number {
+    if (level === 0) return most;
+    const u = TILE_PX / SCALES[level]!;
+    const tx1 = Math.floor(r.x1 / u), ty1 = Math.floor(r.y1 / u);
+    for (let ty = Math.floor(r.y0 / u); ty <= ty1; ty++) {
+      for (let tx = Math.floor(r.x0 / u); tx <= tx1; tx++) {
+        const t = this.get(level, tx, ty);
+        if (!t) continue;
+        t.used = this.frame;
+        if (most > 0 && t.dx1 > t.dx0) { most--; this.repair(t); }
+      }
+    }
+    return most;
+  }
+
+  /** The level for so many device pixels per unit. A finer one in use stays a little longer, so that a zoom at rest between two does not swing; a coarser one never does. */
+  private wanted(k: number): number {
+    const l = levelFor(k), s = this.shownLevel;
+    return s > l && levelFor(k * 1.08) === s ? s : l;
+  }
+
+  /** Share of the tiles in view that a level lacks. */
+  private gaps(level: number, view: Look): number {
+    const o = this.survey(level, view);
+    return o.missing === 0 ? 0 : o.missing / o.all;
+  }
+
+  /** Which level the picture shows: the best one that is ready everywhere in view. */
+  private choose(want: number, there: number, view: Look): void {
+    const now = this.shownLevel;
+    let to = now;
+    const mine = this.gaps(now, view);
+    if (now !== want || mine > 0) {
+      if (this.gaps(want, view) === 0) to = want;
+      else if (now !== there && this.gaps(there, view) === 0) to = there;
+      else if (mine > GAPS) {
+        to = 0;
+        // (Finer than needed is as good as coarser, only slower to draw.)
+        for (let d = 1; d < SCALES.length && to === 0; d++) {
+          if (want + d < SCALES.length && this.gaps(want + d, view) === 0) to = want + d;
+          else if (want - d > 0 && this.gaps(want - d, view) === 0) to = want - d;
+        }
+      }
+    }
+    // One change after the other; but what falls apart is given up at once.
+    if (to === now || (this.blend < 1 && mine <= GAPS)) return;
+    this.lastLevel = now;
+    this.shownLevel = to;
+    this.blend = 0;
+    // They come in all together, not each by itself.
+    for (const t of this.tiles.values()) if (t.level === to && t.done === DONE) t.shown = 1;
   }
 
   private repair(t: Tile): void {
@@ -586,9 +784,18 @@ export class Ground {
 
   /**
    * Draws the ground into any canvas: world point (left, top) goes to its corner (atX, atY), at k pixels
-   * per unit, for the given rectangle of the world. `dt` lets fresh tiles fade in (0: draw as they are).
+   * per unit, for the given rectangle of the world. `dt` lets fresh tiles and levels blend in (0: draw as they are).
    */
   drawGround(g: Ctx, level: number, x0: number, y0: number, x1: number, y1: number, left: number, top: number, k: number, atX = 0, atY = 0, dt = 0): void {
+    if (dt <= 0 || this.blend >= 1) { this.drawLevel(g, level, x0, y0, x1, y1, left, top, k, atX, atY, dt); return; }
+    this.drawLevel(g, this.lastLevel, x0, y0, x1, y1, left, top, k, atX, atY, 0);
+    const a = g.globalAlpha;
+    g.globalAlpha = a * this.blend;
+    this.drawLevel(g, level, x0, y0, x1, y1, left, top, k, atX, atY, 0);
+    g.globalAlpha = a;
+  }
+
+  private drawLevel(g: Ctx, level: number, x0: number, y0: number, x1: number, y1: number, left: number, top: number, k: number, atX: number, atY: number, dt: number): void {
     const u = TILE_PX / SCALES[level]!;
     const tx1 = Math.floor(x1 / u);
     const ty1 = Math.floor(y1 / u);
@@ -599,21 +806,13 @@ export class Ground {
       for (let tx = Math.floor(x0 / u); tx <= tx1; tx++) {
         const px = Math.round((tx * u - left) * k);
         const pw = Math.round(((tx + 1) * u - left) * k) - px;
-        const t = this.tiles.get(this.key(level, tx, ty));
+        const t = this.get(level, tx, ty);
         if (t && !t.any) continue;
         // A picture that stands still has no time for fading.
         const fade = t ? (dt > 0 ? t.shown : 1) : 0;
-        if (level > 0 && fade < 1) {
-          // The coarse tile behind it, enlarged.
-          const n = SCALES[level]! / SCALES[0]!;
-          const bx = Math.floor(tx / n);
-          const by = Math.floor(ty / n);
-          const b = this.tiles.get(this.key(0, bx, by));
-          const side = TILE_PX / n;
-          if (b && b.any) g.drawImage(b.canvas, (tx - bx * n) * side, (ty - by * n) * side, side, side, atX + px, atY + py, pw, ph);
-        }
+        if (level > 0 && fade < 1) this.standIn(g, level, tx, ty, atX + px, atY + py, pw, ph);
         if (!t) continue;
-        if (dt > 0) t.shown = Math.min(1, fade + dt * 6);
+        if (dt > 0) t.shown = Math.min(1, fade + dt / BLEND);
         if (level > 0 && fade < 1 && dt > 0) {
           const a = g.globalAlpha;
           g.globalAlpha = a * Math.max(0.05, fade);
@@ -623,6 +822,18 @@ export class Ground {
           g.drawImage(t.canvas, atX + px, atY + py, pw, ph);
         }
       }
+    }
+  }
+
+  /** What stands in for a tile that is not there yet: the next coarser one that is, enlarged. */
+  private standIn(g: Ctx, level: number, tx: number, ty: number, px: number, py: number, pw: number, ph: number): void {
+    for (let l = level - 1; l >= 0; l--) {
+      const n = SCALES[level]! / SCALES[l]!;
+      const bx = Math.floor(tx / n), by = Math.floor(ty / n), side = TILE_PX / n;
+      const b = this.get(l, bx, by);
+      if (!b) continue;
+      if (b.any) g.drawImage(b.canvas, (tx - bx * n) * side, (ty - by * n) * side, side, side, px, py, pw, ph);
+      return;
     }
   }
 

@@ -16,7 +16,7 @@ const click = async (t, text) => { const q = await t.ev(`(()=>{const e=[...docum
 try {
   for (const [t, name] of [[a, 'Wren'], [b, 'Hobb']]) {
     await t.until('!!window.__app && !!document.querySelector("[data-menu=host]")', 30000);
-    await t.ev('localStorage.setItem("rrr.hints","1");localStorage.setItem("rrr.tips","join,lift")');
+    await t.ev('localStorage.setItem("rrr.hints","1");localStorage.setItem("rrr.tips","flag,join,lift")');
     await enterName(t, name);
   }
   await a.press('[data-menu="host"]');

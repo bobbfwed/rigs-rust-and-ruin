@@ -28,6 +28,7 @@ import { Effects } from './effects';
 import { Embers } from './embers';
 import { Eyes } from './eyes';
 import { Ground } from './ground';
+import type { Look } from './ground';
 import { Lights } from './lights';
 import { Markers } from './markers';
 import { FrameGate, QUALITY, QualityPicker } from './quality';
@@ -120,6 +121,10 @@ export class Renderer {
   private cssH = 1;
   private deviceRatio = 1;
   private readonly frame: Frame = { K: 1, left: 0, top: 0, right: 1, bottom: 1, ratio: 1 };
+  private readonly view: Look = { x0: 0, y0: 0, x1: 0, y1: 0, k: 1 };
+  private readonly goal: Look = { x0: 0, y0: 0, x1: 0, y1: 0, k: 1 };
+  private readonly soon: Look = { x0: 0, y0: 0, x1: 0, y1: 0, k: 1 };
+  private coming = false;
   private clock = 0;
   private haze: HTMLCanvasElement | null = null;
   private under: HTMLCanvasElement | null = null;
@@ -200,6 +205,7 @@ export class Renderer {
       this.mapH = Math.min(world.floorY, 1e6);
     }
     this.embers.clear();
+    this.coming = false;
     this.eyes.open();
     this.rigs.settle();
     this.rigs.attach(world);
@@ -268,6 +274,14 @@ export class Renderer {
   aimGun(rig: number, key: JointKey, angle: number, seconds: number): void {
     const j = this.world?.rigKeys[rig]?.get(key);
     if (j !== undefined) this.rigs.point(j, (-angle * Math.PI) / 180, seconds, 0);
+  }
+
+  /** The picture will jump to this place and zoom when the battle begins: its ground is made ready while planning, when nothing else is to do. */
+  expect(x: number, y: number, k: number): void {
+    const w = this.cssW / k, h = this.cssH / k, s = this.soon;
+    s.k = k * this.frame.ratio;
+    s.x0 = x - w / 2; s.x1 = x + w / 2; s.y0 = y - h / 2; s.y1 = y + h / 2;
+    this.coming = true;
   }
 
   /** Moves everything short-lived on by `dt` seconds without drawing. `drawBattle` does this itself. */
@@ -372,7 +386,16 @@ export class Renderer {
       return;
     }
     ground.thrift = this.quality.level === 0;
-    const level = ground.prepare(f.left, f.top, f.right, f.bottom, f.K, 2);
+    // The camera glides: where it will come to rest is known long before it is there.
+    const c = this.camera, goal = this.goal;
+    goal.k = c.tk * f.ratio;
+    goal.x0 = c.tx - c.w / 2 / c.tk;
+    goal.x1 = goal.x0 + c.w / c.tk;
+    goal.y0 = c.ty - c.h / 2 / c.tk;
+    goal.y1 = goal.y0 + c.h / c.tk;
+    const view = this.view;
+    view.k = f.K; view.x0 = f.left; view.x1 = f.right; view.y0 = f.top; view.y1 = f.bottom;
+    const level = ground.prepare(view, goal, dt, this.coming ? this.soon : null);
     ground.drawWalls(g, f.left, f.top, f.right, f.bottom, f.left, f.top, f.K);
     if (battle) this.effects.drawBehind(g, f);
     g.setTransform(1, 0, 0, 1, 0, 0);

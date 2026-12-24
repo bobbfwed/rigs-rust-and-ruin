@@ -166,6 +166,17 @@ export function fineTexture(): HTMLCanvasElement {
   return c;
 }
 
+/** A seamless square texture at fewer pixels, halved step by step, so that its shade stays the same. */
+export function shrunk(from: HTMLCanvasElement, px: number): HTMLCanvasElement {
+  let c = from;
+  while (c.width > px) {
+    const half = makeCanvas(c.width / 2, c.width / 2);
+    context(half).drawImage(c, 0, 0, half.width, half.width);
+    c = half;
+  }
+  return c;
+}
+
 /** Rock: paler and colder than dirt, in long beds of slabs. 1 pixel per unit x 2. */
 export function rockTexture(): HTMLCanvasElement {
   const S = ROCK_UNITS;

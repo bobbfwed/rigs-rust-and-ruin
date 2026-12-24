@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { SHELLS, combatDone, jointKey, shellIndex, shellPath, groundOf, startCombat, stepCombat } from '../../../sim/index';
+import { PARTS, SHELLS, combatDone, finishCombat, jointKey, shellIndex, shellPath, groundOf, startCombat, stepCombat } from '../../../sim/index';
 import type { MatchState, Order } from '../../../sim/index';
-import { inReach, missOf, outOfReach, reachLine, targetText, threatOf, throwOf } from '../aimInfo';
+import { inReach, missOf, outOfReach, reachLine, targetText, threatOf, throwAt, throwOf } from '../aimInfo';
 import type { Target } from '../aimInfo';
 import { placeLabel } from '../labels';
 import type { Box } from '../labels';
@@ -63,6 +63,23 @@ describe('how a shot misses', () => {
     // Near by, but far above: driving closer would not help.
     expect(outOfReach(t, 300, -5000)).toBe('high');
     expect(targetText({ ...dent, x: 0, y: -5000 }, { x: 0, y: 0 }, t)).toBe('Dent, 5000 away, too high up from here: climb first');
+  });
+
+  it('finds the aim that brings the shell to a place, as near to the aim there is as possible', () => {
+    const state = testMatch(2), x0 = 5000, y0 = -20000, out = 14;
+    for (const [kind, wind] of [['cannon', 20], ['mortar', -15], ['howitzer', 0]] as const) for (const [dx, dy, now] of [[600, 0, 45], [-900, 150, 130], [400, -200, 70], [700, 0, 20]] as const) {
+      const t = throwOf(kind, wind)!, a = throwAt(t, dx, dy, out, now);
+      if (!a) { expect([kind, inReach(t, dx, dy)]).toEqual([kind, false]); continue; }
+      const r = (a.angle * Math.PI) / 180, p = shellPath(groundOf(state), wind, shellIndex(PARTS.find(q => q.id === kind)!.shell!), x0 + Math.cos(r) * out, y0 - Math.sin(r) * out, a.angle, a.power).points;
+      let near = Infinity;
+      for (let i = 0; i < p.length; i += 2) near = Math.min(near, Math.hypot(p[i]! - x0 - dx, p[i + 1]! - y0 - dy));
+      expect([kind, dx, dy, a, near < 45], String(near)).toEqual([kind, dx, dy, a, true]);
+    }
+    // A place that the angle there is can reach keeps the angle: only the power changes.
+    const t = throwOf('cannon', 0)!;
+    expect(throwAt(t, 600, 0, out, 45)!.angle).toBe(45);
+    expect(throwAt(t, 700, 0, out, 45)!.power).toBeGreaterThan(throwAt(t, 600, 0, out, 45)!.power);
+    expect(throwAt(t, 90000, 0, out, 45)).toBeNull();
   });
 
   it('warns of the ruin before it comes, and says which way', () => {
@@ -137,6 +154,35 @@ describe('what became of the own shots', () => {
     expect(r.map(q => q.at)).toEqual([30, 290, 550, 810]);
     for (const q of r) { expect(q.text).toMatch(/short of Dent|over Dent|above Dent|below Dent|hit Dent|missed Dent|own rig/); expect(q.path.length).toBeGreaterThan(3); expect(q.gun).toBe('Cannon'); }
     expect(new Set(r.map(q => q.text)).size).toBeGreaterThan(1);
+  });
+  it('says what a hard landing has strained, the same beams that can be mended afterwards; and nothing after a quiet battle', () => {
+    const s = testMatch(2);
+    s.rigs[1]!.x = s.rigs[0]!.x + 7000;
+    expect(play(structuredClone(s), []).losses()).toEqual([]);
+    for (const fast of [330, 400, 470]) {
+      const c = startCombat(structuredClone(s), [null, null]), w = c.world, r = c.rigOf[0]!, log = new ShotLog(c, 0, () => '');
+      for (let i = 0; i < 40; i++) { stepCombat(c); log.take(); }
+      for (let j = w.rigJ0[r]!; j < w.rigJ1[r]!; j++) { w.jy[j] = w.jy[j]! - 40; w.jvy[j] = fast; }
+      w.bodyAwake[w.jBody[w.rigCore[r]!]!] = 1;
+      for (let i = 0; i < 200; i++) { stepCombat(c); log.take(); }
+      const said = log.losses().find(t => /strained/.test(t)) ?? '';
+      while (!combatDone(c)) { stepCombat(c); log.take(); }
+      const after = finishCombat(c).rigs[0]!, worn = after.beams.filter(b => b.wear > 0).length, n = Number(/strained (\d+) beam/.exec(said)?.[1] ?? 0);
+      if (worn > 0) expect([fast, said, n], said).toEqual([fast, expect.stringMatching(/^(A hard landing|Hard landings) strained/), worn]);
+      else expect(n).toBe(0);
+    }
+  });
+  it('counts all that is worn and can be mended, whatever did it', () => {
+    let seen = 0;
+    for (const [gap, facing] of [[260, 20], [300, 15], [340, 25]] as const) {
+      const s = near(gap); s.rigs[1]!.parts.find(p => p.at === gun)!.facing = 180 - facing;
+      const c = startCombat(s, [null, { build: [], orders: [30, 290, 550, 810].map((at, i) => ({ t: 'fire' as const, at, part: gun, angle: 176 - i * 3, power: 90 })) }]), log = new ShotLog(c, 0, () => 'Dent');
+      while (!combatDone(c)) { stepCombat(c); log.take(); }
+      const said = log.losses().find(x => /strained/.test(x)) ?? '', after = finishCombat(c).rigs[0]!, worn = after.beams.filter(b => b.wear > 0).length;
+      expect([gap, Number(/(\d+) beams?/.exec(said)?.[1] ?? 0)], said).toEqual([gap, worn]);
+      if (/shots/i.test(said)) seen++;
+    }
+    expect(seen).toBeGreaterThan(0);
   });
   it('says so if nobody is in sight', () => {
     const s = testMatch(2);

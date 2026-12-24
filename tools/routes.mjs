@@ -196,6 +196,8 @@ async function main() {
     for (const map of [...new Set(rows.map((r) => r.map))]) line(`${rig} ${map}`, rows.filter((r) => r.rig === rig && r.map === map));
     line(`${rig} ALL`, rows.filter((r) => r.rig === rig));
   }
+  const astray = rows.filter((r) => r.why && r.why !== 'time' && r.stops.length === 1 && r.end.length && Math.hypot(r.end[0] - r.x0, r.end[1] - r.y0) > 90 && Math.abs(r.end[0] - r.stops[0].x) > 170);
+  console.log(`missed for another reason than time, and yet gone somewhere else: ${astray.length}`);
   console.log(`differ from the battle: ${rows.filter((r) => !r.same).length}; refused: ${rows.filter((r) => r.refused).map((r) => r.refused)}`);
   console.log(`reachSteps: ${at(results.map((r) => r.reach.all), 0.5).toFixed(0)} ms, worst slice ${at(results.map((r) => r.reach.worst), 1).toFixed(0)} ms, places ${at(results.map((r) => r.places), 0.5)}`);
   if (flag('list')) for (const r of rows.filter((q) => q.why || q.lies || !q.same)) console.log(`${r.rig} ${r.map} seed ${r.seed} seat ${r.seat} from ${r.x0},${r.y0} to ${r.stops.map((s) => `${Math.round(s.x)},${Math.round(s.y)}`).join(' ')}: ${r.why}${r.lies ? ' LIES' : ''}${r.same ? '' : ' DIFFERS'}, ended ${r.end}, ${r.all.toFixed(0)} ms`);

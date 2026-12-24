@@ -2,15 +2,17 @@
 // pay after a fall, spent plate, and ground that breaks off quickly.
 import { describe, expect, it } from 'vitest';
 import {
-  CRUMBLE_TICKS, FUEL_TANK, applyBuild, createMatch, finishCombat, fuelNow, groundOf, jointKey, mapById, startCombat, stepCombat,
+  CRUMBLE_TICKS, FUEL_TANK, applyBuild, combatTicks, createMatch, finishCombat, fuelNow, giveLive, groundOf, jointKey, mapById, startCombat, stepCombat,
 } from '../index';
-import type { BuildOp, Combat, MatchState, Order } from '../index';
+import type { BuildOp, Combat, GearId, MatchState, Order } from '../index';
+import { cosDeg, sinDeg } from '../fixed';
 import { copyGround, fallAway } from '../ground';
-import { explodeAt, grounded } from '../physics';
+import { explodeAt, grounded, rigTilt } from '../physics';
 import { rigsMeet, shapeOf } from '../place';
+import { layDown, towerRig } from '../presets';
 import { ruinFor } from '../ruin';
-import { finishTerrain, solidAt } from '../terrain';
-import { shellIndex } from '../constants';
+import { buildTerrain, finishTerrain, solidAt } from '../terrain';
+import { DIRT, shellIndex } from '../constants';
 import { fight, flatMatch, orders, plan } from './matchHelpers';
 
 const drive = (at: number, len: number, dir: -1 | 1): Order => ({ t: 'drive', at, len, dir });
@@ -116,6 +118,51 @@ describe('a hop', () => {
     for (const at of [bumps[0]!, bumps[bumps.length >> 1]!]) expect(left(at)).toBe(FUEL_TANK - 60);
     // In real flight there is none.
     expect(left(flights[flights.length >> 1]!)).toBe(FUEL_TANK);
+  });
+});
+
+describe('when the time is up', () => {
+  /** A slope that ends in an abyss, and the end of a battle with a rig parked on it, its brakes on: how far it has moved once all is at rest. */
+  const parked = (live: boolean, gear: GearId, tall: boolean, steep: number): { way: number; tilt: number; alive: boolean } => {
+    const s = createMatch({ map: 'shelf', seed: 2, seats: 2, ...(live ? { live: true } : {}) });
+    const time = combatTicks(s);
+    // A tower, which only its gear holds up there, or the first rig without its wheels, which only its brakes hold.
+    const tower = towerRig(0, 0, 0, true, 7);
+    s.rigs[0] = { ...s.rigs[0]!, ...(tall ? { beams: tower.beams, parts: tower.parts } : { parts: s.rigs[0]!.parts.filter((p) => p.kind !== 'wheel') }), gear };
+    const plans = live ? [null, null] : [orders({ t: 'brace', at: 0, len: time }, ...(tall ? [{ t: 'level', at: time - 80 } as Order] : [])), null];
+    const c = startCombat(s, plans);
+    // The ground of the match gives way to a bare slope: dirt that falls to the right, and nothing after it. (The other rig falls: it is out of the way.)
+    const w = c.world;
+    const low = 400 + (1000 * sinDeg(steep)) / cosDeg(steep);
+    w.terrain = buildTerrain({ id: 'x', name: '', w: 3000, h: 2400, ruin: 'none', starts: [], pieces: [{ mat: DIRT, top: [0, 400, 1000, low], bottom: [0, 2300, 1000, 2300], rough: 0, skin: 0 }] }, 1, []);
+    const r = c.rigOf[0]!;
+    const dx = 860 - w.jx[w.rigCore[r]!]!;
+    for (let j = w.rigJ0[r]!; j < w.rigJ1[r]!; j++) w.jx[j] = w.jx[j]! + dx;
+    layDown(w, r, steep);
+    c.tick = time - 90;
+    if (live) { giveLive(c, { tick: c.tick, seat: 0, act: { t: 'brace', on: true } }); if (tall) giveLive(c, { tick: c.tick, seat: 0, act: { t: 'level', on: true } }); }
+    while (c.tick < time) stepCombat(c);
+    const core = w.rigCore[r]!;
+    const [x, y] = [w.jx[core]!, w.jy[core]!];
+    while (!c.done) stepCombat(c);
+    return { way: Math.abs(w.jx[core]! - x) + Math.abs(w.jy[core]! - y), tilt: Math.abs(rigTilt(w, r)), alive: w.rigAlive[r] !== 0 };
+  };
+
+  it('a rig parked beside an abyss stays there until everything is at rest, in live and planned rounds', () => {
+    for (const live of [true, false]) {
+      const got = parked(live, 'legs', false, 42);
+      expect(got.way, `live ${live}`).toBeLessThan(6);
+      expect(got.alive).toBe(true);
+    }
+  });
+
+  it('what held a tall rig up goes on holding it', () => {
+    for (const live of [true, false]) for (const gear of ['gyro', 'jets'] as const) {
+      const got = parked(live, gear, true, 30);
+      expect(got.alive, gear).toBe(true);
+      expect(got.tilt, gear).toBeLessThan(45);
+      expect(got.way, gear).toBeLessThan(6);
+    }
   });
 });
 
