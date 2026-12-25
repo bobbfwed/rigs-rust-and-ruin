@@ -45,6 +45,8 @@ try {
       if (!live) {
         // Toward whoever is known, or the middle of the map: a place well within reach.
         await t.ev('__game.ed.clear();__game.changed()');
+        // (The button comes back with the next picture.)
+        for (let i = 0; i < 20 && !(await t.at('[data-do="move"]')); i++) await sleep(100);
         await t.press('[data-do="move"]'); await t.until('(__game.ed.stops.reach.points?.length??0)>2', 20000); await sleep(700);
         const p = await t.ev(`(()=>{const e=__game.ed,c=__game.pic.r.camera,n=e.state.ruin.next,to=e.targets()[0]?.x??(n.left+n.right)/2,s=Math.sign(to-e.rig.x)||1,q=e.stops.reach.points;let best=null;for(let i=0;i<q.length;i+=2){const d=(q[i]-e.rig.x)*s,x=c.toScreenX(q[i]),y=c.toScreenY(q[i+1])-6;if(d>60&&d<700&&q[i]>n.left+60&&q[i]<n.right-60&&q[i+1]<n.floor-20&&document.elementFromPoint(x,y)?.classList.contains('world')&&(!best||d>best[2]))best=[x,y,d]}return best})()`);
         if (p) { await t.tap(p[0], p[1]); const s0 = Date.now(); await t.until('!__game.ed.finding', 20000); ways.push([Date.now() - s0, await t.ev('__game.ed.stops.way.missed?.why??"there"')]); }

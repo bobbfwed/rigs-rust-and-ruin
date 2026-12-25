@@ -293,6 +293,20 @@ Draw at the end: more Core left, then more rig left, then more damage dealt.
 - Known weak points: Quarry, live 4 v 4, the east wins about twice as often; money does not cure it, other starts would. A tall rig set level by jets
   or legs falls again on a slope: legs that stay out as a prop until the rig drives would help.
 
+### Balance as measured for 0.1.7 (Medium bots, one live seat in five flies)
+| | Matches | Median rounds | Knocked out in rounds 1 and 2 |
+|---|---|---|---|
+| Live, 2 / 4 / 8 players | 96 | 6 / 7 / 8 | 0% |
+| Planned, 2 / 4 / 8 players | 60 | 5 / 9 / 10 | 0% |
+| Live teams, 2 v 2 / 4 v 4 | 40 | 8 / 8 | 0% |
+
+- Fliers win 1.16 times their share (340 live matches): flying is good, not the only thing to do. If people get more out of it, the smallest cure is a dearer tank
+  or less fuel per tank.
+- Easy against Medium, live: 62 of 320, as in 0.1.6. The free gyro had made Medium steadier; Easy aims a little better since.
+- Routes (`tools/routes.mjs`): 98 to 99% of the places offered are reached by the first, the tall and the flying rig, 88% by grown bot rigs; none tips over.
+- Known weak points: planned duels are short (median 5; 6 before), about half of it unexplained. Quarry, live with 8 players: the starts 3810 and 5890
+  won about half of all matches with the higher spire; other places for them would help. Side jets without fuel do not hold a rig on the ground.
+
 ## 5. Open questions
 1. **Where does the aiming path start when a rig drives first and fires later?** Recommendation, and
    what is being built: from where the rig will be at that second, found by rehearsing its own plan.

@@ -71,7 +71,13 @@ try {
     for (const x of [100, 60, -100, 0]) { await sleep(400); await a.ev(`__app.live({t:"steer",x:${x}})`); }
   }
   await sleep(500);
-  const [la, lb] = [await a.ev('JSON.stringify(__app.state.online.hostSession.room.battle?.live.map(i=>[i.tick,i.seat,i.act.t]))'), await list(b)];
+  // (The two pages are read one after the other: what is still on its way gets a few seconds.)
+  let la, lb;
+  for (let i = 0; i < 25; i++) {
+    [la, lb] = [await a.ev('JSON.stringify(__app.state.online.hostSession.room.battle?.live.map(i=>[i.tick,i.seat,i.act.t]))'), await list(b)];
+    if (la === lb) break;
+    await sleep(200);
+  }
   ok('the acts reach both in the same order', la === lb && la.length > 40, [la?.slice(0, 200), lb?.slice(0, 200)]);
   if (!live) ok('the Core is out in both', await a.ev('__app.state.online.runner.battle?.world.rigOut[0]') === 1 && await b.ev('__app.state.online.runner.battle?.world.rigOut[0]') === 1);
   ok('both see its end', await a.until('!!__game.summary', 60000) && await b.until('!!__game.summary', 60000));
