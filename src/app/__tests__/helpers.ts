@@ -11,6 +11,7 @@ import { newWorld, pump, settled } from '../../online/__tests__/helpers';
 import type { MemoryHubOptions } from '../../net/memory';
 import type { AppDeps, TransportKind } from '../controller';
 import { AppController } from '../controller';
+import type { FullScreen } from '../fullScreen';
 
 export type AppWorld = Pick<World, 'hub' | 'clock'>;
 
@@ -31,7 +32,7 @@ export interface Device {
 let seed = 11;
 
 export function device(w: AppWorld, o: {
-  name?: string; search?: string; identity?: KeyStore; app?: string; offline?: boolean; clipboard?: boolean;
+  name?: string; search?: string; identity?: KeyStore; app?: string; offline?: boolean; clipboard?: boolean; fullScreen?: FullScreen;
   transport?: (kind: TransportKind) => Transport;
 } = {}): Device {
   const d: Omit<Device, 'ctrl'> = { identity: o.identity ?? memoryStore(), transports: [], asked: [], copied: [], saved: [] };
@@ -51,6 +52,7 @@ export function device(w: AppWorld, o: {
     isOffline: () => o.offline === true,
     download: (name, text) => { d.saved.push({ name, text }); },
     online: { randomSeed: (): number => seed++, workClock: (): number => 0, retries: 4, retryMs: 500, rejoinDelayMs: 200, welcomeTimeoutMs: 5000 },
+    ...(o.fullScreen ? { fullScreen: o.fullScreen } : {}),
     ...(o.clipboard === false ? {} : { clipboard: async (text: string): Promise<void> => { d.copied.push(text); } }),
   };
   const ctrl = new AppController(deps);

@@ -24,6 +24,9 @@ import { chooseSuccessor } from '../session/seating';
 import type { KeyStore } from '../session/store';
 import { sameRelease, versionDisplay, versionMismatchText } from '../session/versionText';
 import type { LiveAct, Plan } from '../sim/types';
+import type { FullScreen } from './fullScreen';
+import type { SoloSummary } from './soloSave';
+import { SoloSave } from './soloSave';
 
 export type Screen = 'menu' | 'lobby' | 'game';
 export type TransportKind = 'internet' | 'local' | 'solo';
@@ -54,6 +57,8 @@ export interface AppDeps {
   online?: Partial<OnlineOptions>;
   /** True when the device knows it has no connection (navigator.onLine === false). */
   isOffline?: () => boolean;
+  /** Full screen on phones (fullScreen.ts). */
+  fullScreen?: FullScreen;
 }
 
 export interface LinkBox { title: string; text: string; hint: string }
@@ -252,9 +257,12 @@ export class AppController {
   private lastFixed: string | null = null;
   /** The page is hidden now (another app or tab, the screen off). */
   private hidden = false;
+  /** The solo match kept on this device (soloSave.ts). */
+  private readonly soloSave: SoloSave;
 
   constructor(deps: AppDeps) {
     this.deps = deps;
+    this.soloSave = new SoloSave(deps.identity, deps.rules, deps.appVersion);
     this.sched = deps.scheduler ?? realScheduler;
     const savedName = cleanName(deps.identity.get(NAME_KEY) ?? '').slice(0, NAME_MAX);
     let token = deps.identity.get(TOKEN_KEY) ?? '';
@@ -263,6 +271,7 @@ export class AppController {
       deps.identity.set(TOKEN_KEY, token);
     }
     this.token = token;
+    deps.fullScreen?.subscribe(() => this.emit());
     const joinCode = codeFromLocation(deps.location.search) ?? '';
     this.state = {
       name: savedName,
@@ -299,6 +308,7 @@ export class AppController {
 
   /** The room as this device last saw it. */
   get room(): Room | null { return this.state.online?.client.room ?? null; }
+  get fullScreen(): FullScreen | null { return this.deps.fullScreen ?? null; }
   get mySeat(): number | null { return this.state.online?.client.seat ?? null; }
   get isHost(): boolean { return this.mySeat !== null && this.mySeat === this.room?.hostSeat; }
   get banner(): Banner | null {
@@ -310,7 +320,7 @@ export class AppController {
     return this.state.online ? this.state.online.client.msLeft(deadline) : null;
   }
 
-  private notify(text: string): void {
+  notify(text: string): void {
     if (this.noticeTimer !== null) this.sched.clearTimeout(this.noticeTimer);
     this.noticeTimer = this.sched.setTimeout(() => {
       this.noticeTimer = null;
@@ -387,6 +397,7 @@ export class AppController {
       online.client.onChatRefused(r => { for (const fn of [...this.chatRefusedListeners]) fn(r); }),
     ];
     this.set({ online, connection: online.status, solo, busy: null, error: null });
+    this.keepSolo();
   }
 
   private detach(): void {
@@ -402,6 +413,7 @@ export class AppController {
     this.showNews(o?.client.room ?? null);
     // (The planning time may begin while the page is hidden: a battle ended meanwhile.)
     if (this.hidden) this.pauseSolo();
+    this.keepSolo();
     this.emit();
   }
 
@@ -446,6 +458,7 @@ export class AppController {
     }
     this.state = { ...this.state, joinCode: code };
     if (this.needsConnection('Joining a game')) return;
+    this.fullScreen?.begin();
     await this.connect(`Joining ${code}…`, code, () => OnlineRoom.join({ ...this.options(this.state.transportKind, name), code }));
   }
 
@@ -453,11 +466,35 @@ export class AppController {
   async solo(): Promise<void> {
     const name = this.validName();
     if (!name) return;
+    this.fullScreen?.begin();
     const online = await this.connect('Setting up…', null, () => OnlineRoom.host(this.options('solo', name)), true);
     if (!online) return;
     // Nobody waits for a solo player: no time limit to begin with.
     await online.client.configure({ planMs: 0 });
     await this.fillSolo();
+  }
+
+  /** The solo match kept from before this page was opened (or left in the lobby since), for the menu. */
+  get savedSolo(): SoloSummary | null { return this.soloSave.summary; }
+  dropSolo(): void { this.soloSave.drop(); this.emit(); }
+
+  /** Go on with the kept solo match, from the planning phase of its round with the full planning time. */
+  async continueSolo(): Promise<void> {
+    const kept = this.soloSave.kept;
+    if (!kept || this.state.busy) return;
+    this.fullScreen?.begin();
+    const { room, seat, plan } = kept;
+    const online = await this.connect('Setting up…', null, async () => {
+      const o = await OnlineRoom.host({ ...this.options('solo', room.seats[seat]!.name), copy: { room, seat, kept: true } });
+      if (plan) o.client.setDraft(plan);
+      return o;
+    }, true);
+    if (!online) this.dropSolo(); // (it would fail the next time as well)
+  }
+
+  /** What has to be kept of a solo match in case this page goes. */
+  private keepSolo(): void {
+    if (this.state.solo) this.soloSave.follow(this.room, this.mySeat, this.client?.draft ?? null, this.hidden);
   }
 
   private async fillSolo(): Promise<void> {
@@ -471,6 +508,7 @@ export class AppController {
   leave(): void {
     const { online, solo } = this.state;
     this.detach();
+    if (solo) this.soloSave.end();
     online?.leave(solo ? { endRoom: true } : {});
     this.set({ online: null, connection: null, solo: false, error: null, linkBox: null, focus: null });
   }
@@ -483,7 +521,7 @@ export class AppController {
   }
 
   /** On a page told "You joined from another tab or device": play on this page instead. */
-  async playHere(): Promise<void> { await this.state.online?.playHere(); }
+  async playHere(): Promise<void> { this.fullScreen?.begin(); await this.state.online?.playHere(); }
 
   /** After the room was lost: host the last room this device holds, under a new code. */
   async hostFromMyCopy(): Promise<void> {
@@ -496,6 +534,7 @@ export class AppController {
     online.leave();
     this.set({ online: null, connection: null });
     if (this.needsConnection('Hosting a game')) return;
+    this.fullScreen?.begin();
     await this.connect('Opening a room…', null, () => OnlineRoom.host({ ...this.options(this.state.transportKind, name), copy: { room, seat } }));
   }
 
@@ -565,7 +604,7 @@ export class AppController {
   /** Do something in the running battle (eject and steer the Core; in live rounds everything). What cannot be does nothing. */
   live(act: LiveAct): void { this.client?.act(act); }
   kick(seat: number): Promise<boolean> { return this.command(this.client?.kick(seat)); }
-  start(): Promise<boolean> { return this.command(this.client?.start()); }
+  start(): Promise<boolean> { this.fullScreen?.begin(); return this.command(this.client?.start()); }
   assign(waitingId: string, seat: number): Promise<boolean> { return this.command(this.client?.assign(waitingId, seat)); }
   /** The host puts a bot in a seat (an open seat, or an absent player's). */
   seatToBot(seat: number, level: BotLevel = DEFAULT_BOT_LEVEL): Promise<boolean> { return this.command(this.client?.setSeat(seat, 'bot', level)); }
@@ -653,7 +692,7 @@ export class AppController {
   pageVisibility(hidden: boolean): void {
     this.hidden = hidden;
     if (!this.state.solo) this.state.online?.setPageHidden(hidden);
-    else if (hidden) this.pauseSolo();
+    else if (hidden) { this.pauseSolo(); this.keepSolo(); }
   }
 
   /**
@@ -663,14 +702,14 @@ export class AppController {
   pageLeaving(leaving: boolean): void {
     if (leaving) this.hidden = true;
     if (!this.state.solo) this.state.online?.setPageLeaving(leaving);
-    else if (leaving) this.pauseSolo();
+    else if (leaving) { this.pauseSolo(); this.keepSolo(); }
   }
 
   // ── Pausing a solo match ─────────────────────────────────────────────────────────
 
   /**
-   * A solo match whose planning time runs stands still while its page is hidden, so the time cannot run
-   * out unseen. It stays paused when the player comes back, until they press Resume. A match with other
+   * A solo match whose planning time or battle runs stands still while its page is hidden, so the time cannot
+   * run out, nor the rig be shot at, unseen. It stays paused when the player comes back, until they press Resume. A match with other
    * people goes on.
    */
   private pauseSolo(): void {
@@ -680,8 +719,8 @@ export class AppController {
   /** The solo match on screen is paused. */
   get paused(): boolean { return this.state.solo && this.room?.paused === true; }
 
-  /** Play on after a pause: the planning time starts again in full. */
-  resume(): void { this.state.online?.hostSession?.setPaused(false); }
+  /** Play on after a pause: the planning time starts again in full, a battle goes on from the same tick. */
+  resume(): void { this.fullScreen?.goOn(); this.state.online?.hostSession?.setPaused(false); }
 
   /** The browser came back online or its network changed (main.ts): a host checks its room code. */
   networkChanged(): void { this.state.online?.networkChanged(); }

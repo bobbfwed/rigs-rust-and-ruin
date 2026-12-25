@@ -202,8 +202,12 @@ play is the same host session on an in-memory link.
    as a player.
 8. After the last round the host can press Play again: everyone still there goes back to the lobby of the
    same room, with seats, colours, settings, bots and chat kept and nobody ready.
-9. A solo match with a time limit pauses when its page is hidden while planning. Resume starts the
-   planning time again in full. Matches with other people never pause.
+9. A solo match pauses when its page is hidden while planning against a limit, or in a battle. Resume starts
+   the planning time again in full; a battle goes on from the same tick (the host moves `BattleInfo.at` by the
+   length of the pause, and lets go of what the player held). Matches with other people never pause.
+10. A solo match is kept on the device (`src/app/soloSave.ts`, key `rrr.solo`) at the start of every planning
+   phase, with the player's plan, so that a page the phone has thrown away can go on with it from the menu. Only
+   the same build does; the slot is emptied when the match is over or left on purpose.
 
 ## Live acts
 Ejecting and steering the Core, and in live rounds everything, is done by hand (`LiveAct`, `ctrl.live(act)`).

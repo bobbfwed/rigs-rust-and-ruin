@@ -462,7 +462,9 @@ async function teams() {
 
 // Two at a time: a live battle goes on in real time, and a machine with too many browsers would miss it.
 const only = args.find((a) => a.startsWith('--only='))?.slice(7);
-for (const pair of [[plan, loose], [live, teams], [many, lobby], [shop, fly], [newcomer]].map((l) => l.filter((f) => !only || f.name === only))) await Promise.all(pair.map(async (f, i) => { await sleep(i * 700); try { await f(); } catch (e) { failed++; console.log(`FAIL  ${f.name} stopped: ${e.message}`); if (folder && pages.at(-1)) await pages.at(-1).picture(`${folder}/hands-stop-${who}-${f.name}.png`).catch(() => undefined); } }));
+// (The phone has one page: there they come one after the other.)
+const parts = [[plan, loose], [live, teams], [many, lobby], [shop, fly], [newcomer]];
+for (const pair of (args.includes('--phone') ? parts.flat().map((f) => [f]) : parts).map((l) => l.filter((f) => !only || f.name === only))) await Promise.all(pair.map(async (f, i) => { await sleep(i * 700); try { await f(); } catch (e) { failed++; console.log(`FAIL  ${f.name} stopped: ${e.message}`); if (folder && pages.at(-1)) await pages.at(-1).picture(`${folder}/hands-stop-${who}-${f.name}.png`).catch(() => undefined); } }));
 for (const p of pages) await p.close();
 console.log(`${touch ? 'touch' : 'mouse'}: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

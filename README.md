@@ -8,8 +8,8 @@ yourself, or plan the round in secret and watch every plan play out at the same 
 ![Building: the rig hangs from a crane, with new legs under its Core](docs/screens/building.png)
 
 **Status: first playable version, in development.** Whole matches can be played alone against bots or
-online with a room code. Sound and balance are rough, and it has hardly been tried on real phones
-yet. There is also a [test page for the physics](https://bobbfwed.github.io/rigs-rust-and-ruin/sandbox.html).
+online with a room code. Sound and balance are rough, and it has been tried on only one real phone
+so far. There is also a [test page for the physics](https://bobbfwed.github.io/rigs-rust-and-ruin/sandbox.html).
 
 ## The idea
 
@@ -44,6 +44,7 @@ The design and the build order are in [PLAN.md](PLAN.md).
 
 ## Release history
 
+- **0.1.08** (24 December 2026): made for real phones: full screen, a pause when you are called away, and matches against bots that can be continued.
 - **0.1.07** (24 December 2026): rigs that fly, fuel that comes back, fuel tanks, and planned battles where you click where to go.
 - **0.1.06** (24 December 2026): live battles by default with new controls, rigs that cross shell holes, bigger wheels and tracks, three ways to get level, longer beams with joints anywhere.
 - **0.1.05** (23 December 2026): live rounds, teams, a rehearsal on the timeline, hops set by dragging, and a Core you can eject and steer.

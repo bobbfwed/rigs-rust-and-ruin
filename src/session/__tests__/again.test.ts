@@ -119,7 +119,7 @@ describe('a solo match that stands still', () => {
     expect(t.host.room.phase).toBe('battle');
   });
 
-  it('only while planning against a limit, and never with other people', async () => {
+  it('never while planning without a limit, and never with other people', async () => {
     const free = await solo(0);
     expect(free.host.setPaused(true)).toBe(false);
     const t = await table(2, { planMs: 45_000 });

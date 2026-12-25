@@ -267,7 +267,7 @@ export class OnlineRoom {
    * Host a room: a new one, or (`copy`) this browser's copy of a room whose host is gone and
    * that nobody took over. Without `code`, a fresh code is picked, and picked again if it is taken.
    */
-  static async host(opts: OnlineOptions & { code?: string; copy?: { room: Room; seat: number } }): Promise<OnlineRoom> {
+  static async host(opts: OnlineOptions & { code?: string; copy?: { room: Room; seat: number; kept?: boolean } }): Promise<OnlineRoom> {
     const s = settingsFrom(opts);
     const fixed = opts.code !== undefined;
     let code = fixed ? normalizeCode(opts.code!) : makeRoomCode();
@@ -292,7 +292,7 @@ export class OnlineRoom {
         ...(s.appVersion !== undefined ? { appVersion: s.appVersion } : {}),
         ...(s.randomSeed ? { randomSeed: s.randomSeed } : {}),
         ...(s.workClock ? { workClock: s.workClock } : {}),
-        ...(opts.copy ? { room: opts.copy.room, hostSeat: opts.copy.seat } : {}),
+        ...(opts.copy ? { room: opts.copy.room, hostSeat: opts.copy.seat, ...(opts.copy.kept ? { kept: true } : {}) } : {}),
       };
       session = new HostSession(hostOpts);
     } catch (e) {

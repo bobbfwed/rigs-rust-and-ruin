@@ -97,6 +97,8 @@ export class LiveHost {
   private out: LiveInput[] = [];
   private timer: unknown = null;
   private hidden = false;
+  /** A solo match stands still (Room.paused): no promises, no acts, until it goes on. */
+  private still = false;
 
   constructor(private readonly deps: LiveHostDeps) {}
 
@@ -124,11 +126,28 @@ export class LiveHost {
       if (!this.closed) for (const seat of [...this.holding.keys()]) this.letGo(seat);
     }
     this.assign(room);
+    this.stand(room.paused === true);
+    if (this.still) return;
     if (!this.closed && this.people === 0 && this.botSeats.length === 0) { this.closed = true; this.flush(); }
     if (this.timer === null && !this.closed) this.pulse();
   }
 
+  /**
+   * The match stands still, or goes on. What a person holds is let go at once: the hand is off the glass when the page
+   * is hidden. The bots keep what they hold: they see nothing of the pause, and the battle goes on as without it.
+   */
+  private stand(on: boolean): void {
+    if (on === this.still) return;
+    if (on) {
+      this.deps.timers.clearTimeout(this.timer);
+      this.timer = null;
+      if (!this.closed) for (const [seat, d] of this.drivers) if (d === 'person') { this.letGo(seat); this.buckets.delete(seat); }
+    }
+    this.still = on;
+  }
+
   stop(): void {
+    this.still = false;
     this.deps.timers.clearTimeout(this.timer);
     this.timer = null;
     this.room = null;
@@ -154,7 +173,7 @@ export class LiveHost {
 
   /** Acts of a seated person. */
   person(seat: number, battle: string, raw: readonly unknown[]): void {
-    if (battle !== this.id || this.closed || this.drivers.get(seat) !== 'person') return;
+    if (battle !== this.id || this.closed || this.still || this.drivers.get(seat) !== 'person') return;
     const bucket = this.bucket(seat);
     for (const r of raw) {
       const act = this.deps.rules.readLive(r);
@@ -176,6 +195,9 @@ export class LiveHost {
     this.follow(this.room);
     this.flush();
   }
+
+  /** How many ticks this page has run of the battle. */
+  get reached(): number { return this.ran; }
 
   /** This page has run the battle so far; in live rounds the bots look at it and act. */
   ranTo(battle: unknown, ticks: number): void {
@@ -199,7 +221,7 @@ export class LiveHost {
 
   /** Send what has come together, and the promise if it has grown. */
   flush(): void {
-    if (this.id === null) return;
+    if (this.id === null || this.still) return; // (standing still, the clock says nothing)
     const upTo = this.closed ? MAX_BATTLE_TICKS : this.edge();
     if (this.out.length === 0 && upTo <= this.upTo) return;
     this.upTo = Math.max(this.upTo, upTo);

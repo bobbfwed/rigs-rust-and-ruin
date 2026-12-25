@@ -3,7 +3,7 @@
 // buttons with a small picture of their orders, and the chosen one is open below them.
 
 import type { Order } from '../../sim/index';
-import { append, h, morph, on } from '../dom';
+import { Sources, append, h, morph, on } from '../dom';
 import type { Child } from '../dom';
 import type { Editor, OrderKind } from './editor';
 import { kindOf } from './editor';
@@ -26,6 +26,8 @@ export const KIND_NAME: Record<OrderKind, string> = { brace: 'Brace', fire: 'Fir
 /** The sign of a stretch of the way. */
 const HOW_ART: Record<Exclude<BarKind, 'fly' | 'drive'>, Art> = { hop: 'hop', fall: 'down', wait: 'pause' };
 export const howSign = (b: WayBar): HTMLElement => (b.how === 'fly' ? flightArt('thrust') : art(b.how === 'drive' ? (b.left ? 'left' : 'right') : HOW_ART[b.how]));
+/** Below this height of the page the open timeline would leave the rig hardly any room: it is folded away while building. */
+export const LOW = 340;
 /** Empty edge of a lane, so that the first and last second are easy to hit. */
 const PAD = 12;
 const SECONDS = ROUND_TICKS / 60;
@@ -54,7 +56,7 @@ export class Dock {
   private wasSelected: number | null = null;
   private headKey = '';
 
-  constructor(private readonly ptr: Pointers, private readonly changed: () => void, private readonly small: () => boolean, private readonly fine: () => boolean, private readonly player: Player) {
+  constructor(private readonly ptr: Pointers, private readonly changed: () => void, private readonly small: () => boolean, private readonly low: () => boolean, private readonly fine: () => boolean, private readonly player: Player) {
     this.tabs = h('div', { class: 'tl-tabs' });
     this.rows = h('div', { class: 'tl-rows scrolls' });
     for (let s = 0; s <= SECONDS; s++) this.ruler.append(h('i', { class: s % 2 ? 'sm' : '', style: `left:${pct(s * 60)}`, text: s % 2 ? '' : s === SECONDS ? `${s} s` : String(s) }));
@@ -98,8 +100,26 @@ export class Dock {
     this.marks.replaceChildren(...marks.map(m => h('i', { class: `mark-at is-${m.kind}`, style: `left:${pct(m.at)}`, attrs: { role: 'img', 'aria-label': `${MARK[m.kind]} at ${seconds(m.at)} s`, 'data-mark': m.kind } })));
   }
 
+  /** On a very low screen: only the row of lanes is seen, until one of them is tapped. */
+  get folded(): boolean { return this.low() && !this.open; }
+  private open = false;
+  private closes = false;
+  /** Something to build with, or on, has been chosen: the picture gets the room back, as soon as no finger is down. */
+  fold(): void { this.closes = true; }
+
+  private readonly made = new Sources();
+
   render(ed: Editor, locked: boolean): void {
+    if (this.ed !== ed || (this.closes && !this.ptr.drag)) { this.closes = false; this.open = false; }
     this.ed = ed;
+    const { way } = ed.stops, folded = this.folded;
+    this.el.classList.toggle('folded', folded);
+    if (!this.made.same(ed, ed.model.version, ed.model.built, ed.lane, ed.order, locked, this.small(), folded, way.stale, way.found)) this.draw(ed, locked);
+    if (this.laneShown !== ed.lane && !this.ptr.drag) { this.laneShown = ed.lane; this.reveal(ed.lane); }
+    this.showHead(ed);
+  }
+
+  private draw(ed: Editor, locked: boolean): void {
     const small = this.small();
     const lanes = lanesOf(ed.rig);
     this.el.classList.toggle('tabs', small);
@@ -116,8 +136,6 @@ export class Dock {
     append(rows, shown.map(l => this.row(l, ed, small, busy)));
     morph(this.rows, rows);
     this.rows.scrollTop = top;
-    if (this.laneShown !== ed.lane && !this.ptr.drag) { this.laneShown = ed.lane; this.reveal(ed.lane); }
-    this.showHead(ed);
   }
   private laneShown = '';
 
@@ -133,7 +151,7 @@ export class Dock {
   }
 
   private tab(l: Lane, ed: Editor, busy: (o: Order) => number): HTMLElement {
-    return h('button', { class: `tl-tab${ed.lane === l.id ? ' cur' : ''}`, attrs: { 'data-lane-tab': l.id, 'aria-label': l.name, 'aria-pressed': String(ed.lane === l.id) }, onclick: () => this.pickLane(l) },
+    return h('button', { class: `tl-tab${ed.lane === l.id && !this.folded ? ' cur' : ''}`, attrs: { 'data-lane-tab': l.id, 'aria-label': l.name, 'aria-pressed': String(ed.lane === l.id), ...(this.low() ? { 'aria-expanded': String(this.open && ed.lane === l.id) } : {}) }, onclick: () => this.pickLane(l) },
       this.laneArt(l), h('span', { text: l.name }),
       h('u', null, l.id === 'route' ? ed.stops.way.bars.map(b => h('b', { class: `h-${b.how}`, style: `left:${(b.from / ROUND_TICKS) * 100}%;width:${Math.max(1, ((b.to - b.from) / ROUND_TICKS) * 100)}%` })) : ed.model.items.filter(i => laneOf(i.o) === l.id).map(i => h('b', { class: `k-${kindOf(i.o)}`, style: `left:${(i.o.at / ROUND_TICKS) * 100}%;width:${Math.max(3, ('len' in i.o ? busy(i.o) / ROUND_TICKS : 0) * 100)}%` }))));
   }
@@ -145,9 +163,14 @@ export class Dock {
   private pickLane(l: Lane): void {
     const ed = this.ed;
     if (!ed) return;
+    const again = this.low() && this.open && ed.lane === l.id;
     ed.lane = l.id;
-    if (l.part) ed.pickPart(l.part.at);
+    // (A shot or bar that is chosen stays so: now there is room for what can be set about it.)
+    if (again) { if (!ed.item) { ed.clear(); ed.lane = l.id; } }
+    else if (l.part) ed.pickPart(l.part.at);
     else { ed.clear(); ed.lane = l.id; }
+    this.open = !again;
+    this.closes = false;
     this.changed();
   }
 

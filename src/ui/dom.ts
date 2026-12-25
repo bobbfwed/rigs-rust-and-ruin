@@ -116,6 +116,20 @@ export function morph(cur: Element, next: Element): void {
   for (let i = b.length; i < a.length; i++) a[i]!.remove();
 }
 
+/**
+ * What a piece of the page was last made from. Trees are made afresh and compared by `morph`; while a finger drags,
+ * that is thousands of elements a second for nothing, so a piece whose sources are all the same is not made at all.
+ */
+export class Sources {
+  private last: readonly unknown[] | null = null;
+  /** Whether these are the very same as at the last call. */
+  same(...now: readonly unknown[]): boolean {
+    const was = this.last;
+    this.last = now;
+    return was !== null && was.length === now.length && now.every((v, i) => Object.is(v, was[i]));
+  }
+}
+
 /** The kind of an element's data-keep mark (the part before the first ':'), or null without one. */
 function keepKind(el: Element): string | null {
   const keep = el.getAttribute('data-keep');

@@ -17,7 +17,7 @@ import { isMapId } from './maps';
 import { memoryPair } from './memoryConn';
 import type { ClientMsg, ClosedWhy, HostMsg, OwnDraft, WireError } from './protocol';
 import { PROTOCOL, parseClientMsg } from './protocol';
-import type { ChatEntry, Room, RoomSettings, Seat } from './room';
+import type { BattleInfo, ChatEntry, Room, RoomSettings, Seat } from './room';
 import {
   AWAY_GRACE_RANGE, MAX_PLAYERS, MIN_PLAYERS, NAME_MAX, PLAN_TIMES, TEAM_NAMES, appendLog, battleWaitsFor, botRoleOf, cleanName, clipName, dealtTeam, inMatch,
   isHumanControlled, newLobbyRoom, onlyHostPlays, openSeat, planTimeOf, planningWaitsFor, sameName, seatBotLevel, stillIn, teamSeats, withoutPause,
@@ -44,6 +44,8 @@ export interface HostOptions {
   planLeftMs?: number | null;
   /** Take-over in a battle: how long it has run (ms), by the old host's clock. Unknown: nobody acts live in it any more. */
   battleMs?: number | null;
+  /** With `room`: a solo match kept on this device goes on (app/soloSave.ts). Nobody took anything over, so nothing is said. */
+  kept?: boolean;
   scheduler?: Scheduler;
   /** Measures how long the bots think in one go; injectable for tests. */
   workClock?: () => number;
@@ -167,6 +169,8 @@ export class HostSession implements LiveDesk {
   private lengthSure = false;
   private battleTimer: unknown = null;
   private battleTimerFor: string | null = null;
+  /** While a solo battle stands still: how long it had run (ms) by the host's clock. */
+  private stoodAt = 0;
 
   private readonly awayTimers = new Map<number, unknown>();
   /** In the lobby, the timer of each seat held for a player whose link closed (LOBBY_HOLD_MS). */
@@ -274,7 +278,7 @@ export class HostSession implements LiveDesk {
       gen: base.gen + 1,
     };
     this.tokens.set(opts.hostToken, hostSeat);
-    this.note(hostSeat, `${this.seatName(hostSeat)} took over as host.`);
+    if (!opts.kept) this.note(hostSeat, `${this.seatName(hostSeat)} took over as host.`);
     for (const s of this.room.seats) if (s.kind === 'human' && !s.connected) this.armAway(s.index);
     this.mail.taken(this.room, hostSeat);
     this.live.follow(this.room, opts.battleMs == null ? 'unknown' : 'known');
@@ -397,19 +401,38 @@ export class HostSession implements LiveDesk {
 
   /**
    * Pause or resume a solo match. A call of the host's own page, never a message: only a match whose one
-   * person is the host may stand still, and only while its planning time runs (nothing else is lost by
-   * waiting). Resumed, the planning time starts again in full. True when it changed something.
+   * person is the host may stand still, and only while its planning time or a battle runs (nothing else is
+   * lost by waiting). Resumed, the planning time starts again in full; a battle goes on from the tick it had
+   * reached, which is done by moving its start. True when it changed something.
    */
   setPaused(on: boolean): boolean {
     const r = this.room;
     if (this.disposed || on === (r.paused === true)) return false;
-    if (on && (r.phase !== 'planning' || r.deadline === null || !onlyHostPlays(r))) return false;
+    const b = r.battle;
+    if (on && (!onlyHostPlays(r) || !(b || (r.phase === 'planning' && r.deadline !== null)))) return false;
     this.guard(() => {
+      if (b) { this.standBattle(b, on); this.afterChange(); return; }
       this.clearPlanTimer();
       this.room = on ? { ...r, paused: true, deadline: null } : withoutPause(r);
       this.afterChange();
     });
     return true;
+  }
+
+  /** A solo battle stands still, or goes on where it was (setPaused). */
+  private standBattle(b: BattleInfo, on: boolean): void {
+    const r = this.room, now = this.wake.now();
+    if (on) {
+      // (No limit may run out meanwhile. A page that was behind, and is stopped now, does not have to catch up later.)
+      this.wake.clearTimeout(this.battleTimer);
+      this.battleTimer = null;
+      this.stoodAt = Math.min(now - b.at, ticksToMs(this.live.reached + b.lag + 1));
+      this.room = { ...r, paused: true, deadline: null };
+      return;
+    }
+    this.room = { ...withoutPause(r), battle: { ...b, at: now - this.stoodAt } };
+    this.armBattleTimer(b.id, ticksToMs(MAX_BATTLE_TICKS) + BATTLE_GRACE_MS - this.stoodAt);
+    if (this.own) this.setBattleLength(this.own.ticks);
   }
 
   /**

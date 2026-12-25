@@ -1,7 +1,7 @@
 // Helper for scripts that use the running game the way a player does: headless Edge over its debugging
 // port, with real mouse or touch input. Used by tools/controls.mjs and tools/playmatch.mjs.
 //   const t = await openPage({ url, touch, width, height, dpr });  ...  await t.close();
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -10,7 +10,9 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const EDGE = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 
 /** `count` tabs of one browser, each with its own input and list of page errors. */
-export async function openPages({ urls, touch = false, width = 1600, height = 900, dpr = touch ? 2 : 1, gpu = process.argv.includes('--gpu') }) {
+export async function openPages(o) { return process.argv.includes('--phone') ? openOnPhone(o) : openHere(o); }
+
+export async function openHere({ urls, touch = false, width = 1600, height = 900, dpr = touch ? 2 : 1, gpu = process.argv.includes('--gpu') }) {
   const port = 9300 + Math.floor(Math.random() * 1500);
   const profile = mkdtempSync(join(tmpdir(), 'edge-play-'));
   const browser = spawn(EDGE, ['--headless=new', ...(gpu ? ['--ignore-gpu-blocklist', '--enable-gpu'] : ['--disable-gpu']), '--no-first-run', '--mute-audio', '--hide-scrollbars',
@@ -32,6 +34,34 @@ export async function openPages({ urls, touch = false, width = 1600, height = 90
   return { pages, close };
 }
 
+/**
+ * `--phone`: the same on an Android phone at the USB cable, in its real Chrome with its real size and speed. One tab, always the
+ * same one, of the page served on this computer (its storage is emptied first, as a new browser has it). Other tabs are never touched.
+ * The phone must be unlocked; hold it sideways, or set its rotation before.
+ */
+export async function openOnPhone({ urls }) {
+  const adb = (...a) => execFileSync(process.env.ADB ?? join(process.env.LOCALAPPDATA ?? '', 'Android/Sdk/platform-tools/adb.exe'), a, { encoding: 'utf8' });
+  if (urls.length > 1) throw new Error('one page at a time on the phone');
+  if (/isKeyguardShowing=true/.test(adb('shell', 'dumpsys window | grep isKeyguardShowing')) || !/mCallState=0/.test(adb('shell', 'dumpsys telephony.registry | grep mCallState'))) throw new Error('the phone is locked or in a call');
+  const at = new URL(urls[0]);
+  if (!['localhost', '127.0.0.1'].includes(at.hostname)) throw new Error('only a page served on this computer');
+  at.hostname = 'localhost';
+  adb('reverse', `tcp:${at.port}`, `tcp:${at.port}`);
+  adb('forward', 'tcp:9223', 'localabstract:chrome_devtools_remote');
+  const find = async () => (await (await fetch('http://127.0.0.1:9223/json/list')).json()).find((t) => t.type === 'page' && t.url.startsWith(at.origin));
+  let tab = await find().catch(() => null);
+  if (!tab) adb('shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', `${at.origin}/manifest.webmanifest`, 'com.android.chrome');
+  else adb('shell', 'am', 'start', '-n', 'com.android.chrome/com.google.android.apps.chrome.Main');
+  for (let i = 0; i < 40 && !tab; i++) { await sleep(250); tab = await find().catch(() => null); }
+  if (!tab) throw new Error('no tab on the phone');
+  const t = await attach(tab.webSocketDebuggerUrl, { url: at.href, touch: true, phone: true });
+  // The size once the page is there; the screen stays on while the page is open.
+  await t.until('document.readyState==="complete"', 20000);
+  [t.width, t.height] = await t.ev('[innerWidth,innerHeight]');
+  await t.ev('navigator.wakeLock?.request("screen").then(()=>1,()=>0)');
+  return { pages: [t], close: async () => { t.ws.close(); await sleep(300); } };
+}
+
 async function newWindow(api) {
   const ws = new WebSocket((await api('/json/version')).webSocketDebuggerUrl);
   await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
@@ -48,7 +78,7 @@ export async function openPage(o) {
   return Object.assign(pages[0], { close });
 }
 
-async function attach(address, { url, touch, width, height, dpr }) {
+async function attach(address, { url, touch, width, height, dpr, phone = false }) {
   const ws = new WebSocket(address);
   await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
   let nextId = 1;
@@ -63,16 +93,19 @@ async function attach(address, { url, touch, width, height, dpr }) {
   const send = (method, params = {}) => new Promise((resolve) => { const id = nextId++; waiting.set(id, resolve); ws.send(JSON.stringify({ id, method, params })); });
   await send('Page.enable');
   await send('Runtime.enable');
-  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: dpr, mobile: touch, ...(touch ? { screenOrientation: { type: 'landscapePrimary', angle: 90 } } : {}) });
-  await send('Emulation.setFocusEmulationEnabled', { enabled: true });
-  if (touch) await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  if (phone) {
+    await send('Page.bringToFront');
+    await send('Storage.clearDataForOrigin', { origin: new URL(url).origin, storageTypes: 'all' });
+  } else await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: dpr, mobile: touch, ...(touch ? { screenOrientation: { type: 'landscapePrimary', angle: 90 } } : {}) });
+  if (!phone) await send('Emulation.setFocusEmulationEnabled', { enabled: true });
+  if (touch && !phone) await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   await send('Page.navigate', { url });
 
   let p = [0, 0];
   const touchTo = (type, points) => send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
   const mouse = (type, x, y, more = {}) => send('Input.dispatchMouseEvent', { type, x, y, ...more });
   const t = {
-    ws, send, errors, touch, width, height,
+    ws, send, errors, touch, width, height, phone,
     async ev(js) {
       const r = await send('Runtime.evaluate', { expression: js, returnByValue: true, awaitPromise: true });
       if (r.result?.exceptionDetails) throw new Error(`${r.result.exceptionDetails.exception?.description} in ${js.slice(0, 120)}`);
@@ -122,6 +155,8 @@ export async function enterName(t, name) {
     await t.send('Input.insertText', { text: name });
     await sleep(200);
   }
+  // On a real phone the keyboard covers nearly everything until it is put away.
+  if (t.phone) { await t.ev('document.activeElement?.blur()'); await sleep(700); }
 }
 
 /**

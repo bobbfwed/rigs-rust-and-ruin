@@ -14,6 +14,8 @@ import { localStorageStore, sessionStorageStore } from '../session/store';
 import { mountApp } from '../ui/mount';
 import type { TransportKind } from './controller';
 import { AppController, TOKEN_KEY } from './controller';
+import { BackKey } from './backKey';
+import { FullScreen } from './fullScreen';
 import { installAdvice } from './install';
 import { registerServiceWorker, watchInstall } from './pwa';
 import type { WakeSentinel } from './wakeLock';
@@ -53,6 +55,27 @@ function download(name: string, text: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
+/** Running as the installed app. */
+const standalone = (): boolean => window.matchMedia?.('(display-mode: standalone)').matches
+  || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+
+// ── Full screen: only for fingers, and only in a browser's tab ──
+const page = document.documentElement;
+const orientation = window.screen.orientation as (ScreenOrientation & { lock?: (to: string) => Promise<void> }) | undefined;
+// (Asked once, now: later "display-mode: fullscreen" is also true because the page itself fills the screen.)
+const mayFill = document.fullscreenEnabled === true && typeof page.requestFullscreen === 'function'
+  && window.matchMedia('(pointer: coarse)').matches && !standalone() && !window.matchMedia('(display-mode: fullscreen)').matches;
+const fullScreen = new FullScreen({
+  ...(mayFill ? { request: (): Promise<void> => page.requestFullscreen({ navigationUI: 'hide' }) } : {}),
+  exit: (): Promise<void> => document.exitFullscreen(),
+  ...(typeof orientation?.lock === 'function' ? { lock: (): Promise<void> => orientation.lock!('landscape') } : {}),
+  active: (): boolean => !!document.fullscreenElement,
+  visible: (): boolean => document.visibilityState === 'visible',
+  now: (): number => performance.now(),
+  store: localStorageStore(),
+});
+document.addEventListener('fullscreenchange', () => fullScreen.changed());
+
 const ctrl = new AppController({
   transport,
   identity: identityStore(),
@@ -61,6 +84,7 @@ const ctrl = new AppController({
   location: { search: window.location.search, base: window.location.origin + window.location.pathname },
   download,
   isOffline: (): boolean => navigator.onLine === false,
+  fullScreen,
   ...(navigator.clipboard ? { clipboard: (text: string): Promise<void> => navigator.clipboard.writeText(text) } : {}),
 });
 // For scripted browser checks: the live controller.
@@ -69,9 +93,21 @@ if (import.meta.env.DEV || params.has('debug')) (window as unknown as { __app: A
 const root = document.getElementById('app');
 if (root) mountApp(root, ctrl, __APP_VERSION__);
 
+// The Back of a phone does not throw anybody out of a match.
+const backKey = new BackKey({
+  push: (): void => { window.history.pushState(null, ''); },
+  holds: (): boolean => ctrl.room !== null,
+  tell: (): void => ctrl.notify('Still here. To leave, use Leave in the menu.'),
+});
+ctrl.subscribe(() => backKey.look());
+window.addEventListener('popstate', () => backKey.back());
+
 // A host tells the players its page is hidden (they wait longer for it before anyone takes over); a
 // player's page shown again checks that its link still answers.
-document.addEventListener('visibilitychange', () => ctrl.pageVisibility(document.visibilityState === 'hidden'));
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') fullScreen.hidden();
+  ctrl.pageVisibility(document.visibilityState === 'hidden');
+});
 // The page is being closed, or a phone puts it to sleep (the browser says the same for both): a host says
 // goodbye, and the others take over within seconds unless it is back before that. This listener comes
 // before the one of the same-browser link (net/local.ts), which closes its links on the same event.
@@ -93,8 +129,6 @@ connection?.addEventListener?.('change', () => {
 });
 
 // ── Installing: the browser's install button, or a "how to install" note, or nothing when installed ──
-const standalone = (): boolean => window.matchMedia?.('(display-mode: standalone)').matches
-  || (navigator as Navigator & { standalone?: boolean }).standalone === true;
 const install = { prompt: null as (() => void) | null, installed: false };
 const showInstall = (): void => {
   const advice = installAdvice({

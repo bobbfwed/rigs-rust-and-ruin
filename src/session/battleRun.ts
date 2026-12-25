@@ -128,6 +128,8 @@ export class BattleRunner<B = unknown> {
   }
   /** The battle in which this player gave up acting to see the rest of it faster. */
   private gaveUp: string | null = null;
+  /** While a solo match stands still (Room.paused): how far this page was between two ticks when it stopped. Null while it runs. */
+  private still: number | null = null;
   /** The own rig is still in play, but the player only watches from now on: the rest of this battle at this speed. */
   hasten(rate: number): void {
     if (!this.battle || this.id === null) return;
@@ -168,13 +170,14 @@ export class BattleRunner<B = unknown> {
    * run yet do not count: waiting for a promise is not being behind, and the last tick then stands complete.
    */
   get behind(): number {
+    if (this.still !== null) return this.still;
     const info = this.client.room?.battle;
     return this.battle && info ? Math.max(0, Math.min(this.due(), this.known(info) + 1) - this.ticks) : 0;
   }
 
   /** The picture is about to be drawn: step now, instead of when the timer fires. */
   pump(): void {
-    if (!this.battle) return;
+    if (!this.battle || this.still !== null) return;
     this.sched.clearTimeout(this.timer);
     this.step();
   }
@@ -193,6 +196,7 @@ export class BattleRunner<B = unknown> {
     if (!room || !info) { if (this.battle) { this.stop(); this.emit(); } return; }
     if (this.pace !== 1 && this.playing(info.id)) this.setRate(1);
     if (info.id === this.id) {
+      if (this.battle) this.stand(info, room.paused === true);
       // Another player has taken over as host in the middle of the battle: it goes on where it is, by the new clock.
       // (Whoever was behind the old one still catches up.)
       if (info.at !== this.at) {
@@ -215,7 +219,31 @@ export class BattleRunner<B = unknown> {
     this.from = { at: info.at, ticks: -info.lag };
     this.lastStep = this.sched.now();
     this.plan(0);
+    this.stand(info, room.paused === true);
     this.emit();
+  }
+
+  /**
+   * A solo match stands still, or goes on: from the very tick, as if no time had passed. The host has moved the
+   * start of the battle by the length of the pause, so nothing is behind and nothing has to be caught up with.
+   */
+  private stand(info: BattleInfo, on: boolean): void {
+    if (on === (this.still !== null)) return;
+    if (on) {
+      this.still = Math.min(1, this.behind);
+      this.sched.clearTimeout(this.timer);
+      this.timer = null;
+      return;
+    }
+    const part = this.still!;
+    this.still = null;
+    this.at = info.at;
+    this.wanted = this.ticks;
+    this.silence = 0;
+    this.lastStep = this.sched.now();
+    if (this.pace === 1) this.from = { at: info.at, ticks: -info.lag };
+    else this.goOn(this.ticks + part);
+    this.plan(0);
   }
 
   /** The battle from its first tick. False when this browser cannot run it. */
@@ -267,7 +295,7 @@ export class BattleRunner<B = unknown> {
     this.timer = null;
     const id = this.id;
     const room = this.client.room, info = room?.battle;
-    if (this.disposed || !this.battle || id === null || !info) return;
+    if (this.disposed || !this.battle || id === null || !info || this.still !== null) return;
     const now = this.sched.now();
     const budget = now - this.lastStep > SLOW_GAP_MS ? SLOW_BUDGET_MS : BUDGET_MS;
     this.silence += Math.min(SLOW_GAP_MS, Math.max(0, now - this.lastStep));
@@ -320,6 +348,7 @@ export class BattleRunner<B = unknown> {
     if (this.battle) this.last = this.battle;
     this.battle = null;
     this.skipping = false;
+    this.still = null;
   }
 
   private emit(): void {

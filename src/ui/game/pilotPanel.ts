@@ -87,10 +87,14 @@ export class PilotPanel {
       this.p.hold(hold, true, by);
       this.fingers.set(e.pointerId, { up: () => this.p.hold(hold, false, by) });
     } else if (b === this.stick) {
-      const box = this.stick.getBoundingClientRect(), rim = REST - 4;
+      let box = this.stick.getBoundingClientRect(), size = `${window.innerWidth}x${window.innerHeight}`, last = { x: e.clientX, y: e.clientY };
+      const rim = REST - 4;
       // It comes to the thumb, but never leaves the screen.
       const top = box.top + rim, low = box.bottom - rim, thumb = new Thumb(this.p, by, Math.max(box.left + rim, e.clientX), Math.max(top, Math.min(low, e.clientY)), box.left + rim, top, low);
       const at = (q: PointerEvent): void => {
+        const now = `${window.innerWidth}x${window.innerHeight}`;
+        if (now !== size) { size = now; box = this.stick.getBoundingClientRect(); thumb.shift(q.clientX - last.x, q.clientY - last.y, box.left + rim, box.top + rim, box.bottom - rim); }
+        last = { x: q.clientX, y: q.clientY };
         thumb.move(q.clientX, q.clientY);
         // (Drawn no further right than this, or it would slip under the buttons beside it.)
         this.showStick(Math.min(thumb.mid - box.left, REST + 14), box.bottom - thumb.high, q.clientX - thumb.mid, this.p.flies ? q.clientY - thumb.high : 0, thumb.side, thumb.lift);

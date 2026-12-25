@@ -302,7 +302,8 @@ body[data-screen="game"] .toast { bottom: auto; top: calc(58px + env(safe-area-i
 .money .over-carry { color: #ffb48f; }
 
 /* --- sound: in the game's menu; the row itself is in app.css --- */
-.sheet-body .sound-row { max-width: 360px; margin: 4px 0 12px; }
+.sheet-body .sound-row { max-width: 360px; }
+.sheet-body .menu-tools { flex-wrap: wrap; margin: 4px 0 12px; }
 
 /* Seven lines and more, with a mouse: flatter ones, so that nearly all of them are in view at once. */
 @media (min-height: 520px) and (pointer: fine) {
@@ -551,8 +552,8 @@ body[data-screen="game"] .toast { bottom: auto; top: calc(58px + env(safe-area-i
 @media (hover: hover) { .fit-card:hover:enabled:not(.on) { background: var(--panel-3); } }
 @media (max-height: 519px) {
   .fit-host, .dense .fit-host { left: calc(72px + var(--sl)); right: calc(124px + var(--sr)); width: auto; top: calc(52px + var(--st)); }
-  .fit { padding: 4px 8px 8px !important; gap: 5px; margin: 0 auto; max-height: calc(100vh - 60px); overflow-y: auto; }
-  .game-live:not(.live-build) .fit { max-height: calc(100vh - 176px); }
+  .fit { padding: 4px 8px 8px !important; gap: 5px; margin: 0 auto; max-height: calc(100dvh - 60px - var(--sb)); overflow-y: auto; }
+  .game-live:not(.live-build) .fit { max-height: calc(100dvh - 176px - var(--sb)); }
   .fit-head .x { margin: -4px -6px -6px 0; }
   .fit-card { padding: 6px; gap: 3px; }
   .game-live .fit small { font-size: 12.5px; line-height: 1.22; }
@@ -562,12 +563,33 @@ body[data-screen="game"] .toast { bottom: auto; top: calc(58px + env(safe-area-i
   .live-build .more { bottom: calc(6px + var(--sb)); }
 }
 
-@media (max-height: 383px) {
-  /* A very low phone: the materials in two columns beside the timeline, in one where there is none. */
+@media (max-height: 415px) {
+  /* A low phone: the materials in two columns beside the timeline (one column of six is too tall there), in one where there is none. */
+  .planning:not(.live-build) .side-left .tiles { grid-template-columns: 1fr 1fr; }
   .planning:not(.live-build) .side-left { width: 98px; }
   .planning:not(.live-build) .hud-top { left: calc(110px + var(--sl)); }
   .planning:not(.live-build) .fit-host { left: calc(110px + var(--sl)); }
   .live-build .side-left .tiles { grid-template-columns: 1fr; }
+}
+
+/* A page this low (a phone's browser with its bars): the timeline is only its row of lanes until one is tapped (dock.ts, LOW). */
+@media (max-height: 339px) {
+  /* How the hands work, the first time: in the top bar, in place of the players; below it would lie on the arrow of the aim. */
+  .game-live .lesson { top: calc(6px + var(--st)); min-height: 44px; max-width: min(430px, 56vw); display: grid; place-items: center; line-height: 1.2; }
+  .game-live:has(.pilot:not([hidden]) .lesson) { --under-lesson: 0px; }
+  .game-live:has(.pilot:not([hidden]) .lesson) .hud-top .people { visibility: hidden; }
+  .dock.tabs.folded { height: 50px; }
+  .dock.folded .tl-ruler, .dock.folded .tl-marks, .dock.folded .tl-rows, .dock.folded .tl-play [data-do="speed"] { display: none; }
+  .dock.folded .tl-body { position: absolute; left: 4px; top: 3px; }
+  .dock.tabs.folded .tl-play { position: static; width: auto; height: 44px; }
+  .dock.tabs.folded .tl-play .btn { flex: none; width: 48px; height: 44px; }
+  .dock.tabs.folded .tl-play [data-do="to-start"]:enabled { display: flex; }
+  .dock.folded .tl-tabs { margin-left: 52px; }
+  .dock.folded:has([data-do="to-start"]:enabled) .tl-tabs { margin-left: 104px; }
+  .dock-folded:not(.live-build) .side { bottom: calc(58px + var(--sb)); }
+  .dock-folded:not(.live-build) .side-left { bottom: auto; }
+  .dock-folded:not(.live-build) .more { bottom: calc(60px + var(--sb)); }
+  .game-live.dock-folded:not(.live-build) .fit { max-height: calc(100dvh - 112px - var(--sb)); }
 }
 
 /* --- teams: a friend has chevrons, everywhere --- */

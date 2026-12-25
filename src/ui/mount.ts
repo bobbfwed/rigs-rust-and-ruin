@@ -35,6 +35,8 @@ export function mountApp(root: HTMLElement, ctrl: AppController, version: string
   const draw = (): void => {
     frame = 0;
     if (ctrl.screen !== screen || !view) {
+      // (A field that goes away with its screen takes the phone's keyboard along.)
+      if (document.activeElement instanceof HTMLElement && screenHost.contains(document.activeElement)) document.activeElement.blur();
       closeConfirm(); // a question belongs to the screen it was asked on
       screen = ctrl.screen;
       view = screen === 'menu' ? menuView(ctrl, version) : screen === 'lobby' ? lobbyView(ctrl) : gameView(ctrl);

@@ -25,6 +25,8 @@ const ICONS = {
   play: '<path d="M8 5.5v13l10-6.5z" fill="currentColor"/>',
   sound: `<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" fill="currentColor"/>${line('M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11')}`,
   muted: `<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" fill="currentColor"/>${line('M15.5 9.5l5 5M20.5 9.5l-5 5')}`,
+  expand: line('M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5'),
+  shrink: line('M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5'),
   skip: '<path d="M5 6v12l7-6zM12.5 6v12l7-6z" fill="currentColor"/>',
   download: line('M12 3.5v11M7.5 10l4.5 4.5 4.5-4.5M4.5 19.5h15'),
   chat: `<path d="${BUBBLE}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>${line('M7.5 9.5h9M7.5 13h6', 1.9)}`,

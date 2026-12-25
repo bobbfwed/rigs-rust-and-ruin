@@ -2,10 +2,13 @@
 // code boxes keep their focus and text while typing.
 
 import type { AppController } from '../app/controller';
-import { h } from './dom';
+import type { Child } from './dom';
+import { h, morph, on } from './dom';
+import { fullScreenButton } from './fullScreenButton';
 import { icon, mark } from './icons';
 import { soundRow } from './soundRow';
 import { messageStrip } from './common';
+import { askConfirm } from './confirmDialog';
 import { versionTag } from './version';
 
 export interface View {
@@ -21,13 +24,23 @@ export function menuView(ctrl: AppController, version: string): View {
     attrs: { maxlength: '20', autocomplete: 'nickname', enterkeyhint: 'done', spellcheck: 'false' },
     oninput: () => { ctrl.setName(nameInput.value); },
     // The keyboard's "done" key closes the keyboard.
-    onkeydown: (e) => { if (e.key === 'Enter') nameInput.blur(); },
+    onkeydown: (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); nameInput.blur(); } },
   });
 
   const soloBtn = h('button', { class: 'btn btn-warm big', attrs: { 'data-menu': 'solo' }, onclick: () => { void ctrl.solo(); } },
     icon('bot'), 'Play solo', h('span', { class: 'sub', text: 'against bots' }));
   const hostBtn = h('button', { class: 'btn btn-quiet big', attrs: { 'data-menu': 'host' }, onclick: () => { void ctrl.host(); } },
     icon('host'), 'Host a game', h('span', { class: 'sub', text: 'get a room code' }));
+
+  // A solo match that outlived its page (soloSave.ts).
+  const contSub = h('span', { class: 'sub' });
+  const contBtn = h('button', { class: 'btn btn-warm big', attrs: { 'data-menu': 'continue' }, onclick: () => { void ctrl.continueSolo(); } },
+    h('span', { text: 'Continue your match' }), contSub);
+  const dropBtn = h('button', {
+    class: 'x', attrs: { 'data-menu': 'drop-solo', 'aria-label': 'Throw this match away' },
+    onclick: () => askConfirm({ question: 'Throw this match away?', confirmLabel: 'Throw away', stillValid: () => ctrl.savedSolo !== null, onConfirm: () => ctrl.dropSolo() }),
+  }, icon('cross'));
+  const cont = h('div', { class: 'menu-continue' }, contBtn, dropBtn);
 
   // One real input drawn as five boxes.
   const boxes = [0, 1, 2, 3, 4].map(() => h('span', { class: 'box' }));
@@ -47,34 +60,59 @@ export function menuView(ctrl: AppController, version: string): View {
       drawBoxes();
       if (cleaned.length === 5) joinBtn.focus();
     },
-    onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); void ctrl.join(); } },
+    onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); enterCode(); } },
     onfocus: () => drawBoxes(),
     onblur: () => drawBoxes(),
   });
+  // (Incomplete, the keyboard stays, and the page says what is missing.)
+  const enterCode = (): void => { if (codeInput.value.length === 5) codeInput.blur(); void ctrl.join(); };
   const joinBtn = h('button', { class: 'btn btn-quiet', attrs: { 'data-menu': 'join' }, onclick: () => { void ctrl.join(); } }, 'Join');
   drawBoxes();
 
   const messages = h('div', { class: 'messages' });
   const install = h('div', { class: 'install-slot' });
+  // A form of its own for each field: a phone's keyboard offers to go on to the next field of the same form
+  // (the whole page, where there is none), whatever its Enter key has been told to be.
+  const alone = (cls: string, enter: () => void, ...fields: Child[]): HTMLFormElement => {
+    const f = h('form', { class: cls, attrs: { novalidate: '', autocomplete: 'off' } }, fields);
+    on(f, 'submit', (e) => { e.preventDefault(); enter(); });
+    return f;
+  };
+  const fullScreen = h('div', { class: 'full-screen-slot' });
   const el = h('main', { class: 'screen menu' },
     h('div', { class: 'menu-title' }, mark('mark big-mark'), h('h1', { text: 'Rigs, Rust, and Ruin' }), versionTag(version)),
     h('div', { class: 'menu-box' },
-      h('label', { class: 'field', attrs: { for: 'name' } }, h('span', { class: 'label', text: 'Your name' }), nameInput),
+      alone('name-form', () => nameInput.blur(), h('label', { class: 'field', attrs: { for: 'name' } }, h('span', { class: 'label', text: 'Your name' }), nameInput)),
       messages,
+      cont,
       h('div', { class: 'menu-buttons' }, soloBtn, hostBtn),
-      h('div', { class: 'field' },
+      alone('field', enterCode,
         h('span', { class: 'label', text: 'Join with a room code' }),
         h('div', { class: 'join' }, h('label', { class: 'code' }, boxes, codeInput), joinBtn)),
       install,
-      soundRow(),
+      h('div', { class: 'menu-tools' }, soundRow(), fullScreen),
       h('p', { class: 'foot' }, h('a', { text: 'Network check', attrs: { href: './net-check.html' } }))));
+
+  // A tap on a button while the phone's keyboard is open: the field keeps the focus until the click has come.
+  // Else the keyboard closes under the finger, the page moves, and the click lands beside the button or nowhere.
+  const field = (): HTMLElement | null => (document.activeElement === nameInput ? nameInput : document.activeElement === codeInput ? codeInput : null);
+  el.addEventListener('mousedown', (e) => { if (field() && (e.target as Element).closest('button')) e.preventDefault(); });
+  el.addEventListener('click', (e) => { if ((e.target as Element).closest('button')) field()?.blur(); }, true);
 
   let lastInstall = '';
   const update = (): void => {
     const s = ctrl.state;
-    for (const b of [hostBtn, joinBtn, soloBtn]) b.disabled = s.busy !== null;
+    for (const b of [hostBtn, joinBtn, soloBtn, contBtn, dropBtn]) b.disabled = s.busy !== null;
+    const saved = ctrl.savedSolo;
+    cont.hidden = saved === null;
+    // (One warm button at a time: with a match to go on with, that is the one.)
+    soloBtn.classList.toggle('btn-warm', saved === null);
+    soloBtn.classList.toggle('btn-quiet', saved !== null);
+    if (saved) contSub.textContent = `Round ${saved.round}, ${saved.map}, ${saved.bots} ${saved.bots === 1 ? 'bot' : 'bots'}`;
     const strip = messageStrip(ctrl);
     messages.replaceChildren(...(strip ? [strip] : []));
+    const fill = fullScreenButton(ctrl), old = fullScreen.firstElementChild;
+    if (!fill) fullScreen.replaceChildren(); else if (old) morph(old, fill); else fullScreen.append(fill);
     if (codeInput.value !== s.joinCode && document.activeElement !== codeInput) { codeInput.value = s.joinCode; drawBoxes(); }
     if (s.error && s.focus === 'name' && nameInput.value.trim() === '') nameInput.focus();
     const key = `${s.installAvailable}|${s.installNote ?? ''}`;

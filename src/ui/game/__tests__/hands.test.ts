@@ -110,6 +110,21 @@ describe('the stick', () => {
     t.move(100, 80);
     expect([...down]).toEqual([]);
   });
+  it('the page moves under a thumb that holds still (full screen comes or goes): what it holds stays held', () => {
+    const { down, hands } = hand(true), t = new Thumb(hands, 'finger1', 100, 150, 60, 60, 150);
+    t.move(130, 115);
+    expect([...down].sort()).toEqual(['jump', 'right']);
+    const pull = hands.pull;
+    t.shift(0, 86, 60, 146, 236);
+    t.move(130, 201);
+    expect([[...down].sort(), hands.pull]).toEqual([['jump', 'right'], pull]);
+    // Back in the lower page, where the old middle would lie below the edge.
+    t.shift(0, -86, 60, 40, 130);
+    t.move(130, 115);
+    expect([[...down].sort(), hands.pull]).toEqual([['jump', 'right'], pull]);
+    t.move(100, 150);
+    expect([...down]).toEqual([]);
+  });
   it('a thruster is shot off while the thumb is up: nothing stays held', () => {
     const { down, hands } = hand(true), t = new Thumb(hands, 'finger1', 100, 150, 60, 60, 150);
     t.move(100, 110);

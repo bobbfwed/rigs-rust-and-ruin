@@ -28,7 +28,16 @@ export class Thumb {
   side: -1 | 0 | 1 = 0;
   lift = false;
   /** `mid`, `high`: where the middle of the stick is; `least`: no further left than this; `top`, `low`: no higher and no lower. */
-  constructor(private readonly hands: Hands, private readonly by: string, public mid: number, public high: number, private readonly least: number, private readonly top: number, private readonly low: number) {}
+  constructor(private readonly hands: Hands, private readonly by: string, public mid: number, public high: number, private least: number, private top: number, private low: number) {}
+
+  /**
+   * The page has moved under the thumb: full screen came or went, or a bar of the browser. The thumb, which has not, is
+   * now this much further right and down in the page; its pull, and what it holds, stay as they are.
+   */
+  shift(dx: number, dy: number, least: number, top: number, low: number): void {
+    this.mid += dx; this.high += dy;
+    this.least = Math.min(least, this.mid); this.top = Math.min(top, this.high); this.low = Math.max(low, this.high);
+  }
 
   move(x: number, y: number): void {
     const { hands, by } = this;

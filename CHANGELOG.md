@@ -2,6 +2,17 @@
 
 What changed in each release, for players. Newest first.
 
+## 0.1.08 - 24 December 2026
+
+**Tried on a real phone, and made to fit.**
+
+- On a phone the game fills the whole screen and turns sideways by itself when you start. You can switch that off in the menu.
+- A match against bots stands still when you leave the page, for a call for example, and goes on when you press Resume. That now includes battles.
+- "Continue your match": a match against bots is still there after the page was closed or reloaded. (An update of the game ends it.)
+- The Back button of the phone no longer throws you out of a match.
+- Typing your name: Enter puts the keyboard away.
+- On very low screens the timeline folds up while you build, and hints no longer lie on the aiming arrow.
+
 ## 0.1.07 - 24 December 2026
 
 **Build it light enough and it flies.**

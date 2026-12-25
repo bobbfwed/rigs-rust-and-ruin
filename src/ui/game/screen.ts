@@ -12,7 +12,7 @@ import type { BuildOp, Combat, MatchState, MaterialId, Order, PartId, Rig, Ruin 
 import { chatSlot } from '../chat/chatDock';
 import { connectionBanner, messageStrip } from '../common';
 import { askConfirm } from '../confirmDialog';
-import { actionButton, append, h, morph, on } from '../dom';
+import { Sources, actionButton, append, h, morph, on } from '../dom';
 import type { Child } from '../dom';
 import { COLORS, emblem } from '../icons';
 import { PLAYER_COLOR_IDS } from '../../session/playerColors';
@@ -20,7 +20,7 @@ import { EV, EV_STRIDE, LOST, rigMass, rigTilt } from '../../sim/physics';
 import { HINTS, line } from '../lines';
 import type { LineKind } from '../lines';
 import { BattleCam } from './battleCam';
-import { Dock, KIND_NAME, howSign } from './dock';
+import { Dock, KIND_NAME, LOW, howSign } from './dock';
 import { Editor, HIGH_MOST, HIGH_STEP, MATS, NOBODY, MAT_NAME, kindOf } from './editor';
 import type { Tool } from './editor';
 import { FilmStage, filmWords } from './film';
@@ -63,6 +63,7 @@ import type { SeatReport } from './report';
 import { sound } from './sound';
 import { teamBadge } from '../seatParts';
 import { soundRow } from '../soundRow';
+import { fullScreenButton } from '../fullScreenButton';
 import { isMaterial, tilePicture } from './tileArt';
 import { PART_NAME, ROUND_TICKS, STEP, isGuard, isWeapon, laneOf, lanesOf, isMove, salvoTime, seconds } from './timelineMath';
 
@@ -137,6 +138,8 @@ export class GameScreen {
   private readonly touch = matchMedia('(pointer: coarse)').matches;
   private readonly off: (() => void)[] = [];
 
+  private panning = false;
+  private readonly shopMade = new Sources();
   private raf = 0;
   private lastFrame = 0;
   private lastDraw = 0;
@@ -184,11 +187,12 @@ export class GameScreen {
       press: (p, b): Drag | null => this.press(p, b),
       pinch: (dx, dy, f, x, y): void => { if (this.nearer(f)) return; this.pan(dx, dy); this.pic.r.camera.zoomAt(f, x, y); this.pic.r.camera.snap(); },
       wheel: (x, y, f): void => { if (this.nearer(f)) return; this.moved(); this.pic.r.camera.zoomAt(f, x, y); },
-      changed: (): void => { this.lastTouch = performance.now(); this.dirty = true; },
+      // (While the picture is pulled along nothing on the panels changes; what does, `moved` says.)
+      changed: (): void => { const pans = this.ptr.drag?.pans === true; this.lastTouch = performance.now(); if (!pans || !this.panning) this.dirty = true; this.panning = pans; },
     });
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     const self = this;
-    this.dock = new Dock(this.ptr, () => this.changed(), () => this.small(), () => this.shift, {
+    this.dock = new Dock(this.ptr, () => this.changed(), () => this.small(), () => window.innerHeight < LOW, () => this.shift, {
       get head(): Playhead { return self.ed?.head ?? self.spare; },
       toggle: (): void => this.togglePlay(), toStart: (): void => { this.ed?.head.toStart(); }, faster: (): void => { this.ed?.head.faster(); }, put: (t): void => { this.ed?.head.put(t); this.changed(); },
     });
@@ -247,6 +251,7 @@ export class GameScreen {
 
   dispose(): void {
     cancelAnimationFrame(this.raf);
+    this.hush(false);
     sound.ambience(false);
     this.send(true);
     if (this.runner) this.runner.onTick = null;
@@ -365,7 +370,7 @@ export class GameScreen {
     this.sentVersion = 0;
     this.ed = new Editor(model, this.pic.r, this.ptr, {
       touch: this.touch, small: (): boolean => this.small(), view: (): { b: number; l: number; t: number; r: number; } => ({ ...this.pads, b: this.pads.b + this.cardPad }), size: (): { w: number; h: number; } => ({ w: this.W, h: this.H }),
-      say: (t): void => this.say(t), sound: (n): void => sound.ui(n), changed: (): void => this.changed(), mayEdit: (): boolean => this.mayEdit(),
+      say: (t): void => this.say(t), sound: (n): void => sound.ui(n), changed: (): void => this.changed(), builds: (): void => this.dock.fold(), mayEdit: (): boolean => this.mayEdit(),
       walls: (lasting): readonly Box[] => { const r = this.cardHost.firstElementChild?.getBoundingClientRect(), w = this.walls(lasting); return r?.width ? [...w, { left: r.left, top: r.top, right: r.right, bottom: r.bottom }] : w; }, nameOf: (s): string => this.room.seats[s]?.name ?? '', colorOf: (s): number => this.colorOf(s), had: (): Rig | null => (this.hadFor(state) ? this.had : null), shots: (): readonly ShotReport[] => (this.hadFor(state) ? this.shots : []),
     });
     if (old) { this.ed.tool = old; this.ed.mat = old; }
@@ -603,6 +608,7 @@ export class GameScreen {
     const dt = Math.min(0.1, (now - this.lastFrame) / 1000);
     this.lastFrame = now;
     this.clock();
+    this.hush(this.ctrl.paused);
     sound.ambience(room.phase === 'planning' && !this.ed?.head.playing && !this.ctrl.paused);
     // (The page does not redraw while a finger is down; a battle begun again must not wait for that.)
     if (this.room.phase === 'battle' && this.runner?.battle && this.battle && this.runner.battle !== (this.battle as unknown)) this.followBattle(this.room);
@@ -615,6 +621,10 @@ export class GameScreen {
     if (this.ed?.placing && this.room.phase === 'planning' && !this.ctrl.paused && handsOff(this.ctrl.msLeft(this.room.deadline))) this.ptr.finish();
     this.send();
   };
+
+  /** A match that stands still makes no sound, not even the last one's echo. */
+  private hush(on: boolean): void { if (on !== this.hushed) { this.hushed = on; if (on) sound.suspend(); else sound.resume(); } }
+  private hushed = false;
 
   // --- by hand, during the battle ---------------------------------------------------------------------
 
@@ -638,7 +648,7 @@ export class GameScreen {
   /** Every frame: who steers what, and where the camera looks. */
   private steer(c: Combat): void {
     const seat = this.ctrl.mySeat ?? -1, w = c.world, p = this.pilot, was = p.mode;
-    if (!this.battleRuns()) { if (p.mode !== 'none') { p.pause(); this.dirty = true; } this.cam.hands = null; this.panelOf.render(this.small()); return; }
+    if (!this.battleRuns()) { if (p.mode !== 'none') { p.pause(); this.dirty = true; } if (!this.ctrl.paused) this.cam.hands = null; this.panelOf.render(this.small()); return; }
     const armed = p.guns.length > 0;
     if (p.look(c, seat)) { this.remark('Your Core is loose: steer it!'); this.cam.follow = 'me'; this.near = null; }
     if (p.mode !== was) { this.dirty = true; this.sizeDirty = true; if (was === 'none' && p.mode === 'rig' && this.handsIn !== this.battleKey) { this.handsIn = this.battleKey; this.cam.follow = 'me'; this.near = null; } }
@@ -830,7 +840,7 @@ export class GameScreen {
     this.pic.r.look(c, seat);
     const w = c.world, hidden = this.pic.r.eyes.hidden;
     if (!this.ptr.drag?.pans) this.cam.update(w, c.rigOf[seat] ?? -1, typeof this.cam.follow === 'number' ? c.rigOf[this.cam.follow] ?? -1 : -1, i => hidden[i] === 0);
-    this.pic.drawFight(c, live ? Math.min(1, run.behind) : 1, dt, nextText(c.before.ruin));
+    this.pic.drawFight(c, live ? Math.min(1, run.behind) : 1, this.ctrl.paused ? 0 : dt, nextText(c.before.ruin));
     drawCrates(this.pic.overlay(), this.pic.r.camera, c.crates, this.lastFrame / 1000);
     this.steer(c);
     this.drawHands(this.pic.overlay(), c);
@@ -848,7 +858,7 @@ export class GameScreen {
     const news = ed?.think(now) ?? false;
     if (news) this.dirty = true; // what the run says stands in the order's bar and in the warning too
     if (ed?.head.shown && ed.film) { this.playFilm(ed, now, dt, news); return; }
-    if (this.stage) { this.stage = null; this.sceneKey = ''; this.el.classList.remove('stale'); this.dirty = true; if (ed && !ed.owned && !ed.item) ed.showRig(); }
+    if (this.stage) { this.stage = null; this.sceneKey = ''; this.el.classList.remove('stale'); this.dirty = true; if (ed && !ed.owned && !ed.item && ed.view !== 'route') ed.showRig(); }
     if (ed) this.dock.showHead(ed);
     const key = `${state.seed}:${state.round}:${without}`;
     if (key !== this.sceneKey) {
@@ -864,7 +874,7 @@ export class GameScreen {
       // (After the page's own word that the match begins, and not over something the player is busy with: the money field says it too.)
       if (extra && this.extraTold !== state.seed) {
         this.extraTold = state.seed;
-        setTimeout(() => { if (this.el.isConnected && this.ed && this.room.match?.round === 1 && this.panel === 'none' && !this.ed.card && !this.ptr.drag && !this.ed.head.shown && !this.hints.current) this.say(`A poor start: ${extra} extra to spend`); }, 5000);
+        setTimeout(() => { if (this.el.isConnected && this.ed && !this.battleShown() && this.room.match?.round === 1 && this.panel === 'none' && !this.ed.card && !this.ptr.drag && !this.ed.head.shown && !this.hints.current) this.say(`A poor start: ${extra} extra to spend`); }, 5000);
       }
       if (!back) { if (ed) ed.greet(this.zoom); else this.overview(state); this.pic.r.camera.snap(); }
     }
@@ -1092,10 +1102,14 @@ export class GameScreen {
   private measure(): void {
     this.sizeDirty = false;
     const w = window.innerWidth, hh = window.innerHeight;
-    const changed = w !== this.W || hh !== this.H;
+    const changed = w !== this.W || hh !== this.H || this.refit;
+    this.refit = false;
     this.W = w;
     this.H = hh;
     this.pic.resize(w, hh, window.devicePixelRatio || 1);
+    const css = getComputedStyle(this.el), safe = (side: string): number => parseFloat(css.getPropertyValue(side)) || 0;
+    this.safeL = safe('--sl');
+    this.safeB = safe('--sb');
     // With little height beside the timeline the parts stand closer together, so that all of them stay in view.
     this.dockTop = this.dock.el.hidden ? hh : this.dock.el.getBoundingClientRect().top;
     this.dense = !this.small() && this.dockTop - 96 < 790;
@@ -1115,9 +1129,19 @@ export class GameScreen {
     };
     const c = this.pic.r.camera;
     this.el.style.setProperty('--dockh', `${hh - (d ?? s ?? { top: hh }).top + 20}px`);
-    c.padL = this.pads.l; c.padR = this.pads.r; c.padT = small ? (this.flying && this.lesson ? 84 : 50) : this.pads.t; c.padB = this.pads.b + this.cardPad;
+    c.padL = this.pads.l; c.padR = this.pads.r; c.padT = small ? (this.flying && this.lesson && hh >= LOW ? 84 : 50) : this.pads.t; c.padB = this.pads.b + this.cardPad;
     if ((changed || (!small && !this.ptr.drag && Math.abs(this.pads.b - wasB) + Math.abs(this.pads.l - wasL) > 2)) && this.ed && !this.ed.owned && !this.battleShown()) { if (this.ed.view === 'aim') this.ed.showAim(); else if (this.ed.view === 'rig') this.ed.showRig(); }
   }
+
+  /** What the camera's hole or the rounded corners of a phone take from the left and lower edge. */
+  private safeL = 0;
+  private safeB = 0;
+  /** The timeline has been folded or opened: the rig gets the room, or makes some. */
+  private refit = false;
+  private dockFolded = false;
+
+  /** A very low screen with the timeline open. */
+  private timesOnly(ed: Editor): boolean { return window.innerHeight < LOW && !ed.live && !this.dock.folded; }
 
   private hud(): void {
     const room = this.room;
@@ -1147,6 +1171,8 @@ export class GameScreen {
     // (Live rounds have no orders: the picture has that room.)
     this.dock.el.hidden = !ed || ed.live;
     if (ed && !ed.live) this.dock.render(ed, !editing);
+    this.el.classList.toggle('dock-folded', this.dock.folded);
+    if (this.dock.folded !== this.dockFolded) { this.dockFolded = this.dock.folded; this.refit = this.sizeDirty = true; }
     if (ed?.live) this.readyPictures(ed);
     this.hints.skip = ed?.live ? ['go', 'aim', 'line'] : [];
     this.hints.live = ed?.live === true;
@@ -1159,7 +1185,8 @@ export class GameScreen {
     else if (ed && Math.abs(this.dock.el.getBoundingClientRect().top - this.dockTop) > 1 && !this.el.classList.contains('aiming') && !this.small()) this.sizeDirty = true;
 
     this.renderRow(room, ed, editing, put);
-    this.renderCard(ed, editing, put);
+    // (Beside the open timeline of a very low screen the bar of a shot would leave no room for the picture it is aimed in: it comes when the timeline is folded.)
+    this.renderCard(ed && this.timesOnly(ed) && ed.sel?.t !== 'stop' ? null : ed, editing, put);
     // The bar of an order stands over the timeline: the rig moves up a little.
     const bar = ed?.item && ed.card ? this.cardHost.firstElementChild as HTMLElement | null : null;
     const pad = bar ? Math.round(this.small() ? bar.offsetHeight + 4 : Math.max(0, (this.dock.el.hidden ? this.H : this.dock.el.getBoundingClientRect().top) - bar.getBoundingClientRect().top)) : 0;
@@ -1259,7 +1286,7 @@ export class GameScreen {
   private fitting(ed: Editor, editing: boolean): FitHost {
     return {
       model: ed.model, editing, open: this.fitOpen,
-      toggle: (id): void => { this.fitOpen = this.fitOpen === id ? null : id; if (this.fitOpen) { ed.armed = null; ed.clear(); } this.changed(); },
+      toggle: (id): void => { this.fitOpen = this.fitOpen === id ? null : id; if (this.fitOpen) { this.unsay(); ed.armed = null; ed.clear(); } this.changed(); },
       tune: (what): void => { ed.build({ t: 'tune', what }); this.changed(); },
       gear: (to): void => { ed.build({ t: 'gear', to }); this.changed(); },
     };
@@ -1269,6 +1296,7 @@ export class GameScreen {
     const small = this.small(), tight = small || this.dense;
     const round = ed.state.round;
     const money = ed.model.rig.credits;
+    if (this.shopMade.same(ed, ed.model.built, ed.tool, money, round, editing, small, this.dense, this.fitOpen)) { this.moreParts(); return; }
     const tile = (kind: Tool, price: string, dear: boolean, from: number): HTMLElement => {
       const name = kind === 'cut' ? 'Remove' : isMaterial(kind) ? MAT_NAME[kind] : PART_NAME[kind];
       const locked = from > round;
@@ -1354,7 +1382,8 @@ export class GameScreen {
         if (ed.model.stops.length || ed.model.moves.length) items.push(this.button('cross', 'Clear the route: the rig stays where it is', () => { ed.clear(); stops.clear(); ed.refresh(); this.changed(); }, { id: 'clear-route', text: small ? null : 'Clear route' }));
       }
       // (On a phone nothing of that helps while the picture shows the way.)
-      if (editing && !(small && ed.view === 'route')) {
+      // (Nor is there room for them beside the open timeline of a very low one.)
+      if (editing && !(small && ed.view === 'route') && !this.timesOnly(ed)) {
         // On a crane, to build under it: only in this picture. It is set down by itself when it matters.
         if (!ed.highest) items.push(this.button('lift', ed.hangs ? 'Lift the rig higher' : 'Lift the rig off the ground, to build under it', () => { ed.lift(HIGH_STEP); this.changed(); }, { id: 'lift', text: ed.hangs ? (small ? null : 'Higher') : small && !ed.live ? null : 'Lift' }));
         if (ed.hangs) items.push(this.button('lower', 'Set the rig down', () => { ed.lift(-HIGH_MOST); this.changed(); }, { id: 'lower', text: small ? 'Down' : 'Set down', cls: 'btn-on' }));
@@ -1390,8 +1419,8 @@ export class GameScreen {
     this.mini.el.hidden = !this.mini.open || this.summary !== null || gun;
     this.el.classList.toggle('mapped', !this.mini.el.hidden);
     put(this.row, ...items);
-    this.row.style.bottom = `${this.dock.el.hidden ? (this.strip.hidden ? 10 : this.strip.offsetHeight + 12) : this.dock.el.offsetHeight + (small ? 5 : 20)}px`;
-    const rowLeft = this.left.hidden ? 10 : this.left.getBoundingClientRect().right + 8;
+    this.row.style.bottom = `${this.dock.el.hidden ? (this.strip.hidden ? 10 + this.safeB : this.strip.offsetHeight + 12 + this.safeB) : this.dock.el.offsetHeight + (small ? 5 : 20) + this.safeB}px`;
+    const rowLeft = this.left.hidden ? 10 + this.safeL : this.left.getBoundingClientRect().right + 8;
     this.row.style.left = `${rowLeft}px`;
     const rowEnd = small && !this.right.hidden ? this.right.getBoundingClientRect().left : this.W;
     // (On a phone with a timeline they stay left of the rig, one line above the other: a wheel under a button cannot be tapped.)
@@ -1608,12 +1637,12 @@ export class GameScreen {
     let body: Child = null;
     if (this.ctrl.paused) {
       body = h('div', { class: 'veil pause-veil' }, h('div', { class: 'panel pause-box', attrs: { role: 'dialog', 'aria-label': 'Match paused', 'data-panel': 'pause' } },
-        h('h2', { text: 'Match paused' }), h('p', { text: `The page was hidden while your ${room.match?.live ? 'building' : 'planning'} time was running. Resume starts the time again in full.` }),
+        h('h2', { text: 'Match paused' }), h('p', { text: room.phase === 'battle' ? 'The page was hidden, so the battle stands still. Resume goes on from this very moment.' : `The page was hidden while your ${room.match?.live ? 'building' : 'planning'} time was running. Resume starts the time again in full.` }),
         h('div', { class: 'card-row' }, h('button', { class: 'btn btn-warm btn-xl', attrs: { 'data-game': 'resume' }, onclick: () => this.ctrl.resume() }, art('play'), 'Resume'), this.leaveButton())));
     } else if (this.panel === 'people') {
       body = h('div', { class: 'sheet panel', attrs: { role: 'dialog', 'aria-label': 'Menu', 'data-panel': 'sheet', 'data-sheet': 'people' } },
         h('div', { class: 'sheet-head' }, h('h2', { text: 'Players' }), this.button('help', 'How to play', () => { this.panel = 'help'; this.changed(); }, { id: 'help' }), this.leaveButton(), x('Close', close)),
-        h('div', { class: 'scrolls sheet-body' }, soundRow(), h('div', { class: 'players' }, room.seats.map(s => playerRow(this.ctrl, room, s))), waitingRows(this.ctrl, room), saveRecord(this.ctrl)));
+        h('div', { class: 'scrolls sheet-body' }, h('div', { class: 'menu-tools' }, soundRow(), fullScreenButton(this.ctrl)), h('div', { class: 'players' }, room.seats.map(s => playerRow(this.ctrl, room, s))), waitingRows(this.ctrl, room), saveRecord(this.ctrl)));
     } else if (this.panel === 'help') body = this.helpSheet(x('Close', close));
     else if (this.summary) body = this.summarySheet(room, this.summary);
     else if (this.ctrl.mySeat !== null && !stillIn(room, this.ctrl.mySeat)) body = this.betRow(room);

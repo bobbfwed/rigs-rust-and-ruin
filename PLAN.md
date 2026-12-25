@@ -48,6 +48,7 @@ order. Read it first and update it first.
 | 2026-12-24 | **Side jets** stay a choice for the whole rig (not parts to place). They use a little fuel while they work and turn even large rigs well. |
 | 2026-12-24 | **A destroyed fuel tank explodes,** stronger the fuller it is, but cannot kill a healthy Core by itself. |
 | 2026-12-24 | **Planned rounds are moved by clicking** the places to go to, several in a row with waits. The game works out how to get there. The rows Move, Hop and Balance leave the timeline; shots and Brace stay. |
+| 2026-12-24 | First full test on the owner's phone (Android, Chrome). Faults found are fixed and released; changes to how the game plays go to the owner first. |
 | 2026-12-22 | First push as soon as there is something to see, so the owner can set up Pages. Later pushes wait for the owner. |
 
 ## 2. The game
@@ -314,4 +315,6 @@ Draw at the end: more Core left, then more rig left, then more damage dealt.
    legs), each with a drawback. After some play: is one of them always the best, or never worth its price?
 3. **How long may large rigs fly?** Small ones can stay up for a whole battle with 8 tanks, large ones for 10 to 15 seconds with the same money per weight.
    Recommendation: leave it so.
-4. **Live rounds:** 40 seconds and weaker shells were set by bot matches. "Good so far" (owner, 2026-12-23); more play to come.
+4. **A nearer relay for players in one home.** On the same wifi two browsers often cannot link directly; then the game goes through the free relay set up in
+   November, which is far away: 335 ms there and back, against 105 to 115 ms between wifi and mobile data. Recommendation: sign up for a relay near the players (`src/net/relay.ts` says how).
+5. **Live rounds:** 40 seconds and weaker shells were set by bot matches. "Good so far" (owner, 2026-12-23); more play to come.

@@ -99,7 +99,7 @@ export interface Room {
   battle: BattleInfo | null;
   /** Host clock (ms): planning ends, or the battle stops waiting for the last reports. Null: no limit runs. */
   deadline: number | null;
-  /** A solo match stands still because its page was hidden while the planning time ran, until the player resumes it. */
+  /** A solo match stands still because its page was hidden while the planning time or a battle ran, until the player resumes it. */
   paused?: true;
   /** What knocked-out players bet on, each round once it is over (bets.ts). Absent: no bets yet. */
   bets?: Bet[];

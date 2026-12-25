@@ -64,6 +64,8 @@ export interface EditorHost {
   say(text: string): void;
   sound(name: UiSound): void;
   changed(): void;
+  /** Something to build with, or a piece of the rig, was chosen. */
+  builds?(): void;
   mayEdit(): boolean;
   /** The panels on the screen: no label may lie there. */
   walls(lasting?: boolean): readonly Box[];
@@ -597,6 +599,7 @@ export class Editor {
   }
 
   pickTool(tool: Tool): void {
+    this.host.builds?.();
     this.tool = tool;
     if (tool !== 'cut' && isMaterial(tool)) {
       this.mat = tool;
@@ -1439,19 +1442,21 @@ export class Editor {
       if (kind && swaps(old.kind, kind)) this.addPart(at, kind); else this.pickPart(at);
     } else if (what.t === 'joint') {
       if (kind) this.addPart(what.k, kind);
-      else if (build) { this.clear(); this.armed = what.k; this.chained = false; }
+      else if (build) { this.host.builds?.(); this.clear(); this.armed = what.k; this.chained = false; }
     } else if (kind && on && !this.part(on.k)) this.addPart(on.k, kind);
     else if (what.t === 'beam') {
+      this.host.builds?.();
       this.clear();
       this.sel = { t: 'beam', a: what.a, b: what.b };
       this.card = true;
     } else if (what.t === 'core') {
+      this.host.builds?.();
       this.clear();
       this.sel = { t: 'core' };
       this.card = true;
-    } else if (what.t === 'rig') { this.clear(); this.showRig(); }
+    } else if (what.t === 'rig') { this.host.builds?.(); this.clear(); this.showRig(); }
     // (A tap that just missed a joint is meant for the rig.)
-    else if (build && this.byRig(x, y)) this.clear();
+    else if (build && this.byRig(x, y)) { this.host.builds?.(); this.clear(); }
     else this.sendTo(x, y);
     this.host.changed();
   }
@@ -1501,6 +1506,7 @@ export class Editor {
   pickPart(at: JointKey): void {
     const p = this.part(at);
     if (!p) return;
+    this.host.builds?.();
     this.clear();
     this.sel = { t: 'part', at };
     this.card = true;

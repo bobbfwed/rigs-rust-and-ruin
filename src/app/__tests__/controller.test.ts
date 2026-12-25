@@ -204,11 +204,26 @@ describe('solo', () => {
     await run(w, a.ctrl.setReady(true, planOf(1)));
     await until(w, () => a.ctrl.room!.phase === 'battle');
     a.ctrl.pageVisibility(true);
-    expect(a.ctrl.paused).toBe(false); // the battle itself needs no player
-    await until(w, () => round(a) === 2 && a.ctrl.paused);
+    await until(w, () => a.ctrl.paused); // the battle too
+    expect(a.ctrl.wantsScreenOn).toBe(false);
+    a.ctrl.pageVisibility(false);
+    a.ctrl.resume();
+    await until(w, () => !a.ctrl.paused);
+    expect(a.ctrl.room!.phase).toBe('battle');
+    await until(w, () => round(a) === 2);
   });
 
-  it('does not pause without a time limit, nor a match with other people', async () => {
+  it('pauses when a battle begins while the page is hidden', async () => {
+    const { w, a } = await timed();
+    void a.ctrl.setReady(true, planOf(1));
+    a.ctrl.pageVisibility(true);
+    a.ctrl.resume(); // (the planning pause)
+    await run(w, a.ctrl.setReady(true, planOf(1)));
+    await until(w, () => a.ctrl.room!.phase === 'battle' && a.ctrl.paused);
+    expect(a.ctrl.state.online!.runner.ticks).toBeLessThan(3);
+  });
+
+  it('does not pause a planning without a time limit, nor a match with other people', async () => {
     const w = world();
     const s = device(w, { name: 'Ann' });
     await run(w, s.ctrl.solo());
