@@ -665,3 +665,8 @@ body:has(.toast:not([hidden])) .game-live { --under-toast: 42px; }
 }
 .fit-auto.on .onoff { background: var(--cool-back); box-shadow: inset 0 0 0 1px var(--cool); }
 @media (prefers-reduced-motion: reduce) { .pbtn.auto.works .ic { animation: none; } }
+
+/* A finger cannot pull the long row by a button that is held (Lean): near its ends the row goes there by itself. */
+.pilot-tools { scroll-snap-type: x proximity; }
+.pilot-tools > :first-child { scroll-snap-align: start; }
+.pilot-tools > :last-child { scroll-snap-align: end; }
