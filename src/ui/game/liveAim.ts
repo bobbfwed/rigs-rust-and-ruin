@@ -93,6 +93,18 @@ export const beyond = (wanted: number, angle: number): boolean => Math.abs(turn(
 
 const turn = (a: number, b: number): number => ((a - b + 540) % 360) - 180;
 
+/** A gun that is loading: a ring around it that fills until it can fire again. The thumb covers the button, but not this. */
+export function drawLoading(g: CanvasRenderingContext2D, x: number, y: number, ready: number, small: boolean): void {
+  if (ready >= 1) return;
+  const r = small ? 7 : 9;
+  g.save();
+  g.lineCap = 'butt';
+  g.strokeStyle = 'rgba(6,10,22,.75)'; g.lineWidth = 4.5; g.beginPath(); g.arc(x, y, r, 0, TAU); g.stroke();
+  g.strokeStyle = 'rgba(255,226,180,.3)'; g.lineWidth = 2.5; g.beginPath(); g.arc(x, y, r, 0, TAU); g.stroke();
+  if (ready > 0) { g.strokeStyle = '#ffb45e'; g.beginPath(); g.arc(x, y, r, -TAU / 4, -TAU / 4 + TAU * ready); g.stroke(); }
+  g.restore();
+}
+
 /** The arrow with its power scale and the number, and how far the gun turns when that is in the way. */
 export function drawLiveAim(g: CanvasRenderingContext2D, a: LiveAim): void {
   const r = (-a.angle * Math.PI) / 180, from = a.small ? 20 : 26, long = a.small ? 78 : 118, w0 = a.small ? 3 : 3.5, w1 = a.small ? 7 : 9;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ANCHOR, CORE_HIT_MOST, DIRT, SHELLS, shellIndex } from '../constants';
+import { ANCHOR, CORE_HIT_MOST, CORE_SHELLS, DIRT, SHELLS, shellIndex } from '../constants';
 import { cosDeg, sinDeg } from '../fixed';
 import {
   CRADLE_BEAMS, EV, EV_STRIDE, F_DEAD, F_DEBRIS, F_RUBBLE, addRig, createWorld, explodeAt, fire, jointOf, launch, pinJoint,
@@ -260,13 +260,13 @@ describe('explosions', () => {
     const timber = coreAfter('timber');
     const plate = coreAfter('plate');
     const reactive = coreAfter('reactive');
-    expect(open).toBeGreaterThan(0.1);
+    expect(open).toBeGreaterThan(0.1 * CORE_SHELLS);
     expect(open).toBeLessThan(CORE_HIT_MOST);
     expect(timber).toBeLessThan(open);
     expect(plate).toBeLessThan(timber * 0.8);
     expect(reactive).toBe(0);
     // The second blast finds the reactive plate used up.
-    expect(coreAfter('reactive', 2)).toBeGreaterThan(0.02);
+    expect(coreAfter('reactive', 2)).toBeGreaterThan(0.02 * CORE_SHELLS);
   });
 
   it('reach a rig that was only just set down, far from the middle of the world', () => {
@@ -282,21 +282,42 @@ describe('explosions', () => {
     expect(hits).toBeGreaterThan(0);
   });
 
-  it('hurt a sealed Core a quarter as much, and a Core at nothing is lost', () => {
-    const hit = (sealed: boolean, blasts: number): World => {
-      const rig = starterRig(0, 0, 0);
-      rig.sealed = sealed;
+  it('hurt a Core less the more it has lost, but always, and a Core at nothing is lost', () => {
+    const hit = (blasts: number, core = 1): World => {
+      const rig = { ...starterRig(0, 0, 0), core };
       const w = createWorld({ floorY: 1000 });
       addRig(w, rig);
       for (let j = 0; j < w.nj; j++) pinJoint(w, j);
       for (let i = 0; i < blasts; i++) explodeAt(w, 0, -40, shellIndex('howitzer'), 3);
       return w;
     };
-    const open = 1 - hit(false, 1).rigHp[0]!;
-    const sealed = 1 - hit(true, 1).rigHp[0]!;
-    expect(open).toBeGreaterThan(0.1);
-    expect(sealed).toBeCloseTo(open / 4, 6);
-    const dead = hit(false, 12);
+    const first = 1 - hit(1).rigHp[0]!;
+    expect(first).toBeGreaterThan(0.1);
+    let last = first;
+    for (let n = 2; ; n++) {
+      const w = hit(n), lost = hit(n - 1).rigHp[0]! - w.rigHp[0]!;
+      if (w.rigAlive[0] === 0) break;
+      expect(lost).toBeLessThan(last);
+      expect(lost).toBeGreaterThan(0.01);
+      last = lost;
+      expect(n).toBeLessThan(60);
+    }
+    // The first hits hurt; with a quarter lost they do clearly less, and with three quarters lost still something.
+    const at = (lost: number): number => {
+      const w = createWorld({ floorY: 1000 });
+      addRig(w, starterRig(0, 0, 0));
+      for (let j = 0; j < w.nj; j++) pinJoint(w, j);
+      w.rigHp[0] = 1 - lost;
+      explodeAt(w, 0, -40, shellIndex('howitzer'), 3);
+      return (1 - lost - w.rigHp[0]!) / first;
+    };
+    expect(at(0)).toBeCloseTo(1, 6);
+    expect(at(0.25)).toBeLessThan(0.45);
+    expect(at(0.5)).toBeLessThan(at(0.25) * 0.75);
+    expect(at(0.75)).toBeGreaterThan(0.1);
+    // What it lost in earlier battles does not count.
+    expect(0.6 - hit(1, 0.6).rigHp[0]!).toBeCloseTo(first, 6);
+    const dead = hit(60);
     expect(dead.rigAlive[0]).toBe(0);
     expect(dead.rigHp[0]).toBe(0);
     expect(rigOutcome(dead, 0, starterRig(0, 0, 0)).alive).toBe(false);
@@ -340,7 +361,6 @@ describe('debris', () => {
 
   it('a Core whose cradle is shot away comes out, and its rig is then all debris', () => {
     const rig = starterRig(0, 0, 0);
-    rig.sealed = true;
     const w = onFloor(rig);
     run(w, 60);
     const b0 = w.rigB0[0]!;
@@ -352,7 +372,6 @@ describe('debris', () => {
     run(w, 60, () => { out += countEvents(w, EV.CORE_OUT); });
     expect(out).toBe(1);
     expect(w.rigOut[0]).toBe(1);
-    expect(w.rigSealed[0]).toBe(0);
     expect(w.rigAlive[0]).toBe(1);
     const left = rigOutcome(w, 0, rig);
     expect(left.coreOut).toBe(true);

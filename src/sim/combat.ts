@@ -2,15 +2,15 @@
 // defences and the ruin, and knows when it is over. What comes after is in match.ts.
 
 import {
-  CALM_TICKS, COMBAT_TICKS, CORE_JUMP_RELOAD, CORE_TOUGH, CRATE_REACH, CRUMBLE_TICKS, DOME_TICKS, EMP_TICKS, FLAK_RANGE, FLAK_RELOAD, FLAK_SHOTS, FLAK_TICKS, FUEL_PER_TANK, FUEL_REGEN, FUEL_RELIGHT, FUEL_REST, FUEL_TANK, GEARS, GEAR_JETS, GEAR_LEGS, GLOW_TICKS, GYRO_TICKS, HOP_RELOAD, LANDING_LEAN, LANDING_TICKS, LEAP_WAIT, LIVE_HARM, LIVE_TICKS, PARTS, RUIN_BEAM, RUIN_BEAM_STEP,
-  RUIN_CORE, RUIN_CORE_STEP, SEALED_ROUNDS, SHELLS, SHUTTER_EARLY, SHUTTER_LIVE, SHUTTER_LIVE_EARLY, SHUTTER_LOSS, SHUTTER_TWO, SHUTTER_TWO_EARLY, SURGE_COST, THRUST_FUEL, THRUST_MASS, VICTORY_TICKS, shellIndex,
+  AUTO_FUEL, CALM_TICKS, COMBAT_TICKS, CORE_JUMP_RELOAD, CORE_SHELLS_LIVE, CORE_TOUGH, CRATE_REACH, CRUMBLE_TICKS, DOME_TICKS, EMP_TICKS, FLAK_RANGE, FLAK_RELOAD, FLAK_SHOTS, FLAK_TICKS, FUEL_PER_TANK, FUEL_REGEN, FUEL_RELIGHT, FUEL_REST, FUEL_TANK, GEARS, GEAR_JETS, GEAR_LEGS, GLOW_TICKS, GYRO_TICKS, HOP_RELOAD, LANDING_LEAN, LANDING_TICKS, LEAP_WAIT, LIVE_HARM, LIVE_TICKS, PARTS, RUIN_BEAM, RUIN_BEAM_STEP,
+  RUIN_CORE, RUIN_CORE_STEP, SHELLS, SURGE_COST, THRUST_FUEL, THRUST_MASS, VICTORY_TICKS, shellIndex,
 } from './constants';
 import { applyBuild, copyRig } from './build';
 import { cosDeg, hash3, sinDeg } from './fixed';
 import { copyGround, groundOf } from './ground';
 import { mapById } from './maps';
 import {
-  EV, EV_STRIDE, F_DEAD, F_DEBRIS, F_RUBBLE, addDome, addRig, breakAway, burn, createWorld, eject, fire, grounded, holdLevel, hop, jointOf, knowsUp, launch, levelOnce,
+  EV, EV_STRIDE, F_DEAD, F_DEBRIS, F_RUBBLE, addDome, addRig, autoUpright, breakAway, burn, createWorld, eject, fire, grounded, holdLevel, hop, jointOf, knowsUp, launch, levelOnce,
   noteCrate, noteSurge, rigMass, rigTilt, setControls, setDown, rollCore, shootDown, spendCore, step, leanTo, wearOutside,
 } from './physics';
 import type { World } from './physics';
@@ -95,6 +95,11 @@ export interface SeatRun {
   levelUntil: number;
   levelAt: number;
   levelWish: number;
+  /** Auto-upright is switched on (`Plan.auto`, the act `auto`). */
+  auto: boolean;
+  /** Its last hop had a spin by hand, and it has not come down since: that is not to be meddled with. */
+  spun: boolean;
+  hopped: number;
   hopAt: number;
   /** Ticks driven, and the same with their direction (for the winch). */
   drove: number;
@@ -201,7 +206,7 @@ export function startCombat(state: MatchState, plans: readonly (Plan | null)[], 
   const before = JSON.parse(JSON.stringify(state)) as MatchState;
   const n = before.rigs.length;
   const world = createWorld({ terrain: copyGround(groundOf(before)), seed: hash3(before.seed, before.round, 5), wind: before.wind });
-  if (before.live) world.harm = LIVE_HARM;
+  if (before.live) { world.harm = LIVE_HARM; world.coreHarm = CORE_SHELLS_LIVE; }
   const known = before.rigs.map((_, v) => before.rigs.map((_r, s) => before.known?.[v]?.[s] ?? null));
   const c: Combat = {
     before, world, known, heard: before.rigs.map(() => before.rigs.map(() => null)),
@@ -217,6 +222,7 @@ export function startCombat(state: MatchState, plans: readonly (Plan | null)[], 
     brokenRight: before.carves.some((k) => k.shape === 'fall' && k.x2 < k.x) ? before.ruin.right : mapById(before.map).w,
   };
   const orders: Order[][] = before.rigs.map(() => []);
+  const autos = before.rigs.map(() => true);
   // Who stands first keeps their place if two rigs have grown into each other; that goes round. Everybody also
   // keeps clear of those who are not set down yet, as they stand now: so there is always room for the old shape.
   const placed: Placed[] = c.solo ? othersOf(before, options.only!) : [];
@@ -233,6 +239,7 @@ export function startCombat(state: MatchState, plans: readonly (Plan | null)[], 
       const built = applyBuild(before, seat, checked.value.build);
       if (built.ok) rig = built.value;
       orders[seat] = checked.value.orders;
+      autos[seat] = checked.value.auto !== false;
     }
     waiting.delete(seat);
     const others = [...placed, ...waiting.values()];
@@ -254,11 +261,12 @@ export function startCombat(state: MatchState, plans: readonly (Plan | null)[], 
     const r = addRig(world, rig);
     c.rigOf[seat] = r;
     if (before.teams) world.rigTeam[r] = teamOf(before, seat);
+    world.rigAuto[r] = autos[seat] ? 1 : 0;
     let lastEnd = 0;
     for (const o of orders[seat]!) lastEnd = Math.max(lastEnd, o.at + ('len' in o ? o.len : 0) + (o.t === 'hop' ? 30 : o.t === 'burn' ? 30 : o.t === 'level' ? GYRO_TICKS : 0));
     c.runs.push({
       seat, orders: orders[seat]!, next: 0, driveUntil: 0, driveDir: 0, braceUntil: 0, tiltUntil: 0, tiltTo: 0, burnUntil: 0, fuel: 0, spent: 0, rests: 0, tanks: 0, dry: false, thrusters: jointsOf(world, r, rig, 'thruster'), drums: jointsOf(world, r, rig, 'tank'), lit: -Infinity, landing: false, landAt: null, sought: false, kept: null, footing: 0, furthest: 0, lastEnd,
-      readyAt: new Map(), surged: false, dir: 0, brace: false, lean: null, burn: false, level: false, levelUntil: 0, levelAt: -Infinity, levelWish: -1, hopAt: -HOP_RELOAD, drove: 0, droveTo: 0, taken: false, steer: 0, jumpAt: -CORE_JUMP_RELOAD, wish: null, pilot: newPilot(),
+      readyAt: new Map(), surged: false, dir: 0, brace: false, lean: null, burn: false, level: false, levelUntil: 0, levelAt: -Infinity, levelWish: -1, auto: autos[seat]!, spun: false, hopped: 0, hopAt: -HOP_RELOAD, drove: 0, droveTo: 0, taken: false, steer: 0, jumpAt: -CORE_JUMP_RELOAD, wish: null, pilot: newPilot(),
     });
     for (const p of rig.parts) {
       if (p.kind !== 'dome' && p.kind !== 'flak') continue;
@@ -298,7 +306,7 @@ function glow(c: Combat, seat: number): void {
   c.glowUntil[seat] = c.tick + GLOW_TICKS;
 }
 
-/** The Core's own beam: strong, and it costs a part of the Core that no seal softens. */
+/** The Core's own beam: strong, and it costs a part of the Core, always the same. */
 function surge(c: Combat, run: SeatRun, r: number, angle: number): void {
   const w = c.world;
   if (run.surged || w.rigHp[r]! * CORE_TOUGH <= SURGE_COST + 1) return;
@@ -384,6 +392,8 @@ function jump(c: Combat, run: SeatRun, r: number, o: { angle: number; power: num
   if (w.rigOut[r] !== 0 || run.fuel < cost || c.tick - run.footing > FOOTING_TICKS || lifted(c, run, r)) return false;
   if (!hop(w, r, o.angle, o.power, o.spin ?? 0)) return false;
   use(c, run, cost, true);
+  run.spun = (o.spin ?? 0) !== 0;
+  run.hopped = c.tick;
   glow(c, run.seat);
   return true;
 }
@@ -422,6 +432,26 @@ function pilot(c: Combat, run: SeatRun, r: number, fire: boolean, to: number | n
   const helped = to === null && !level && wings && (air || (lit && (w.rigAir[r]! > 0 || Math.abs(rigTilt(w, r)) <= LANDING_LEAN)));
   leanTo(w, r, helped ? 0 : to, helped);
   holdLevel(w, r, level);
+  if (run.auto) selfRight(c, run, r, to === null && !level && !helped);
+}
+
+/** After a hop it cannot be down again within so many ticks. */
+const LEAVES_TICKS = 20;
+/** Leaning more than this, in degrees, a rig is stood up by its legs, if it has them. */
+const LEGS_LEAN = 20;
+
+/**
+ * Auto-upright: by hand goes first (`free`), and a spin that a hop was given is left alone until it has landed. After the bell it only
+ * brings to an end what it has begun, and helps whoever is still in the air: wrecks are to come to rest.
+ */
+function selfRight(c: Combat, run: SeatRun, r: number, free: boolean): void {
+  const w = c.world;
+  const on = c.tick === run.footing;
+  if (run.spun && on && c.tick > run.hopped + LEAVES_TICKS) run.spun = false;
+  const late = c.tick >= combatTicks(c.before) && on && w.rigAuto[r] !== 2;
+  autoUpright(w, r, free && !run.spun && !late && !run.landing, run.fuel >= AUTO_FUEL * PARTS_OF_FUEL);
+  // (The legs are for getting up, not for what is nearly up already.)
+  if (w.rigAuto[r] === 2 && on && Math.abs(rigTilt(w, r) + w.rigSlope[r]!) > LEGS_LEAN) goLevel(c, run, r);
 }
 
 /** Under both halves of a rig that is set down there is ground no further than this below its lowest point: from the rim of an island it would tip off. */
@@ -605,6 +635,7 @@ function carryOut(c: Combat, run: SeatRun, r: number, act: LiveAct): void {
       // (Letting go of the button does not call them off.)
       else if (act.on) run.levelWish = goLevel(c, run, r) ? -1 : c.tick + LEAP_WAIT;
       break;
+    case 'auto': if (run.auto !== act.on) w.rigAuto[r] = act.on ? 1 : 0; run.auto = act.on; break;
     case 'lean': run.lean = act.to; break;
     case 'burn': run.burn = act.on; break;
     case 'hop': askLeap(c, run, r, act); break;
@@ -645,6 +676,11 @@ export function levelReady(c: Combat, seat: number): number {
   const row = GEARS[c.world.rigGear[c.rigOf[seat]!]!]!;
   if (row.fuel > 0 && run.dry) return 0;
   return row.reload > 0 ? Math.max(0, Math.min(1, (c.tick - run.levelAt) / row.reload)) : 1;
+}
+
+/** Whether auto-upright is switched on for the rig of a seat. (Whether it is righting it at this moment: `world.rigAuto` is 2.) */
+export function autoOn(c: Combat, seat: number): boolean {
+  return c.runs.find((q) => q.seat === seat)?.auto ?? false;
 }
 
 /** Whether it is at it right now. (Turning in the air by hand is not that.) */
@@ -787,22 +823,6 @@ function pickUp(c: Combat): void {
   }
 }
 
-/**
- * A Core that has lost a good part of itself in one battle closes its shutters: for the rest of it the damage is that of a
- * sealed Core. So it takes more than one battle to finish somebody who came into it whole. In a live match, which goes
- * on for longer, shells do nothing to it any more; the ruin and a fall still do.
- */
-function shutters(c: Combat): void {
-  const w = c.world;
-  const early = c.before.round <= SEALED_ROUNDS + 1;
-  const [first, later] = !c.before.live ? [SHUTTER_EARLY, SHUTTER_LOSS] : c.before.rigs.length === 2 ? [SHUTTER_TWO_EARLY, SHUTTER_TWO] : [SHUTTER_LIVE_EARLY, SHUTTER_LIVE];
-  const most = early ? first : later;
-  for (const run of c.runs) {
-    const r = c.rigOf[run.seat]!;
-    if (w.rigAlive[r] !== 0 && (w.rigOut[r] === 0 || c.before.live) && c.rigs[run.seat]!.core - w.rigHp[r]! >= most) w.rigSealed[r] = c.before.live ? 2 : 1;
-  }
-}
-
 /** Nothing flies, and nothing but small stones moves faster than this. */
 function quiet(w: World, speed: number): boolean {
   if (w.ns > 0) return false;
@@ -859,7 +879,6 @@ export function stepCombat(c: Combat): void {
     noteSightings(c);
   }
   step(c.world);
-  shutters(c);
   c.tick++;
   follow(c);
   pulses(c);

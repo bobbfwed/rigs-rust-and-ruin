@@ -104,7 +104,7 @@ export function* standUpSteps(state: MatchState, seat: number, plan: Plan, at: n
   const most = Math.min(480, COMBAT_TICKS - at);
   if (most < BAR_MIN) return null;
   const order = { t: 'tilt' as const, at, len: most, to: 0 };
-  const run = yield* rehearseSteps(state, seat, { build: plan.build, orders: [...orders, order] }, at + 480);
+  const run = yield* rehearseSteps(state, seat, { build: plan.build, orders: [...orders, order], ...(plan.auto === false ? { auto: plan.auto } : {}) }, at + 480);
   if (!run) return null;
   for (let t = at + 6; t <= run.ticks; t++) if (run.tilt[t]! > -5 && run.tilt[t]! < 5) return { ...order, len: Math.min(most, t - at + SETTLE) };
   return null;

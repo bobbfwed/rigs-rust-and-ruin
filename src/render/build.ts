@@ -378,7 +378,7 @@ export class BuildPainter {
       g.globalCompositeOperation = 'source-over';
     }
     if (gear === GEAR_GYRO) this.rigs.gyro(g, art, cx, cy, K, 0, 0.4, 0);
-    this.rigs.core(g, art, cx, cy, K, seat, rig.core, rig.sealed, false, 0, 0, false, seat);
+    this.rigs.core(g, art, cx, cy, K, seat, rig.core, false, 0, 0, false, seat);
     world();
     g.globalCompositeOperation = 'lighter';
     for (let j = 1; j < x.length; j++) {

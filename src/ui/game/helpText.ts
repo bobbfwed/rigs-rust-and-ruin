@@ -1,5 +1,6 @@
 // What the help says, for live and for planned battles.
 
+import { AUTO_LEAN } from '../../sim/constants';
 import { FLAK_SHOTS } from '../../sim/index';
 
 type Lines = readonly (readonly [string, string])[];
@@ -11,18 +12,19 @@ const BUILD: Lines = [
   ['Lift, Mirror', 'Lift hangs the rig on a crane, so that you can build under the Core; or pull the grip over the rig. It is set down by itself before the battle. Mirror builds both sides at once.'],
   ['Tap a beam or part', 'Another material, mend it, or take it off.'],
   ['Pull a part from the side', 'Bolts it onto a joint. Or choose it, then tap the joint.'],
-  ['Drive and Level, in the shop', 'Drive: a better engine and tread for all wheels. Level: the device that gets the rig up again. Bigger wheels and tracks cross holes that stop small ones.'],
+  ['Drive and Level, in the shop', 'Drive: a better engine and tread for all wheels. Level: the device that gets the rig up again, and the switch for auto-upright. Bigger wheels and tracks cross holes that stop small ones.'],
   ['Drag beside the rig, two fingers', 'Move and zoom the view. It stays where you put it; My rig brings it back.'],
   ['Look at the last shots', 'After a battle the summary says where each one went, and their paths can be shown.'],
   ['Arrows on the overview', 'Shots were heard from that side, by somebody you cannot see. Three arrows are near, one is very far.'],
 ];
 const LIVE: Lines = [
   ['Aim', 'The arrow at the gun is the direction, its scale the power. Only the first bit of the flight is shown: watch where a shot goes, and correct. The mouse has full power about a hand from the gun, or at the edge of the window.'],
-  ['Fire', 'Goes on for as long as it is held, each gun as soon as it is loaded.'],
+  ['Fire', 'Goes on for as long as it is held: each gun fires again as soon as it is loaded, and the ring around the button fills until the next shot. All guns fire together unless you choose one; choose it again for all of its kind, and All for every gun. A gun that cannot turn that far aims as near as it can.'],
   ['Hop', 'Hold it and let go: the longer, the further. Together with left or right it goes that way. Uses fuel, which comes back after a moment; driving needs none.'],
   ['Fly', 'With enough thrusters W burns them for as long as you hold it. In the air Q and E lean the rig, and it flies that way. On a phone: stick up, and sideways. Ease off early: fuel runs out, and you fall.'],
   ['Brace', 'Digs in while it is held: far less recoil and push.'],
   ['Level', 'Sets the rig level with the ground when it lies on its side or sits askew, by the device you have fitted. Gyro: free, holds it level. Side jets: faster, also in the air, for a little fuel. Legs: push it up from the ground, once every 5 s.'],
+  ['Auto', `On unless you switch it off. When the rig leans more than ${AUTO_LEAN} degrees from the ground under it, or from upright in the air, it sets itself up with the device you have fitted. It cannot always, and what you do yourself with Lean and Level goes first.`],
   ['Eject', 'Throws your Core out of a rig that is lost: press it twice. You steer it from then on: left, right, and small jumps. Roll it to where it is safe.'],
 ];
 const PLANNED: Lines = [
@@ -34,13 +36,13 @@ const PLANNED: Lines = [
   ['"If its flak misses it"', `A flak gun in sight covers that place. Fire several guns at once: it stops one or two of them, and after ${FLAK_SHOTS} shots it is empty. A railgun it cannot stop. An EMP shell that gets through switches it off, and no dome holds EMP.`],
   ['Tap a line of the timeline', 'A shot at that second, from wherever the rig is by then. Pull on Brace to stand fast; the rig goes on afterwards.'],
   ['Pull along the seconds', 'Shows your rig at that moment of the plan: where it is, what has broken. Play runs from there, up to four times as fast. Nothing is used up by it.'],
-  ['Fire all', 'A shot for every loaded weapon at once, from the playhead on. Guns of one kind are then aimed together; "All" in the bar of a shot switches that on and off.'],
+  ['Fire all', 'A shot for every loaded weapon at once, from the playhead on. Guns of one kind are then aimed together. The bar of a shot switches that on and off, for the guns of its kind or for all guns.'],
   ['Repeat, in the bar of a shot', 'The same shot again and again until the battle ends, as fast as the gun loads.'],
   ['Eject, during the battle', 'Throws your Core out of a rig that is lost: press it twice. A Core that is out, also one that was torn out, is steered by you: left, right, and small jumps. Roll it to where it is safe.'],
 ];
 const LIVE_KEYS: Lines = [
   ['A, D or arrows', 'Drive, or roll a loose Core'], ['Mouse', 'Aim: direction and power'], ['Space or left button', 'Fire, for as long as it is held (a loose Core jumps)'], ['W or up', 'Hop, or thrust while held'], ['S or down', 'Brace'],
-  ['T', 'Level with the ground'], ['Q, E', 'Lean; in the air every rig can'], ['1 to 9, 0', 'Choose a gun; once more for all of its kind; all guns'], ['F, R', 'Shields, overcharge (twice)'], ['X', 'Eject the Core (twice)'], ['Wheel', 'Zoom'],
+  ['T', 'Level with the ground'], ['G', 'Auto-upright on, off'], ['Q, E', 'Lean; in the air every rig can'], ['1 to 9, 0', 'Choose a gun; once more for all of its kind; 0 for all guns'], ['F, R', 'Shields, overcharge (twice)'], ['X', 'Eject the Core (twice)'], ['Wheel', 'Zoom'],
 ];
 const PLAN_KEYS: Lines = [
   ['Space', 'Play the plan, and pause'], ['Right click on a flag', 'Takes that stop away'], ['Arrows', 'Move the view'], ['Shift while dragging', 'Tenths of a second on the timeline'], ['X, in the battle', 'Eject the Core (twice)'], ['A, D, Space', 'Steer a loose Core'],

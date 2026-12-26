@@ -9,14 +9,15 @@ import { GEAR_TITLE } from './fitPanel';
 import type { Combat, JointKey, PartId } from '../../sim/index';
 import { art } from './pictures';
 import type { Art } from './pictures';
-import { HOP_LEAST, gauges, hasGun, kindOf } from './pilot';
+import { HOP_LEAST, gauges, hasGun, kindOf, nextShot, takesRepeat } from './pilot';
 import type { Gauges, Hold, Pilot } from './pilot';
 import { STICK_R, Thumb } from './stick';
 import { tilePicture } from './tileArt';
 import { isGuard, isWeapon, lanesOf } from './timelineMath';
+import { CoreHits, corePoints } from './coreText';
 
 /** What the panel asks of the screen. */
-export interface PilotHost { eject(): void; surge(): void; changed(): void; seat(): number; battle(): Combat | null; touch: boolean; back(): void; /** The ruin is near: which way to go, in a few words. */ danger(): { text: string; dir: -1 | 0 | 1 } | null; /** How it all works, the first time. */ lesson(): string | null }
+export interface PilotHost { eject(): void; surge(): void; /** The Auto button. */ auto(): void; changed(): void; seat(): number; battle(): Combat | null; touch: boolean; back(): void; /** The ruin is near: which way to go, in a few words. */ danger(): { text: string; dir: -1 | 0 | 1 } | null; /** How it all works, the first time. */ lesson(): string | null }
 
 /** The picture on the button of a gun. */
 export const gunPicture = (kind: PartId): string => tilePicture(kind, 30, 20);
@@ -40,6 +41,7 @@ export class PilotPanel {
   /** What the buttons that are only pressed do, by their name. */
   private readonly runs = new Map<string, () => void>();
   private key = '';
+  private readonly hits = new CoreHits();
   private readonly off: (() => void)[] = [];
 
   constructor(private readonly p: Pilot, private readonly host: PilotHost) {
@@ -51,6 +53,8 @@ export class PilotPanel {
     on('pointerup', e => this.up(e.pointerId, e));
     on('pointercancel', e => this.up(e.pointerId, null));
     this.el.addEventListener('pointermove', e => this.fingers.get(e.pointerId)?.move?.(e));
+    // What is held belongs to the finger until it is lifted: the browser must not make a long press, a menu or a pull of the row out of it, and take it away.
+    this.el.addEventListener('touchstart', (e) => { if (e.cancelable && (e.target as Element).closest('[data-hold],.pilot-pad,.pilot-stick')) e.preventDefault(); }, { passive: false });
     // A browser makes clicks only of the first finger, so fingers and the mouse count when they are let go; this is for the keyboard.
     this.el.addEventListener('click', (e) => { const id = (e.target as Element).closest<HTMLElement>('[data-do]')?.dataset.do; if (e.detail === 0 && id) this.run(id); });
     this.el.addEventListener('scroll', () => this.more(), true);
@@ -85,7 +89,16 @@ export class PilotPanel {
     const hold = b.dataset.hold as Hold | undefined;
     if (hold) {
       this.p.hold(hold, true, by);
-      this.fingers.set(e.pointerId, { up: () => this.p.hold(hold, false, by) });
+      const up = (): void => this.p.hold(hold, false, by);
+      this.fingers.set(e.pointerId, {
+        up,
+        move: (q) => {
+          // (A mouse whose button was let go where the page could not see it.)
+          if (q.pointerType === 'mouse' && q.buttons === 0) { this.up(q.pointerId, null); return; }
+          // The page may have let go of everything because it lost the focus for a moment. The finger is still there: on with it, as with the stick. (Not a hop: that would start by itself.)
+          if (!this.p.holds(hold, by) && (hold === 'fire' || hold === 'brace' || takesRepeat(hold, this.p.flies))) { this.p.hold(hold, true, by); this.host.changed(); }
+        },
+      });
     } else if (b === this.stick) {
       let box = this.stick.getBoundingClientRect(), size = `${window.innerWidth}x${window.innerHeight}`, last = { x: e.clientX, y: e.clientY };
       const rim = REST - 4;
@@ -118,11 +131,13 @@ export class PilotPanel {
   render(small: boolean): void {
     const p = this.p, c = this.host.battle(), seat = this.host.seat(), on = c !== null && p.mode !== 'none';
     this.el.hidden = !on;
-    if (!on) { this.key = ''; return; }
+    if (!on) { this.key = ''; if (c === null) this.hits.reset(); return; }
     const g = gauges(c, seat), rig = c.rigs[seat]!;
     const guns = p.mode === 'rig' ? rig.parts.filter(q => isWeapon(q.kind)) : [], load = guns.map(q => (hasGun(c, seat, q.at) ? Math.round(loaded(c, seat, q.at) * 20) : -20));
+    this.hits.look(g.core);
+    const next = p.mode === 'rig' ? nextShot(c, seat, p.guns) : null, shot = next === 'off' ? null : next, none = next === 'off' ? 'Off' : 'No gun';
     const near = this.host.danger(), lesson = p.mode === 'rig' ? this.host.lesson() : null;
-    const key = [near ? `${near.text}${near.dir}` : '', p.mode, small, [...p.held].join(), p.levelOn, p.lying || p.stuck, Math.round(g.level * 20), g.levelling, lesson, p.guards, p.guns.join(), p.armed('eject'), p.armed('surge'), Math.round(g.jump * 20), Math.round(g.hop * 20), Math.round(g.guard / 30), g.fuel, g.dry, g.most, p.flies, p.air, p.coming, load.join(), Math.round(g.core * 50)].join('|');
+    const key = [near ? `${near.text}${near.dir}` : '', p.mode, small, [...p.held].join(), p.levelOn, p.lying || p.stuck, Math.round(g.level * 20), g.levelling, p.auto, g.righting, lesson, p.guards, p.guns.join(), p.armed('eject'), p.armed('surge'), Math.round(g.jump * 20), Math.round(g.hop * 20), Math.round(g.guard / 30), g.fuel, g.dry, g.most, p.flies, p.air, p.coming, load.join(), shot ? Math.ceil(shot.ticks / 6) : none, p.allGuns, this.hits.count, corePoints(g.core)].join('|');
     const aims = p.mode === 'rig' && this.host.touch;
     this.pad.hidden = !aims;
     this.stick.hidden = !this.host.touch || (p.mode !== 'rig' && p.mode !== 'core');
@@ -144,7 +159,7 @@ export class PilotPanel {
     if (p.mode === 'eject') { put(this.left); put(this.row); put(this.act, eject); return; }
     if (p.mode === 'core') {
       put(this.left, keys ? [hold('left', 'left', 'Left', 'A', 'big'), hold('right', 'right', 'Right', 'D', 'big')] : null);
-      put(this.row, h('div', { class: 'bars' }, this.warn(near), this.bar('Core', g.core, `${Math.round(g.core * 100)}%`)));
+      put(this.row, h('div', { class: 'bars' }, this.warn(near), this.coreBar(g.core)));
       put(this.act, hold('jump', 'hop', g.jump >= 1 ? 'Jump' : 'wait', 'Space', `big loads${g.jump < 1 ? ' wait' : ''}`, g.jump));
       return;
     }
@@ -153,28 +168,33 @@ export class PilotPanel {
       : hold('jump', 'hop', 'Hop', 'W', `big loads${g.fuel < HOP_LEAST || g.hop < 1 ? ' wait' : ''}`, g.hop), brace = hold('brace', 'brace', 'Brace', 'S', keys ? '' : 'big');
     put(this.left, keys ? [h('div', { class: 'pair' }, hop, brace), h('div', { class: 'pair' }, hold('left', 'left', 'Left', 'A', 'big'), hold('right', 'right', 'Right', 'D', 'big'))] : [hop, brace]);
     const names = new Map(lanesOf(rig).filter(l => l.part).map(l => [l.part!.at, l.name]));
-    const guards = rig.parts.some(q => isGuard(q.kind));
+    const picks = guns.map((q, i) => this.gun(c, seat, q.at, names.get(q.at) ?? '', i + 1, load[i]! / 20));
+    const shield = rig.parts.some(q => isGuard(q.kind)) ? press('guards', 'guard', g.guard > 0 ? `Shield ${Math.ceil(g.guard / 60)} s` : 'Used up', 'F', () => p.setGuards(c, seat, !p.guards), g.guard > 0 ? '' : 'wait', p.guards) : null;
     put(this.row,
       lesson && h('p', { class: 'lesson', attrs: { role: 'status' }, text: lesson }),
-      h('div', { class: 'bars' }, this.warn(near), this.bar('Core', g.core, `${Math.round(g.core * 100)}%`), this.fuel(g)),
+      h('div', { class: 'bars' }, this.warn(near), this.coreBar(g.core), this.fuel(g)),
       h('div', { class: 'pilot-tools scrolls-x' },
-        guns.map((q, i) => this.gun(c, seat, q.at, names.get(q.at) ?? '', i + 1, load[i]! / 20)),
-        guns.length > 1 ? press('all-guns', 'salvo', 'All', '0', () => p.pick(c, seat, null), '', p.guns.length === guns.length) : null,
-        this.level(g, press),
+        guns.length > 1 ? press('all-guns', 'salvo', 'All', '0', () => p.pick(c, seat, null), 'all', p.allGuns) : null,
+        // On a phone the row is pulled along: what sets the rig up and shields it stands at its beginning, however many guns come after. A single gun is chosen anyway, and Fire shows how it loads.
+        small ? [this.level(g, press), this.auto(g, press), shield, guns.length > 1 ? picks : null] : [picks, this.level(g, press), this.auto(g, press)],
         // (On the ground push-off legs cannot lean it, in the air every rig can.)
         hold('leanl', 'leanl', 'Lean', 'Q', 'p-small'), hold('leanr', 'leanr', 'Lean', 'E', 'p-small'),
-        guards ? press('guards', 'guard', g.guard > 0 ? `Shield ${Math.ceil(g.guard / 60)} s` : 'Used up', 'F', () => p.setGuards(c, seat, !p.guards), g.guard > 0 ? '' : 'wait', p.guards) : null,
+        small ? null : shield,
         press('surge', 'overcharge', p.armed('surge') ? 'Press again' : 'Overcharge', 'R', () => this.host.surge(), p.armed('surge') ? 'armed' : '')));
     this.more();
     // (Eject has a place of its own: it must be there however many guns there are.)
-    put(this.act, eject, hold('fire', 'fire', 'Fire', 'Space', 'big fire'));
+    // The ring around Fire fills until the next gun is ready, and the words count down to it: holding goes on, also while nothing can be seen to happen.
+    const fire = hold('fire', 'fire', !shot ? none : shot.ticks > 0 ? `${(Math.ceil(shot.ticks / 6) / 10).toFixed(1)} s` : 'Fire', 'Space', `big fire${!shot ? ' wait' : shot.ticks > 0 ? ' loading' : ''}`, shot ? shot.ready : 0);
+    fire.setAttribute('aria-label', 'Fire');
+    put(this.act, eject, fire);
   }
 
   /** Level with the ground, by the device of this rig: whether it is held, and for legs how far they have loaded. It calls when the rig lies or is stuck. */
   private level(g: Gauges, press: (id: string, a: Art, name: string, k: string, run: () => void, cls?: string, pressed?: boolean) => HTMLElement): HTMLElement {
     const p = this.p, once = p.gear === 'legs', dry = p.gear === 'jets' && g.dry, busy = g.levelling && (once || p.levelOn);
     const name = busy && p.lying ? 'Getting up' : busy && once ? 'Working' : p.levelOn ? 'Holds level' : dry ? 'No fuel' : g.level < 1 ? 'Loading' : 'Level';
-    const calls = (p.lying || p.stuck) && !busy && !p.levelOn && g.level >= 1;
+    // (While auto-upright is at it, nobody has to press anything.)
+    const calls = (p.lying || p.stuck) && !busy && !p.levelOn && !g.righting && g.level >= 1;
     const b = press('level', p.gear, name, 'T', () => p.level(), `loads${calls ? ' calls' : ''}${g.level < 1 || dry ? ' wait' : ''}`, p.levelOn || busy);
     b.style.setProperty('--ring', `${Math.round(g.level * 100)}%`);
     b.dataset.gear = p.gear;
@@ -182,6 +202,20 @@ export class PilotPanel {
     return b;
   }
 
+  /** Auto-upright: lit while it is on, and it rocks while it sets the rig up. */
+  private auto(g: Gauges, press: (id: string, a: Art, name: string, k: string, run: () => void, cls?: string, pressed?: boolean) => HTMLElement): HTMLElement {
+    const { auto } = this.p, b = press('auto', 'auto', auto ? 'Auto' : 'Auto off', 'G', () => this.host.auto(), `auto${auto && g.righting ? ' works' : ''}`, auto);
+    b.setAttribute('aria-label', `Auto-upright: ${!auto ? 'off' : g.righting ? 'setting the rig up' : 'on'}`);
+    return b;
+  }
+
+  private coreBar(core: number): HTMLElement {
+    const b = this.bar('Core', core, `${corePoints(core)}%`);
+    b.className += ` ownbar${this.hits.flash}`;
+    b.style.setProperty('--part', `${Math.max(0, Math.min(100, core * 100)).toFixed(1)}%`);
+    b.style.setProperty('--was', `${Math.max(0, Math.min(100, this.hits.was * 100)).toFixed(1)}%`);
+    return b;
+  }
   private warn(near: { text: string; dir: -1 | 0 | 1 } | null): HTMLElement | null {
     return near && h('span', { class: 'pbar flee', attrs: { role: 'status', 'data-flee': String(near.dir) } }, near.dir < 0 ? art('left') : null, h('b', { text: near.text }), near.dir > 0 ? art('right') : near.dir === 0 ? art('upright') : null);
   }
@@ -202,7 +236,7 @@ export class PilotPanel {
   }
   private gun(c: Combat, seat: number, at: JointKey, name: string, n: number, ready: number): HTMLElement {
     const on = this.p.guns.includes(at), lost = ready < 0;
-    this.runs.set(`gun-${at}`, () => this.p.pick(c, seat, at));
+    this.runs.set(`gun-${at}`, () => this.p.press(c, seat, at));
     if (lost) return h('button', { class: 'pbtn p-small gun lost', disabled: true, attrs: { 'aria-label': `${name}, lost` } }, h('i', { class: 'pic', style: `background-image:url(${gunPicture(kindOf(c, seat, at)!)})` }), h('small', { text: 'lost' }));
     return h('button', { class: `pbtn p-small gun loads${on ? ' down' : ''}${ready < 1 ? ' wait' : ''}`, style: `--ring:${Math.round(ready * 100)}%`, attrs: { 'data-do': `gun-${at}`, 'aria-label': `${name}${ready < 1 ? ', loading' : ''}`, 'aria-pressed': String(on) } },
       h('i', { class: 'pic', style: `background-image:url(${gunPicture(kindOf(c, seat, at)!)})` }), h('small', { text: name }), this.host.touch ? null : h('kbd', { text: String(n) }));

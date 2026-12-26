@@ -33,19 +33,20 @@ const HELD_BACK_MAX = 16;
 /** What an act sets until the next one of the same kind (then only the newest matters), or null for one that happens once. */
 export function holdKey(a: LiveAct): string | null {
   switch (a.t) {
-    case 'steer': case 'drive': case 'brace': case 'level': case 'lean': case 'burn': return a.t;
+    case 'steer': case 'drive': case 'brace': case 'level': case 'auto': case 'lean': case 'burn': return a.t;
     case 'guard': return `guard ${String(a.part)}`;
     default: return null;
   }
 }
 
-/** The act that ends what `a` holds; null for one that holds nothing. */
+/** The act that ends what `a` holds; null for one that holds nothing. (Auto-upright is on at rest: whoever takes a seat over begins with it.) */
 function letGoOf(a: LiveAct): LiveAct | null {
   switch (a.t) {
     case 'steer': return { t: 'steer', x: 0 };
     case 'drive': return { t: 'drive', dir: 0 };
     case 'brace': return { t: 'brace', on: false };
     case 'level': return { t: 'level', on: false };
+    case 'auto': return { t: 'auto', on: true };
     case 'lean': return { t: 'lean', to: null };
     case 'burn': return { t: 'burn', on: false };
     case 'guard': return { t: 'guard', part: a.part, on: false };
@@ -58,6 +59,7 @@ function atRest(a: LiveAct): boolean {
     case 'steer': return a.x === 0;
     case 'drive': return a.dir === 0;
     case 'brace': case 'level': case 'burn': case 'guard': return !a.on;
+    case 'auto': return a.on;
     case 'lean': return a.to === null;
     default: return true;
   }
@@ -141,7 +143,7 @@ export class LiveHost {
     if (on) {
       this.deps.timers.clearTimeout(this.timer);
       this.timer = null;
-      if (!this.closed) for (const [seat, d] of this.drivers) if (d === 'person') { this.letGo(seat); this.buckets.delete(seat); }
+      if (!this.closed) for (const [seat, d] of this.drivers) if (d === 'person') { this.letGo(seat, true); this.buckets.delete(seat); }
     }
     this.still = on;
   }
@@ -246,8 +248,9 @@ export class LiveHost {
     this.hold(seat, act);
   }
 
-  private letGo(seat: number): void {
-    for (const act of [...this.holding.get(seat)?.values() ?? []]) this.give(seat, letGoOf(act)!);
+  /** `hand`: only what a finger holds. Auto-upright is a switch, and stays as it was set. */
+  private letGo(seat: number, hand = false): void {
+    for (const act of [...this.holding.get(seat)?.values() ?? []]) if (!hand || act.t !== 'auto') this.give(seat, letGoOf(act)!);
   }
 
   private hold(seat: number, act: LiveAct): void {

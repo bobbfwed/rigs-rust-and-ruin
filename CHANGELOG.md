@@ -2,6 +2,17 @@
 
 What changed in each release, for players. Newest first.
 
+## 0.1.09 - 26 December 2026
+
+**Every hit counts, and rigs get up by themselves.**
+
+- A Core loses something with every hit now. The more it has lost in one battle, the less the next hit takes, but it never stops. The rule is the same in every round: no more extra protection in the first two, no more shutters later.
+- Rigs right themselves when they lean more than about 45 degrees: off a cliff, down a slope, or knocked over. The new button "Auto" (G) switches that off and on.
+- All your weapons fire together by default. You can still choose one, or one kind.
+- Hold Fire, and every weapon goes on firing as soon as it has loaded. A ring round the button counts down to the next shot.
+- Planned battles: "All guns" takes one aim for all of them. The preview of your route now shows exactly what the battle will do, until you run into somebody.
+- Online games between players on the same wifi answer about five times faster: a relay close by has taken the place of one at the other end of the world.
+
 ## 0.1.08 - 24 December 2026
 
 **Tried on a real phone, and made to fit.**

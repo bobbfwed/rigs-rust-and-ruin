@@ -40,7 +40,7 @@ const isFitted = (r: Obj): boolean => (r.gear === undefined || GEARS.some(g => g
 export function isMatchState(x: unknown, seats: number): x is MatchState {
   if (!isObj(x) || x.v !== 1 || !isStr(x.map, 40) || !numbers(x, ['seed', 'round', 'winner', 'wind']) || typeof x.over !== 'boolean') return false;
   if (!Array.isArray(x.rigs) || x.rigs.length !== seats || !Array.isArray(x.carves) || x.carves.length > MAX_LIST) return false;
-  const rigsOk = x.rigs.every((r: unknown, i) => isObj(r) && r.seat === i && typeof r.alive === 'boolean' && typeof r.sealed === 'boolean'
+  const rigsOk = x.rigs.every((r: unknown, i) => isObj(r) && r.seat === i && typeof r.alive === 'boolean'
     && numbers(r, ['x', 'y', 'core', 'credits', 'outRound', 'damageDealt'])
     && Array.isArray(r.beams) && r.beams.length <= MAX_LIST && r.beams.every(isBeam) && isFitted(r)
     && Array.isArray(r.parts) && r.parts.length <= MAX_LIST && r.parts.every(isObj));

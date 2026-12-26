@@ -2,10 +2,10 @@
 // and the public broker; it is exercised by the real-network smoke test, not here.)
 import { describe, it, expect } from 'vitest';
 import {
-  PEER_CHUNK_BYTES, PUBLIC_ICE_SERVERS, hostErrorKind, hostPeerId, iceServers, joinErrorKind,
+  PEER_CHUNK_BYTES, PUBLIC_ICE_SERVERS, STUN_SERVERS, hostErrorKind, hostPeerId, iceServers, joinErrorKind,
   joinTimeoutKind, joinerPeerId,
 } from '../peer';
-import { RELAY, relayIceServer, relayProblem } from '../relay';
+import { RELAY, SPARE_RELAY, relayIceServer, relayProblem } from '../relay';
 
 describe('PeerJS transport settings', () => {
   it('names the host after the code and gives joiners random ids', () => {
@@ -30,17 +30,27 @@ describe('PeerJS transport settings', () => {
     }
   });
 
-  it('puts our own relay first only when it is completely filled in', () => {
-    // The shipped slot is filled in and complete, so the game tries our relay before the public ones.
-    expect(relayProblem(RELAY)).toBeNull();
-    expect(RELAY.urls.every(u => /^turns?:/.test(u))).toBe(true);
-    expect(iceServers()[0]).toEqual(relayIceServer(RELAY));
-    expect(iceServers().slice(1)).toEqual([...PUBLIC_ICE_SERVERS]);
-    expect(iceServers(null)).toEqual([...PUBLIC_ICE_SERVERS]);
-    const own = relayIceServer({ urls: ['turn:relay.example.com:80'], username: 'u', credential: 'p' });
-    expect(own).toEqual({ urls: ['turn:relay.example.com:80'], username: 'u', credential: 'p' });
-    expect(iceServers(own)[0]).toBe(own);
-    expect(relayIceServer({ urls: ['turn:relay.example.com:80'], username: 'u', credential: '' })).toBeNull();
+  it('uses our own relay alone while it answers, and the spare and public ones while it does not', () => {
+    // Both logins are shipped, and complete.
+    for (const relay of [RELAY, SPARE_RELAY]) {
+      expect(relayProblem(relay)).toBeNull();
+      expect(relay.urls.every(u => /^turns?:/.test(u))).toBe(true);
+    }
+    const hosts = (list: RTCIceServer[]): string[] => list.flatMap(s => s.urls).filter(u => u.startsWith('turn')).map(u => u.split(':')[1]!);
+    expect(iceServers(true)).toEqual([relayIceServer(RELAY), ...STUN_SERVERS]);
+    expect(new Set(hosts(iceServers(true))).size).toBe(1);
+    expect(iceServers(true).flatMap(s => s.urls).length).toBeLessThan(5); // browsers take longer from five on
+    expect(iceServers(false)).toEqual([relayIceServer(SPARE_RELAY), ...PUBLIC_ICE_SERVERS]);
+    expect(hosts(iceServers(false))).not.toContain(hosts(iceServers(true))[0]);
+  });
+
+  it('never hands a browser a relay that is not completely filled in', () => {
+    const own = relayIceServer({ urls: ['turn:relay.example.com:80'], username: 'me', credential: 'secret' });
+    expect(own).toEqual({ urls: ['turn:relay.example.com:80'], username: 'me', credential: 'secret' });
+    expect(iceServers(true, own)[0]).toBe(own);
+    expect(relayIceServer({ urls: ['turn:relay.example.com:80'], username: 'me', credential: '' })).toBeNull();
+    expect(iceServers(true, null)).toEqual(iceServers(false));
+    expect(iceServers(false, null, null)).toEqual([...PUBLIC_ICE_SERVERS]);
   });
 
   it('explains what is wrong with relay settings', () => {

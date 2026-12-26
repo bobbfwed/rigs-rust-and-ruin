@@ -1,14 +1,15 @@
 // The new ways of the hands, on the running page with real mouse or touch input: the playhead of the timeline, a picture
 // that stays where the player put it, Eject and steering the Core, live rounds, flying, teams.
-//   node tools/hands.mjs [mouse|touch] [http://localhost:5173/] [--gpu] [--picture=<folder>] [--only=plan|loose|live|teams|many|lobby|shop|fly|newcomer] [--slow] (a phone four times slower)
-import { enterName, openPage, sleep, startSolo } from './page.mjs';
+//   node tools/hands.mjs [mouse|touch] [http://localhost:5173/] [--gpu] [--picture=<folder>] [--size=844x390] [--only=plan|loose|live|firing|teams|many|lobby|shop|fly|newcomer] [--slow] (a phone four times slower)
+import { enterName, fingers, openPage, sleep, startSolo } from './page.mjs';
 
 const args = process.argv.slice(2), touch = args.includes('touch'), folder = args.find((a) => a.startsWith('--picture='))?.slice(10);
 const base = args.find((a) => a.startsWith('http')) ?? 'http://localhost:5173/', who = touch ? 'phone' : 'desk';
+const [WIDE, HIGH] = (args.find((a) => a.startsWith('--size='))?.slice(7) ?? (touch ? '844x390' : '1600x900')).split('x').map(Number);
 let failed = 0, passed = 0;
 const pages = [];
 async function page(settings, hints = false) {
-  const t = await openPage({ url: `${base}?t=local&debug`, touch, width: touch ? 844 : 1600, height: touch ? 390 : 900 });
+  const t = await openPage({ url: `${base}?t=local&debug`, touch, width: WIDE, height: HIGH });
   pages.push(t);
   if (args.includes('--slow')) await t.send('Emulation.setCPUThrottlingRate', { rate: 4 });
   await startSolo(t, { planMs: 0, playerCount: 4, live: false, ...settings }, { hints });
@@ -22,7 +23,7 @@ function add(t) {
     if (ok) passed++; else { failed++; if (folder) await t.picture(`${folder}/hands-fail-${who}-${failed}.png`); }
     console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${why ? `   ${why.slice(0, 400)}` : ''}`);
   };
-  t.pic = (n) => (folder ? t.picture(`${folder}/${who}-106-${n}.png`) : null);
+  t.pic = (n) => (folder ? t.picture(`${folder}/${who}-109-${n}.png`) : null);
   /** The driving stick: its middle, and pulled to one side (1 right, -1 left). */
   t.stick = async (side = 0) => { const p = await t.ev('(()=>{const r=document.querySelector(".pilot-stick:not([hidden]) span").getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()'); return [p[0] + side * 34, p[1]]; };
   t.open = async (id) => { if (touch) { await t.press(`[data-lane-tab="${id}"]`); await sleep(250); } };
@@ -180,11 +181,11 @@ async function live() {
     await t.ev('(()=>{__app.notify("The match begins.");__game.remark("A remark of the battle");__game.say("A word of the page")})()');
     // (The notice is drawn with the next picture.)
     await t.until('!document.querySelector(".toast").hidden', 1500);
-    const r = await t.ev('(()=>{const all=[".lesson",".toast",".say",".feed",".hud-top",".pilot-tools",".bars"].map(s=>[s,document.querySelector(s)]).filter(q=>q[1]&&!q[1].hidden).map(([s,e])=>[s,e.getBoundingClientRect()]).filter(q=>q[1].width);const hit=[];for(const a of all)for(const b of all)if(a[0]<b[0]&&a[1].left<b[1].right&&a[1].right>b[1].left&&a[1].top<b[1].bottom-1&&a[1].bottom>b[1].top+1)hit.push(a[0]+" "+b[0]);return {seen:all.map(q=>q[0]),hit}})()');
+    const r = await t.ev('(()=>{const all=[".lesson",".toast",".say",".feed",".hud-top > :not(.gap)",".pilot-tools",".bars"].flatMap(s=>[...document.querySelectorAll(s)].map(e=>[s,e])).filter(q=>!q[1].hidden&&getComputedStyle(q[1]).visibility!=="hidden").map(([s,e])=>[s,e.getBoundingClientRect()]).filter(q=>q[1].width);const hit=[];for(const a of all)for(const b of all)if(a[0]<b[0]&&a[1].left<b[1].right&&a[1].right>b[1].left&&a[1].top<b[1].bottom-1&&a[1].bottom>b[1].top+1)hit.push(a[0]+" "+b[0]);return {seen:all.map(q=>q[0]),hit}})()');
     await t.pic('live-hint'); return (r.seen.includes('.lesson') && r.seen.includes('.say') && r.seen.includes('.toast') && r.seen.includes('.feed') && r.hit.length === 0) || r;
   });
   const full = await gauge(t);
-  await t.check('the buttons of the hands are there', () => t.ev(`["jump","brace","fire"${touch ? '' : ',"left","right"'}].every(h=>document.querySelector("[data-hold="+h+"]"))&&document.querySelector(".pilot-stick").hidden===${!touch}&&!!document.querySelector("[data-do=level]")&&!!document.querySelector("[data-do^=gun-]")`));
+  await t.check('the buttons of the hands are there', () => t.ev(`["jump","brace","fire"${touch ? '' : ',"left","right"'}].every(h=>document.querySelector("[data-hold="+h+"]"))&&document.querySelector(".pilot-stick").hidden===${!touch}&&!!document.querySelector("[data-do=level]")&&document.querySelector("[data-do=auto]").getAttribute("aria-pressed")==="true"&&!document.querySelector("[data-do=all-guns]")`));
   if (touch) {
     const T = (type, pts) => t.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
     await t.check('three fingers at once: drive, aim and fire', async () => {
@@ -225,6 +226,8 @@ async function live() {
     await t.check('the wheel zooms, and the camera stays with the rig', async () => { const k = await t.ev('__game.pic.r.camera.tk'); await t.wheel(800, 400, 300); await sleep(300); return await t.ev('__game.pic.r.camera.tk') < k * 0.9 && await t.ev('__game.cam.follow') === 'me'; });
   }
   await t.check('the jump fuel of a rig without a tank: full at first, then as much as is left', async () => { let b = full; for (let i = 0; i < 60 && b.n === full.n; i++) { if (i % 20 === 19) { /* (it was in the air for too long: once more) */ await t.ev('__game.pilot.hold("jump",true)'); await sleep(1000); await t.ev('__game.pilot.hold("jump",false)'); } await sleep(200); b = await gauge(t); } await t.pic('live-fuel-160'); return (full.n === 160 && full.part === 100 && b.n < 160 && Math.abs(b.part - b.n / 1.6) < 1) || { full, b }; });
+  // (With auto-upright it would not lie there for long: see "firing".)
+  await t.press('[data-do="auto"]');
   await t.check('the rig lies on its side: Level calls, and gets it up', async () => {
     const still = '(()=>{const c=__game.battle,w=c.world,b=w.jBody[w.rigCore[c.rigOf[__app.mySeat]]];return Math.abs(w.bodyVy[b])+Math.abs(w.bodyVx[b])<8})()';
     // (Now and then it rolls back onto its wheels by itself: then once more.)
@@ -236,14 +239,88 @@ async function live() {
     if (!calls) return 'no call'; const text = await t.ev('document.querySelector(".pbtn.calls").textContent'); await t.pic('live-lying');
     if (touch) await t.press('.pbtn.calls'); else await t.key('t'); const up = await t.until('!__game.pilot.lying', 9000); await t.pic('live-up'); if (await t.ev('__game.pilot.levelOn')) await t.press('[data-do="level"]'); return (/Level/.test(text) && up) || { text, up };
   });
-  await t.check('the gyro holds the rig level, leans it, and the gun that is chosen', async () => {
+  await t.check('the gyro holds the rig level, and leans it', async () => {
     await t.press('[data-do="level"]'); const u = await t.ev('__game.pilot.levelOn');
     if (touch) { await t.down(...await t.at('[data-hold="leanl"]')); await sleep(100); } else await t.down1('q', 'KeyQ', 81); const l = await t.ev('__game.pilot.held.has("leanl")'); if (touch) await t.up(); else await t.up1('q', 'KeyQ', 81);
-    await t.press('[data-do^="gun-"]'); return (u && l && await t.ev('__game.pilot.guns.length') === 1) || { u, l };
+    return (u && l) || { u, l };
   });
   if (touch) await t.check('every button of the hands is at least 44 px', async () => { const bad = await t.ev('[...document.querySelectorAll(".pbtn")].filter(b=>{const r=b.getBoundingClientRect();return r.width>0&&(r.width<43.5||r.height<43.5)}).map(b=>b.textContent)'); return bad.length === 0 || bad; });
   await t.check('eject works here too', async () => { if (touch) { await t.press('[data-do="eject"]'); await t.press('[data-do="eject"]'); } else { await t.key('x'); await t.key('x'); } return t.until('__game.pilot.mode==="core"', 4000); });
   await t.check('no page errors in a live round', async () => t.errors.length === 0 || t.errors.slice(0, 3));
+}
+
+/** Shots of the own rig since the battle began, by gun: when each was fired, in ticks. */
+const watchShots = (t) => t.ev(`(()=>{window.__shots=[];const p=__game.pilot,b=__game.battle,R=b.runs.find(q=>q.seat===__app.mySeat);const last=new Map();clearInterval(window.__watch);window.__watch=setInterval(()=>{const c=__game.battle,r=c?.runs.find(q=>q.seat===__app.mySeat);if(!r)return;for(const [g,at] of r.readyAt)if(last.get(g)!==at){last.set(g,at);__shots.push([c.rigs[__app.mySeat].parts.find(q=>q.at===g)?.kind,c.tick])}},5)})()`);
+const shotsOf = (t) => t.ev('__shots.splice(0)');
+
+/** Firing with every gun, held by a finger as fingers are, by mouse and key; the choice of guns; auto-upright; the Core's bar. */
+const threeGuns = async () => {
+  const t = await page({ live: true });
+  await t.ev(`(()=>{for(const r of new Set([__app.room,__app.state.online.hostSession.room])){const a=r.match.rigs[__app.mySeat],J=[...new Set(a.beams.flatMap(b=>[b.a,b.b]))].filter(k=>!a.parts.some(p=>p.at===k)),f=a.parts.find(p=>p.kind==="cannon");["scatter","mortar"].forEach((kind,i)=>a.parts.push({at:J[i],kind,facing:f.facing,wear:0}))}__game.planKey='';__game.update()})()`); await sleep(900);
+  await battle(t); await watchShots(t); return t;
+};
+async function firing() {
+  let t = await threeGuns();
+  const loaded = () => t.until('!document.querySelector("[data-do^=gun-].wait")', 8000);
+  const guns = () => t.ev('__game.pilot.guns.length'), held = () => t.ev('[...__game.pilot.held].sort().join()');
+  await t.check('every gun is chosen at first, and All stands first and is lit', async () => (await guns() === 3 && await t.ev('(()=>{const b=document.querySelector(".pilot-tools").children[0];return b.dataset.do==="all-guns"&&b.getAttribute("aria-pressed")==="true"&&document.querySelectorAll("[data-do^=gun-][aria-pressed=true]").length===3})()')) || guns());
+  /** Each kind once at once, and again as soon as it has loaded: 2.5, 4 and 4.5 seconds. */
+  const often = (l, s) => { const n = (k) => l.filter((q) => q[0] === k).length; return n('scatter') >= Math.floor(s / 2.9) + 1 && n('cannon') >= Math.floor(s / 4.4) + 1 && n('mortar') >= Math.floor(s / 4.9) + 1; };
+  const look = () => t.ev('(()=>{const b=document.querySelector("[data-hold=fire]");return {same:b===window.__fire,down:b.classList.contains("down"),ring:parseFloat(b.style.getPropertyValue("--ring")),text:b.querySelector("small").textContent}})()');
+  await t.ev('window.__fire=document.querySelector("[data-hold=fire]")');
+  if (touch) {
+    const f = fingers(t), b = await t.at('[data-hold="fire"]');
+    await t.check('one finger that trembles on Fire for 6 s: every gun again and again, and the button says so', async () => {
+      await f.down(1, ...b); await f.tremble(1000); const a = await look(); await t.pic('hold'); await f.tremble(700); const c = await look(); await f.tremble(4500); const l = await shotsOf(t), h = await held(); await f.up(1);
+      return (often(l, 6) && h === 'fire' && a.same && a.down && c.same && c.down && a.ring > 5 && a.ring < 80 && c.ring > a.ring && /^\d\.\d s$/.test(a.text) && await held() === '') || { l, h, a, c };
+    });
+    await t.check('two fingers, stick and Fire, 6 s; the stick is let go first, and Fire goes on', async () => {
+      await loaded(); await shotsOf(t); const s = await t.stick(), e = await t.stick(1);
+      await f.down(0, ...s); await f.slide(0, ...e); await f.down(1, ...b); await f.tremble(4600); const h = await held(); await f.up(0); await f.tremble(1600); const l = await shotsOf(t), after = await held(); await f.up(1);
+      return (often(l, 6) && h === 'fire,right' && after === 'fire' && await held() === '') || { l, h, after };
+    });
+    await t.check('a finger that slides off Fire goes on firing until it is lifted, and another one on the row does not end it', async () => {
+      await loaded(); await shotsOf(t); await f.down(1, ...b); await f.slide(1, b[0] - 90, b[1] - 130); const g = await t.at('[data-do="level"]'); await f.down(2, ...g); await f.slide(2, g[0] + 70, g[1]); await f.tremble(2700); const h = await held(); await f.up(2); await f.tremble(300); const l = await shotsOf(t), h2 = await held(); await f.up(1);
+      return (h === 'fire' && h2 === 'fire' && l.filter((q) => q[0] === 'scatter').length >= 2 && await held() === '') || { l, h, h2 };
+    });
+    await t.check('the page loses the focus for a moment and changes its size: the finger is still there, and goes on firing', async () => {
+      await f.down(1, ...b); await f.tremble(300); await t.ev('window.dispatchEvent(new Event("blur"))'); const off = await held(); await f.tremble(200); const on = await held(), size = (width, height) => t.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: true, screenOrientation: { type: 'landscapePrimary', angle: 90 } });
+      let after = 'fire'; if (!t.phone) { await size(WIDE - 40, HIGH - 30); await f.tremble(400); await size(WIDE, HIGH); await f.tremble(400); after = await held(); } await f.up(1);
+      return (off === '' && on === 'fire' && after === 'fire' && await held() === '') || { off, on, after };
+    });
+    await t.check('Lean is held, too, when the finger slides along the row; other buttons still pull it', async () => { const q = await t.at('[data-hold="leanl"]'); await f.down(1, ...q); await f.slide(1, q[0] - 60, q[1]); await f.tremble(300); const h = await held(); await f.up(1); return (h === 'leanl' && await held() === '') || h; });
+  } else {
+    await t.check('the left button held for 6 s: every gun again and again', async () => {
+      const a = await core(t); await t.down(a.sx + 300, a.sy - 200); await sleep(1000); const s = await look(); await t.pic('hold'); for (let i = 0; i < 60; i++) { await t.move(a.sx + 300 + Math.sin(i) * 5, a.sy - 200, 1); await sleep(70); } await sleep(700); const l = await shotsOf(t); await t.up();
+      return (often(l, 5.6) && s.down && s.ring > 5 && s.ring < 80 && await held() === '') || { l, s };
+    });
+    await t.check('Space held for 6 s: the same', async () => { await loaded(); await shotsOf(t); await t.down1(' ', 'Space', 32); await sleep(6000); const l = await shotsOf(t); await t.up1(' ', 'Space', 32); await sleep(60); return (often(l, 6) && await held() === '') || l; });
+    await t.check('the button Fire itself, held by the mouse, also when that slides off', async () => { await loaded(); await shotsOf(t); const b = await t.at('[data-hold="fire"]'); await t.down(...b); await t.move(b[0] - 200, b[1] - 200, 6); await sleep(3000); const l = await shotsOf(t); await t.up(); return (l.filter((q) => q[0] === 'scatter').length >= 2 && await held() === '') || l; });
+  }
+  await t.check('no page errors while firing', async () => t.errors.length === 0 || t.errors.slice(0, 3));
+  // (A battle lasts 40 seconds: the rest in one of its own.)
+  await t.close(); pages.splice(pages.indexOf(t), 1); t = await threeGuns();
+  await t.check('a gun chosen fires alone, once more: all again (it is the only one of its kind), and so does All', async () => {
+    const press = async (id, key) => { if (touch) await t.press(id); else await t.key(key); await sleep(80); return t.ev('[__game.pilot.guns.length,document.querySelector("[data-do=all-guns]").getAttribute("aria-pressed")].join()'); }, one = '[data-do^="gun-"]';
+    const r = [await press(one, '1'), await press(one, '1'), await press(one, '1'), await press('[data-do="all-guns"]', '0')]; return r.join(' ') === '1,false 3,true 1,false 3,true' || r;
+  });
+  const tip = () => t.ev('(()=>{const c=__game.battle,w=c.world,r=c.rigOf[__app.mySeat],k=w.rigCore[r],x=w.jx[k],y=w.jy[k];for(let j=w.rigJ0[r];j<w.rigJ1[r];j++){const dx=w.jx[j]-x,dy=w.jy[j]-y;w.jx[j]=x-dx*0.2+dy*0.98;w.jy[j]=y-dx*0.98-dy*0.2-14;w.jvx[j]=0;w.jvy[j]=0}w.bodyAwake[w.jBody[k]]=1})()');
+  await t.check('Auto is on: a rig on its side sets itself up, and the button shows it', async () => { await tip(); const works = await t.until('document.querySelector("[data-do=auto]").classList.contains("works")', 5000); await t.pic('auto'); const up = await t.until('!document.querySelector("[data-do=auto]").classList.contains("works")&&!__game.pilot.lying', 9000); return (works && up) || { works, up }; });
+  await t.check('Auto off, by its button or by G: the battle knows it, and so does this device', async () => { if (touch) await t.press('[data-do="auto"]'); else await t.key('g'); const ok = await t.until('__game.battle.runs.find(q=>q.seat===__app.mySeat).auto===false', 2000), s = await t.ev('[document.querySelector("[data-do=auto]").textContent,document.querySelector("[data-do=auto]").getAttribute("aria-pressed"),localStorage.getItem("rrr.auto")]'); return (ok && /Auto off/.test(s[0]) && s[1] === 'false' && s[2] === 'off') || { ok, s }; });
+  await t.check('switched off by an EMP: Fire says Off instead of a countdown that stands still, and then fires again', async () => {
+    const word = () => t.ev('document.querySelector("[data-hold=fire] small").textContent'); await t.ev('(()=>{const c=__game.battle;c.offUntil.fill(c.tick+50)})()'); await sleep(250); const off = await word(); await sleep(1100); const on = await word(); return (off === 'Off' && on !== 'Off') || { off, on };
+  });
+  await t.check('a small loss of the Core can be seen: number, bar and a flash, also of the others', async () => {
+    const r = await t.ev(`(async()=>{const c=__game.battle,w=c.world,me=c.rigOf[__app.mySeat],o=c.rigOf.findIndex((r,s)=>s!==__app.mySeat&&w.rigAlive[r]&&w.rigHp[r]>0.3);const say=()=>({part:parseFloat(document.querySelector('.ownbar').style.getPropertyValue('--part')),n:parseInt(document.querySelector('.ownbar b').textContent),flash:/hit-/.test(document.querySelector('.ownbar').className),ring:document.querySelector('[data-person="'+o+'"]')?.className});const a=say();w.rigHp[me]-=0.012;w.rigHp[c.rigOf[o]]-=0.012;await new Promise(q=>setTimeout(q,250));return [a,say()]})()`);
+    await t.pic('core-hit'); return (r[1].n < r[0].n && r[1].part < r[0].part - 0.9 && r[1].flash && (!r[1].ring || /hit-/.test(r[1].ring))) || r;
+  });
+  if (touch) await t.check('every button with several guns is at least 44 px', async () => { const bad = await t.ev('[...document.querySelectorAll(".pbtn")].filter(b=>{const r=b.getBoundingClientRect();return r.width>0&&(r.width<43.5||r.height<43.5)}).map(b=>b.textContent)'); return bad.length === 0 || bad; });
+  await t.check('in the next round Auto is still off, and the plan says so', async () => {
+    await t.press('[data-do="skip"]'); if (await t.at('[data-confirm-ok]')) await t.press('[data-confirm-ok]'); if (!await t.until('__app.room.phase==="planning"||__app.room.phase==="finished"', 40000)) return 'no next round'; await sleep(900);
+    if (!await t.ev('!!__game.ed')) { console.log('      (the Core did not live to see the next round)'); return true; }
+    return t.ev('__game.ed.model.auto===false&&__game.ed.model.plan().auto===false');
+  });
+  await t.check('no page errors with the choice of guns and Auto', async () => t.errors.length === 0 || t.errors.slice(0, 3));
 }
 
 /** Six guns, two fingers, keys let go late, Skip: the hands when it gets crowded. */
@@ -271,7 +348,7 @@ async function many() {
     await t.check('the row of guns shows that there is more, and a finger pulls it along', async () => {
       const r = await t.ev('(()=>{const e=document.querySelector(".pilot-tools"),r=e.getBoundingClientRect();return {x:r.x,y:r.y+r.height/2,w:r.width,more:e.classList.contains("more-r"),over:e.scrollWidth-e.clientWidth}})()');
       if (r.over < 4) return true;
-      const guns = await t.ev('__game.pilot.guns.join()'); await T('touchStart', [[r.x + r.w - 40, r.y]]); for (let i = 1; i <= 14; i++) { await T('touchMove', [[r.x + r.w - 40 - i * 24, r.y]]); await sleep(16); } await T('touchEnd', []); await sleep(500);
+      const guns = await t.ev('__game.pilot.guns.join()'); const far = Math.min(24, (r.w - 60) / 14); for (let n = 0; n < 3; n++) { await T('touchStart', [[r.x + r.w - 40, r.y]]); for (let i = 1; i <= 14; i++) { await T('touchMove', [[r.x + r.w - 40 - i * far, r.y]]); await sleep(16); } await T('touchEnd', []); await sleep(500); }
       const s = await t.ev('(()=>{const e=document.querySelector(".pilot-tools");return {left:e.scrollLeft,l:e.classList.contains("more-l"),r:e.classList.contains("more-r")}})()');
       return (r.more && s.left > 20 && s.l && await free('[data-do="surge"]') && await t.ev('__game.pilot.guns.join()') === guns) || { r, s };
     });
@@ -320,8 +397,12 @@ async function shop() {
     await t.check(`${kind}: Level: three devices side by side, the chosen one marked, and undone`, async () => {
       await t.press('[data-fit="level"]'); const on = () => t.ev('[...document.querySelectorAll("[data-gear][aria-pressed=true]")].map(e=>e.dataset.gear).join()'), a = [await on()]; await t.pic(`level-${kind}`); await t.press('.fit [data-gear="jets"]'); a.push(await on()); await t.press('[data-do="undo"]'); a.push(await on()); await t.press('.fit [data-gear="legs"]'); a.push(await on(), await t.ev('document.querySelectorAll(".fit [data-gear]").length')); return a.join() === 'gyro,jets,gyro,legs,3' || a;
     });
+    await t.check(`${kind}: auto-upright is switched in the panel Level, and goes along with the plan`, async () => {
+      if (!await t.ev('!!document.querySelector("[data-do=fit-auto]")')) await t.press('[data-fit="level"]'); const say = () => t.ev('[document.querySelector("[data-do=fit-auto]").getAttribute("aria-checked"),__game.ed.model.plan().auto??"on",localStorage.getItem("rrr.auto")].join()'), a = await say(); await t.press('[data-do="fit-auto"]'); const b = await say(); await t.press('[data-do="fit-auto"]'); const c = await say();
+      return (a.startsWith('true,on') && b === 'false,false,off' && c === 'true,on,on') || [a, b, c];
+    });
     if (touch) await t.check(`${kind}: every control of the shop is at least 44 px`, async () => { const bad = await t.ev('[...document.querySelectorAll(".game-live button")].filter(b=>{const r=b.getBoundingClientRect();return r.width>0&&(r.width<43.5||r.height<43.5)}).map(b=>(b.dataset.do||b.dataset.tool||b.className)+" "+Math.round(b.getBoundingClientRect().width)+"x"+Math.round(b.getBoundingClientRect().height))'); return bad.length === 0 || bad; });
-    await t.check(`${kind}: a press beside the panel closes it, and the rig is free again`, async () => { const p = await t.ev('(()=>{const r=document.querySelector(".fit").getBoundingClientRect();for(let y=r.bottom+6;y<innerHeight;y+=4)for(const x of [0.5,0.6,0.4])if(document.elementFromPoint(innerWidth*x,y)?.classList.contains("world"))return [innerWidth*x,y];return null})()'); /* (On a phone the panel and the timeline leave nothing free.) */ if (p) await t.tap(...p); else await t.press('[data-do="fit-close"]'); const gone = await t.ev('!document.querySelector(".fit")'); await t.ev('__game.ed.clear();__game.ed.armed=null;__game.changed()'); return gone; });
+    await t.check(`${kind}: a press beside the panel closes it, and the rig is free again`, async () => { const p = await t.ev('(()=>{const r=document.querySelector(".fit").getBoundingClientRect();for(let y=r.bottom+6;y<innerHeight-10;y+=4)for(const x of [0.5,0.6,0.4])if(document.elementFromPoint(innerWidth*x,y)?.classList.contains("world"))return [innerWidth*x,y];return null})()'); /* (On a phone the panel and the timeline leave nothing free.) */ if (p) await t.tap(...p); else await t.press('[data-do="fit-close"]'); const gone = await t.ev('!document.querySelector(".fit")'); await t.ev('__game.ed.clear();__game.ed.armed=null;__game.changed()'); return gone; });
     await t.check(`${kind}: the bigger wheels are in the shop`, () => t.ev('["bigwheel","giantwheel","track"].every(k=>document.querySelector("[data-tool="+k+"]"))'));
     if (!live) {
       await t.check('planned: another device, and there is still no row for it', async () => { await t.press('[data-fit="level"]'); await t.press('.fit [data-gear="gyro"]'); await t.press('[data-do="fit-close"]'); await planned(t, [60, 120]); return (await t.orders()).length === 1 && await t.ev('!document.querySelector("[data-lane=lean]")'); });
@@ -463,7 +544,7 @@ async function teams() {
 // Two at a time: a live battle goes on in real time, and a machine with too many browsers would miss it.
 const only = args.find((a) => a.startsWith('--only='))?.slice(7);
 // (The phone has one page: there they come one after the other.)
-const parts = [[plan, loose], [live, teams], [many, lobby], [shop, fly], [newcomer]];
+const parts = [[plan, loose], [live, teams], [firing], [many, lobby], [shop, fly], [newcomer]];
 for (const pair of (args.includes('--phone') ? parts.flat().map((f) => [f]) : parts).map((l) => l.filter((f) => !only || f.name === only))) await Promise.all(pair.map(async (f, i) => { await sleep(i * 700); try { await f(); } catch (e) { failed++; console.log(`FAIL  ${f.name} stopped: ${e.message}`); if (folder && pages.at(-1)) await pages.at(-1).picture(`${folder}/hands-stop-${who}-${f.name}.png`).catch(() => undefined); } }));
 for (const p of pages) await p.close();
 console.log(`${touch ? 'touch' : 'mouse'}: ${passed} passed, ${failed} failed`);

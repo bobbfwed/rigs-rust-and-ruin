@@ -151,8 +151,8 @@ describe('a live bot in trouble', () => {
         if (Math.abs(rigTilt(w, c.rigOf[0]!)) < 20) up = i;
       }
       expect(up, gear ?? 'gyro').toBeGreaterThan(0);
-      expect(used.has('level'), gear ?? 'gyro').toBe(true);
-      if (gear) expect(used.has('lean')).toBe(false);
+      // By auto-upright, not by hand.
+      expect(used.has('level'), gear ?? 'gyro').toBe(false);
     }
   });
 });

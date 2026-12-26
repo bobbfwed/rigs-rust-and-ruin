@@ -96,8 +96,8 @@ export class Way {
     if (!this.stale || now < this.from) return false;
     const m = this.model;
     if (!this.job) {
-      const { build, orders } = m.plan(), mine = new Set<Order['t']>(['fire', 'brace', 'guard', 'overcharge']);
-      this.job = { key: this.key, stops: m.stops, steps: routeSteps(m.state, m.seat, { build, orders: orders.filter(o => mine.has(o.t)) }, m.stops.map(({ x, y, wait }): Stop => ({ x, y, wait }))) };
+      const { build, orders, auto } = m.plan(), mine = new Set<Order['t']>(['fire', 'brace', 'guard', 'overcharge']);
+      this.job = { key: this.key, stops: m.stops, steps: routeSteps(m.state, m.seat, { build, orders: orders.filter(o => mine.has(o.t)), ...(auto === false ? { auto } : {}) }, m.stops.map(({ x, y, wait }): Stop => ({ x, y, wait }))) };
     }
     const { key, stops, steps } = this.job, until = performance.now() + ms;
     let route: Route | null = null;

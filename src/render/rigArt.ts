@@ -57,19 +57,18 @@ export const P_CRACK = P_LIGHT + 7; // timber, others
 export const P_SPLIT = P_LIGHT + 9; // timber, others
 export const P_CORE_OUT = P_LIGHT + 11;
 export const P_CRACKED = P_LIGHT + 12; // two stages
-export const P_SEAL = P_LIGHT + 14;
-export const P_STRAP = P_LIGHT + 15;
+export const P_STRAP = P_LIGHT + 14;
 // What sits on the cradle (devices.ts).
-export const P_GYRO = P_LIGHT + 16;
-export const P_RING = P_LIGHT + 17;
-export const P_POD = P_LIGHT + 18;
-export const P_LEG = P_LIGHT + 19;
-export const P_LEG_FOOT = P_LIGHT + 20;
-export const P_PIPE = P_LIGHT + 21;
+export const P_GYRO = P_LIGHT + 15;
+export const P_RING = P_LIGHT + 16;
+export const P_POD = P_LIGHT + 17;
+export const P_LEG = P_LIGHT + 18;
+export const P_LEG_FOOT = P_LIGHT + 19;
+export const P_PIPE = P_LIGHT + 20;
 /** A fuel tank that has been hit, and what is left of one that went up. */
-export const P_TANK_WORN = P_LIGHT + 22;
-export const P_TANK_WRECK = P_LIGHT + 23;
-export const P_JOINT_TEAM = P_LIGHT + 24; // + seat
+export const P_TANK_WORN = P_LIGHT + 21;
+export const P_TANK_WRECK = P_LIGHT + 22;
+export const P_JOINT_TEAM = P_LIGHT + 23; // + seat
 export const P_CORE = P_JOINT_TEAM + SEATS; // + seat
 const PICTURES = P_CORE + SEATS;
 
@@ -85,7 +84,7 @@ function boxOf(id: number): readonly [number, number, number, number] {
   if (id === P_LANTERN) return [-3.5, -1, 7, 13];
   if (id >= P_GYRO && id < P_JOINT_TEAM) return DEVICE_BOX[id - P_GYRO]!;
   if (id < P_CORE_OUT) return [-4, -5, 8, 10];
-  if (id === P_CORE_OUT || id === P_CRACKED || id === P_CRACKED + 1 || id === P_SEAL || id >= P_CORE) return [-17, -17, 34, 34];
+  if (id === P_CORE_OUT || id === P_CRACKED || id === P_CRACKED + 1 || id >= P_CORE) return [-17, -17, 34, 34];
   return [-4, -4, 8, 8];
 }
 
@@ -911,23 +910,6 @@ function picture(g: Ctx, id: number): void {
       }
       break;
     }
-    case P_SEAL:
-      // The factory seal: six clamps and a second ring.
-      g.strokeStyle = OUTLINE;
-      g.lineWidth = 2.4;
-      ring(g, 0, 0, 14.4);
-      g.strokeStyle = '#8fa3bd';
-      g.lineWidth = 1.3;
-      ring(g, 0, 0, 14.4);
-      for (let i = 0; i < 6; i++) {
-        g.save();
-        g.rotate(i * 1.0472);
-        block(g, 11.2, -2.1, 5, 4.2, '#7487a3', 0.6, 0.8);
-        g.fillStyle = '#e8743a';
-        g.fillRect(13, -0.8, 1.6, 1.6);
-        g.restore();
-      }
-      break;
     default:
   }
 }

@@ -14,4 +14,5 @@ export type { PeerTransportOptions } from './peer';
 export { JOIN_ERROR_TEXT, PUBLIC_ICE_SERVERS, iceServers, peerTransport } from './peer';
 export type { RelaySettings } from './relay';
 export { OWN_RELAY, OWN_RELAY_PROBLEM, RELAY, relayProblem } from './relay';
+export { keepRelayChecked } from './relayCheck';
 export { CODE_LETTERS, codeFromLocation, inviteLink, isRoomCode, makeRoomCode, normalizeCode } from './roomCode';

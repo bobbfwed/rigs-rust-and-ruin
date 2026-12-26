@@ -1,5 +1,5 @@
 // Shared bits for the tests of the rules.
-import { applyBuild, createMatch, finishCombat, groundOf, startCombat, stepCombat } from '../index';
+import { applyBuild, createMatch, finishCombat, groundOf, startCombat, startRehearsal, stepCombat } from '../index';
 import type { BuildOp, Combat, MatchState, Order, Plan, Rig } from '../index';
 import { EV_STRIDE } from '../physics';
 import { standing } from '../combat';
@@ -11,7 +11,6 @@ export function flatMatch(xs: readonly number[] = [150, 550], round = 1, credits
   s.round = round;
   s.wind = 0;
   s.crates = [];
-  if (round > 2) for (const r of s.rigs) r.sealed = false;
   // Out of each other's way first.
   s.rigs.forEach((r, i) => { r.x = 5000 + 500 * i; });
   xs.forEach((x, i) => setDown(s, i, x));
@@ -45,6 +44,30 @@ export function eventsOf(c: Combat, kind: number): number[][] {
     if (c.world.events[o] === kind) out.push(Array.from(c.world.events.subarray(o, o + EV_STRIDE)));
   }
   return out;
+}
+
+/**
+ * Runs a plan alone, as a rehearsal, and in the battle of all rigs, the others only standing there. `differs`: the first tick at which
+ * the rig is not in the same place in both, or -1; it stops looking once another rig comes near. `righted`: ticks of auto-upright at work.
+ */
+export function aloneAndAll(s: MatchState, seat: number, plan: Plan): { differs: number; met: boolean; righted: number; x: number; y: number } {
+  const alone = startRehearsal(s, seat, plan);
+  const all = startCombat(s, s.rigs.map((_, i) => (i === seat ? plan : null)));
+  const [a, b] = [alone.world, all.world];
+  const ra = alone.rigOf[seat]!, rb = all.rigOf[seat]!;
+  let righted = 0;
+  let differs = -1;
+  let met = false;
+  while (!alone.done && !all.done && differs < 0 && !met) {
+    stepCombat(alone);
+    stepCombat(all);
+    if (a.rigAuto[ra] === 2) righted++;
+    for (let q = 0; q < b.nr; q++) {
+      if (q !== rb && Math.max(b.rigX0[q]! - b.rigX1[rb]!, b.rigX0[rb]! - b.rigX1[q]!, b.rigY0[q]! - b.rigY1[rb]!, b.rigY0[rb]! - b.rigY1[q]!) < 40) met = true;
+    }
+    for (let j = a.rigJ0[ra]!, k = b.rigJ0[rb]!; j < a.rigJ1[ra]!; j++, k++) if (a.jx[j] !== b.jx[k] || a.jy[j] !== b.jy[k]) differs = alone.tick;
+  }
+  return { differs, met, righted, x: b.jx[b.rigCore[rb]!]!, y: b.jy[b.rigCore[rb]!]! };
 }
 
 export function built(s: MatchState, seat: number, ops: BuildOp[]): Rig {

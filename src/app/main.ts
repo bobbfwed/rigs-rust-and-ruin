@@ -8,6 +8,7 @@ import type { Transport } from '../net/conn';
 import { localTransport } from '../net/local';
 import { createMemoryHub } from '../net/memory';
 import { peerTransport } from '../net/peer';
+import { keepRelayChecked } from '../net/relayCheck';
 import { gameRules } from '../session/gameRules';
 import type { KeyStore } from '../session/store';
 import { localStorageStore, sessionStorageStore } from '../session/store';
@@ -92,6 +93,7 @@ if (import.meta.env.DEV || params.has('debug')) (window as unknown as { __app: A
 
 const root = document.getElementById('app');
 if (root) mountApp(root, ctrl, __APP_VERSION__);
+keepRelayChecked(); // quietly, so that hosting or joining later need not wait for it
 
 // The Back of a phone does not throw anybody out of a match.
 const backKey = new BackKey({

@@ -1,7 +1,7 @@
 // What a whole rig is fitted with, beside the shop for its parts: the steps of engine and tread ("Drive"), and the
 // device that sets it level ("Level"). Two tiles in the shop open a panel each.
 
-import { GEARS, TUNE_MOST, ENGINE_PULL, ENGINE_SPEED, TREAD_GRIP, isWheel } from '../../sim/constants';
+import { AUTO_LEAN, GEARS, TUNE_MOST, ENGINE_PULL, ENGINE_SPEED, TREAD_GRIP, isWheel } from '../../sim/constants';
 import { GEAR_NAMES, gearOf, tuneCost, tuned } from '../../sim/index';
 import type { GearId, TuneId } from '../../sim/index';
 import { h } from '../dom';
@@ -26,9 +26,12 @@ export const GEAR_TEXT: Record<GearId, { good: string; bad: string }> = {
   legs: { good: 'No fuel. They push the rig up out of a hole and set it down level.', bad: `Only from the ground, ${row('legs').reload / 60} s to load, ${row('legs').mass} heavier. A tall rig falls again on a steep slope.` },
 };
 
+/** What auto-upright does, and what it cannot. */
+export const AUTO_TEXT = `Leaning over ${AUTO_LEAN} degrees, the rig rights itself as well as this device can. Your own Lean and Level go first.`;
+
 const pips = (n: number): HTMLElement => h('span', { class: 'pips', attrs: { 'aria-label': `${n} of ${TUNE_MOST} steps` } }, Array.from({ length: TUNE_MOST }, (_, i) => h('i', { class: i < n ? 'on' : '' })));
 
-export interface FitHost { model: PlanModel; editing: boolean; open: FitId | null; toggle(id: FitId): void; tune(what: TuneId): void; gear(to: GearId): void }
+export interface FitHost { model: PlanModel; editing: boolean; open: FitId | null; toggle(id: FitId): void; tune(what: TuneId): void; gear(to: GearId): void; auto(on: boolean): void }
 
 /** The two tiles of the shop. */
 export function fitTiles(o: FitHost): HTMLElement[] {
@@ -64,5 +67,7 @@ export function fitPanel(o: FitHost): HTMLElement {
       return h('button', { class: `fit-card${on ? ' on' : ''}${!on && g.price > money ? ' dear' : ''}`, disabled: !o.editing, attrs: { 'data-gear': g.id, 'aria-pressed': String(on), 'aria-label': `${GEAR_TITLE[g.id]}${on ? ', fitted' : g.price ? `, ${g.price}` : ', free'}` }, onclick: () => { if (!on) o.gear(g.id); } },
         h('span', { class: 'fit-name' }, art(g.id, 'ic fit-ic'), h('b', { text: GEAR_TITLE[g.id] }), h('span', { class: 'pr' }, on ? [art('check'), 'fitted'] : g.price ? String(g.price) : 'free')),
         h('span', { class: 'for' }, art('plus'), h('small', { text: t.good })), h('span', { class: 'against' }, art('minus'), h('small', { text: t.bad })));
-    })));
+    })),
+    h('button', { class: `fit-auto${o.model.auto ? ' on' : ''}`, disabled: !o.editing, attrs: { 'data-do': 'fit-auto', role: 'switch', 'aria-checked': String(o.model.auto), 'aria-label': 'Auto-upright' }, onclick: () => o.auto(!o.model.auto) },
+      art('auto', 'ic fit-ic'), h('span', { class: 'fit-say' }, h('b', { text: 'Auto-upright' }), h('small', { text: AUTO_TEXT })), h('b', { class: 'onoff', text: o.model.auto ? 'On' : 'Off' })));
 }

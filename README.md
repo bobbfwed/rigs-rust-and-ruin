@@ -44,6 +44,7 @@ The design and the build order are in [PLAN.md](PLAN.md).
 
 ## Release history
 
+- **0.1.09** (26 December 2026): every hit on a Core counts, rigs right themselves, all weapons fire together while you hold Fire, and much faster online games on one wifi.
 - **0.1.08** (24 December 2026): made for real phones: full screen, a pause when you are called away, and matches against bots that can be continued.
 - **0.1.07** (24 December 2026): rigs that fly, fuel that comes back, fuel tanks, and planned battles where you click where to go.
 - **0.1.06** (24 December 2026): live battles by default with new controls, rigs that cross shell holes, bigger wheels and tracks, three ways to get level, longer beams with joints anywhere.

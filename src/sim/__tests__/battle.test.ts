@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CALM_TICKS, COMBAT_TICKS, CORE_HIT_MOST, CORE_TOUGH, CRATE_WORTH, SHUTTER_LOSS, SURGE_COST, aimPath, combatDone, finishCombat, giveLive, hashState, jointKey as k, rehearse, startCombat, stepCombat,
+  CALM_TICKS, COMBAT_TICKS, CORE_HIT_MOST, CORE_TOUGH, CRATE_WORTH, SURGE_COST, aimPath, combatDone, finishCombat, giveLive, hashState, jointKey as k, rehearse, startCombat, stepCombat,
 } from '../index';
 import type { BuildOp, Combat, MatchState, Order } from '../index';
 import { shellIndex } from '../constants';
@@ -65,7 +65,7 @@ describe('orders in a battle', () => {
     const { c, after } = fight(flatMatch(), [orders({ t: 'brace', at: 0, len: 100 }), null], (b) => { if (b.tick === 60) giveLive(b, { tick: 60, seat: 0, act: { t: 'eject', angle: 80 } }); });
     expect(c.world.rigOut[c.rigOf[0]!]).toBe(1);
     const rig = after.rigs[0]!;
-    expect(rig).toMatchObject({ alive: true, beams: [], parts: [], sealed: false });
+    expect(rig).toMatchObject({ alive: true, beams: [], parts: [] });
     // And it can be built on again at once.
     expect(built(after, 0, [steel(0, -2, 0, -6)]).beams).toHaveLength(1);
   });
@@ -220,27 +220,43 @@ describe('the same battle', () => {
 });
 
 describe('what a Core can take in one battle', () => {
-  it('no hit takes more than its share, and after enough of them the shutters close', () => {
-    const s = flatMatch([150, 550], 5);
-    const c = startCombat(s, [orders({ t: 'brace', at: 0, len: 600 }), null]);
+  /** What each of many shells that go off right beside a bare Core takes of it. */
+  const losses = (round: number, live: boolean, seats: number): number[] => {
+    const s = flatMatch([150, 550, 900].slice(0, seats), round);
+    if (live) s.live = true;
+    const c = startCombat(s, s.rigs.map(() => null));
     const w = c.world;
     const r = c.rigOf[1]!;
     const core = w.rigCore[r]!;
-    // Bare from the start: every shell goes off right beside the Core.
     const lost: number[] = [];
-    while (c.tick < 400 && w.rigSealed[r] === 0) {
+    while (c.tick < 1100 && w.rigAlive[r] !== 0) {
       const was = w.rigHp[r]!;
-      if (c.tick % 20 === 10) explodeAt(w, w.jx[core]! + 14, w.jy[core]!, shellIndex('cannon'), c.rigOf[0]!);
+      if (c.tick % 2 === 1) explodeAt(w, w.jx[core]! + 14, w.jy[core]!, shellIndex('cannon'), c.rigOf[0]!);
       stepCombat(c);
-      if (w.rigHp[r]! < was) lost.push(was - w.rigHp[r]!);
+      if (w.rigHp[r]! < was && w.rigAlive[r] !== 0) lost.push(was - w.rigHp[r]!);
     }
-    expect(Math.max(...lost)).toBeLessThanOrEqual(CORE_HIT_MOST + 1e-9);
-    expect(w.rigSealed[r]).toBe(1);
-    expect(1 - w.rigHp[r]!).toBeGreaterThanOrEqual(SHUTTER_LOSS);
-    expect(w.rigAlive[r]).toBe(1);
-    // From now on a hit takes a quarter.
-    const was = w.rigHp[r]!;
-    explodeAt(w, w.jx[core]! + 14, w.jy[core]!, shellIndex('cannon'), c.rigOf[0]!);
-    expect(was - w.rigHp[r]!).toBeLessThan(CORE_HIT_MOST / 3);
+    expect(w.rigAlive[r], 'it can be lost in one battle').toBe(0);
+    return lost;
+  };
+
+  it('every hit takes something, less and less, and no hit more than its share', () => {
+    expect(Math.max(...losses(5, false, 2))).toBeLessThanOrEqual(CORE_HIT_MOST + 1e-9);
+    // (In a live battle one hit is less, so there are more of them.)
+    const lost = losses(5, true, 2);
+    expect(lost.length).toBeGreaterThan(10);
+    expect(Math.min(...lost)).toBeGreaterThan(0.002);
+    const mean = (l: number[]): number => l.reduce((a, b) => a + b, 0) / l.length;
+    const third = Math.floor(lost.length / 3);
+    expect(mean(lost.slice(-third))).toBeLessThan(mean(lost.slice(0, third)) * 0.6);
+  });
+
+  it('is the same in every round and for any number of players', () => {
+    for (const live of [false, true]) {
+      const first = losses(1, live, 2);
+      // (Later the broken pieces lie about differently.)
+      expect(losses(9, live, 2).slice(0, 8)).toEqual(first.slice(0, 8));
+      // (The other rigs stand elsewhere, so the shells meet the same Core.)
+      expect(losses(3, live, 3).slice(0, 3)).toEqual(first.slice(0, 3));
+    }
   });
 });

@@ -1,5 +1,5 @@
 // Measures the routes that the game works out for a click (src/route): how often the rig gets there, how near, how long it takes,
-// why not, and how long the computing takes. Every route is then run in a real rehearsal from its orders alone.
+// why not, and how long the computing takes. Every route is then run in a real rehearsal from its orders alone, and in the battle of all rigs.
 // Usage: node tools/routes.mjs [--stops=40] [--maps=terraces,shelf,quarry,longgorge] [--rigs=starter,grown,tall,flyer] [--seed=1]
 //        [--anywhere] (also places that `reachSteps` does not offer: random points of the map) [--jobs=N] [--list] (every miss)
 //        [--air] (for rigs that fly: places in the air to hang at, in the open, beside a ledge, under a roof; every other time two of them)
@@ -145,10 +145,22 @@ export function measure(job) {
     const n = real ? real.ticks : 0;
     let same = real !== null;
     for (let i = 0; real && i <= n && 2 * i < r.path.length; i++) if (real.x[i] !== r.path[2 * i] || real.y[i] !== r.path[2 * i + 1]) { same = false; break; }
+    // And in the battle of all rigs, the others only standing there: from the moment on at which one of them is near it may go another way.
+    let apart = '';
+    if (real) {
+      const c = startCombat(state, state.rigs.map((g) => (g.seat === seat ? checked.value : null))), w = c.world, me = c.rigOf[seat];
+      let met = false;
+      while (!c.done && c.tick < n && !apart) {
+        stepCombat(c);
+        for (let q = 0; q < w.nr; q++) if (q !== me && Math.max(w.rigX0[q] - w.rigX1[me], w.rigX0[me] - w.rigX1[q], w.rigY0[q] - w.rigY1[me], w.rigY0[me] - w.rigY1[q]) < 40) met = true;
+        const j = w.rigCore[me];
+        if (Math.fround(w.jx[j]) !== real.x[c.tick] || Math.fround(w.jy[j]) !== real.y[c.tick]) apart = met ? 'met' : 'alone';
+      }
+    }
     const last = stops[stops.length - 1];
     const lies = real ? Math.abs(real.tilt[n]) > 60 || real.coreOut || !real.alive : false;
     out.push({ rig: job.rig + (job.air ? ['-open', '-ledge', '-roof'][k % 3] : ''), map: job.map, seed: job.seed, seat, x0: Math.round(start.x), y0: Math.round(start.y), stops, why: r.why, arrive: r.arrive, orders: r.orders.length, refused: checked.ok ? '' : checked.message,
-      same, lies, broken: real ? real.broken : 0, off: real ? Math.abs(real.x[n] - last.x) : 0, end: real ? [Math.round(real.x[n]), Math.round(real.y[n])] : [], ...times.at(-1), work: work / 1000 });
+      same, apart, lies, broken: real ? real.broken : 0, off: real ? Math.abs(real.x[n] - last.x) : 0, end: real ? [Math.round(real.x[n]), Math.round(real.y[n])] : [], ...times.at(-1), work: work / 1000 });
   }
   return { rows: out, reach: reachTimes[0], places: all.length };
 }
@@ -198,9 +210,10 @@ async function main() {
   }
   const astray = rows.filter((r) => r.why && r.why !== 'time' && r.stops.length === 1 && r.end.length && Math.hypot(r.end[0] - r.x0, r.end[1] - r.y0) > 90 && Math.abs(r.end[0] - r.stops[0].x) > 170);
   console.log(`missed for another reason than time, and yet gone somewhere else: ${astray.length}`);
-  console.log(`differ from the battle: ${rows.filter((r) => !r.same).length}; refused: ${rows.filter((r) => r.refused).map((r) => r.refused)}`);
+  console.log(`differ from the battle of all rigs: ${rows.filter((r) => r.apart === 'alone').length}, and ${rows.filter((r) => r.apart === 'met').length} more once another rig was near`);
+  console.log(`differ from the rehearsal: ${rows.filter((r) => !r.same).length}; refused: ${rows.filter((r) => r.refused).map((r) => r.refused)}`);
   console.log(`reachSteps: ${at(results.map((r) => r.reach.all), 0.5).toFixed(0)} ms, worst slice ${at(results.map((r) => r.reach.worst), 1).toFixed(0)} ms, places ${at(results.map((r) => r.places), 0.5)}`);
-  if (flag('list')) for (const r of rows.filter((q) => q.why || q.lies || !q.same)) console.log(`${r.rig} ${r.map} seed ${r.seed} seat ${r.seat} from ${r.x0},${r.y0} to ${r.stops.map((s) => `${Math.round(s.x)},${Math.round(s.y)}`).join(' ')}: ${r.why}${r.lies ? ' LIES' : ''}${r.same ? '' : ' DIFFERS'}, ended ${r.end}, ${r.all.toFixed(0)} ms`);
+  if (flag('list')) for (const r of rows.filter((q) => q.why || q.lies || !q.same || q.apart)) console.log(`${r.rig} ${r.map} seed ${r.seed} seat ${r.seat} from ${r.x0},${r.y0} to ${r.stops.map((s) => `${Math.round(s.x)},${Math.round(s.y)}`).join(' ')}: ${r.why}${r.lies ? ' LIES' : ''}${r.same ? '' : ' DIFFERS'}${r.apart ? ` APART (${r.apart})` : ''}, ended ${r.end}, ${r.all.toFixed(0)} ms`);
 }
 
 if (isMainThread) await main();

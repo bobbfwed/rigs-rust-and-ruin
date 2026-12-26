@@ -3,15 +3,17 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { combatDone, coreState, createMatch, giveLive, jointKey, startCombat, stepCombat } from '../../../sim/index';
 import type { Combat, LiveAct } from '../../../sim/index';
 import { F_DEBRIS, jointOf, rigTilt } from '../../../sim/physics';
-import { ARM_MS, Pilot, gauges, gunNow, takesRepeat } from '../pilot';
+import type { PartId } from '../../../sim/index';
+import { ARM_MS, Pilot, gauges, gunNow, nextShot, takesRepeat } from '../pilot';
 
 let clock = 0, sent: LiveAct[] = [], c: Combat, p: Pilot;
-function begin(live: boolean): void {
+function begin(live: boolean, auto = true): void {
   const s = createMatch({ map: 'terraces', seed: 5, seats: 2, ...(live ? { live: true as const } : {}) });
   s.rigs[0]!.parts.push({ at: jointKey(-2, -4), kind: 'cannon', facing: 90, wear: 0 });
-  c = startCombat(s, [null, null]);
+  c = startCombat(s, [auto ? null : { build: [], orders: [], auto: false }, null]);
   clock = 0; sent = [];
   p = new Pilot((act) => { sent.push(act); giveLive(c, { tick: c.tick, seat: 0, act }); }, () => clock);
+  p.auto = auto;
   p.begin(c, 0);
   p.look(c, 0);
 }
@@ -85,7 +87,6 @@ describe('a whole rig in a live round', () => {
     expect(sent.filter(a => a.t === 'drive')).toEqual([{ t: 'drive', dir: 1 }, { t: 'drive', dir: 0 }]);
   });
   it('fires for as long as it is held, as fast as each gun loads and no faster', () => {
-    p.pick(c, 0, null);
     expect(p.guns.length).toBe(2);
     p.aim = { angle: 90, power: 40 };
     p.hold('fire', true);
@@ -147,7 +148,6 @@ describe('a whole rig in a live round', () => {
   });
   it('a gun that is shot off is no longer chosen, and the next one takes over', () => {
     const lose = (at: number): void => { const w = c.world; w.jFlags[jointOf(w, c.rigOf[0]!, at)]! |= F_DEBRIS; p.look(c, 0); };
-    p.pick(c, 0, null);
     const [a, b] = p.guns as [number, number];
     p.pick(c, 0, a);
     lose(a);
@@ -159,7 +159,7 @@ describe('a whole rig in a live round', () => {
   });
   it('says when the rig lies on its side, and Level gets it up again', () => {
     for (const deg of [90, -90, 170]) {
-      begin(true);
+      begin(true, false);
       run(30);
       expect(p.lying).toBe(false);
       topple(deg);
@@ -195,7 +195,7 @@ describe('a whole rig in a live round', () => {
     expect(sent).toEqual([{ t: 'level', on: true }, { t: 'lean', to: -35 }, { t: 'lean', to: null }, { t: 'level', on: false }]);
   });
   /** The same battle with another device. */
-  const fit = (gear: 'jets' | 'legs'): void => { const s = structuredClone(c.before); s.rigs[0]!.gear = gear; s.seed++; c = startCombat(s, [null, null]); p.begin(c, 0); run(20); sent = []; };
+  const fit = (gear: 'jets' | 'legs'): void => { const s = structuredClone(c.before); s.rigs[0]!.gear = gear; s.seed++; c = startCombat(s, [{ build: [], orders: [], auto: false }, null]); p.auto = false; p.begin(c, 0); run(20); sent = []; };
   it('legs do it once for every press, and need to load again', () => {
     fit('legs');
     expect([p.gear, gauges(c, 0).level]).toEqual(['legs', 1]);
@@ -285,6 +285,97 @@ describe('a whole rig in a live round', () => {
     expect(p.stuck).toBe(true);
     held(90);
     expect(p.stuck).toBe(false);
+  });
+  it('fires all guns unless the player chooses, and a choice holds for the match', () => {
+    const cannon = c.before.rigs[0]!.parts.find(q => q.kind === 'cannon')!, J = [...new Set(c.before.rigs[0]!.beams.flatMap(b => [b.a, b.b]))].filter(k => !c.before.rigs[0]!.parts.some(q => q.at === k));
+    /** The next round, with these guns bought. */
+    const next = (...kinds: PartId[]): number[] => {
+      const s = structuredClone(c.before);
+      s.round++;
+      const at = kinds.map((kind) => { const k = J.shift()!; s.rigs[0]!.parts.push({ at: k, kind, facing: cannon.facing, wear: 0 }); return k; });
+      c = startCombat(s, [null, null]);
+      p.begin(c, 0); p.look(c, 0);
+      return at;
+    };
+    const every = (): number[] => c.rigs[0]!.parts.filter(q => ['cannon', 'mortar', 'scatter'].includes(q.kind)).map(q => q.at);
+    expect([p.guns, p.allGuns]).toEqual([every(), true]);
+    const [mortar] = next('mortar') as [number];
+    expect([p.guns.length, p.guns.includes(mortar), p.guns]).toEqual([3, true, every()]);
+    // One gun, and what is bought later does not join.
+    p.press(c, 0, mortar);
+    next('scatter');
+    expect([p.guns, p.allGuns]).toEqual([[mortar], false]);
+    // The same again: all of its kind; it is the only one, so all there are.
+    p.press(c, 0, mortar);
+    expect(p.guns).toEqual(every());
+    const cannons = c.rigs[0]!.parts.filter(q => q.kind === 'cannon').map(q => q.at);
+    p.press(c, 0, cannons[0]!); expect(p.guns).toEqual([cannons[0]]);
+    p.press(c, 0, cannons[0]!); expect(p.guns).toEqual(cannons);
+    const [more] = next('cannon') as [number];
+    expect(p.guns).toEqual([...cannons, more]);
+    p.press(c, 0, mortar);
+    expect(p.guns).toEqual([mortar]);
+    // Another match begins with all of them.
+    c = startCombat({ ...c.before, seed: c.before.seed + 1, round: 1 }, [null, null]);
+    p.begin(c, 0); p.look(c, 0);
+    expect([p.allGuns, p.guns]).toEqual([true, every()]);
+  });
+  it('the arrow stands at a gun that can turn that far, and stays there as long as it can', () => {
+    const s = structuredClone(c.before), free = [...new Set(s.rigs[0]!.beams.flatMap(b => [b.a, b.b]))].find(k => !s.rigs[0]!.parts.some(q => q.at === k))!;
+    s.seed++;
+    s.rigs[0]!.parts = s.rigs[0]!.parts.filter(q => q.kind !== 'cannon' || q.at === jointKey(-2, -4));
+    s.rigs[0]!.parts.push({ at: free, kind: 'railgun', facing: 0, wear: 0 });
+    c = startCombat(s, [null, null]); p.begin(c, 0);
+    const cannon = jointKey(-2, -4), at = (angle: number): number | undefined => { p.aim = { angle, power: 60 }; for (let i = 0; i < 3; i++) { clock += 500; p.look(c, 0); } return p.lead; };
+    expect(at(90)).toBe(cannon);
+    expect(at(35)).toBe(cannon);
+    expect(at(0)).toBe(free);
+    expect(at(10)).toBe(free);
+    expect(at(120)).toBe(cannon);
+  });
+  it('says when the next shot comes, of the gun that is ready first', () => {
+    const free = [...new Set(c.before.rigs[0]!.beams.flatMap(b => [b.a, b.b]))].find(k => !c.before.rigs[0]!.parts.some(q => q.at === k))!, s = structuredClone(c.before);
+    s.seed++; s.rigs[0]!.parts.push({ at: free, kind: 'scatter', facing: 90, wear: 0 });
+    c = startCombat(s, [null, null]); p.begin(c, 0); p.look(c, 0);
+    expect(nextShot(c, 0, p.guns)).toEqual({ ready: 1, ticks: 0 });
+    // Switched off by an EMP: the others count, and if there is none, no countdown that stands still.
+    const r = c.rigOf[0]!, emp = (g: number, ticks: number): void => { c.offUntil[jointOf(c.world, r, g)] = c.tick + ticks; };
+    emp(free, 50);
+    expect(nextShot(c, 0, p.guns)).toEqual({ ready: 1, ticks: 0 });
+    for (const g of p.guns) emp(g, 50);
+    expect(nextShot(c, 0, p.guns)).toBe('off');
+    run(51);
+    expect(nextShot(c, 0, p.guns)).toEqual({ ready: 1, ticks: 0 });
+    p.hold('fire', true); run(3); p.hold('fire', false); run(30);
+    const at = (guns: readonly number[]): { ready: number; ticks: number } => { const q = nextShot(c, 0, guns); if (!q || q === 'off') throw new Error('no gun'); return q; }, n = at(p.guns), slow = at(p.guns.filter(g => g !== free));
+    expect([n.ticks > 100 && n.ticks < 150, slow.ticks > 190, n.ready > slow.ready]).toEqual([true, true, true]);
+    expect(nextShot(c, 0, [])).toBeNull();
+  });
+  it('auto-upright begins as the plan says, is said when it is switched, and again if the battle has lost it', () => {
+    run(5);
+    expect([gauges(c, 0).righting, sent]).toEqual([false, []]);
+    p.setAuto(false);
+    expect(sent).toEqual([{ t: 'auto', on: false }]);
+    run(80);
+    const me = c.runs.find(r => r.seat === 0)!;
+    expect([me.auto, sent.length]).toEqual([false, 1]);
+    // A new host begins with it on.
+    me.auto = true; sent = [];
+    run(3);
+    expect([sent, me.auto]).toEqual([[{ t: 'auto', on: false }], false]);
+    // The plan could not say it (none was handed in): the first word of the next battle does.
+    sent = [];
+    c = startCombat({ ...c.before, round: c.before.round + 1 }, [null, null]); p.begin(c, 0); run(3);
+    expect([sent, c.runs.find(r => r.seat === 0)!.auto]).toEqual([[{ t: 'auto', on: false }], false]);
+    sent = [];
+    c = startCombat({ ...c.before, round: c.before.round + 1 }, [{ build: [], orders: [], auto: false }, null]); p.begin(c, 0); run(3);
+    expect(sent).toEqual([]);
+  });
+  it('auto-upright gets a rig up that has fallen over, and the button can show it', () => {
+    run(30); topple(90);
+    let seen = false;
+    for (let i = 0; i < 480; i++) { run(1); seen ||= gauges(c, 0).righting; }
+    expect([seen, p.lying, Math.abs(rigTilt(c.world, c.rigOf[0]!)) < 45]).toEqual([true, false, true]);
   });
   it('knows where a gun is and how far it turns', () => {
     const g = gunNow(c, 0, jointKey(-2, -4), 0)!;

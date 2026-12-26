@@ -21,7 +21,7 @@
 | `combatTicks(state): number` | How long the battle of a round lasts: 20 s planned, 40 s live. |
 | `giveLive(combat, input)` | A live act (see below). Counts from the start of its tick, or of the next one if that has passed. |
 | `readLive(raw): LiveAct \| null` | A live act from outside, rebuilt from known fields. |
-| `coreState(combat, seat)`, `jumpReady`, `loaded`, `guardLeft`, `levelReady`, `levelling`, `flies` | For the buttons of a running battle: is the Core in its cradle, what is ready, whether the rig is being set level right now, and whether its thrusters lift it (then they burn instead of a hop). |
+| `coreState(combat, seat)`, `jumpReady`, `loaded`, `guardLeft`, `levelReady`, `levelling`, `autoOn`, `flies` | For the buttons of a running battle: is the Core in its cradle, what is ready, whether the rig is being set level right now, whether auto-upright is switched on, and whether its thrusters lift it (then they burn instead of a hop). |
 | `allied(state, a, b)`, `teamOf(state, seat)`, `wonBy(state, seat)` | Teams. Use these instead of comparing seats. |
 | `finishCombat(combat): MatchState` | Clean-up, money, shrinking, winner; the planning phase of the next round. |
 | `hashState(state): string` | For comparing browsers. |
@@ -70,8 +70,7 @@ moment does nothing: it is never queued.
 - A Core that is out of its cradle looks after itself (`autopilot` in `live.ts`): into the coming safe area, up from the
   water, not over a cliff. The first act of its player ends that for the battle. So nobody has to send anything for bots
   or for players who are away.
-- In a live match `checkPlan` leaves all orders out, damage is `LIVE_HARM` of the usual, and a Core that has lost
-  `SHUTTER_LIVE` in a battle (`SHUTTER_LIVE_EARLY` in the first rounds; with only two players `SHUTTER_TWO` and `SHUTTER_TWO_EARLY`) takes no more from shells until the next one. The battle
+- In a live match `checkPlan` leaves all orders out (`Plan.auto` stays), and damage is `LIVE_HARM` of the usual. The battle
   ends early only when one side is left. Bots fight through `LiveBot` (`src/bots/live.ts`): the host calls `think` once per
   tick of its own battle and sends what comes back like any other act. A bot asks from which places it could hit somebody before it chooses one, goes round
   places where it does not fit or was held before, comes free with a hop, its device or by backing off, and takes cover once its Core is badly hurt.
@@ -124,6 +123,14 @@ for members who are out, until the whole team is. Shots hurt team-mates but earn
   jets, also while they turn the rig in the air), `rigLevelDir`. Leaning goes before level.
   The legs, which let go afterwards, set a rig no steeper than it could stand by itself. They work only while there is ground within their reach below
   the rig.
+- **Auto-upright** (`autoUpright` in `physics.ts`, asked by `selfRight` in `combat.ts`) is on for everybody, in planned and live rounds. `Plan.auto: false` begins a battle without it, and the
+  act `auto` switches it in a live one. It begins (`rigAuto` 2) once a rig leans more than `AUTO_LEAN` degrees, on the ground from the slope under it, in the air from upright; it turns the rig level with the
+  ground it stands on or will come down on, and lets go (`rigAuto` 1) once the rig has stood for a moment. Whoever falls again and again is held longer each time, whoever could not stand there by itself for as long as it
+  is there. After four seconds in vain it rests for two, and so it does when the rig is wedged in askew and comes no nearer (then it begins again only beyond `AUTO_LEAN`). It uses the rig's device: side jets as long as there is fuel for a full hop besides, the legs when they are loaded; otherwise,
+  and to hold the rig, the gyro of the cradle, with every device also on the ground, and in the air with `AUTO_AIR` times its usual force. By hand goes first: `lean`, `level`, the orders of the same kind, and a hop with spin until it has landed.
+  After the bell it only ends what it has begun. How a rig with a broken cradle lies is read from all its joints (`liesAt`).
+- **A rehearsal holds one rig alone, so nothing in the physics may depend on a rig's index or on how many there are:** rigs that take turns do so by seat (`slopeDue`). `rehearsal.test.ts`
+  compares it with the battle of all rigs, tick by tick, and so does `tools/routes.mjs`.
 - **Craters in dirt have sloping sides** that follow the hillside, 24 degrees for small holes and 32 for big ones, and a mortar scoop lies along the hill.
   The thin roof over a flat railgun slot sinks in, so no tunnel mouth is left for a wheel to wedge in.
 - **Nobody is stuck for good.** A rig that drove for two seconds and got nowhere is winched a little way on
@@ -134,8 +141,9 @@ for members who are out, until the whole team is. Shots hurt team-mates but earn
 The ground of a state is the map, the seed and `carves`. `groundOf(state)` builds it once and keeps it: read only.
 The carve shape `fall` is a whole side that has broken off (`x` to `x2`, all heights).
 
-The Core's protection (seal of the first rounds, the most that one hit may take, the seal after heavy losses in one
-battle) is in `physics.ts` and `combat.ts`, its numbers in `constants.ts`.
+**What a Core takes** (`damageCore` in `physics.ts`, numbers in `constants.ts`): shells and their blasts do `CORE_SHELLS` of their points to a Core (`CORE_SHELLS_LIVE` in a live battle, which is longer and hits far more often; a pellet half of that, `ShellRow.core`), knocks `CORE_KNOCKS`, no single hit takes more than `CORE_HIT_MOST`, and the more the Core has
+lost in this battle (`rigFrom` less `rigHp`), the less the next hit takes: `CORE_HARDENS` / (`CORE_HARDENS` + what is lost) of what it took at first. So the first hits hurt, with a quarter lost they do about a third, and never nothing. The curve is the same in live and planned battles, and nothing of this depends on the round or on the number of players. The ruin, the water and falls
+are no shells and take what they take; tanks have their own limit (`TANK_CORE_MOST`). `node tools/sim-core.mjs` prints what a hit takes and how long a bare Core lasts.
 
 ## Routes: "go there" (`src/route/`)
 In a planned round the player clicks places; the game works out the orders that bring the rig to them. Pure like `sim`, and in steps of a
@@ -143,7 +151,7 @@ few milliseconds: call `next` until it is done.
 
 | Function (`src/route/index.ts`) | What it does |
 |---|---|
-| `routeSteps(state, seat, { build, orders }, stops)` | The orders for moving (`drive`, `hop`, `burn`, `tilt`, `level`), the way as rehearsed, when it is at each stop, and why the first stop that is missed is missed. `orders` are the player's own (shots, braces, guards), which are rehearsed along. The same input gives the same route. |
+| `routeSteps(state, seat, { build, orders, auto }, stops)` | The orders for moving (`drive`, `hop`, `burn`, `tilt`, `level`), the way as rehearsed, when it is at each stop, and why the first stop that is missed is missed. `orders` are the player's own (shots, braces, guards), which are rehearsed along. The same input gives the same route. |
 | `reachSteps(state, seat, build)` | Quick and rough: the places on the ground that the rig can probably get to in this battle. |
 | `meansAir(ground, shape, x, y)` | For a rig that flies: whether a stop there means to hang in the air, or to land on the floor below (up to 120 above one on which it can stand). The page asks this, too. |
 
@@ -214,7 +222,7 @@ Ejecting and steering the Core, and in live rounds everything, is done by hand (
 There is one way for all of it (`src/session/liveHost.ts` on the host's page, `battleRun.ts` on every page).
 
 1. A page sends `{ t: 'live', battle, acts }`, at most every 80 ms (40 ms in live rounds), several acts together.
-   Of what is held (steer, drive, brace, level, lean, burn, guard) only the newest waits; what happens once is never left out.
+   Of what is held (steer, drive, brace, level, auto, lean, burn, guard) only the newest waits; what happens once is never left out.
 2. The host checks each act (`readLive`, a seated person with a rig in play and no bot in charge, a limit per
    seat) and gives it a tick that nobody can have run yet: the one its clock has reached, plus one. Ticks in
    the list `BattleInfo.live` never go down.
@@ -229,7 +237,7 @@ There is one way for all of it (`src/session/liveHost.ts` on the host's page, `b
 6. The room is broadcast without the list; only a welcome holds it whole, for late joiners and reloads.
    Another player who takes over as host continues list and clock (`battleMs`), 75 ticks further on, as far as a
    hidden host may have promised. Everything held (steer, drive, brace, level, lean, burn, guard) goes back to rest whenever a seat
-   changes hands and at a hand-over; a player who is back presses it again.
+   changes hands and at a hand-over; a player who is back presses it again. For auto-upright "at rest" means on. (When a solo match pauses, what fingers hold is let go, but that switch stays as it was.)
 7. While the host's page is hidden its timers are slow: it then promises 75 ticks ahead, and acts take
    over a second to count.
 8. Once no person can act any more (out, away on a bot, or they pressed Skip: `{ t: 'quiet' }`), the host's page may run
@@ -255,4 +263,5 @@ messages; after a change of host the other team's messages are lost. Allies and 
 - `node tools/routes.mjs [--stops=40] [--rigs=starter,grown,tall,flyer] [--maps=...]` works out routes to places that `reachSteps` offers, compares each with the battle, and says how
   often, how near and how soon the rig gets there, why not, and how long the computing takes. `--air`: places in the air for a rig that flies, in the open, beside a ledge and under
   a roof; `--several`: three stops with waits; `--anywhere`; `--gear=jets|legs`; `--list` names every miss; `--root=folder` measures other sources.
+- `node tools/sim-upright.mjs [--per=8] [--list]` drives rigs off the ledges of all maps and rolls them down the slopes, with and without auto-upright, and says how many end on their side.
 - `node tools/maps.mjs --routes` drives a rig over every map; `node tools/sim-bench.mjs` measures the physics.

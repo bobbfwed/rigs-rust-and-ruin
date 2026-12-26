@@ -4,8 +4,8 @@ import { rigWorth, startingRig } from './build';
 import { crumbleTo } from './combat';
 import type { Combat } from './combat';
 import {
-  CARRY_ROUNDS, CRATES, CRATE_WORTH, DAMAGE_PAY, DAMAGE_PAY_MAX, EXTRA_ROUNDS, HAUL_COST, INCOME_START, INCOME_STEP, LAST_ROUND, REACTIVE_SPENT, REPAIR_R, REPAIR_WEAR, SALVAGE,
-  SEALED_ROUNDS, START_CREDITS, UNDERDOG, UPKEEP, WINCH_FAR, WINCH_STUCK, WINCH_TICKS, WINCH_UP, WIND_MAX, WIND_START, WIND_STEP,
+  CARRY_ROUNDS, CRATES, CRATE_WORTH, DAMAGE_PAY, DAMAGE_PAY_MAX, EXTRA_ROUNDS, HAUL_COST, HAUL_ROUNDS, INCOME_START, INCOME_STEP, LAST_ROUND, REACTIVE_SPENT, REPAIR_R, REPAIR_WEAR, SALVAGE,
+  START_CREDITS, UNDERDOG, UPKEEP, WINCH_FAR, WINCH_STUCK, WINCH_TICKS, WINCH_UP, WIND_MAX, WIND_START, WIND_STEP,
 } from './constants';
 import { hash3, hashArray, hashHex, hashInt, makeHasher, makeRng, rngRange } from './fixed';
 import type { Hasher } from './fixed';
@@ -205,9 +205,9 @@ export function finishCombat(c: Combat): MatchState {
     const rig: Rig = { ...built, x: whole(o.x), y: whole(o.y), damageDealt: whole(old.damageDealt + o.dealt) };
     if (!o.alive) {
       const r = c.rigOf[seat]!;
-      if (w.rigLost[r] === LOST.FALL && round <= SEALED_ROUNDS && built.core > HAUL_COST) {
+      if (w.rigLost[r] === LOST.FALL && round <= HAUL_ROUNDS && built.core > HAUL_COST) {
         // Nobody is out this early for one wrong turn: back up it goes, as it was built.
-        Object.assign(rig, { x: built.x, y: built.y, core: milli(built.core - HAUL_COST), sealed: round + 1 <= SEALED_ROUNDS, winched: true });
+        Object.assign(rig, { x: built.x, y: built.y, core: milli(built.core - HAUL_COST), winched: true });
         // What it earned before it fell is its own.
         pay(rig, built.credits, carryOf(built, round, base), base, o.dealt, 0, c.found[seat]!);
         return rig;
@@ -218,7 +218,6 @@ export function finishCombat(c: Combat): MatchState {
     }
     delete rig.winched;
     rig.core = Math.max(0.001, milli(o.core));
-    rig.sealed = o.sealed && !o.coreOut && round + 1 <= SEALED_ROUNDS;
     rig.beams = o.beams;
     rig.parts = o.parts;
     // Scrap for what was lost, pay for damage done, and only so much of the savings is kept.
@@ -254,7 +253,6 @@ function pay(rig: Rig, saved: number, carry: number, base: number, dealt: number
 function knockOut(rig: Rig, round: number, how: NonNullable<Rig['out']>['how'], by: number): void {
   rig.alive = false;
   rig.core = 0;
-  rig.sealed = false;
   rig.beams = [];
   rig.parts = [];
   rig.outRound = round;
@@ -383,7 +381,7 @@ export function hashState(s: MatchState): string {
   for (const x of [s.ruin.left, s.ruin.right, s.ruin.floor, s.ruin.next.left, s.ruin.next.right, s.ruin.next.floor]) num(h, x);
   num(h, s.rigs.length);
   for (const r of s.rigs) {
-    for (const x of [r.seat, r.alive ? 1 : 0, r.x, r.y, r.core, r.sealed ? 1 : 0, r.credits, r.outRound, r.damageDealt, r.winched ? 1 : 0, r.out ? r.out.by : -2, r.extra ?? 0]) num(h, x);
+    for (const x of [r.seat, r.alive ? 1 : 0, r.x, r.y, r.core, r.credits, r.outRound, r.damageDealt, r.winched ? 1 : 0, r.out ? r.out.by : -2, r.extra ?? 0]) num(h, x);
     if (r.out) text(h, r.out.how);
     for (const x of r.earned ? [r.earned.base, r.earned.balance, r.earned.damage, r.earned.scrap, r.earned.crates] : [-1]) num(h, x);
     // (Only if there: a rig without them has the hash it always had.)

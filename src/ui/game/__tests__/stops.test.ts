@@ -340,6 +340,53 @@ describe('the way is worked out in the background', () => {
   });
 });
 
+describe('several guns at once', () => {
+  it('those of a kind, or all there are, fire together and are aimed at one spot as near as each can', () => {
+    const s = createMatch({ map: 'terraces', seed: 5, seats: 2 }), rig = s.rigs[0]!, own = rig.parts.find(p => p.kind === 'cannon')!;
+    const free = [...new Set(rig.beams.flatMap(b => [b.a, b.b]))].filter(k => !rig.parts.some(p => p.at === k));
+    rig.parts.push({ at: free[0]!, kind: 'cannon', facing: own.facing, wear: 0 }, { at: free[1]!, kind: 'scatter', facing: 200, wear: 0 }, { at: free[2]!, kind: 'cluster', facing: own.facing, wear: 0 });
+    const { e } = desk(s), at = (): { part: number; angle: number; power: number; fuse?: number }[] => e.model.items.map(i => i.o as never);
+    work(e);
+    e.selectOrder(e.addOrder('fire', `p${own.at}`, 60)!);
+    e.changeOrder({ angle: 50, power: 60 });
+    e.setTogether('kind');
+    expect([at().length, e.aimedTogether()]).toEqual([2, 2]);
+    e.setTogether('all');
+    expect([at().length, e.aimedTogether()]).toEqual([4, 4]);
+    // Only the shell that splits has a fuse.
+    expect(at().filter(o => o.fuse).map(o => o.part)).toEqual([free[2]]);
+    e.changeOrder({ angle: 60 });
+    work(e);
+    expect(at().every(o => Math.abs(o.angle - 60) <= 1)).toBe(true);
+    expect(checkPlan(s, 0, e.model.plan()).ok).toBe(true);
+    e.setTogether(false);
+    e.changeOrder({ angle: 70 });
+    expect(at().filter(o => o.angle === 70)).toHaveLength(1);
+  }, 60_000);
+});
+
+describe('auto-upright in the plan', () => {
+  it('goes along with every plan, asks for the way anew, and undo leaves it alone', () => {
+    const d = desk(), { e } = d, m = e.model;
+    work(e);
+    expect('auto' in m.plan()).toBe(false);
+    d.tap(...beside(e, 220));
+    work(e);
+    m.setAuto(false); e.refresh();
+    expect([m.plan().auto, e.finding]).toEqual([false, true]);
+    work(e);
+    expect([e.finding, m.wayless]).toEqual([false, false]);
+    const r = checkPlan(e.state, 0, m.plan());
+    expect(r.ok && r.value.auto).toBe(false);
+    e.undo();
+    expect([m.stops.length, m.auto]).toEqual([0, false]);
+    // How it was set on the device is no change of the plan: one kept by the host may still come.
+    const n = new PlanModel(e.state, 0, null);
+    n.beginAuto(false);
+    expect([n.version, n.empty, n.plan().auto]).toEqual([0, true, false]);
+  }, 60_000);
+});
+
 describe('the picture belongs to the player', () => {
   it('nothing done to the plan moves it once they have set it; the buttons still do', () => {
     const d = desk(), { e, cam } = d, at = (): string => [cam.tx, cam.ty, cam.tk].map(v => v.toFixed(3)).join();

@@ -8,6 +8,7 @@ const ART = {
   hop: line('M4 18c2-11 12-13 15-5M19 7v6h-6'), brace: line('M12 4v9M6 20l6-7 6 7M4 20h16'),
   leanl: `${line('M5 11a7.5 7.5 0 1 1 2.5 7.5')}${line('M5 5v6h6')}`, leanr: `${line('M19 11a7.5 7.5 0 1 0-2.5 7.5')}${line('M19 5v6h-6')}`,
   upright: line('M12 20V5M7 10l5-5 5 5M5 20h14'),
+  auto: `${line('M8 20l4-8 4 8zM4 20h16')}${line('M4.5 12a7.5 7.5 0 0 1 14.2-3.4M19.5 3.8v5h-5')}`,
   trace: `${line('M3 19c3-12 11-15 17-6', 1.8)}${line('M17 17l5 5M22 17l-5 5', 2)}`,
   fire: `<circle cx="9" cy="14" r="5" fill="currentColor"/>${line('m14 9 5-5M16 13h5M10 7V3')}`,
   guard: line('M4 17a8 8 0 0 1 16 0M8 17a4 4 0 0 1 8 0'), overcharge: full('M13 3 6 13h5l-1 8 8-11h-6z'),

@@ -55,6 +55,8 @@ const STUCK_TICKS = 90, STUCK_FAR = 30, STUCK_STAYS = 120;
 const GO_MS = 300;
 /** What is held is compared with what the battle knows of it; if that differs this long after it was said, it is said again (and no more often). */
 const AGAIN_MS = 1000;
+/** Of several guns the arrow stands at one that can turn that far. It goes over to another only if that one comes so many degrees nearer, and not more often than this. */
+const LEAD_BETTER = 4, LEAD_MS = 400;
 
 export type Mode = 'none' | 'eject' | 'core' | 'rig';
 export type Hold = 'left' | 'right' | 'jump' | 'fire' | 'leanl' | 'leanr' | 'brace';
@@ -97,13 +99,23 @@ export class Pilot {
   private seat = -1;
   /** The guns that fire, and where they point: as an order says it, angle and power. */
   guns: JointKey[] = [];
+  /** What the player has chosen, for the whole match: one gun, all of a kind (no `gun`), or null for all there are, also those bought later. */
+  private wish: { kind: PartId; gun?: JointKey } | null = null;
+  /** The gun that the arrow stands at, and from which the mouse aims: of those that fire one that can turn that far. */
+  lead: JointKey | undefined;
+  private leadAt = -1e9;
+  /** Auto-upright, as the player has set it. */
+  auto = true;
   aim = { angle: 45, power: 60 };
   private armedAt: Partial<Record<'eject' | 'surge', number>> = {};
   private chargeFrom: number | null = null;
   private readonly asked = new Map<JointKey, number>();
   /** What the rules were told last; null: not known, so it is said again. */
   private sent: { steer: number | null; drive: number | null; brace: boolean | null; level: boolean | null; lean: number | null | undefined; burn: boolean | null } = { steer: 0, drive: 0, brace: false, level: false, lean: null, burn: false };
+  /** Auto-upright as the battle has it: at first as the plan said. */
+  private sentAuto = true;
   private battle = '';
+  private match = NaN;
 
   constructor(private readonly send: (act: LiveAct) => void, private readonly now: () => number) {}
 
@@ -128,10 +140,14 @@ export class Pilot {
     this.guards = false;
     this.lying = false;
     this.lyingFrom = -1;
-    const rig = c.rigs[seat], old = this.guns;
-    const all = rig?.parts.filter(p => isWeapon(p.kind)) ?? [];
-    this.guns = old.filter(g => all.some(p => p.at === g));
-    if (!this.guns.length && all[0]) { this.guns = all.filter(p => p.kind === all[0]!.kind).map(p => p.at); if (!old.length) this.aim = { angle: all[0].facing, power: 60 }; }
+    this.sentAuto = c.runs.find(q => q.seat === seat)?.auto ?? true;
+    const anew = this.match !== c.before.seed, had = this.guns.length > 0;
+    this.match = c.before.seed;
+    if (anew) this.wish = null;
+    this.choose(c, seat);
+    this.lead = this.guns[0];
+    const first = c.rigs[seat]?.parts.find(p => p.at === this.lead);
+    if (first && (anew || !had)) this.aim = { angle: first.facing, power: 60 };
     this.mode = 'none';
   }
 
@@ -141,7 +157,7 @@ export class Pilot {
     this.c = c; this.seat = seat;
     this.mode = s === 'gone' ? 'none' : s === 'loose' ? 'core' : c.before.live ? 'rig' : 'eject';
     if (was !== this.mode && was !== 'none') { this.chargeFrom = null; this.sent.steer = 0; }
-    if (this.mode === 'rig') { this.keepGuns(c, seat); this.gear = gearOf(c.rigs[seat]!).id; }
+    if (this.mode === 'rig') { this.keepGuns(c, seat); this.findLead(c, seat); this.gear = gearOf(c.rigs[seat]!).id; }
     if (this.mode === 'none') this.drop();
     const r = this.mode === 'rig' ? c.rigOf[seat]! : -1, w = c.world;
     const root = r >= 0 ? w.jBody[w.rigCore[r]!]! : 0;
@@ -199,14 +215,23 @@ export class Pilot {
   /** The battle stands still for a moment: what is held stays held, but nothing is charged. */
   pause(): void { this.mode = 'none'; this.chargeFrom = null; }
 
-  /** Guns that were shot off are no longer chosen; if none is left of the choice, the next one is. */
-  private keepGuns(c: Combat, seat: number): void {
-    if (this.guns.every(g => hasGun(c, seat, g))) return;
-    const lost = this.guns[0], kind = lost === undefined ? null : kindOf(c, seat, lost);
-    this.guns = this.guns.filter(g => hasGun(c, seat, g));
-    if (this.guns.length) return;
-    const left = gunsLeft(c, seat), next = left.find(p => p.kind === kind) ?? left[0];
-    if (next) this.guns = [next.at];
+  /** Guns that were shot off are no longer chosen. */
+  private keepGuns(c: Combat, seat: number): void { if (!this.guns.every(g => hasGun(c, seat, g))) this.choose(c, seat); }
+  /** The guns of the player's choice. If none of them is there (any more): those of the same kind, else all. */
+  private choose(c: Combat, seat: number): void {
+    const left = gunsLeft(c, seat), { wish } = this, kin = wish ? left.filter(p => p.kind === wish.kind) : left, one = wish?.gun === undefined ? kin : kin.filter(p => p.at === wish.gun);
+    this.guns = (one.length ? one : kin.length ? kin : left).map(p => p.at);
+  }
+  private findLead(c: Combat, seat: number): void {
+    const off = (g: JointKey): number => { const q = gunNow(c, seat, g, this.aim.angle); return q ? Math.abs(((q.angle - this.aim.angle + 540) % 360) - 180) : Infinity; };
+    if (this.lead === undefined || !this.guns.includes(this.lead)) this.lead = this.guns[0];
+    else if (this.guns.length < 2 || this.now() - this.leadAt < LEAD_MS) return;
+    if (this.lead === undefined || this.guns.length < 2) return;
+    let best = this.lead, least = off(best);
+    if (least < 1) return;
+    least -= LEAD_BETTER;
+    for (const g of this.guns) { const d = off(g); if (d < least) { best = g; least = d; } }
+    if (best !== this.lead) { this.lead = best; this.leadAt = this.now(); }
   }
 
   /** The spin that sets the rig down level, or as it is told to lean. Only reads the battle, never changes it. */
@@ -295,6 +320,7 @@ export class Pilot {
       if (level !== this.sent.level || (holds && this.lost('level', !!run && run.level !== level))) { this.sent.level = level; this.say('level', { t: 'level', on: level }); }
       if (lean !== this.sent.lean || this.lost('lean', !!run && run.lean !== lean)) { this.sent.lean = lean; this.say('lean', { t: 'lean', to: lean }); }
       if (burn !== this.sent.burn || this.lost('burn', !!run && run.burn !== burn)) { this.sent.burn = burn; this.say('burn', { t: 'burn', on: burn }); }
+      if (this.auto !== this.sentAuto || this.lost('auto', !!run && run.auto !== this.auto)) { this.sentAuto = this.auto; this.say('auto', { t: 'auto', on: this.auto }); }
       for (const g of this.c?.guards ?? []) if (g.seat === this.seat && this.lost(`guard ${g.key}`, g.held !== this.guards) && guardLeft(this.c!, this.seat, g.key) > 0) this.say(`guard ${g.key}`, { t: 'guard', part: g.key, on: this.guards });
     }
   }
@@ -331,10 +357,23 @@ export class Pilot {
 
   /** One gun, all of its kind (`kin`), or all there are. */
   pick(c: Combat, seat: number, gun: JointKey | null, kin = false): void {
-    const all = gunsLeft(c, seat), one = all.find(p => p.at === gun);
+    const one = gunsLeft(c, seat).find(p => p.at === gun), all = c.rigs[seat]?.parts.filter(p => isWeapon(p.kind)) ?? [];
     if (gun !== null && !one) return;
-    this.guns = one ? (kin ? all.filter(p => p.kind === one.kind).map(p => p.at) : [one.at]) : all.map(p => p.at);
+    this.wish = !one ? null : kin ? { kind: one.kind } : { kind: one.kind, gun: one.at };
+    // (Whoever has chosen every gun there is means all, also one bought later.)
+    if (one && (kin ? all.every(p => p.kind === one.kind) : all.length === 1)) this.wish = null;
+    this.choose(c, seat);
   }
+  /** The button or the number of a gun: that one; once more, all of its kind, or every gun if it is the only one of its kind. From its kind back to that one. */
+  press(c: Combat, seat: number, gun: JointKey): void {
+    const same = this.wish?.gun === gun, kin = same && gunsLeft(c, seat).filter(p => p.kind === this.wish!.kind).length > 1;
+    this.pick(c, seat, same && !kin ? null : gun, kin);
+  }
+  /** Every gun fires, also one bought later. */
+  get allGuns(): boolean { return this.wish === null; }
+
+  /** The Auto button. */
+  setAuto(on: boolean): void { this.auto = on; this.tell(); }
 
   private fire(c: Combat, seat: number): void {
     const t = this.now();
@@ -370,6 +409,21 @@ export function gunNow(c: Combat, seat: number, part: JointKey, angle: number): 
   return { x: w.jx[j]!, y: w.jy[j]!, angle: inArc(Math.round(angle), mid, row.arc), r: row.r, mid, half: row.arc };
 }
 
+/** Of these guns the one that fires next: how far it has loaded, 0 to 1, and in how many ticks it is ready. 'off': an EMP has switched all of them off. Null: there is none. */
+export function nextShot(c: Combat, seat: number, guns: readonly JointKey[]): { ready: number; ticks: number } | 'off' | null {
+  let best: { ready: number; ticks: number } | null = null, off = false;
+  for (const g of guns) {
+    const kind = kindOf(c, seat, g);
+    if (!kind) continue;
+    // (Nobody knows from here when it fires again: no countdown.)
+    if (c.offUntil[jointOf(c.world, c.rigOf[seat]!, g)]! > c.tick) { off = true; continue; }
+    const ready = loaded(c, seat, g);
+    const ticks = Math.round((1 - ready) * PARTS[partIndex(kind)]!.reload);
+    if (!best || ticks < best.ticks) best = { ready, ticks };
+  }
+  return best ?? (off ? 'off' : null);
+}
+
 /** Thrusters that are still on the rig. */
 const thrustersLeft = (c: Combat, seat: number): number => (c.rigs[seat]?.parts ?? []).filter(p => p.kind === 'thruster' && hasGun(c, seat, p.at)).length;
 
@@ -381,6 +435,8 @@ export interface Gauges {
   /** For so many seconds that keeps it in the air, the same number as the building screen gives (climbing takes more, sinking less); null: the rig does not fly. */
   seconds: number | null;
   core: number; jump: number; hop: number; guard: number; level: number; levelling: boolean;
+  /** Auto-upright is setting the rig up right now. */
+  righting: boolean;
 }
 /** The state of everything the buttons show. */
 export function gauges(c: Combat, seat: number): Gauges {
@@ -390,5 +446,6 @@ export function gauges(c: Combat, seat: number): Gauges {
   return {
     fuel: Math.floor(fuel), most: fuelMost(c, seat), tank: fuelTank(c.rigs[seat] ?? { parts: [] }), dry: r >= 0 && c.world.rigDry[r] !== 0, seconds: r >= 0 && flies(c, seat) ? (fuel * THRUST_MASS) / (THRUST_FUEL * rigMass(c.world, r)) : null,
     core: r >= 0 ? c.world.rigHp[r]! : 0, jump: jumpReady(c, seat), hop: run ? Math.max(0, Math.min(1, (c.tick - run.hopAt) / HOP_RELOAD)) : 1, guard, level: levelReady(c, seat), levelling: levelling(c, seat),
+    righting: r >= 0 && c.world.rigAuto[r] === 2,
   };
 }

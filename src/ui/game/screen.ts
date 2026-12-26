@@ -26,6 +26,8 @@ import type { Tool } from './editor';
 import { FilmStage, filmWords } from './film';
 import { flightWords, strengthOf, strengthText } from './building';
 import { fitPanel, fitTiles } from './fitPanel';
+import { loadAuto, saveAuto } from './autoPref';
+import { CoreHits, corePoints } from './coreText';
 import type { FitHost, FitId } from './fitPanel';
 import { HARD, comesDown, drawFlight, drawLanding, fallsHard, flightArt, shortOf } from './flightSigns';
 import { HAND_TEXT, HandHints } from './handHints';
@@ -43,7 +45,7 @@ import type { Who } from './picture';
 import { art } from './pictures';
 import type { Art } from './pictures';
 import { bodyOf, fly } from './hopAim';
-import { LimitWord, beyond, drawLiveAim, drawStretch, mouseAim } from './liveAim';
+import { LimitWord, beyond, drawLiveAim, drawLoading, drawStretch, mouseAim } from './liveAim';
 import { Pilot, gauges, gunNow, kindOf as gunKind, takesRepeat } from './pilot';
 import type { Hold } from './pilot';
 import { PilotPanel, gunPicture } from './pilotPanel';
@@ -57,7 +59,7 @@ import type { ShotReport } from './shotLog';
 import { HOW, flagSign } from './stops';
 import { barsOf } from './way';
 import type { WayBar } from './way';
-import { handsOff, pauseAfter, sendsNow } from './sending';
+import { UNSENT, handsOff, hasNews, pauseAfter, sendsNow } from './sending';
 import { heardText, incomeText, listOf, outText, summarize } from './report';
 import type { SeatReport } from './report';
 import { sound } from './sound';
@@ -77,6 +79,8 @@ const TIP: Record<MaterialId | PartId, string> = {
   drill: 'Bores in and goes off deep down.', cluster: 'Splits above the target.', emp: 'Switches off guns and shields.', dome: 'A shield toward one side while it is on. EMP goes through.',
   railgun: 'Straight through a ridge. Kicks hard.', howitzer: 'Very far, a huge crater.',
 };
+/** What this browser keeps for the game; null where it may not. */
+const deviceStore = (): Storage | null => { try { return localStorage; } catch { return null; } };
 /** Names that fit under a small picture. */
 const SHORT: Partial<Record<Tool, string>> = { bigwheel: 'Big', giantwheel: 'Giant', tank: 'Tank', repair: 'Repair', reactive: 'React.', cut: 'Remove' };
 const NEXT: Record<Ruin['kind'], string> = { storm: 'STORM NEXT ROUND', crumble: 'BREAKS OFF NEXT ROUND', flood: 'WATER NEXT ROUND', none: 'STORM NEXT ROUND' };
@@ -157,7 +161,9 @@ export class GameScreen {
   private panel: PanelId = 'none';
   private clockShown = '';
   private toastTimer = 0;
-  private sentVersion = 0;
+  private sentVersion = UNSENT;
+  /** Since when this page has had the plan. */
+  private planFrom = 0;
   private sendAt = 0;
   private refusedText = '';
   private W = 0;
@@ -201,7 +207,9 @@ export class GameScreen {
     this.hints = new Hints(id => this.hintAt(id));
     this.mini = new MiniMap(this.ptr, (x, y) => { this.moved(); const c = this.pic.r.camera; c.lookAt(x + (c.padR - c.padL) / 2 / c.tk, y + (c.padB - c.padT) / 2 / c.tk); }, () => this.small());
     this.pilot = new Pilot(act => this.ctrl.live(act), () => performance.now());
+    this.pilot.auto = loadAuto(deviceStore());
     this.panelOf = new PilotPanel(this.pilot, {
+      auto: (): void => this.setAuto(!this.pilot.auto),
       touch: this.touch, seat: (): number => this.ctrl.mySeat ?? -1, battle: (): Combat | null => (this.battleRuns() ? this.battle : null), changed: (): void => { this.lastTouch = performance.now(); },
       eject: (): void => this.eject(), surge: (): void => { this.pilot.twice('surge', Math.round(this.pilot.aim.angle)); }, danger: (): ReturnType<GameScreen['fleeing']> => this.fleeing(), lesson: (): string | null => this.lesson, back: (): void => { this.unfocus(); if (this.cam.follow !== 'me') { this.cam.follow = 'me'; this.dirty = true; } },
     });
@@ -367,7 +375,9 @@ export class GameScreen {
   private startEditor(state: MatchState, seat: number): void {
     const old = this.lastTool;
     const model = new PlanModel(state, seat, this.ctrl.state.online!.client.draft);
-    this.sentVersion = 0;
+    model.beginAuto(this.pilot.auto);
+    this.sentVersion = UNSENT;
+    this.planFrom = performance.now();
     this.ed = new Editor(model, this.pic.r, this.ptr, {
       touch: this.touch, small: (): boolean => this.small(), view: (): { b: number; l: number; t: number; r: number; } => ({ ...this.pads, b: this.pads.b + this.cardPad }), size: (): { w: number; h: number; } => ({ w: this.W, h: this.H }),
       say: (t): void => this.say(t), sound: (n): void => sound.ui(n), changed: (): void => this.changed(), builds: (): void => this.dock.fold(), mayEdit: (): boolean => this.mayEdit(),
@@ -465,6 +475,7 @@ export class GameScreen {
     const m = this.ed?.model;
     if (!m || m.version === this.sentVersion || !this.ctrl.room || !this.ctrl.state.online?.client.mayPlan) return;
     const left = this.ctrl.msLeft(this.ctrl.room.deadline), at = performance.now();
+    if (!hasNews({ version: m.version, sent: this.sentVersion, auto: m.auto, left, age: at - this.planFrom })) return;
     if (!now && !sendsNow({ left, drag: this.ptr.drag !== null, now: at, notBefore: this.sendAt })) return;
     this.sentVersion = m.version;
     this.sendAt = at + pauseAfter(left);
@@ -645,6 +656,14 @@ export class GameScreen {
   }
   private get flying(): boolean { return this.battleRuns() && (this.pilot.mode === 'rig' || this.pilot.mode === 'core'); }
 
+  /** Auto-upright on or off: kept on this device, for this battle and for the plans that follow. */
+  private setAuto(on: boolean): void {
+    saveAuto(deviceStore(), on);
+    this.pilot.setAuto(on);
+    if (this.ed && !this.battleShown()) { this.ed.model.setAuto(on); this.ed.refresh(); } else this.ed?.model.beginAuto(on);
+    this.changed();
+  }
+
   /** Every frame: who steers what, and where the camera looks. */
   private steer(c: Combat): void {
     const seat = this.ctrl.mySeat ?? -1, w = c.world, p = this.pilot, was = p.mode;
@@ -708,7 +727,7 @@ export class GameScreen {
   }
 
   /** How the hands work, above their buttons in the first live battle: no other message comes there. */
-  private readonly handHints = new HandHints(((): Storage | null => { try { return localStorage; } catch { return null; } })());
+  private readonly handHints = new HandHints(deviceStore());
   private lesson: string | null = null;
   private teachHands(): void {
     const p = this.pilot, l = this.handHints, on = p.mode === 'rig';
@@ -732,8 +751,8 @@ export class GameScreen {
   /** Every frame: from the chosen gun toward the mouse, also while the rig moves and the mouse does not; the further away, the more power. */
   private aimNow(c: Combat): void {
     const p = this.pilot, m = this.mouse;
-    if (!m || p.mode !== 'rig' || !p.guns.length) return;
-    const g = gunNow(c, this.ctrl.mySeat ?? -1, p.guns[0]!, p.aim.angle), cam = this.pic.r.camera;
+    if (!m || p.mode !== 'rig' || p.lead === undefined) return;
+    const g = gunNow(c, this.ctrl.mySeat ?? -1, p.lead, p.aim.angle), cam = this.pic.r.camera;
     // (Without the shaking of the picture: that must not move the aim.)
     const a = g && mouseAim((g.x - cam.x) * cam.k + this.W / 2, (g.y - cam.y) * cam.k + this.H / 2, m.x, m.y, this.W, this.H);
     if (a) p.aim = a;
@@ -764,15 +783,19 @@ export class GameScreen {
       for (let i = 0; i < path.length; i += every * 2) { const x = cam.toScreenX(path[i]!), y = cam.toScreenY(path[i + 1]!); g.moveTo(x + 1.7, y); g.arc(x, y, 1.7, 0, 7); }
       g.fill();
     };
-    p.guns.slice(0, 4).forEach((k, i) => {
+    const first = p.lead;
+    let paths = 0;
+    // (The first bit of the flight for a few guns only; but every barrel turns, and shows how far it has loaded.)
+    for (const k of first === undefined ? [] : [first, ...p.guns.filter(g => g !== first)]) {
       const q = gunNow(c, seat, k, p.aim.angle), shell = q && PARTS[partIndex(gunKind(c, seat, k)!)]!.shell;
-      if (!q || !shell) return;
-      const a = (q.angle * Math.PI) / 180, kind = shellIndex(shell), path = shellPath(w.terrain!, w.wind, kind, q.x + Math.cos(a) * (q.r + 3), q.y - Math.sin(a) * (q.r + 3), q.angle, Math.round(p.aim.power), SHELLS[kind]!.split > 0 ? 70 : 0).points;
-      drawStretch(g, path, x => cam.toScreenX(x), y => cam.toScreenY(y), i === 0);
+      if (!q || !shell) continue;
       this.pic.r.aimGun(r, k, q.angle, 0.3);
-    });
-    const off = p.guns[0] === undefined ? null : gunNow(c, seat, p.guns[0], p.aim.angle), words = this.limitWord.say(performance.now(), off !== null && beyond(p.aim.angle, off.angle));
-    const first = p.guns[0], q = first === undefined ? null : gunNow(c, seat, first, p.aim.angle);
+      drawLoading(g, cam.toScreenX(q.x), cam.toScreenY(q.y), loaded(c, seat, k), this.small());
+      if (paths++ >= 4) continue;
+      const a = (q.angle * Math.PI) / 180, kind = shellIndex(shell), path = shellPath(w.terrain!, w.wind, kind, q.x + Math.cos(a) * (q.r + 3), q.y - Math.sin(a) * (q.r + 3), q.angle, Math.round(p.aim.power), SHELLS[kind]!.split > 0 ? 70 : 0).points;
+      drawStretch(g, path, x => cam.toScreenX(x), y => cam.toScreenY(y), k === first);
+    }
+    const q = first === undefined ? null : gunNow(c, seat, first, p.aim.angle), words = this.limitWord.say(performance.now(), q !== null && beyond(p.aim.angle, q.angle));
     if (q) drawLiveAim(g, { x: cam.toScreenX(q.x), y: cam.toScreenY(q.y), angle: q.angle, wanted: p.aim.angle, mid: q.mid, half: q.half, power: p.aim.power, ready: loaded(c, seat, first!), small: this.small(), words, W: this.W, H: this.H });
     if (p.flies && (p.air || p.burning)) {
       const to = p.air ? comesDown(c, seat) : null;
@@ -809,11 +832,12 @@ export class GameScreen {
     if (e.code === 'KeyF') { p.setGuards(c, seat, !p.guards); return true; }
     if (e.code === 'KeyR') { p.twice('surge', Math.round(p.aim.angle)); return true; }
     if (e.code === 'KeyT') { p.level(); return true; }
+    if (e.code === 'KeyG') { this.setAuto(!p.auto); return true; }
     const n = /^Digit(\d)$/.exec(e.code)?.[1];
     if (n === undefined) return false;
     const guns = c.rigs[seat]!.parts.filter(q => isWeapon(q.kind)), g = guns[Number(n) - 1];
     // The same number again: all guns of that kind.
-    if (n === '0') p.pick(c, seat, null); else if (g) p.pick(c, seat, g.at, p.guns.length === 1 && p.guns[0] === g.at);
+    if (n === '0') p.pick(c, seat, null); else if (g) p.press(c, seat, g.at);
     return true;
   }
 
@@ -1227,7 +1251,7 @@ export class GameScreen {
         clock, wind,
         small ? null : h('span', { class: 'pill panel legend', attrs: { 'data-panel': 'legend' } }, h('small', { text: 'Load on the beams' }), h('i', { class: 'scale' }), h('span', { class: 'ends' }, h('small', { text: 'calm' }), h('small', { text: 'snaps' }))),
         h('span', { class: 'gap' }),
-        small ? null : playerStrip(room, this.ctrl.mySeat, m.rigs.map(r => (r.alive ? r.core : -1)), [], null, this.W - 1070, s => this.look(s)),
+        small ? null : playerStrip(room, this.ctrl.mySeat, m.rigs.map(r => (r.alive ? r.core : -1)), [], [], null, this.W - 1070, s => this.look(s)),
         [
           this.button('undo', 'Undo', () => ed.undo(), { text: null, id: 'undo', off: !editing || !ed.model.canUndo }),
           this.button('redo', 'Redo', () => ed.redo(), { text: null, id: 'redo', off: !editing || !ed.model.canRedo })],
@@ -1241,15 +1265,13 @@ export class GameScreen {
     const core = m.rigs.map((r, s) => { const i = w ? c!.rigOf[s] ?? -1 : -1; return w ? (i >= 0 && w.rigAlive[i] !== 0 ? w.rigHp[i]! : -1) : r.alive ? r.core : -1; });
     const bare = m.rigs.map((_, s) => { const i = w ? c!.rigOf[s] ?? -1 : -1; return i >= 0 && w!.rigOut[i] !== 0 && w!.rigAlive[i] !== 0; });
     put(this.top, clock, wind, h('span', { class: 'gap' }),
-      this.summary ? null : playerStrip(room, this.ctrl.mySeat, core, bare, typeof this.cam.follow === 'number' ? this.cam.follow : null, small ? 9999 : this.W - 430, s => this.look(s)),
+      this.summary ? null : playerStrip(room, this.ctrl.mySeat, core, bare, this.coreHits.map(q => q.flash), typeof this.cam.follow === 'number' ? this.cam.follow : null, small ? 9999 : this.W - 430, s => this.look(s)),
       h('span', { class: 'gap' }),
       this.outTools(room),
       this.idle || this.fast ? this.button('play', this.fast ? 'Back to normal speed' : 'Nothing more is planned and nobody is in sight: watch the rest faster', () => this.faster(), { id: 'faster', text: small ? '4x' : this.fast ? 'Normal speed' : 'Watch faster', pressed: this.fast, cls: this.fast ? 'btn-on' : 'btn-warm' }) : null,
       room.phase === 'battle' && this.runner?.running && !this.rush ? this.button('skip', 'Skip to the end', () => this.skip(), { text: small ? null : 'Skip', id: 'skip' }) : null,
       chat, menu);
-    if (fight) this.coreShown = core.map(x => Math.ceil(x * 100)).join() + bare.join();
   }
-  private coreShown = '';
 
   /** A planned battle in which nothing is left to come for the own rig, and whether the player watches the rest of it faster. */
   private idle = false;
@@ -1289,6 +1311,7 @@ export class GameScreen {
       toggle: (id): void => { this.fitOpen = this.fitOpen === id ? null : id; if (this.fitOpen) { this.unsay(); ed.armed = null; ed.clear(); } this.changed(); },
       tune: (what): void => { ed.build({ t: 'tune', what }); this.changed(); },
       gear: (to): void => { ed.build({ t: 'gear', to }); this.changed(); },
+      auto: (on): void => { if (this.mayEdit()) this.setAuto(on); },
     };
   }
 
@@ -1518,9 +1541,13 @@ export class GameScreen {
 
   /** One aim for all guns of a kind, and the same shot again as often as there is time. */
   private shotTools(ed: Editor, gun: number): HTMLElement {
-    const all = ed.kin(gun).length, on = ed.together && ed.aimedTogether() > 1, name = PART_NAME[ed.part(gun)!.kind].toLowerCase();
+    const all = ed.kin(gun).length, every = ed.rig.parts.filter(p => isWeapon(p.kind)).length, on = ed.aimedTogether() > 1 ? ed.together : false, name = PART_NAME[ed.part(gun)!.kind].toLowerCase();
+    // (In the tab of a phone there is no room for both: one button there, and by turns it means all guns, those of the kind, and only this one.)
+    const one = every > all && all > 1 && this.W < 800, turn = (): void => { ed.setTogether(on === 'all' ? 'kind' : on === 'kind' ? false : 'all'); this.changed(); };
     return h('span', { class: 'kinds' },
-      all > 1 ? this.button('salvo', `Aim all ${all} at once (${name})`, () => { ed.setTogether(!on); this.changed(); }, { id: 'together', text: `All ${all}`, pressed: on, cls: on ? 'btn-on' : 'btn-quiet' }) : null,
+      one ? this.button('salvo', on === 'all' ? `Aim only the ${all} of this kind at once` : on === 'kind' ? 'Aim only this one' : `Fire and aim all ${every} guns at once`, turn, { id: 'together-all', text: on === 'kind' ? `${all}x ${name}` : 'All guns', pressed: on !== false, cls: on ? 'btn-on' : 'btn-quiet' }) : null,
+      all > 1 && !one ? this.button('salvo', `Aim all ${all} at once (${name})`, () => { ed.setTogether(on === 'kind' ? false : 'kind'); this.changed(); }, { id: 'together', text: every > all ? `${all}x ${name}` : `All ${all}`, pressed: on === 'kind', cls: on === 'kind' ? 'btn-on' : 'btn-quiet' }) : null,
+      every > all && !one ? this.button('salvo', `Fire and aim all ${every} guns at once`, () => { ed.setTogether(on === 'all' ? false : 'all'); this.changed(); }, { id: 'together-all', text: 'All guns', pressed: on === 'all', cls: on === 'all' ? 'btn-on' : 'btn-quiet' }) : null,
       this.button('again', 'Repeat this shot until the battle ends', () => { ed.repeatShot(); this.changed(); }, { id: 'repeat', text: 'Repeat' }));
   }
 
@@ -1571,7 +1598,7 @@ export class GameScreen {
     if (s?.t === 'core') {
       const cost = coreMendCost(ed.rig);
       const q = price({ t: 'mendCore' });
-      return frame(title(`Core ${Math.round(ed.rig.core * 100)}%`, ed.rig.sealed ? 'Sealed: takes a quarter of the damage' : 'If it is lost, you are out'),
+      return frame(title(`Core ${corePoints(ed.rig.core)}%`, 'If it is lost, you are out'),
         cost > 0 ? h('div', { class: 'card-row' }, this.button('mend', `Mend up to ${CORE_MEND_MAX} points for ${cost}`, () => ed.build({ t: 'mendCore' }), { id: 'mend-core', off: !q.ok, text: `Mend, ${cost}` })) : null);
     }
     return null;
@@ -1735,13 +1762,17 @@ export class GameScreen {
       const edge = gone - this.strip.clientWidth * 0.25;
       for (const b of this.longBars) b.el.style.transform = `translateX(${Math.max(0, Math.min(b.most, edge - b.at + 4)).toFixed(1)}px)`;
     }
-    // The rings of the players: only when a number changed.
+    // The rings of the players: only when a number changed, or one was hit so that it can be seen.
     const w = c.world;
+    if (this.hitsOf !== c) { this.hitsOf = c; this.coreHits = c.rigOf.map(() => new CoreHits()); }
+    c.rigOf.forEach((i, s) => { if (i >= 0 && this.coreHits[s]!.look(w.rigAlive[i] !== 0 ? w.rigHp[i]! : 0)) this.dirty = true; });
     let key = '';
-    for (let s = 0; s < c.rigOf.length; s++) { const i = c.rigOf[s]!; key += i >= 0 && w.rigAlive[i] !== 0 ? Math.ceil(w.rigHp[i]! * 100) : -100; key += s < c.rigOf.length - 1 ? ',' : ''; }
+    for (let s = 0; s < c.rigOf.length; s++) { const i = c.rigOf[s]!; key += i >= 0 && w.rigAlive[i] !== 0 ? corePoints(w.rigHp[i]!) : -100; key += s < c.rigOf.length - 1 ? ',' : ''; }
     if (key !== this.coreKey) { this.coreKey = key; this.dirty = true; }
   }
   private coreKey = '';
+  private coreHits: CoreHits[] = [];
+  private hitsOf: Combat | null = null;
   private longBars: { el: HTMLElement; at: number; most: number }[] = [];
 
   // --- hints ---

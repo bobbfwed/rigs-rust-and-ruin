@@ -132,8 +132,10 @@ export function checkPlan(state: MatchState, seat: number, plan: unknown): PlanC
   }
   const built = applyBuild(state, seat, build);
   if (!built.ok) return built;
+  // (Only "off" is ever said; anything else means on.)
+  const auto = plan.auto === false ? { auto: false as const } : {};
   // In a live match everything else is done by hand, in the battle.
-  if (state.live) return { ok: true, value: { build, orders: [] }, notes: [] };
+  if (state.live) return { ok: true, value: { build, orders: [], ...auto }, notes: [] };
   const stops = plan.stops === undefined ? [] : readStops(plan.stops);
   if (!stops) return UNREADABLE;
   const parts = new Map(built.value.parts.map((p) => [p.at, p]));
@@ -209,6 +211,6 @@ export function checkPlan(state: MatchState, seat: number, plan: unknown): PlanC
       onFor.set(o.part, total);
     } else if (++surges > 1) return refuse('ONCE', 'The Core can be overcharged once in a battle.');
   }
-  return { ok: true, value: { build, orders, ...(stops.length > 0 ? { stops } : {}) }, notes: [...notes] };
+  return { ok: true, value: { build, orders, ...(stops.length > 0 ? { stops } : {}), ...auto }, notes: [...notes] };
 }
 

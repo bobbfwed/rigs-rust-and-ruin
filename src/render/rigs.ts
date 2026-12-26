@@ -18,7 +18,7 @@ import type { Lights } from './lights';
 import { MOON_X, MOON_Y, OUTLINE, SEAT_COLOR, TEAM_LINE } from './palette';
 import {
   DETAIL, P_CORE, P_CORE_OUT, P_CRACK, P_CRACKED, P_FOOT, P_GYRO, P_JOINT, P_JOINT_TEAM, P_LANTERN, P_LEG, P_LEG_FOOT, P_LIGHT, P_MOUNT, P_PART, P_PIPE, P_POD, P_RING,
-  P_SEAL, P_SPLIT, P_STRAP, P_TANK_WORN, P_TANK_WRECK, R_GLOW, R_HEAT, R_TUBE, R_WARM, RigSheet, STRIP, THICK, WIDE_CABLE, WIDE_DEBRIS, WIDE_HULL, WideSheet, detailFor, rowOf,
+  P_SPLIT, P_STRAP, P_TANK_WORN, P_TANK_WRECK, R_GLOW, R_HEAT, R_TUBE, R_WARM, RigSheet, STRIP, THICK, WIDE_CABLE, WIDE_DEBRIS, WIDE_HULL, WideSheet, detailFor, rowOf,
 } from './rigArt';
 import { FLAMES, G_FIRE, G_HOT, G_LANTERN, G_SEAT, G_WHITE, S_CLOD, S_FLAME, S_JET, CLODS } from './sprites';
 import type { Sprites } from './sprites';
@@ -1340,7 +1340,7 @@ export class Rigs {
       const x = this.x[j]!;
       const y = this.y[j]!;
       if (x < left - 80 || x > f.right + 80 || y < top - 80 || y > f.bottom + 80) continue;
-      this.core(g, art, (x - left) * K, (y - top) * K, K * big, SEAT_COLOR[w.rigSeat[r]! & 7]!, w.rigHp[r]!, w.rigSealed[r] !== 0, w.rigOut[r] !== 0,
+      this.core(g, art, (x - left) * K, (y - top) * K, K * big, SEAT_COLOR[w.rigSeat[r]! & 7]!, w.rigHp[r]!, w.rigOut[r] !== 0,
         w.rigOut[r] !== 0 ? this.coreTurn[r]! : this.turn[j]!, this.hurt[r]!, this.dark[r]! > 0, r);
     }
   }
@@ -1349,7 +1349,7 @@ export class Rigs {
    * One Core at a point in device pixels. Its light shows its state: steady when whole, dimmer the more
    * it is damaged, flickering near the end; cracks run in from the shell. `bare`: out of its cradle.
    */
-  core(g: Ctx, art: RigSheet, ex: number, ey: number, S: number, seat: number, hp: number, sealed: boolean, bare: boolean, turn: number, hurt: number, out: boolean, id: number): void {
+  core(g: Ctx, art: RigSheet, ex: number, ey: number, S: number, seat: number, hp: number, bare: boolean, turn: number, hurt: number, out: boolean, id: number): void {
     const s = this.sprites;
     const near = hp < 0.35 ? 0.72 + 0.28 * Math.sin(this.clock * (9 + id) + Math.sin(this.clock * 23)) : 0.94 + 0.06 * Math.sin(this.clock * 2.1 + id);
     const light = out ? 0.12 : (0.42 + 0.58 * hp) * near;
@@ -1374,7 +1374,6 @@ export class Rigs {
     art.put(g, P_CORE + seat);
     g.globalAlpha = 1;
     if (hp < 0.7) art.put(g, P_CRACKED + (hp < 0.36 ? 1 : 0));
-    if (sealed) art.put(g, P_SEAL);
     g.setTransform(S, 0, 0, S, ex, ey);
     g.globalCompositeOperation = 'lighter';
     if (!out) {

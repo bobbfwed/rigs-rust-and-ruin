@@ -6,7 +6,7 @@ import { SHELLS, shellIndex } from '../constants';
 import { cosDeg, makeRng, rngFloat, rngRange, sinDeg } from '../fixed';
 import { MAPS } from '../maps';
 import { PARTS } from '../constants';
-import { addRig, createWorld, eject, explodeAt, fire, hop, launch, setControls, step } from '../physics';
+import { addRig, autoUpright, createWorld, eject, explodeAt, fire, hop, launch, setControls, step } from '../physics';
 import { randomRig } from '../presets';
 import { buildTerrain, solidAt, surfaceBelow } from '../terrain';
 import type { Rig } from '../types';
@@ -33,9 +33,10 @@ export function soak(seed: number, worlds: number): { rigs: number; beams: numbe
       while (solidAt(t, x, y) && y > 0) y -= 30;
       const ground = surfaceBelow(t, x, y);
       const rig = randomRig(seat, x, (ground < 0 ? y : ground) - rngRange(rng, 60, 320), rngRange(rng, 1, 1 << 30), rngRange(rng, 8, 70));
-      rig.sealed = rngFloat(rng) < 0.3;
+      // Some come with little left of their Core, or none would be lost in so short a time.
+      if (seat % 3 === 0) rig.core = 0.15;
       rigs.push(rig);
-      addRig(w, rig);
+      w.rigAuto[addRig(w, rig)] = 1;
       total.beams += rig.beams.length;
     }
     total.rigs += 8;
@@ -66,6 +67,7 @@ export function soak(seed: number, worlds: number): { rigs: number; beams: numbe
           launch(w, kind, w.jx[core]! - cosDeg(angle) * far, w.jy[core]! + sinDeg(angle) * far, cosDeg(angle) * speed, -sinDeg(angle) * speed, rngRange(rng, -1, 7), rngRange(rng, 0, 40));
         }
       }
+      for (let r = 0; r < 8; r++) autoUpright(w, r, true, r % 2 === 0);
       step(w);
       if (!allFinite(w)) throw new Error(`a number went wrong in world ${n} of seed ${seed} at tick ${tick}`);
     }

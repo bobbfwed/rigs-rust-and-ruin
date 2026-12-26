@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   FUEL_PER_TANK, FUEL_REGEN, FUEL_REST, FUEL_TANK, GAME_MAPS, HOP_RELOAD, checkPlan, fuelCost, fuelMost, fuelNow, fuelTank, jointKey as k, giveLive, rehearse, standUp, startCombat, stepCombat,
 } from '../index';
-import type { Combat, MatchState, Order } from '../index';
+import type { Combat, MatchState, Order, Plan } from '../index';
 import { ROCK } from '../constants';
 import { cosDeg, sinDeg } from '../fixed';
 import { addRig, createWorld, hop, leanTo, rigTilt, setControls, step } from '../physics';
@@ -304,11 +304,13 @@ describe('leaning', () => {
     const s = flatMatch();
     // Thrown over by a hop with spin.
     const fall = [up(30, 60, 60)];
-    const run = rehearse(s, 0, orders(...fall, { t: 'brace', at: 0, len: 600 }))!;
+    // (With auto-upright it would not lie there.)
+    const off = (...list: Order[]): Plan => ({ ...orders(...list), auto: false });
+    const run = rehearse(s, 0, off(...fall, { t: 'brace', at: 0, len: 600 }))!;
     const at = 300;
     expect(Math.abs(run.tilt[at]!)).toBeGreaterThan(45);
-    const stand = standUp(s, 0, orders(...fall), at)!;
-    const after = rehearse(s, 0, orders(...fall, stand, { t: 'brace', at: 0, len: 600 }))!;
+    const stand = standUp(s, 0, off(...fall), at)!;
+    const after = rehearse(s, 0, off(...fall, stand, { t: 'brace', at: 0, len: 600 }))!;
     expect(Math.abs(after.tilt[after.ticks]!)).toBeLessThan(15);
     expect(standUp(s, 0, orders(), 100)).toBeNull();
   });
@@ -346,7 +348,7 @@ describe('getting out of a hole', () => {
     const s = flatMatch();
     const { after } = fight(s, [null, null], fallOff);
     expect(after.over).toBe(false);
-    expect(after.rigs[1]).toMatchObject({ alive: true, core: 0.75, winched: true, sealed: true });
+    expect(after.rigs[1]).toMatchObject({ alive: true, core: 0.75, winched: true });
     expect(after.rigs[1]!.beams).toHaveLength(s.rigs[1]!.beams.length);
     expect(fight(flatMatch([150, 550], 3), [null, null], fallOff).after).toMatchObject({ over: true, winner: 0 });
   });

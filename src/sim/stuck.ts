@@ -33,7 +33,7 @@ export function blastedStart(map: MapDef, start: number, holes: number, bare: bo
   if (floor < 0) return null;
   // Nobody else is about.
   Object.assign(s.rigs[1]!, { alive: false, core: 0, beams: [], parts: [], outRound: 1 });
-  const rig = { ...startingRig(0, 40), x: x0, y: floor - 40, credits: 0, sealed: false };
+  const rig = { ...startingRig(0, 40), x: x0, y: floor - 40, credits: 0 };
   if (bare) { rig.beams = []; rig.parts = []; }
   s.rigs[0] = rig;
   Object.assign(rig, standing(s, rig));

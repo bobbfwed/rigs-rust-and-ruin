@@ -7,8 +7,7 @@ import {
 import type { Combat, LiveAct, LiveInput, MatchState, Plan } from '../index';
 import { makeRng, rngRange } from '../fixed';
 import { randomAct } from '../fuzz';
-import { SHUTTER_LIVE, SHUTTER_LIVE_EARLY, SHUTTER_TWO, SHUTTER_TWO_EARLY, shellIndex } from '../constants';
-import { EV, explodeAt, hashWorld } from '../physics';
+import { EV, hashWorld } from '../physics';
 import { eventsOf, flatMatch, plan } from './matchHelpers';
 
 const CANNON = k(0, -5);
@@ -258,28 +257,5 @@ describe('a live match', () => {
     expect(guardLeft(c, 0, DOME)).toBe(0);
     expect(surges).toBe(1);
     expect(loaded(c, 0, k(9, 9))).toBe(0);
-  });
-});
-
-describe('what shells may take of a Core in one live battle', () => {
-  it('is least with only two in the match, more with several, and nothing after that until the next battle', () => {
-    for (const [xs, round, most] of [[[150, 550], 3, SHUTTER_TWO_EARLY], [[150, 550], 5, SHUTTER_TWO], [[150, 550, 900], 3, SHUTTER_LIVE_EARLY], [[150, 550, 900], 5, SHUTTER_LIVE]] as const) {
-      const c = startCombat(liveMatch(xs, round), xs.map(() => null));
-      const w = c.world;
-      const r = c.rigOf[1]!;
-      const core = w.rigCore[r]!;
-      const from = w.rigHp[r]!;
-      const shell = (): void => explodeAt(w, w.jx[core]! + 14, w.jy[core]!, shellIndex('cannon'), c.rigOf[0]!);
-      while (c.tick < 600) {
-        if (c.tick % 20 === 10) shell();
-        stepCombat(c);
-      }
-      const lost = from - w.rigHp[r]!;
-      expect(lost, `${xs.length} players, round ${round}`).toBeGreaterThanOrEqual(most);
-      expect(lost).toBeLessThan(most + 0.25);
-      const hp = w.rigHp[r]!;
-      shell();
-      expect(w.rigHp[r]).toBe(hp);
-    }
   });
 });

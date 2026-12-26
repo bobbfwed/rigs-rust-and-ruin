@@ -38,6 +38,8 @@ export class PlanModel {
   private future: Snap[] = [];
   private tag: string | null = null;
   private nextId = 1;
+  /** Auto-upright in the battle. A switch of the player's, not a step of the plan: undo leaves it alone. */
+  private upright = true;
   private route: { shape: string; orders: readonly Order[] } | null = null;
   private shape: { rig: Rig; text: string } | null = null;
 
@@ -67,6 +69,17 @@ export class PlanModel {
   get canRedo(): boolean { return this.future.length > 0; }
   get empty(): boolean { return this.now.build.length === 0 && this.now.items.length === 0 && this.now.stops.length === 0 && this.now.old.length === 0; }
 
+  get auto(): boolean { return this.upright; }
+  /** The player flips the switch: the battle, and with it the way, may go another way. */
+  setAuto(on: boolean): void {
+    if (on === this.upright) return;
+    this.upright = on;
+    this.route = null;
+    this.version++; this.fight++;
+  }
+  /** As it is set on this device, when the round begins. (No change of the plan: a kept plan may still be on its way from the host. `hasNews` in sending.ts sees to it that the host hears of it in time.) */
+  beginAuto(on: boolean): void { this.upright = on; }
+
   private get shapeNow(): string { if (this.shape?.rig !== this.rig) this.shape = { rig: this.rig, text: shapeOf(this.rig) }; return this.shape.text; }
 
   /** The orders that move the rig, as far as they are for this very rig. */
@@ -74,7 +87,7 @@ export class PlanModel {
   /** There are stops, but no way that was worked out for this rig. */
   get wayless(): boolean { return this.now.stops.length > 0 && this.route?.shape !== this.shapeNow; }
   /** What the way depends on: the same text, the same way. */
-  get wayKey(): string { return this.now.stops.length ? JSON.stringify([this.now.stops.map(s => [s.x, s.y, s.wait]), this.now.build, this.now.items.map(i => i.o)]) : ''; }
+  get wayKey(): string { return this.now.stops.length ? JSON.stringify([this.now.stops.map(s => [s.x, s.y, s.wait]), this.now.build, this.now.items.map(i => i.o), this.upright]) : ''; }
 
   /** The way to the stops of the plan as it stands. No step for undo. False if the rules do not take it. */
   takeRoute(orders: readonly Order[]): boolean {
@@ -88,7 +101,7 @@ export class PlanModel {
   /** The plan as it goes to the host: plain data, orders by time. */
   plan(): Plan {
     const orders = [...this.now.items.map(i => i.o), ...this.moves].map(o => ({ ...o })).sort((a, b) => a.at - b.at), build = this.now.build.map(op => ({ ...op }));
-    return this.now.stops.length ? { build, orders, stops: this.now.stops.map(({ x, y, wait }) => ({ x, y, wait })) } : { build, orders };
+    return { build, orders, ...(this.now.stops.length ? { stops: this.now.stops.map(({ x, y, wait }) => ({ x, y, wait })) } : {}), ...(this.upright ? {} : { auto: false as const }) };
   }
 
   item(o: Order): OrderItem { return { id: this.nextId++, o }; }

@@ -9,7 +9,9 @@ import type { Conn, HostConfirm, HostHandle, JoinErrorKind, Transport } from './
 import { JoinError } from './conn';
 import { MAX_TO_HOST_BYTES, chunked } from './chunk';
 import { heartbeat } from './heartbeat';
-import { OWN_RELAY } from './relay';
+import { OWN_RELAY, SPARE } from './relay';
+import type { RelayCheck } from './relayCheck';
+import { relayCheck } from './relayCheck';
 
 export const PEER_ID_PREFIX = 'rrr-v1-';
 /** Split anything bigger than this; PeerJS refuses JSON messages of 16,300 bytes or more. */
@@ -43,9 +45,20 @@ export const PUBLIC_ICE_SERVERS: readonly RTCIceServer[] = [
   { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
 ];
 
-/** Every ICE server the game uses: our own relay first, when it is completely filled in. */
-export function iceServers(ownRelay: RTCIceServer | null = OWN_RELAY): RTCIceServer[] {
-  return ownRelay ? [ownRelay, ...PUBLIC_ICE_SERVERS] : [...PUBLIC_ICE_SERVERS];
+/** The address finders that go with our own relay: only two, because browsers slow down from five servers on. */
+export const STUN_SERVERS: readonly RTCIceServer[] = [
+  { urls: 'stun:stun.cloudflare.com:3478' },
+  { urls: 'stun:stun.l.google.com:19302' },
+];
+
+/**
+ * Every ICE server the game uses. While our own relay answers (relayCheck.ts) it is the only relay in
+ * the list: a far one beside it could win and slow the whole game. Otherwise the spare relay and the
+ * public servers.
+ */
+export function iceServers(relayAnswers: boolean, own: RTCIceServer | null = OWN_RELAY, spare: RTCIceServer | null = SPARE): RTCIceServer[] {
+  if (own && relayAnswers) return [own, ...STUN_SERVERS];
+  return spare ? [spare, ...PUBLIC_ICE_SERVERS] : [...PUBLIC_ICE_SERVERS];
 }
 
 const BROKER_ERRORS = new Set(['network', 'server-error', 'socket-error', 'socket-closed', 'ssl-unavailable', 'disconnected']);
@@ -88,6 +101,8 @@ export interface PeerTransportOptions {
   joinTimeoutMs?: number;
   hostTimeoutMs?: number;
   iceServers?: RTCIceServer[];
+  /** Whether our own relay answers (made up in tests). */
+  relay?: Pick<RelayCheck, 'ready' | 'answers' | 'linkFailed'>;
   /** Broker settings (host, port, path, secure) for a self-hosted PeerJS server. */
   broker?: Pick<PeerOptions, 'host' | 'port' | 'path' | 'secure' | 'key'>;
 }
@@ -161,18 +176,30 @@ export function wrapData(dc: DataLink, onClosed?: () => void): Conn {
 }
 
 class PeerTransport implements Transport {
-  constructor(private readonly opts: PeerTransportOptions) {}
+  private readonly relay: Pick<RelayCheck, 'ready' | 'answers' | 'linkFailed'>;
+
+  constructor(private readonly opts: PeerTransportOptions) { this.relay = opts.relay ?? relayCheck; }
 
   private peerOptions(): PeerOptions {
+    const now = (): RTCIceServer[] => this.opts.iceServers ?? iceServers(this.relay.answers());
     return {
       ...(this.opts.broker ?? {}),
       debug: this.opts.debug ? 2 : 0,
-      config: { iceServers: this.opts.iceServers ?? iceServers() },
+      // PeerJS reads this again for every player who joins. The list is made anew each time, because
+      // a room can be open for days and the relay may stop answering meanwhile. (The setter is there
+      // because PeerJS writes the list back in Safari.)
+      config: { get iceServers(): RTCIceServer[] { return now(); }, set iceServers(_same: RTCIceServer[]) { /* stays ours */ } },
     };
   }
 
+  /** The library, and whether our own relay answers, if that is known soon. */
+  private async prepare(): Promise<PeerCtor> {
+    const [Peer] = await Promise.all([loadPeer(), this.opts.iceServers ? undefined : this.relay.ready()]);
+    return Peer;
+  }
+
   async host(code: string, onConnection: (conn: Conn) => void): Promise<HostHandle> {
-    const Peer = await loadPeer();
+    const Peer = await this.prepare();
     return new Promise<HostHandle>((resolve, reject) => {
       const peer = new Peer(hostPeerId(code), this.peerOptions());
       let ready = false;
@@ -238,14 +265,17 @@ class PeerTransport implements Transport {
     });
   }
   async join(code: string): Promise<Conn> {
-    const Peer = await loadPeer();
+    const Peer = await this.prepare();
     return new Promise<Conn>((resolve, reject) => {
       const peer = new Peer(joinerPeerId(), this.peerOptions());
       let done = false;
       let asked = false; // true once the broker has been asked to put us through to the host
+      let link: DataConnection | null = null;
       const fail = (kind: JoinErrorKind, detail: string): void => {
         if (done) return;
         done = true;
+        // (A host that never answered, asleep perhaps, says nothing about the relay.)
+        if (kind === 'no-route' && link?.peerConnection?.remoteDescription) this.relay.linkFailed();
         globalThis.clearTimeout(timer);
         peer.destroy();
         reject(new JoinError(kind, kind === 'other' ? `${JOIN_ERROR_TEXT.other} (${detail})` : JOIN_ERROR_TEXT[kind]));
@@ -256,6 +286,7 @@ class PeerTransport implements Transport {
         if (done || asked) return;
         asked = true;
         const dc = peer.connect(hostPeerId(code), { reliable: true, serialization: 'json' });
+        link = dc;
         dc.on('open', () => {
           if (done) { dc.close(); return; }
           done = true;

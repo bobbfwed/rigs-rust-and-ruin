@@ -4,7 +4,7 @@
 // done before, by the bot's plan (plan.ts). A Core that is torn out looks after itself (sim/live.ts).
 
 import {
-  GEAR_JETS, GEAR_LEGS, GRAVITY, HOP_FULL_MASS, HOP_RELOAD, HOP_SPEED, HOP_SPIN, HOP_SPIN_MASS, PARTS, SHELLS, allied, combatTicks, coreState, flies, fuelMost, fuelNow, groundOf, guardLeft, inArc, levelReady, loaded, partIndex, seesNow, shellIndex, shellPath, swungOver, turnBetween, wholeAngle,
+  GEAR_JETS, GEAR_LEGS, GRAVITY, HOP_FULL_MASS, HOP_RELOAD, HOP_SPEED, HOP_SPIN, HOP_SPIN_MASS, PARTS, SHELLS, allied, autoOn, combatTicks, coreState, flies, fuelMost, fuelNow, groundOf, guardLeft, inArc, levelReady, loaded, partIndex, seesNow, shellIndex, shellPath, swungOver, turnBetween, wholeAngle,
 } from '../sim/index';
 import { GRID, jointX, jointY } from '../sim/index';
 import type { Combat, LiveAct, Part } from '../sim/index';
@@ -128,9 +128,6 @@ export class LiveBot {
   private roams = 0;
   private readonly hopeless = new Map<number, number>();
   private wary = false;
-  private upright = false;
-  private leanAt = -1;
-  private level = false;
   private readonly aims = new Map<number, Aim>();
   private gun = 0;
   private readonly since = new Map<number, number>();
@@ -174,7 +171,7 @@ export class LiveBot {
       this.jets = { mass: rigMass(c.world, c.rigOf[this.seat]!), facing: rig.parts.filter((p) => p.kind === 'thruster').map(() => 90) };
       if (rig.parts.some((p) => p.kind === 'thruster')) this.wings = new Wings(shape, c.rigOf[this.seat]!, this.skill.wings, rig.gear === 'jets');
     }
-    this.way = null; this.search = null; this.at = 0; this.wayAt = -RETHINK; this.hopAt = -HOP_RELOAD; this.dir = 0; this.braced = false; this.upright = false; this.leanAt = -1; this.level = false;
+    this.way = null; this.search = null; this.at = 0; this.wayAt = -RETHINK; this.hopAt = -HOP_RELOAD; this.dir = 0; this.braced = false;
     this.markAt = 0; this.tries = 0; this.backUntil = -1; this.toll.clear(); this.goodAt = 0; this.seenAt = 0; this.roams = 0; this.hopeless.clear(); this.wary = false;
     this.aims.clear(); this.since.clear(); this.guardUntil = -1; this.called = 0; this.gun = 0;
   }
@@ -448,7 +445,6 @@ export class LiveBot {
     }
     if (this.dir !== 0) { acts.push({ t: 'drive', dir: 0 }); this.dir = 0; }
     if (this.braced) { acts.push({ t: 'brace', on: false }); this.braced = false; }
-    if (this.level) { acts.push({ t: 'level', on: false }); this.level = false; }
     const change = Math.abs(hands.lean - this.leanTo);
     if (run.lean === null || (change >= LEAN_STEP && c.tick >= this.turnedAt + LEAN_TICKS) || (hands.lean === 0 && this.leanTo !== 0)) {
       this.leanTo = hands.lean;
@@ -463,33 +459,17 @@ export class LiveBot {
     return true;
   }
 
-  /** On its wheels, and back on them when it lies: by the device that it has. */
+  /**
+   * What keeps it on its wheels is auto-upright, as for everybody. A good player also holds the rig upright while it drives, by gyro or jets,
+   * so that it does not even begin to fall.
+   */
   private balance(c: Combat, acts: LiveAct[], tilt: number, on: boolean, lies: boolean): void {
-    const gear = c.world.rigGear[c.rigOf[this.seat]!]!;
+    if (!autoOn(c, this.seat)) acts.push({ t: 'auto', on: true });
     const run = c.runs.find((q) => q.seat === this.seat)!;
-    if (gear === GEAR_LEGS) {
-      if (lies && on && levelReady(c, this.seat) >= 1) { acts.push({ t: 'level', on: true }); }
-      return;
-    }
-    // Lying: level with the ground under it, which may be a slope. Otherwise upright.
-    if (lies && on && !this.level && levelReady(c, this.seat) > 0) {
-      if (run.lean !== null) acts.push({ t: 'lean', to: null });
-      acts.push({ t: 'level', on: true });
-      this.level = true;
-      this.upright = false;
-    } else if (this.level && ((tilt < 25 && tilt > -25) || levelReady(c, this.seat) <= 0)) {
-      acts.push({ t: 'level', on: false });
-      this.level = false;
-      this.leanAt = c.tick;
-    }
-    if (this.level) return;
     // Side jets that hold a rig on a slope keep the tank from filling: at rest it does without them.
-    if (gear === GEAR_JETS && on && this.dir === 0 && tilt < 35 && tilt > -35) {
-      if (run.lean !== null) acts.push({ t: 'lean', to: null });
-      return;
-    }
-    if (run.lean === null && (this.skill.balance || lies) && c.tick >= this.leanAt) { acts.push({ t: 'lean', to: 0 }); this.upright = true; this.leanAt = c.tick + 40; }
-    else if (!this.skill.balance && this.upright && tilt < 15 && tilt > -15 && on) { acts.push({ t: 'lean', to: null }); this.upright = false; }
+    const rests = c.world.rigGear[c.rigOf[this.seat]!] === GEAR_JETS && on && this.dir === 0 && tilt < 35 && tilt > -35;
+    const hold = this.skill.balance && c.world.rigGear[c.rigOf[this.seat]!] !== GEAR_LEGS && !lies && !rests;
+    if (hold !== (run.lean !== null)) acts.push({ t: 'lean', to: hold ? 0 : null });
   }
 
   /** A hop; on legs, which do not turn it in the air, with the spin that sets the rig down level. */

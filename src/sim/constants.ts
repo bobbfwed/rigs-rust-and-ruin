@@ -62,6 +62,14 @@ export const JETS_STRENGTH = 4;
 export const JETS_RATE = 5;
 export const JETS_TIP = 240;
 export const JETS_TIP_AIR = 140;
+/**
+ * Auto-upright begins once a rig leans more than this, in degrees: on the ground from the slope under it, in the air from upright. In the
+ * air it has so many times the force of the plain gyro (a large rig would not come round in a fall), and with less fuel than this, a full
+ * hop, it leaves the side jets alone.
+ */
+export const AUTO_LEAN = 45;
+export const AUTO_AIR = 6;
+export const AUTO_FUEL = 100;
 /** Extra push of one thruster part at full power, as speed given to a mass of 100. */
 export const THRUSTER_PUSH = 260;
 
@@ -70,10 +78,20 @@ export const CORE_MASS = 30;
 export const CORE_R = 12;
 /** Damage points that destroy a Core. */
 export const CORE_TOUGH = 26;
+/** What is left of the damage of a shell or its blast when it gets to a Core: a Core is a hard nut, and small guns need many hits. The second: in a live battle (see LIVE_HARM), instead. */
+export const CORE_SHELLS = 0.6;
+export const CORE_SHELLS_LIVE = 0.06;
+/** The same of the knock when it is rammed. */
+export const CORE_KNOCKS = 0.3;
 /** Whatever hits it, no single hit takes more of a whole Core than this. */
 export const CORE_HIT_MOST = 0.24;
-/** A sealed Core takes this share of the damage. */
-export const SEAL_FACTOR = 0.25;
+/**
+ * The more a Core has lost in this battle, the less the next damage of shells, blasts and knocks takes: with a share L of a whole Core
+ * lost, a / (a + L) of what it takes from one that has lost nothing yet, a being this number. So the first hits hurt, with a quarter lost they do
+ * a third as much, and never nothing. The same in every round, live and planned, and for any number of players. (The ruin, the water and a
+ * fall take what they take.)
+ */
+export const CORE_HARDENS = 0.14;
 /** Half the side of the cradle, in grid points. */
 export const CRADLE_HALF = 2;
 /** Speed a full jump gives a Core that is out of its cradle, and the time from one jump to the next. */
@@ -304,11 +322,14 @@ export interface ShellRow {
   emp: boolean;
   /** Share of its momentum that kicks the gun back. */
   recoil: number;
+  /** Only this share of its damage counts against a Core (missing: all of it). */
+  core?: number;
 }
 
 export const SHELLS: readonly ShellRow[] = [
   { id: 'cannon', speed: 840, mass: 1.6, drop: 1, drift: 1, life: 600, hit: 30, pierce: 1, blastR: 72, blastHit: 23, blastPush: 5200, carve: 'blast', carveR: 18, carveLen: 0, chamberR: 0, split: 0, child: '', emp: false, recoil: 1 },
-  { id: 'pellet', speed: 1000, mass: 0.25, drop: 1, drift: 0.5, life: 46, hit: 19, pierce: 1, blastR: 0, blastHit: 0, blastPush: 0, carve: 'blast', carveR: 5, carveLen: 0, chamberR: 0, split: 0, child: '', emp: false, recoil: 1 },
+  // (Seven at a time: in a Core each does half, or one volley from close by would be the end of it.)
+  { id: 'pellet', speed: 1000, mass: 0.25, drop: 1, drift: 0.5, life: 46, hit: 19, pierce: 1, blastR: 0, blastHit: 0, blastPush: 0, carve: 'blast', carveR: 5, carveLen: 0, chamberR: 0, split: 0, child: '', emp: false, recoil: 1, core: 0.5 },
   { id: 'mortar', speed: 800, mass: 3, drop: 1, drift: 1.2, life: 900, hit: 24, pierce: 1, blastR: 105, blastHit: 60, blastPush: 9000, carve: 'scoop', carveR: 44, carveLen: 0, chamberR: 0, split: 0, child: '', emp: false, recoil: 0.8 },
   { id: 'drill', speed: 760, mass: 2.6, drop: 1, drift: 0.8, life: 900, hit: 32, pierce: 3, blastR: 90, blastHit: 58, blastPush: 7000, carve: 'bore', carveR: 7, carveLen: 70, chamberR: 26, split: 0, child: '', emp: false, recoil: 1 },
   { id: 'cluster', speed: 820, mass: 3, drop: 1, drift: 1, life: 900, hit: 26, pierce: 1, blastR: 45, blastHit: 20, blastPush: 3000, carve: 'blast', carveR: 14, carveLen: 0, chamberR: 0, split: 6, child: 'bomblet', emp: false, recoil: 1 },
@@ -348,7 +369,7 @@ export const GROUND_MASS = 0.05;
 export const COMBAT_TICKS = 1200;
 /** The battle of a live round, in which everybody steers by hand. See `combatTicks`. */
 export const LIVE_TICKS = 2400;
-/** What is left of all damage in such a battle: it is longer, and whoever sees where a shot lands corrects the next one. */
+/** What is left of all damage in such a battle: it is longer, and whoever sees where a shot lands corrects the next one. (To Cores: CORE_SHELLS_LIVE.) */
 export const LIVE_HARM = 0.6;
 /** Afterwards the battle runs on until everything has landed, but not longer than this. */
 export const CALM_TICKS = 240;
@@ -359,21 +380,8 @@ export const SUDDEN_ROUND = 12;
 export const LAST_ROUND = 17;
 /** From this round on everybody sees everybody. */
 export const SEE_ALL_ROUND = 10;
-/** The seal of the Core holds through this round. */
-export const SEALED_ROUNDS = 2;
-/** Later a Core that has lost this share of a whole one in a battle closes its shutters: sealed until that battle is over. Less in the first round after the seal. */
-export const SHUTTER_LOSS = 0.65;
-export const SHUTTER_EARLY = 0.35;
-/** The same in a live battle, up to the first round after the seal and later: it is twice as long, and everybody corrects their shots. */
-export const SHUTTER_LIVE_EARLY = 0.25;
-export const SHUTTER_LIVE = 0.4;
-/**
- * And with only two in a live match, in the first round after the seal and later: every battle is a duel then, with nobody else to
- * shoot at. In 160 matches of bots 41% were over by round 4 without this and 24% with it.
- */
-export const SHUTTER_TWO_EARLY = 0.2;
-export const SHUTTER_TWO = 0.25;
-/** Whoever falls off the map while it holds is hauled back up, for this share of a whole Core. */
+/** Whoever falls off the map up to this round is hauled back up, for this share of a whole Core. */
+export const HAUL_ROUNDS = 2;
 export const HAUL_COST = 0.25;
 /** Strongest wind: this much, more every round, at most. */
 export const WIND_START = 12;

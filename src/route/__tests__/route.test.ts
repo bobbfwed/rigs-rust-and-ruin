@@ -5,6 +5,7 @@ import { startingRig } from '../../sim/build';
 import { hashWorld } from '../../sim/physics';
 import { RigDraft, towerRig } from '../../sim/presets';
 import { shapeOf } from '../../sim/place';
+import { aloneAndAll } from '../../sim/__tests__/matchHelpers';
 import { buildTerrain } from '../../sim/terrain';
 import { airSteps, clearAt } from '../air';
 import { meansAir, reachSteps, routeSteps } from '../index';
@@ -367,4 +368,24 @@ describe('a route through the air', () => {
     }
     expect(inBattle(s, 1, r).y).toBeGreaterThan(stop.y + 60);
   }, 60000);
+});
+
+describe('a route in the battle of all rigs', () => {
+  it('is driven as it was tried out alone, for every seat', () => {
+    let far = 0;
+    for (const map of ['terraces', 'quarry']) for (const seat of [1, 2, 3]) {
+      const s = createMatch({ map, seed: 1, seats: 4 });
+      const from = s.rigs[seat]!;
+      const there = places(s, seat).filter(([x]) => Math.abs(x - from.x) > 200 && Math.abs(x - from.x) < 900);
+      for (const k of [0.2, 0.8]) {
+        const [x, y] = there[Math.floor(there.length * k)]!;
+        const r = route(s, seat, [{ x, y, wait: 0 }]);
+        if (r.why !== null) continue;
+        const got = aloneAndAll(s, seat, { build: [], orders: r.orders });
+        expect(got.differs, `${map}, seat ${seat}, to ${x},${y}`).toBe(-1);
+        if (!got.met) { far++; expect(Math.abs(got.x - x)).toBeLessThan(60); }
+      }
+    }
+    expect(far).toBeGreaterThan(6);
+  });
 });

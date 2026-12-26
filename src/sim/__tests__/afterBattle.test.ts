@@ -68,7 +68,7 @@ describe('the start of a battle late in a match', () => {
         s.round = round;
         s.ruin = ruinFor(mapById(map), round);
         const mid = (s.ruin.left + s.ruin.right) / 2;
-        s.rigs.forEach((r, i) => { r.x = Math.round(mid + (i - 1.5) * 110); r.y = 900; r.sealed = false; });
+        s.rigs.forEach((r, i) => { r.x = Math.round(mid + (i - 1.5) * 110); r.y = 900; });
         const c0 = startCombat(s, [null, null, null, null]);
         c0.rigs.forEach((r, i) => { s.rigs[i]!.x = r!.x; s.rigs[i]!.y = r!.y; });
         for (const ops of [wide, tall]) expect(crowded(startCombat(s, s.rigs.map(() => plan(ops))), s), `${map} round ${round}`).toEqual([]);
@@ -98,9 +98,9 @@ describe('a hop', () => {
     const first = startCombat(s, [orders({ t: 'hop', at: 0, angle: 90, power: 80 }), null]);
     stepCombat(first);
     expect(fuelNow(first, 0)).toBe(FUEL_TANK - 80);
-    // Moments at which the wheels are off the ground, but only just.
+    // Moments at which the wheels are off the ground, but only just. (Tumbling down there: auto-upright would have it on its wheels.)
     const go = drive(5, 600, 1);
-    const ride = startCombat(s, [orders(go), null]);
+    const ride = startCombat(s, [{ ...orders(go), auto: false }, null]);
     const bumps: number[] = [];
     const flights: number[] = [];
     while (ride.tick < 600 && !ride.done) {
@@ -111,7 +111,7 @@ describe('a hop', () => {
     expect(bumps.length).toBeGreaterThan(5);
     expect(flights.length).toBeGreaterThan(5);
     const left = (at: number): number => {
-      const c = startCombat(s, [orders(go, { t: 'hop', at, angle: 90, power: 60 }), null]);
+      const c = startCombat(s, [{ ...orders(go, { t: 'hop', at, angle: 90, power: 60 }), auto: false }, null]);
       while (c.tick <= at) stepCombat(c);
       return fuelNow(c, 0);
     };

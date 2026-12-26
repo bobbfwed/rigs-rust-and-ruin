@@ -53,6 +53,19 @@ describe('a solo battle that stands still', () => {
     });
   }
 
+  it('leaves auto-upright as the player has set it: that is a switch, no finger holds it', async () => {
+    const t = await battle(true);
+    await to(t, 1000);
+    t.me.act({ t: 'auto', on: false });
+    t.me.act({ t: 'level', on: true });
+    await t.sched.advance(400);
+    t.host.setPaused(true);
+    await settle();
+    t.host.setPaused(false);
+    await settle();
+    expect(t.host.room.battle!.live.map(i => i.act)).toEqual([{ t: 'auto', on: false }, { t: 'level', on: true }, { t: 'level', on: false }]);
+  });
+
   it('a page that was far behind when it was hidden does not catch up afterwards', async () => {
     const t = await battle(true);
     await to(t, 1000);

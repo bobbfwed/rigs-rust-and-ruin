@@ -157,8 +157,8 @@ export class Editor {
   /** The team-mate it would strike. */
   private friend: string | null = null;
   private readonly inset = new AimInset();
-  /** Aiming goes for every gun of the kind that fires at the same moment. */
-  together = false;
+  /** Aiming goes for every gun that fires at the same moment: those of the kind, or all. */
+  together: false | 'kind' | 'all' = false;
   /** How the plan as last rehearsed ends. */
   private ending: { fate: Fate; got: number } | null = null;
 
@@ -407,7 +407,7 @@ export class Editor {
     }
     if (!this.track.busy) {
       // When there is nothing more urgent: what the rig does as soon as it is let down.
-      if (this.wantRun === 0 && this.restBuilt !== m.built) { this.restBuilt = m.built; this.rest.start(this.state, this.seat, { build: m.plan().build, orders: [] }, true, 150); }
+      if (this.wantRun === 0 && this.restBuilt !== m.built) { this.restBuilt = m.built; this.rest.start(this.state, this.seat, { ...m.plan(), orders: [], stops: [] }, true, 150); }
       if (this.rest.busy) return this.rest.work(held ? 3 : 6);
       if (this.live) return false;
       // Then the way, unless a hand is aiming or building: it would be another one a moment later. The new way is rehearsed in its turn.
@@ -671,7 +671,7 @@ export class Editor {
     if (!r.ok) { this.no(r.message); return 0; }
     this.host.say(guns.length === all ? `All ${all} fire at ${seconds(at)} s` : `${guns.length} of ${all} fire at ${seconds(at)} s, the others are reloading`);
     // One drag then aims all of a kind.
-    this.together = guns.some(g => this.kin(g).length > 1);
+    this.together = this.together === 'all' ? 'all' : guns.some(g => this.kin(g).length > 1) ? 'kind' : false;
     this.host.sound('order');
     this.after();
     return guns.length;
@@ -690,40 +690,45 @@ export class Editor {
     return p ? p[p.length - 2]! : null;
   }
   private alike(o: Extract<Order, { t: 'fire' }>, gun: JointKey, at: number): { angle: number; power: number } {
-    const spot = this.endOf(o.part, o.at, o.angle, o.power, o.fuse);
-    return { angle: o.angle, power: spot === null ? o.power : sameSpot(p => this.endOf(gun, at, o.angle, p, o.fuse), o.power, spot, worldX(this.rig, gun)) };
+    const spot = this.endOf(o.part, o.at, o.angle, o.power, o.fuse), fuse = this.splits(gun) ? o.fuse ?? 75 : undefined;
+    return { angle: o.angle, power: spot === null ? o.power : sameSpot(p => this.endOf(gun, at, o.angle, p, fuse), o.power, spot, worldX(this.rig, gun)) };
   }
 
   /** Guns of the same kind as this one, itself included. */
   kin(gun: JointKey): JointKey[] { const k = this.part(gun)?.kind; return this.rig.parts.filter(p => p.kind === k).map(p => p.at); }
+  private get weapons(): JointKey[] { return this.rig.parts.filter(p => isWeapon(p.kind)).map(p => p.at); }
   /** The shots of the others that go off together with this one. */
   private mates(it: OrderItem): OrderItem[] {
     const o = it.o;
     if (!this.together || o.t !== 'fire') return [];
-    const kin = this.kin(o.part);
+    const kin = this.together === 'all' ? this.weapons : this.kin(o.part);
     return this.model.items.filter(i => i.id !== it.id && i.o.t === 'fire' && kin.includes(i.o.part) && Math.abs(i.o.at - o.at) < STEP);
   }
 
   /** How many shots are aimed at once with the selected one, itself included. */
   aimedTogether(): number { return this.item ? this.mates(this.item).length + 1 : 0; }
 
-  /** On: every gun of the kind fires with this one, at the same spot, and is aimed with it from now on. */
-  setTogether(on: boolean): void {
+  /** Every gun of the kind, or every gun there is, fires with this one, at the same spot as near as it can, and is aimed with it from now on. */
+  setTogether(on: false | 'kind' | 'all'): void {
     this.together = on;
     const it = this.item, o = it?.o;
     if (!on || !it || o?.t !== 'fire' || !this.host.mayEdit()) { this.host.changed(); return; }
     const have = this.mates(it).map(i => (i.o as { part: JointKey }).part);
-    const add = this.kin(o.part).filter(g => g !== o.part && !have.includes(g) && loadedAt(this.model.items, this.rig, o.at).includes(g));
+    const { fuse, ...bare } = o, those = on === 'all' ? this.weapons : this.kin(o.part);
+    const add = those.filter(g => g !== o.part && !have.includes(g) && loadedAt(this.model.items, this.rig, o.at).includes(g));
     this.model.seal();
-    const r = this.model.setItems([...this.model.items, ...add.map(g => this.model.item({ ...o, part: g }))], 'together');
+    const r = this.model.setItems([...this.model.items, ...add.map(g => this.model.item({ ...bare, part: g, angle: this.within(g, o.angle), ...(this.splits(g) ? { fuse: fuse ?? 75 } : {}) }))], 'together');
     if (!r.ok) { this.no(r.message); return; }
     this.align('together');
     this.model.seal();
-    const n = this.mates(it).length + 1, all = this.kin(o.part).length;
+    const n = this.mates(it).length + 1, all = those.length;
     this.host.say(n === all ? `All ${all} are aimed together` : `${n} of ${all} are aimed together, the others are reloading`);
     this.host.sound('order');
     this.after();
   }
+
+  /** The angle nearest to this one that the gun can take as it is bolted on now. */
+  private within(gun: JointKey, angle: number): number { const p = this.part(gun)!; return inArc(angle, p.facing, PARTS[partIndex(p.kind)]!.arc); }
 
   /** The other guns' shots to the spot of the selected one. */
   private align(tag: string | null): void {

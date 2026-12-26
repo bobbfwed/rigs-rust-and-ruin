@@ -3,7 +3,7 @@
 // exactly as long as nobody interferes. Pure like src/sim, and in steps of a few milliseconds: call `next` until it is done.
 
 import { COMBAT_TICKS, STOPS_MAX, applyBuild, checkPlan, flies, flightOf, groundOf, standing } from '../sim/index';
-import type { BuildOp, MatchState, Order, Rig, Stop } from '../sim/index';
+import type { BuildOp, MatchState, Order, Plan, Rig, Stop } from '../sim/index';
 import { shapeOf } from '../sim/place';
 import type { Shape } from '../sim/place';
 import { airCost, airFrom, airSteps } from './air';
@@ -48,9 +48,9 @@ const UPHILL = [0.6, 0.6] as const;
 
 /**
  * The orders that bring a rig to its stops, one after the other, each with its wait. `plan` has what is built and the other orders (shots,
- * braces, guards), which are rehearsed along with it. The same input gives the same route.
+ * braces, guards), which are rehearsed along with it, and whether auto-upright is switched off. The same input gives the same route.
  */
-export function* routeSteps(state: MatchState, seat: number, plan: { build: BuildOp[]; orders: Order[] }, stops: readonly Stop[]): Generator<void, Route> {
+export function* routeSteps(state: MatchState, seat: number, plan: Pick<Plan, 'build' | 'orders' | 'auto'>, stops: readonly Stop[]): Generator<void, Route> {
   const list = stops.slice(0, STOPS_MAX);
   const arrive: (number | null)[] = list.map(() => null);
   let why: Route['why'] = null;
@@ -58,7 +58,7 @@ export function* routeSteps(state: MatchState, seat: number, plan: { build: Buil
   yield;
   // (Orders of the player that the rules refuse would take what is built with them.)
   const others = checkPlan(state, seat, { build: plan.build, orders: plan.orders.filter((o) => !isMove(o)) }).ok ? plan.orders : [];
-  const t = new Trial(state, seat, plan.build, others);
+  const t = new Trial(state, seat, plan.build, others, [], plan.auto);
   t.cap = HARD;
   yield;
   const next = state.ruin.next;
@@ -104,7 +104,7 @@ export function* routeSteps(state: MatchState, seat: number, plan: { build: Buil
     arrive.fill(null, n);
   }
   // Once more as the battle does it, to the end.
-  const run = new Trial(state, seat, plan.build, others, orders);
+  const run = new Trial(state, seat, plan.build, others, orders, plan.auto);
   yield;
   while (!run.c.done && run.tick < COMBAT_TICKS) if (run.step()) yield;
   const path = new Float32Array(run.x.length * 2);

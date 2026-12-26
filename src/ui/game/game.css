@@ -618,3 +618,50 @@ body:has(.toast:not([hidden])) .game-live { --under-toast: 42px; }
 .pilot .pilot-tools.more-r { -webkit-mask: linear-gradient(90deg, #000 calc(100% - 44px), transparent); mask: linear-gradient(90deg, #000 calc(100% - 44px), transparent); }
 .pilot .pilot-tools.more-l { -webkit-mask: linear-gradient(270deg, #000 calc(100% - 44px), transparent); mask: linear-gradient(270deg, #000 calc(100% - 44px), transparent); }
 .pilot .pilot-tools.more-l.more-r { -webkit-mask: linear-gradient(90deg, transparent, #000 44px calc(100% - 44px), transparent); mask: linear-gradient(90deg, transparent, #000 44px calc(100% - 44px), transparent); }
+
+/* Fire: a ring around it, outside the thumb, fills until the next gun is ready. While it is held a second ring says so. */
+.pbtn.fire::after { content: ""; position: absolute; inset: -7px; border-radius: 50%; pointer-events: none; background: conic-gradient(#ffd9a0 var(--ring, 100%), rgba(20, 30, 52, .85) 0); -webkit-mask: radial-gradient(closest-side, transparent calc(100% - 5px), #000 calc(100% - 4.5px)); mask: radial-gradient(closest-side, transparent calc(100% - 5px), #000 calc(100% - 4.5px)); }
+.game-live .pbtn.fire small { font-variant-numeric: tabular-nums; }
+.pbtn.fire.loading { background: radial-gradient(circle at 40% 35%, #dba066, #a35a26); }
+.pbtn.fire.wait { color: var(--text-2); background: var(--panel); }
+.pbtn.fire.down { box-shadow: inset 0 0 0 3px #fff3dc, 0 0 26px 6px rgba(255, 154, 74, .75); }
+/* What is held belongs to its finger, also in the row that can be pulled along. */
+.pilot .pilot-tools.scrolls-x .pbtn[data-hold] { touch-action: none; }
+
+/* Auto-upright: the rig in its picture rocks upright while it is being set up. */
+.pbtn.auto:not(.down) { color: var(--text-2); }
+.pbtn.auto.works { background: #2f5a2a; box-shadow: inset 0 0 0 2px #a5d977, 0 0 16px rgba(165, 217, 119, .5); }
+.pbtn.auto.works .ic { animation: rights 0.5s ease-in-out infinite alternate; }
+@keyframes rights { from { transform: rotate(-28deg); } to { transform: rotate(10deg); } }
+
+/* A hit on a Core: what it lost lights up at the end of its bar and fades, and the bar itself flashes. */
+.pbar.ownbar { background: linear-gradient(90deg, color-mix(in srgb, var(--cool) 38%, transparent) var(--part), transparent 0), var(--panel); overflow: hidden; }
+.pbar.ownbar.low { background: linear-gradient(90deg, color-mix(in srgb, var(--bad) 45%, transparent) var(--part), transparent 0), var(--panel); }
+.pbar.ownbar > * { position: relative; }
+.pbar.ownbar[class*="hit-"]::before { content: ""; position: absolute; top: 0; bottom: 0; left: var(--part); width: max(4px, calc(var(--was) - var(--part))); background: #ffe1d2; opacity: 0; }
+.pbar.ownbar.hit-a::before { animation: lost-a 0.9s ease-out; }
+.pbar.ownbar.hit-b::before { animation: lost-b 0.9s ease-out; }
+.pbar.ownbar.hit-a { animation: struck-a 0.7s ease-out; }
+.pbar.ownbar.hit-b { animation: struck-b 0.7s ease-out; }
+.person.hit-a .ring { animation: struck-a 0.7s ease-out; }
+.person.hit-b .ring { animation: struck-b 0.7s ease-out; }
+@keyframes lost-a { from { opacity: 1; } }
+@keyframes lost-b { from { opacity: 1; } }
+@keyframes struck-a { from { box-shadow: 0 0 0 3px #ff8a6a, 0 0 14px #ff8a6a; filter: brightness(1.6); } }
+@keyframes struck-b { from { box-shadow: 0 0 0 3px #ff8a6a, 0 0 14px #ff8a6a; filter: brightness(1.6); } }
+
+.fit-auto { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; margin-top: 8px; padding: 6px 12px; border-radius: 9px; text-align: left; background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--line); touch-action: manipulation; }
+.fit-auto .fit-say { flex: 1 1 auto; min-width: 0; }
+.fit-auto .onoff { display: block; flex: none; min-width: 44px; padding: 4px 8px; border-radius: 7px; text-align: center; background: var(--panel-3); }
+.fit-auto.on { box-shadow: inset 0 0 0 1px var(--cool); }
+@media (max-height: 519px) {
+  /* Low screens: the switch stands beside the title, where it is seen without pulling the panel along. */
+  .fit[data-fit-panel="level"] { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 10px; }
+  .fit[data-fit-panel="level"] .fit-head { display: contents; }
+  .fit[data-fit-panel="level"] .fit-head small { display: none; }
+  .fit[data-fit-panel="level"] .fit-head .x { grid-column: 3; grid-row: 1; margin: 0 -6px 0 0; }
+  .fit[data-fit-panel="level"] .fit-cards { grid-column: 1 / -1; }
+  .fit-auto { grid-column: 2; grid-row: 1; margin: 0; min-height: 46px; padding: 2px 8px; }
+}
+.fit-auto.on .onoff { background: var(--cool-back); box-shadow: inset 0 0 0 1px var(--cool); }
+@media (prefers-reduced-motion: reduce) { .pbtn.auto.works .ic { animation: none; } }

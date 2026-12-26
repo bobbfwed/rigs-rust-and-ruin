@@ -93,14 +93,12 @@ describe('after a battle', () => {
     expect(groundOf(after)).toBe(groundOf({ ...after }));
   });
 
-  it('nobody is knocked out while the seal holds, by any one shell', () => {
-    for (const kind of ['cannon', 'mortar', 'drill', 'rail', 'howitzer']) {
-      const after = shelled(flatMatch([150, 550], 1), kind, 1);
+  it('nobody is knocked out by any one shell, in any round', () => {
+    for (const round of [1, 6]) for (const kind of ['cannon', 'mortar', 'drill', 'rail', 'howitzer']) {
+      const after = shelled(flatMatch([150, 550], round), kind, 1);
       expect(after.rigs[1]!.alive, kind).toBe(true);
-      expect(after.rigs[1]!.sealed).toBe(true);
+      expect(after.rigs[1]!.core, kind).toBeGreaterThan(0.4);
     }
-    // It holds for two rounds.
-    expect(fight(flatMatch([150, 550], 2), [null, null]).after.rigs[1]!.sealed).toBe(false);
   });
 
   it('the last Core standing wins; those who are out keep their round and who did it', () => {

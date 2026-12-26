@@ -74,8 +74,8 @@ export class Trial {
   cap = Infinity;
   private slice = 0;
 
-  constructor(readonly state: MatchState, readonly seat: number, build: BuildOp[], others: readonly Order[], moves: readonly Move[] = []) {
-    this.c = startRehearsal(state, seat, { build, orders: [...others.filter((o) => !isMove(o)), ...moves] });
+  constructor(readonly state: MatchState, readonly seat: number, build: BuildOp[], others: readonly Order[], moves: readonly Move[] = [], auto?: false) {
+    this.c = startRehearsal(state, seat, { build, orders: [...others.filter((o) => !isMove(o)), ...moves], ...(auto === false ? { auto } : {}) });
     this.rig = this.c.rigs[seat]!;
     this.shape = shapeOf(this.rig);
     this.r = this.c.rigOf[seat]!;

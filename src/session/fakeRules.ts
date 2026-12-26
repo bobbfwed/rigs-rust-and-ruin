@@ -35,12 +35,12 @@ const refuse = (code: string, message: string): Result<never> => ({ ok: false, c
 
 function rigFor(seat: number, seats: number): Rig {
   return {
-    seat, alive: true, x: 200 + Math.round((1600 * seat) / Math.max(1, seats - 1)), y: 500, core: 1, sealed: true,
+    seat, alive: true, x: 200 + Math.round((1600 * seat) / Math.max(1, seats - 1)), y: 500, core: 1,
     credits: 600, beams: [], parts: [], outRound: 0, damageDealt: 0,
   };
 }
 
-const KINDS: readonly LiveAct['t'][] = ['eject', 'steer', 'jump', 'drive', 'brace', 'level', 'lean', 'hop', 'burn', 'fire', 'guard', 'surge'];
+const KINDS: readonly LiveAct['t'][] = ['eject', 'steer', 'jump', 'drive', 'brace', 'level', 'auto', 'lean', 'hop', 'burn', 'fire', 'guard', 'surge'];
 
 const windOf = (seed: number, round: number): number => (mix(seed, round, 77) % 41) - 20;
 
@@ -89,7 +89,6 @@ export const fakeRules: GameRules<FakeBattle> = {
       const left = Math.max(0, Math.round(rig.core * 100) - loss);
       rig.core = left / 100;
       rig.credits += 220 + 80 * s.round;
-      rig.sealed = s.round < 2;
       if (left === 0) { rig.alive = false; rig.outRound = s.round; }
     }
     const up = s.rigs.filter(r => r.alive);

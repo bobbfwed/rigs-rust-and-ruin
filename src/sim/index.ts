@@ -7,7 +7,7 @@ export type { Income } from './match';
 export { flies, fuelMost, fuelNow, startCombat, stepCombat, combatDone, combatTicks, standing } from './combat';
 
 // What players do while a battle runs.
-export { coreState, giveLive, guardLeft, jumpReady, levelReady, levelling, loaded } from './combat';
+export { autoOn, coreState, giveLive, guardLeft, jumpReady, levelReady, levelling, loaded } from './combat';
 export { readLive } from './live';
 
 // Teams.

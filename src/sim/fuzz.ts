@@ -57,7 +57,8 @@ export function randomAct(rng: Rng, rig: Rig): LiveAct {
   const angle = rngRange(rng, 0, 359);
   const power = rngRange(rng, 1, 100);
   const part = rig.parts.length > 0 ? pick(rng, rig.parts).at : jointKey(0, -5);
-  switch (rngRange(rng, 0, 16)) {
+  switch (rngRange(rng, 0, 17)) {
+    case 17: return { t: 'auto', on: rngFloat(rng) < 0.6 };
     case 15: case 16: return { t: 'burn', on: rngFloat(rng) < 0.6 };
     case 14: return { t: 'level', on: rngFloat(rng) < 0.75 };
     case 0: return { t: 'steer', x: rngRange(rng, -100, 100) };
@@ -81,7 +82,7 @@ function junk(rng: Rng): unknown {
     { build: [], orders: [{ t: 'drive', at: -5, len: 1e9, dir: 2 }] }, { build: [], orders: Array(500).fill({ t: 'hop', at: 1, angle: 1, power: 1 }) },
     { build: Array(5000).fill({ t: 'mendCore' }), orders: [] },
     { build: [{ t: 'gear', to: 'wings' }], orders: [] }, { build: [{ t: 'split', a: 1, b: 2 }], orders: [] }, { build: [{ t: 'split', a: 32898, b: 32896, at: 32897.5 }], orders: [] }, { build: [{ t: 'tune', what: 'constructor' }], orders: [] }, { build: [], orders: [{ t: 'level' }] }, { build: [], orders: [{ t: 'burn', at: 5 }] },
-    { build: [], orders: [], stops: 3 }, { build: [], orders: [], stops: [{ x: 1, y: NaN, wait: 0 }] },
+    { build: [], orders: [], auto: 'no' }, { build: [], orders: [], stops: 3 }, { build: [], orders: [], stops: [{ x: 1, y: NaN, wait: 0 }] },
   ]);
 }
 
@@ -104,6 +105,7 @@ export function randomPlan(rng: Rng, state: MatchState, seat: number): unknown {
     if (checkPlan(state, seat, { build: plan.build, orders: [...plan.orders, order] }).ok || rngFloat(rng) < 0.005) plan.orders.push(order);
   }
   if (rngFloat(rng) < 0.3) plan.stops = Array.from({ length: rngRange(rng, 0, 11) }, () => ({ x: rngFloat(rng) * 9000, y: rngRange(rng, -50, 3000), wait: rngRange(rng, -5, 2000) }));
+  if (rngFloat(rng) < 0.25) plan.auto = false;
   return plan;
 }
 

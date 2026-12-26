@@ -186,7 +186,6 @@ function battleScene(): Scene {
     ? [[2330, 600], [1280, 800], [1130, 1200], [3440, 540], [2800, 270], [2120, 600], [4790, 740], [2840, 1020]]
     : MAKERS.map((_, i) => [map.starts[i * 2]!, map.starts[i * 2 + 1]!]);
   places.forEach(([x, y], i) => stand(world, MAKERS[i]!, x, y));
-  world.rigSealed[1] = 1;
   world.rigHp[1] = 1;
   world.rigHp[2] = 0.62;
   world.rigHp[3] = 0.3;
@@ -491,7 +490,7 @@ function partsScene(): Scene {
   mats.forEach((m, i) => [0, 0.35, 0.55, 0.8].forEach((w, n) => d.beam(-26 + n * 5, -10 + i * 3, -22 + n * 5, -10 + i * 3 - (n % 2), m, w)));
   kinds.forEach((p, i) => d.part(6 + (i % 4) * 7, -11 + Math.floor(i / 4) * 5, p, i % 2 ? 0 : 20));
   kinds.forEach((_, i) => d.beam(6 + (i % 4) * 7, -11 + Math.floor(i / 4) * 5, 6 + (i % 4) * 7, -8 + Math.floor(i / 4) * 5, 'steel'));
-  return { world, map: 'proving', seed, tick: () => undefined, ruin: ruinFor('proving', 'none'), build: { rig: { ...d.rig, sealed: true }, loads: null } };
+  return { world, map: 'proving', seed, tick: () => undefined, ruin: ruinFor('proving', 'none'), build: { rig: d.rig, loads: null } };
 }
 
 // --- running it ------------------------------------------------------------------------------------

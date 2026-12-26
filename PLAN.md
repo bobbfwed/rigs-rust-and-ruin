@@ -49,6 +49,10 @@ order. Read it first and update it first.
 | 2026-12-24 | **A destroyed fuel tank explodes,** stronger the fuller it is, but cannot kill a healthy Core by itself. |
 | 2026-12-24 | **Planned rounds are moved by clicking** the places to go to, several in a row with waits. The game works out how to get there. The rows Move, Hop and Balance leave the timeline; shots and Brace stay. |
 | 2026-12-24 | First full test on the owner's phone (Android, Chrome). Faults found are fixed and released; changes to how the game plays go to the owner first. |
+| 2026-12-26 | **No limit on what a Core can lose in a battle.** The more it has lost in this battle, the less the next damage takes, but it always takes some. The same in every round: nobody is easier to hurt only because it is later. (Replaces the seal of rounds 1 and 2 and the shutters.) |
+| 2026-12-26 | **All weapons fire by default,** and holding Fire goes on firing them all as they load. |
+| 2026-12-26 | **Rigs right themselves** beyond about 45 degrees. On by default, with a button to switch it off. |
+| 2026-12-26 | **The relay for online play is Metered** (free, no payment method on file), the same in all of the owner's games; the older ones are the spare. A service that can cost money is not wanted. |
 | 2026-12-22 | First push as soon as there is something to see, so the owner can set up Pages. Later pushes wait for the owner. |
 
 ## 2. The game
@@ -115,6 +119,8 @@ whole rig and stay with the Core. No single small hole may hold up even the firs
 **Level with the ground.** One button, by a device chosen while building: the gyro (free, no fuel, strong on the ground, slow in the air for
 large rigs), side jets (as long as they are held, fast even for the largest rigs, a little fuel while they push), push-off legs (no fuel, lift the rig
 out of a hole, only from the ground, heavy, 5 s to load). In a live battle guns swing over to the side that is aimed at.
+**Auto-upright** does it by itself when the rig leans more than 45 degrees from the ground under it (in the air: from the ground it will come down on), with any device,
+on by default and with a button to switch it off (G). What the player does by hand goes first.
 
 **Fuel.** A rig holds 160, and 120 more for every **fuel tank**. Every battle starts full. Fuel comes back (8 a second) once neither hop
 nor thruster has used any for a second. A destroyed tank explodes by how much was in it; all tanks together take at most 30% of a Core in one battle.
@@ -183,18 +189,14 @@ and tell apart in the wide view (thicker beams when zoomed out, stronger rims, t
 - Unspent money carries over up to two rounds' income.
 
 ### 2.6 No early knock-outs
-Four things together:
+Four things together, none of which looks at the number of the round when a Core is hit:
 1. Rigs start far apart and usually on different levels.
 2. Heavy weapons only appear from round 3 on.
-3. The Core leaves the factory **sealed**: through rounds 1 and 2 it takes a quarter of the damage.
-   The seal breaks if the Core is torn out of its cradle.
+3. **The more a Core has lost in one battle, the less the next hit takes,** but it always takes something that can be seen. The same curve in every
+   round, live and planned, for any number of players (`damageCore` in `src/sim/physics.ts`). A single hit takes at most about a quarter.
 4. The starting rig already protects its Core properly.
 
-What still kills early is a massive mistake: driving into the abyss, or stripping the Core bare in
-front of three cannons.
-
-5. A single hit takes at most about a quarter of a Core, and a Core that has lost 65% in one battle (35% in
-   round 3) is sealed for the rest of it. In live battles sooner: 40% (25% up to round 3), with two players 25% (20%). A healthy Core rarely dies in one round.
+What still kills early is a massive mistake: driving into the abyss, or stripping the Core bare in front of several guns that keep hitting it.
 
 **Measured target:** in 500 matches of competent bots, fewer than 3% have a knock-out in round 1
 or 2, and the median match lasts 5 to 8 rounds.
@@ -306,7 +308,21 @@ Draw at the end: more Core left, then more rig left, then more damage dealt.
 - Easy against Medium, live: 62 of 320, as in 0.1.6. The free gyro had made Medium steadier; Easy aims a little better since.
 - Routes (`tools/routes.mjs`): 98 to 99% of the places offered are reached by the first, the tall and the flying rig, 88% by grown bot rigs; none tips over.
 - Known weak points: planned duels are short (median 5; 6 before), about half of it unexplained. Quarry, live with 8 players: the starts 3810 and 5890
-  won about half of all matches with the higher spire; other places for them would help. Side jets without fuel do not hold a rig on the ground.
+  won about half of all matches with the higher spire; other places for them would help. (Side jets without fuel do not hold a rig on the ground: since 0.1.9 only with Auto off.)
+
+### Balance as measured for 0.1.9 (Medium bots; no limit on Core damage, auto-upright on)
+| | Matches | Median rounds (0.1.8) | Knocked out in rounds 1 and 2 |
+|---|---|---|---|
+| Live, 2 / 4 / 8 players | 96 | 6 / 8 / 9 (6 / 8 / 8) | 0% (1.4% of 144 more with 8 players) |
+| Planned, 2 / 4 / 8 players | 60 | 7 / 10 / 11 (5 / 9 / 10) | 0% (0 of 96 more with 8 players) |
+| Live teams, 2 v 2 / 4 v 4 | 40 | 8 / 9 (6 / 7) | 0% |
+
+- One direct cannon shell on a bare Core, live: 8.4% at first, 3.4% at a quarter lost, 2.1% at half, 1.5% at three quarters; planned 32.8 / 15.7 / 10.1 / 7.4%
+  (`node tools/sim-core.mjs`).
+- Rigs that end on their side (`tools/sim-upright.mjs`): off ledges 1.2% instead of 42%, down slopes 2.8% instead of 47 to 52%.
+- The rehearsal of a plan is now the same as the battle for every seat, until the rig meets another one. Up to 0.1.8 only for the first seat.
+- Known weak points: planned matches with 4 or more players are long (10 to 11). A grown rig on the Quarry was thrown up at the start of a battle, probably because it
+  begins partly in the ground (old, seen once).
 
 ## 5. Open questions
 1. **Where does the aiming path start when a rig drives first and fires later?** Recommendation, and
@@ -315,6 +331,8 @@ Draw at the end: more Core left, then more rig left, then more damage dealt.
    legs), each with a drawback. After some play: is one of them always the best, or never worth its price?
 3. **How long may large rigs fly?** Small ones can stay up for a whole battle with 8 tanks, large ones for 10 to 15 seconds with the same money per weight.
    Recommendation: leave it so.
-4. **A nearer relay for players in one home.** On the same wifi two browsers often cannot link directly; then the game goes through the free relay set up in
-   November, which is far away: 335 ms there and back, against 105 to 115 ms between wifi and mobile data. Recommendation: sign up for a relay near the players (`src/net/relay.ts` says how).
-5. **Live rounds:** 40 seconds and weaker shells were set by bot matches. "Good so far" (owner, 2026-12-23); more play to come.
+4. **Does the aiming ring fire, too?** On a phone the same thumb aims and fires, so nobody can correct the aim while Fire is held. Recommendation: pulled right to its rim, the
+   ring fires as well. The owner decides.
+5. **Less data online.** The host says "you may run up to tick N" about twice as often as meant (`flushLive`). Only at the pulse would save about a third (an estimate), but leaves slow links
+   less reserve: try it on a slow link first. The free relay carries probably 500 MB a month for all games.
+6. **Live rounds:** 40 seconds and weaker shells were set by bot matches. "Good so far" (owner, 2026-12-23); more play to come.

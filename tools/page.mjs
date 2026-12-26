@@ -146,6 +146,29 @@ async function attach(address, { url, touch, width, height, dpr, phone = false }
   return t;
 }
 
+/**
+ * Real fingers: each with a number of its own, put down and lifted by themselves, and never quite still. A finger that does
+ * not tremble proves little: nothing on a phone holds like that.
+ *   const f = fingers(t);  await f.down(1, x, y);  await f.tremble(6000);  await f.slide(1, x2, y2);  await f.up(1);
+ */
+export function fingers(t) {
+  const on = new Map(), send = (type, touchPoints) => t.send('Input.dispatchTouchEvent', { type, touchPoints });
+  const all = () => [...on].map(([id, p]) => ({ id, x: p.x + p.dx, y: p.y + p.dy, radiusX: p.r, radiusY: p.r + 2, force: 0.6 }));
+  let n = 0;
+  const f = {
+    async down(id, x, y) { on.set(id, { x, y, dx: 0, dy: 0, r: 10 }); await send('touchStart', all()); },
+    /** All that are down tremble for so long, by a few pixels, each in its own way. */
+    async tremble(ms, far = 4) {
+      const end = Date.now() + ms;
+      do { n++; for (const [id, p] of on) { p.dx = Math.sin(n * 0.9 + id) * far; p.dy = Math.cos(n * 1.3 + id * 2) * far; p.r = 10 + Math.sin(n * 0.4) * 3; } await send('touchMove', all()); await sleep(16); } while (Date.now() < end);
+    },
+    async slide(id, x, y, steps = 12) { const p = on.get(id), a = p.x, b = p.y; for (let i = 1; i <= steps; i++) { p.x = a + ((x - a) * i) / steps; p.y = b + ((y - b) * i) / steps; await f.tremble(0); } },
+    /** (An end names the finger that is lifted, unless it is the last.) */
+    async up(id) { const p = all().find((q) => q.id === id); on.delete(id); await send('touchEnd', on.size ? [p] : []); await sleep(60); },
+  };
+  return f;
+}
+
 /** Type a name into the menu's name field. */
 export async function enterName(t, name) {
   // (The menu may be drawn anew while the page is still starting.)

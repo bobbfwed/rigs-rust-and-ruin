@@ -462,7 +462,7 @@ export function mendOps(rig: Rig, least = 0): BuildOp[] {
 
 /** The rig everybody starts with: wheels, a cannon, and a coat of plate all round the Core. */
 export function startingRig(seat: number, facing: number): Rig {
-  const rig: Rig = { seat, alive: true, x: 0, y: 0, core: 1, sealed: true, credits: 0, beams: [], parts: [], outRound: 0, damageDealt: 0 };
+  const rig: Rig = { seat, alive: true, x: 0, y: 0, core: 1, credits: 0, beams: [], parts: [], outRound: 0, damageDealt: 0 };
   const beam = (ax: number, ay: number, bx: number, by: number, mat: MaterialId): void => {
     const p = jointKey(ax, ay);
     const q = jointKey(bx, by);

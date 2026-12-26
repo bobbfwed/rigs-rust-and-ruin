@@ -15,7 +15,7 @@ export class RigDraft {
   private seen = new Set<number>();
 
   constructor(seat: number, x: number, y: number) {
-    this.rig = { seat, alive: true, x, y, core: 1, sealed: false, credits: 0, beams: [], parts: [], outRound: 0, damageDealt: 0 };
+    this.rig = { seat, alive: true, x, y, core: 1, credits: 0, beams: [], parts: [], outRound: 0, damageDealt: 0 };
   }
 
   beam(ax: number, ay: number, bx: number, by: number, mat: MaterialId = 'timber', wear = 0): this {

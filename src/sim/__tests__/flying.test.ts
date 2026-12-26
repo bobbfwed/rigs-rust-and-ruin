@@ -204,9 +204,10 @@ describe('turning in the air', () => {
     for (const gear of ['gyro', 'jets'] as const) for (let t = 40; t < 200; t += 20) expect(lean(bigRig(0, 0, 0), gear, 40, t)).toBeLessThanOrEqual(43);
   });
 
-  it('whoever flies and lets go of everything comes upright; a rig without thrusters tumbles on', () => {
+  it('whoever flies and lets go of everything comes upright; without thrusters and auto-upright a rig tumbles on', () => {
     const after = (wings: boolean): number => {
       const c = start(match(wings ? WINGS : []));
+      act(c, { t: 'auto', on: false });
       go(c, 30);
       lift(c, 1600);
       act(c, { t: 'lean', to: 80 });
@@ -287,6 +288,7 @@ describe('coming down', () => {
   it('a landing at a lean and with some way on is caught, for a moment after the thrusters burned and no longer', () => {
     const tips = (burning: boolean, lean: number, side: number): boolean => {
       const c = start(match(WINGS));
+      act(c, { t: 'auto', on: false });
       go(c, 60);
       const w = c.world;
       const [cx, cy] = [core(c).x, core(c).y];
@@ -405,7 +407,6 @@ describe('bounds', () => {
   it('the closing storm wears a rig in the air as well', () => {
     const s = match(WINGS);
     s.round = 6;
-    s.rigs[0]!.sealed = false;
     s.ruin = { ...s.ruin, kind: 'storm', left: s.rigs[0]!.x + 2000, next: { ...s.ruin.next, left: s.rigs[0]!.x + 2000 } };
     const c = start(s);
     lift(c, 600);
