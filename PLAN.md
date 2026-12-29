@@ -65,6 +65,7 @@ order. Read it first and update it first.
 | 2026-12-29 | **After the owner played the first ten missions (37 of 40 cogs):** the difficulty of section 1 is good, and it teaches a fair bit. After a try, and in the middle of one, there are two ways on: change the rig, or drive the same rig again without the building screen. A button beside Mirror builds the first rig again. The first look at the map has to run smoothly and stay long enough to be read. |
 | 2026-12-29 | **Section 2 of the campaign is made harder,** and Don't Look Down (mission 29) has to be beatable on a phone with normal reactions. Section 1 stays as it is. |
 | 2026-12-29 | **The controls on a phone never move** (the owner: wandering pads "don't look correct"). The driving stick stays in its place, and every button keeps the width of the longest words it can show. |
+| 2026-12-29 | **A Core that is out can get away from anything** (the owner: "being trapped by another player's rig is not serving that"). It jumps about three times as high and far, again the moment it lands, rolls faster than any wheel, and passes through every rig and all wreckage without touching them. It stays as breakable as it was. |
 
 ## 2. The game
 
@@ -213,8 +214,10 @@ What still kills early is a massive mistake: driving into the abyss, or strippin
 or 2, and the median match lasts 5 to 8 rounds.
 
 ### 2.7 The Core
-When its cradle breaks it rolls free, tough no longer. From then on its player steers it live: it rolls and
-makes small jumps. Until the player takes over (and for bots) it rolls to safety by itself. A button ejects it on purpose. A bare Core that survives the round gets the full rubber-band money and a new cradle.
+When its cradle breaks it rolls free, tough no longer. From then on its player steers it live, and it is made for getting away: it rolls
+faster than any wheel, climbs steep slopes, and jumps high and far, again as soon as it has landed (held, the button jumps at every landing), but never
+in the air. Rigs and wreckage are not there for it, nor it for them: it rolls through, nobody can trap or ram it, and it moves nobody. Ground, girders, the ruin,
+water, mines, shells and blasts count as before. Until the player takes over (and for bots) it rolls to safety by itself. A button ejects it on purpose. A bare Core that survives the round gets the full rubber-band money and a new cradle.
 Overcharge (a one-off beam from the Core itself) is powerful and damages the Core.
 
 Draw at the end: more Core left, then more rig left, then more damage dealt.
@@ -302,7 +305,8 @@ Thirty missions for one player; the rules and the code are in `docs/campaign.md`
   steep step. More money did not cure it; the driving of the live bots has to get better. Two players on Terraces and The
   Shelf, planned: the eastern start still wins about 60%.
 - Everybody sees everybody from round 10; sudden death begins in round 12; round 17 is the last.
-- A loose Core rolls 130 units a second on the flat (wheels 140), climbs up to about 50 degrees and jumps 73 high, every 1.5 s.
+- A loose Core rolls 220 units a second on the flat (wheels 140 to 160; 130 before 0.2.0) and is at it in 0.4 s, climbs up to about 60 degrees (45 to 50 before), jumps 211 high
+  and 423 far at 45 degrees (73 and 149 before, every 1.5 s) and as often as it lands. Eject throws it 257 high, whatever its rig was doing (94 before).
 
 ### Balance as measured for 0.1.6 (Medium bots)
 | | Matches | Median rounds | Knocked out in rounds 1 and 2 |
@@ -348,6 +352,15 @@ Thirty missions for one player; the rules and the code are in `docs/campaign.md`
 - Known weak points: planned matches with 4 or more players are long (10 to 11). A grown rig on the Quarry was thrown up at the start of a battle, probably because it
   begins partly in the ground (old, seen once).
 
+### The nimble Core as measured for 0.2.0 (2026-12-29, Medium bots, the same matches with the old rules and the new)
+| | Matches | Median rounds, old / new | Knocked out in rounds 1 and 2 | Cores that came out alive and were destroyed in the same battle |
+|---|---|---|---|---|
+| Live, 2 / 4 / 8 players | 144 | 8 / 8 / 9, both | 0% / 0% | 26% / 31% |
+| Planned, 2 / 4 / 8 players | 108 | 9 / 10 / 11, both | 0% / 0% | bots' Cores hardly ever come out there |
+
+- So nothing changes where nobody steers the Core. Steered away from the nearest rig, jumping all the time, among Hard bots (72 live battles): it loses 2 / 8 / 17 points
+  in a battle with 2 / 4 / 8 players instead of 11 / 20 / 41, and is lost in 10 of 72 battles (7 of them by falling) instead of 19 (all by falling).
+
 ## 5. Open questions
 1. **Where does the aiming path start when a rig drives first and fires later?** Recommendation, and
    what is being built: from where the rig will be at that second, found by rehearsing its own plan.
@@ -369,3 +382,5 @@ Thirty missions for one player; the rules and the code are in `docs/campaign.md`
    With that delay the best solution for a challenge earns it in 71% (mouse) and 67% (touch) of 20 tries on average, not 78%. All 90 challenge cogs were earned on the page with the mouse, and 89 with touch: the clock of 0:22 in
    Don't Look Down (s3m09) came only when the hands were made 50 ms quicker. The win in Glass Cannon (s3m05) falls from 90% to 35 to 45%.
    The tool counts actions as late as the page since then (3 ticks, with `--touch` 5). Still open: the missions of section 3 were tuned without it. Recommendation: look at Glass Cannon next.
+11. **A mission of the kind "survive" can be won by running away with the bare Core** (since 2026-12-29). In The Best Defense is Defense (s1m09) throwing the Core out at once and jumping away wins 60% of the
+   time, for no money, with the challenge for money and one for a cog. Recommendation: `survive` asks for the Core in its cradle as `reach` does (lost three seconds after it came out, unless the mission says `loose`).

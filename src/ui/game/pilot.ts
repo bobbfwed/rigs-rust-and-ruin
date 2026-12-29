@@ -58,6 +58,11 @@ const AGAIN_MS = 1000;
 /** Of several guns the arrow stands at one that can turn that far. It goes over to another only if that one comes so many degrees nearer, and not more often than this. */
 const LEAD_BETTER = 4, LEAD_MS = 400;
 
+/** While its button is held a loose Core is told again this often to jump, on its way down and on the ground: so it jumps the moment it lands. */
+const JUMP_AGAIN_MS = 200;
+/** So many degrees from upright it jumps while it is steered. Its speed carries it far enough by itself, and so it also gets up on something. */
+const JUMP_LEAN = 20;
+
 export type Mode = 'none' | 'eject' | 'core' | 'rig';
 export type Hold = 'left' | 'right' | 'jump' | 'fire' | 'leanl' | 'leanr' | 'brace';
 
@@ -180,8 +185,14 @@ export class Pilot {
     this.tank(c, r >= 0 ? fuelNow(c, seat) : 0);
     this.tell();
     if (this.mode === 'rig' && this.held.has('fire')) this.fire(c, seat);
+    if (this.mode === 'core' && this.held.has('jump') && this.now() - (this.saidAt.get('jump') ?? -1e9) >= JUMP_AGAIN_MS && (jumpReady(c, seat) || w.jvy[w.rigCore[c.rigOf[seat]!]!]! > 0)) this.jump();
     return this.mode === 'core' && was !== 'core' && was !== 'none';
   }
+
+  /** The loose Core jumps, the way it is steered. */
+  private jump(): void { this.say('jump', { t: 'jump', angle: 90 - this.side * JUMP_LEAN, power: 100 }); }
+  /** The button of the hop does something for as long as it is held: thrusters burn, and a loose Core jumps again and again. */
+  get jumpGoesOn(): boolean { return this.mode === 'core' || (this.mode === 'rig' && this.flies); }
 
   /** `by`: the key, finger or mouse that does it. */
   hold(what: Hold, on: boolean, by = ''): void {
@@ -193,7 +204,7 @@ export class Pilot {
     if (on) this.held.add(what); else this.held.delete(what);
     if (what === 'leanl' || what === 'leanr') this.turned();
     if (what === 'jump') {
-      if (on && this.mode === 'core') this.send({ t: 'jump', angle: 90 - this.side * 30, power: 100 });
+      if (on && this.mode === 'core') this.jump();
       else if (on && this.mode === 'rig' && !this.flies) this.chargeFrom = this.now();
       else if (!on && this.chargeFrom !== null) { const h = this.charge; this.chargeFrom = null; if (h && this.mode === 'rig') { const spin = this.spinFor(h.angle, h.power); this.send({ t: 'hop', angle: h.angle, power: h.power, ...(spin ? { spin } : {}) }); } }
     }
@@ -404,7 +415,7 @@ export class Pilot {
 }
 
 /** Whether a key that was down already when the battle began counts from its next repeat on: for what is held. A plain hop never: it would start by itself. */
-export const takesRepeat = (what: Hold, flies: boolean): boolean => what === 'left' || what === 'right' || what === 'leanl' || what === 'leanr' || (what === 'jump' && flies);
+export const takesRepeat = (what: Hold, jumps: boolean): boolean => what === 'left' || what === 'right' || what === 'leanl' || what === 'leanr' || (what === 'jump' && jumps);
 
 export const kindOf = (c: Combat, seat: number, part: JointKey): PartId | null => c.rigs[seat]?.parts.find(p => p.at === part)?.kind ?? null;
 
@@ -464,7 +475,8 @@ export interface Gauges {
   dry: boolean;
   /** For so many seconds that keeps it in the air, the same number as the building screen gives (climbing takes more, sinking less); null: the rig does not fly. */
   seconds: number | null;
-  core: number; jump: number; hop: number; guard: number; level: number; levelling: boolean;
+  /** `jump`: a loose Core has something to push off from. */
+  core: number; jump: boolean; hop: number; guard: number; level: number; levelling: boolean;
   /** Auto-upright is setting the rig up right now. */
   righting: boolean;
 }

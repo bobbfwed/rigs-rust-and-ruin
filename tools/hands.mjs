@@ -156,7 +156,13 @@ async function loose() {
     // (Down a steep slope it rolls whatever one does: then what was asked for counts.)
     return out[0] > out[1] + 40 || t.ev('[100,-100,0].every(x=>__game.battle.live.some(l=>l.act.t==="steer"&&l.act.x===x))');
   });
-  await t.check('it jumps, and that has to load again', async () => { for (let i = 0; i < 6; i++) { await t.until('document.querySelector("[data-hold=jump]")&&!document.querySelector("[data-hold=jump].wait")', 5000); if (touch) await t.press('[data-hold="jump"]'); else await t.key(' '); if (await t.until('!!document.querySelector("[data-hold=jump].wait")', 900)) return true; } return (await core(t)).mode; });
+  await t.check('it jumps, held it jumps again as soon as it is down, and its button stays where it is and never says wait', async () => {
+    const jumps = () => t.ev('(()=>{const c=__game.battle;return 0-c.world.rigFuel[c.rigOf[__app.mySeat]]})()'), where = () => t.ev('(()=>{const b=document.querySelector("[data-hold=jump]"),r=b.getBoundingClientRect();return [r.x,r.y,r.width,r.height].map(Math.round).join()+" "+b.querySelector("small").textContent})()');
+    const n = await jumps(), a = await where(), seen = new Set([a]); if (touch) await t.down(...await t.at('[data-hold="jump"]')); else await t.down1(' ', 'Space', 32);
+    let dim = false, more = 0; for (let k = 0; k < 60 && more < 3; k++) { await sleep(120); seen.add(await where()); dim ||= await t.ev('!!document.querySelector("[data-hold=jump].wait")'); more = await jumps() - n; if (k === 5) await t.pic('jump'); }
+    if (touch) await t.up(); else await t.up1(' ', 'Space', 32); await sleep(700); const then = await jumps(); await sleep(2600);
+    return (more >= 3 && dim && seen.size === 1 && /Jump/.test(a) && await jumps() === then && await t.ev('__game.pilot.held.size===0')) || { more, dim, seen: [...seen], then, now: await jumps(), mode: (await core(t)).mode };
+  });
   await t.check('the camera is with the Core, and no button lies over it', async () => { await sleep(500); const c = await core(t); return t.ev(`![...document.querySelectorAll('.pbtn,.hud-top>*:not(.gap)')].some(b=>{const r=b.getBoundingClientRect();return r.width&&${c.sx}>r.left-10&&${c.sx}<r.right+10&&${c.sy}>r.top-10&&${c.sy}<r.bottom+10})&&${c.sx}>40&&${c.sx}<innerWidth-40&&${c.sy}>20&&${c.sy}<innerHeight-20`); });
   await t.check('the strip of the plan is gone with the rig, and nothing lies over the state of the Core', () => t.ev('(()=>{const q=[...document.querySelectorAll(".pbar")].find(e=>/Core/.test(e.textContent)),r=q.getBoundingClientRect();return document.querySelector(".strip").hidden&&document.elementsFromPoint(r.x+r.width/2,r.y+r.height/2).length>0&&![...document.querySelectorAll(".pbtn,.feed:not([hidden]),.say:not([hidden]),.toast:not([hidden])")].some(e=>{const b=e.getBoundingClientRect();return b.width&&b.left<r.right&&b.right>r.left&&b.top<r.bottom&&b.bottom>r.top})})()'));
   await t.pic('core');

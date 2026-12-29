@@ -25,7 +25,7 @@ const LIVE: Lines = [
   ['Brace', 'Digs in while it is held: far less recoil and push.'],
   ['Level', 'Sets the rig level with the ground when it lies on its side or sits askew, by the device you have fitted. Gyro: free, holds it level. Side jets: faster, also in the air, for a little fuel. Legs: push it up from the ground, once every 5 s.'],
   ['Auto', `On unless you switch it off. When the rig leans more than ${AUTO_LEAN} degrees from the ground under it, or from upright in the air, it sets itself up with the device you have fitted. It cannot always, and what you do yourself with Lean and Level goes first.`],
-  ['Eject', 'Throws your Core out of a rig that is lost: press it twice. You steer it from then on: left, right, and small jumps. Roll it to where it is safe.'],
+  ['Eject', 'Throws your Core out of a rig that is lost: press it twice. You steer it from then on: left, right, and jump. It is faster than any wheel, and rolls straight through rigs and wreckage: nobody can hold it. Held, Jump goes on at every landing. Shells still hurt it, so get it to where it is safe.'],
 ];
 const PLANNED: Lines = [
   ['Tap the ground', 'The rig goes there, and finds the way by itself: it drives, hops or, if it can, flies. Tap again for the next place. Move shows the ground it can get to; My rig takes you back to building.'],
@@ -38,16 +38,16 @@ const PLANNED: Lines = [
   ['Pull along the seconds', 'Shows your rig at that moment of the plan: where it is, what has broken. Play runs from there, up to four times as fast. Nothing is used up by it.'],
   ['Fire all', 'A shot for every loaded weapon at once, from the playhead on. Guns of one kind are then aimed together. The bar of a shot switches that on and off, for the guns of its kind or for all guns.'],
   ['Repeat, in the bar of a shot', 'The same shot again and again until the battle ends, as fast as the gun loads.'],
-  ['Eject, during the battle', 'Throws your Core out of a rig that is lost: press it twice. A Core that is out, also one that was torn out, is steered by you: left, right, and small jumps. Roll it to where it is safe.'],
+  ['Eject, during the battle', 'Throws your Core out of a rig that is lost: press it twice. A Core that is out, also one that was torn out, is steered by you: left, right, and jump. It is faster than any wheel, and rolls straight through rigs and wreckage: nobody can hold it. Held, Jump goes on at every landing. Shells still hurt it, so get it to where it is safe.'],
 ];
 const LIVE_KEYS: Lines = [
-  ['A, D or arrows', 'Drive, or roll a loose Core'], ['Mouse', 'Aim: direction and power'], ['Space or left button', 'Fire, for as long as it is held (a loose Core jumps)'], ['W or up', 'Hop, or thrust while held'], ['S or down', 'Brace'],
+  ['A, D or arrows', 'Drive, or roll a loose Core'], ['Mouse', 'Aim: direction and power'], ['Space or left button', 'Fire, for as long as it is held (a loose Core jumps, at every landing)'], ['W or up', 'Hop, or thrust while held; a loose Core jumps'], ['S or down', 'Brace'],
   ['T', 'Level with the ground'], ['G', 'Auto-upright on, off'], ['Q, E', 'Lean; in the air every rig can'], ['1 to 9, 0', 'Choose a gun; once more for all of its kind; 0 for all guns'], ['F, R', 'Shields, overcharge (twice)'], ['X', 'Eject the Core (twice)'], ['Wheel', 'Zoom'],
 ];
 /** In a mission R begins the try anew, so the overcharge has another key. */
 const MISSION_KEYS: Lines = [['R', 'Again: from the start with the same rig, at any time'], ['B', 'Back to building, at any time'], ...LIVE_KEYS.map((l): Lines[number] => (l[0] === 'F, R' ? ['F, C', l[1]] : l))];
 const PLAN_KEYS: Lines = [
-  ['Space', 'Play the plan, and pause'], ['Right click on a flag', 'Takes that stop away'], ['Arrows', 'Move the view'], ['Shift while dragging', 'Tenths of a second on the timeline'], ['X, in the battle', 'Eject the Core (twice)'], ['A, D, Space', 'Steer a loose Core'],
+  ['Space', 'Play the plan, and pause'], ['Right click on a flag', 'Takes that stop away'], ['Arrows', 'Move the view'], ['Shift while dragging', 'Tenths of a second on the timeline'], ['X, in the battle', 'Eject the Core (twice)'], ['A, D, Space', 'Steer a loose Core; Space held jumps at every landing'],
 ];
 const KEYS: Lines = [
   ['1 to 6', 'Material'], ['L', 'Lift the rig, or set it down'], ['Page up, down', 'Lift it higher, or lower'], ['Ctrl Z, Ctrl Y', 'Undo, redo'], ['Delete', 'Remove what is selected'], ['Right click', 'Remove a beam or part'], ['+ and −', 'Zoom the view'], ['M', 'My rig, wide view'], ['Esc', 'Let go, close'], ['?', 'This list'],

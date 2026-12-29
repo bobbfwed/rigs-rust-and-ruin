@@ -83,7 +83,29 @@ describe('the Core in a planned round', () => {
     p.hold('jump', true);
     expect(sent.at(-1)).toMatchObject({ t: 'jump', power: 100 });
     run(2);
-    expect(gauges(c, 0).jump).toBeLessThan(0.2);
+    expect(gauges(c, 0).jump).toBe(false);
+  });
+  it('jumps the way it is steered, and for as long as the button is held at every landing', () => {
+    p.twice('eject', 90); p.twice('eject', 90);
+    run(300);
+    const w = c.world, r = c.rigOf[0]!, up = (): number => -w.rigFuel[r]!;
+    const before = up();
+    sent = [];
+    p.hold('jump', true);
+    run(500);
+    // 130 ticks in the air each time.
+    expect(up() - before).toBe(4);
+    // Told only when it is of use: on the way down and on the ground.
+    expect(sent.filter(a => a.t === 'jump').length).toBeLessThan(30);
+    p.hold('jump', false);
+    run(140);
+    const then = up();
+    run(300);
+    expect(up()).toBe(then);
+    p.hold('left', true); p.hold('jump', true);
+    const last = sent.at(-1)!;
+    expect(last.t === 'jump' && last.angle).toBe(110);
+    expect(p.jumpGoesOn).toBe(true);
   });
   it('nothing else of the rig answers', () => {
     sent = [];

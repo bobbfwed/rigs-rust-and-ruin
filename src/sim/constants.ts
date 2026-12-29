@@ -94,14 +94,24 @@ export const CORE_HIT_MOST = 0.24;
 export const CORE_HARDENS = 0.14;
 /** Half the side of the cradle, in grid points. */
 export const CRADLE_HALF = 2;
-/** Speed a full jump gives a Core that is out of its cradle, and the time from one jump to the next. */
-export const CORE_JUMP_SPEED = 230;
-export const CORE_JUMP_RELOAD = 90;
-/** How fast a steered Core rolls on the flat, how hard it gets up to that (share per second), and how well it grips. */
-export const CORE_ROLL_SPEED = 130;
-export const CORE_ROLL_PUSH = 4;
-export const CORE_ROLL_GRIP = 1;
-export const CORE_BOUNCE = 0.45;
+/**
+ * A Core out of its cradle has to be able to get away from anything. How fast a full jump throws it (211 units high, 422 far at 45 degrees on
+ * the flat), and how fast Eject does. There is no waiting between jumps: it only needs something to push off from.
+ */
+export const CORE_JUMP_SPEED = 390;
+export const CORE_EJECT_SPEED = 430;
+/** A jump asked for in the air is kept for so many ticks: long enough for a press just before landing, and short enough to be over soon after a held button is let go (it asks again and again: JUMP_AGAIN_MS in pilot.ts). */
+export const CORE_JUMP_WAIT = 18;
+/** For so many ticks after a jump, touching the ground is still leaving it and no footing for the next one. */
+export const CORE_LEAVES = 4;
+/** How fast a steered Core rolls on the flat (wheels: 140 to 160), how hard it gets up to that (share per second), and how well it grips. */
+export const CORE_ROLL_SPEED = 220;
+export const CORE_ROLL_PUSH = 8;
+export const CORE_ROLL_GRIP = 2;
+/** What steering does in the air, in units per second squared, up to the speed of rolling: less than gravity, so no wall carries it. */
+export const CORE_AIR_PUSH = 260;
+/** It lands and is there, instead of bouncing about where it cannot push off. */
+export const CORE_BOUNCE = 0.2;
 
 // --- load and breaking ------------------------------------------------------------------------
 /** Share of its strength a beam loses when fully worn. */

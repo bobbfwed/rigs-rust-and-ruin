@@ -69,8 +69,8 @@ describe('things', () => {
     const top = [{ t: 'beam', a: k(2, -2), b: k(4, -18), mat: 'steel' }, { t: 'beam', a: k(0, -2), b: k(4, -18), mat: 'steel' }] as const;
     expect(attempt(mast, undefined, [...top]).last.got).toEqual(['a']);
     expect(attempt(mast).last.got).toEqual([]);
-    // The Core alone, out of its cradle.
-    const near = draft({ things: [{ t: 'cog', id: 'a', x: 480, y: FLOOR - 20 }], secs: 6 });
+    // The Core alone, out of its cradle, where it rolls on after it has come down.
+    const near = draft({ things: [{ t: 'cog', id: 'a', x: 850, y: FLOOR - 20 }], secs: 6 });
     expect(attempt(near, (b) => (b.tick === 0 ? [{ t: 'eject', angle: 60 }, { t: 'steer', x: 100 }] : [])).last).toMatchObject({ got: ['a'], won: false });
     // A foe that stands in it.
     expect(attempt(draft({ foes: [post(900)], things: [{ t: 'cog', id: 'a', x: 900, y: FLOOR - 25 }], secs: 3 })).last.got).toEqual([]);

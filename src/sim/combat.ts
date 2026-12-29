@@ -2,7 +2,7 @@
 // defences and the ruin, and knows when it is over. What comes after is in match.ts.
 
 import {
-  AUTO_FUEL, CALM_TICKS, COMBAT_TICKS, CORE_JUMP_RELOAD, CORE_SHELLS_LIVE, CORE_TOUGH, CRATE_REACH, CRUMBLE_TICKS, DOME_TICKS, EMP_TICKS, FLAK_RANGE, FLAK_RELOAD, FLAK_SHOTS, FLAK_TICKS, FUEL_PER_TANK, FUEL_REGEN, FUEL_RELIGHT, FUEL_REST, FUEL_TANK, GEARS, GEAR_JETS, GEAR_LEGS, GLOW_TICKS, GYRO_TICKS, HOP_RELOAD, LANDING_LEAN, LANDING_TICKS, LEAP_WAIT, LIVE_HARM, LIVE_TICKS, PARTS, RUIN_BEAM, RUIN_BEAM_STEP,
+  AUTO_FUEL, CALM_TICKS, COMBAT_TICKS, CORE_JUMP_WAIT, CORE_LEAVES, CORE_SHELLS_LIVE, CORE_TOUGH, CRATE_REACH, CRUMBLE_TICKS, DOME_TICKS, EMP_TICKS, FLAK_RANGE, FLAK_RELOAD, FLAK_SHOTS, FLAK_TICKS, FUEL_PER_TANK, FUEL_REGEN, FUEL_RELIGHT, FUEL_REST, FUEL_TANK, GEARS, GEAR_JETS, GEAR_LEGS, GLOW_TICKS, GYRO_TICKS, HOP_RELOAD, LANDING_LEAN, LANDING_TICKS, LEAP_WAIT, LIVE_HARM, LIVE_TICKS, PARTS, RUIN_BEAM, RUIN_BEAM_STEP,
   RUIN_CORE, RUIN_CORE_STEP, SHELLS, SURGE_COST, THRUST_FUEL, THRUST_MASS, VICTORY_TICKS, shellIndex,
 } from './constants';
 import { applyBuild, copyRig } from './build';
@@ -285,7 +285,7 @@ export function startCombat(state: MatchState, plans: readonly (Plan | null)[], 
     for (const o of orders[seat]!) lastEnd = Math.max(lastEnd, o.at + ('len' in o ? o.len : 0) + (o.t === 'hop' ? 30 : o.t === 'burn' ? 30 : o.t === 'level' ? GYRO_TICKS : 0));
     c.runs.push({
       seat, orders: orders[seat]!, next: 0, driveUntil: 0, driveDir: 0, braceUntil: 0, tiltUntil: 0, tiltTo: 0, burnUntil: 0, fuel: 0, spent: 0, rests: 0, tanks: 0, dry: false, tireless: seat !== PLAYER && missionOf(before)?.foes[seat - 1]?.tireless === true, refuel: (seat === PLAYER && missionOf(before)?.refuel) || 1, thrusters: jointsOf(world, r, rig, 'thruster'), drums: jointsOf(world, r, rig, 'tank'), lit: -Infinity, landing: false, landAt: null, sought: false, kept: null, footing: 0, furthest: 0, lastEnd,
-      readyAt: new Map(), surged: false, dir: 0, brace: false, lean: null, burn: false, level: false, levelUntil: 0, levelAt: -Infinity, levelWish: -1, auto: autos[seat]!, spun: false, hopped: 0, hopAt: -HOP_RELOAD, drove: 0, droveTo: 0, taken: false, steer: 0, jumpAt: -CORE_JUMP_RELOAD, wish: null, pilot: newPilot(),
+      readyAt: new Map(), surged: false, dir: 0, brace: false, lean: null, burn: false, level: false, levelUntil: 0, levelAt: -Infinity, levelWish: -1, auto: autos[seat]!, spun: false, hopped: 0, hopAt: -HOP_RELOAD, drove: 0, droveTo: 0, taken: false, steer: 0, jumpAt: -Infinity, wish: null, pilot: newPilot(),
     });
     for (const p of rig.parts) {
       if (p.kind !== 'dome' && p.kind !== 'flak') continue;
@@ -521,16 +521,20 @@ function landingPlace(c: Combat, run: SeatRun, r: number): number | null {
   return at.x;
 }
 
-/** A jump of a Core that is out: from the ground, and only every so often. */
+/** A jump of a Core that is out: whenever it has something to push off from (`grounded`). */
 function coreJump(c: Combat, run: SeatRun, r: number, angle: number, power: number): boolean {
   const w = c.world;
-  if (w.rigOut[r] === 0 || c.tick < run.jumpAt + CORE_JUMP_RELOAD || c.tick - run.footing > FOOTING_TICKS) return false;
+  if (w.rigOut[r] === 0 || c.tick - run.footing > FOOTING_TICKS) return false;
   if (!hop(w, r, angle, power)) return false;
-  run.jumpAt = c.tick;
-  // It has left the ground by itself: that is no footing for anything else.
-  run.footing = c.tick - FOOTING_TICKS - 1;
+  leaves(c, run);
   glow(c, run.seat);
   return true;
+}
+
+/** The Core has left the ground by itself: that is no footing for the next jump, until it has come down again. */
+function leaves(c: Combat, run: SeatRun): void {
+  run.jumpAt = c.tick;
+  run.footing = c.tick - FOOTING_TICKS - 1;
 }
 
 function giveOrders(c: Combat): void {
@@ -577,7 +581,7 @@ function steerCore(c: Combat, run: SeatRun, r: number): void {
   if (run.steer !== 0) run.taken = true;
   setControls(w, r, 0, false);
   if (run.taken) rollCore(w, r, run.steer / 100);
-  else autopilot(c, run, r, (angle) => coreJump(c, run, r, angle, 100));
+  else autopilot(c, run, r, (angle, power) => coreJump(c, run, r, angle, power));
 }
 
 /** What is held by hand in a live match, for this tick, as long as there is time. (Its thrusters and what turns it: `pilot`.) */
@@ -633,9 +637,9 @@ function leap(c: Combat, run: SeatRun, r: number, act: Leap): boolean {
   return true;
 }
 
-/** Wheels bounce: whoever asks for a hop in just that moment gets it at the next touch of the ground. */
+/** Wheels bounce: whoever asks for a hop in just that moment gets it at the next touch of the ground. A Core in the air jumps the moment it lands, if it was asked just before. */
 function askLeap(c: Combat, run: SeatRun, r: number, act: Leap): void {
-  run.wish = leap(c, run, r, act) ? null : { act, until: c.tick + LEAP_WAIT };
+  run.wish = leap(c, run, r, act) ? null : { act, until: c.tick + (act.t === 'jump' ? CORE_JUMP_WAIT : LEAP_WAIT) };
 }
 
 function carryOut(c: Combat, run: SeatRun, r: number, act: LiveAct): void {
@@ -643,6 +647,7 @@ function carryOut(c: Combat, run: SeatRun, r: number, act: LiveAct): void {
   switch (act.t) {
     case 'eject':
       if (!eject(w, r, act.angle)) return;
+      leaves(c, run);
       run.taken = true;
       glow(c, run.seat);
       return;
@@ -695,10 +700,10 @@ export function coreState(c: Combat, seat: number): 'seated' | 'loose' | 'gone' 
   return c.world.rigOut[r] !== 0 ? 'loose' : 'seated';
 }
 
-/** How far a Core that is out has recharged for its next jump: 0 to 1. */
-export function jumpReady(c: Combat, seat: number): number {
+/** Whether a Core that is out could jump at this moment: it has something to push off from. */
+export function jumpReady(c: Combat, seat: number): boolean {
   const run = c.runs.find((q) => q.seat === seat);
-  return run && coreState(c, seat) === 'loose' ? Math.max(0, Math.min(1, (c.tick - run.jumpAt) / CORE_JUMP_RELOAD)) : 0;
+  return run !== undefined && coreState(c, seat) === 'loose' && c.tick - run.footing <= FOOTING_TICKS;
 }
 
 /** How far the gear that sets the rig level is ready: 0 to 1. The gyro always is, the jets while there is fuel, the legs have to load. */
@@ -809,7 +814,7 @@ function follow(c: Combat): void {
   for (const run of c.runs) {
     const r = c.rigOf[run.seat]!;
     if (w.rigAlive[r] === 0) continue;
-    if (grounded(w, r)) run.footing = c.tick;
+    if (grounded(w, r) && c.tick > run.jumpAt + CORE_LEAVES) run.footing = c.tick;
     run.furthest = Math.max(run.furthest, Math.abs(w.jx[w.rigCore[r]!]! - c.rigs[run.seat]!.x));
   }
 }

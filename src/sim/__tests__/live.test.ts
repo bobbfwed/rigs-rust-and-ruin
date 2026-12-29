@@ -1,7 +1,7 @@
 // What players do while a battle runs: the Core by hand in every round, the whole rig in a live match.
 import { describe, expect, it } from 'vitest';
 import {
-  CALM_TICKS, COMBAT_TICKS, CORE_JUMP_RELOAD, DOME_TICKS, FUEL_REGEN, FUEL_TANK, HOP_RELOAD, LEAP_WAIT, LIVE_TICKS, PARTS, checkPlan, combatTicks, coreState, createMatch, finishCombat, fuelNow, giveLive, guardLeft, hashState,
+  CALM_TICKS, COMBAT_TICKS, DOME_TICKS, FUEL_REGEN, FUEL_TANK, HOP_RELOAD, LEAP_WAIT, LIVE_TICKS, PARTS, checkPlan, combatTicks, coreState, createMatch, finishCombat, fuelNow, giveLive, guardLeft, hashState,
   jointKey as k, jumpReady, loaded, partIndex, readLive, startCombat, stepCombat,
 } from '../index';
 import type { Combat, LiveAct, LiveInput, MatchState, Plan } from '../index';
@@ -79,22 +79,26 @@ describe('live acts from outside', () => {
 });
 
 describe('a Core out of its cradle', () => {
-  it('is steered by its player: it rolls, brakes, and jumps from the ground only every so often', () => {
+  it('is steered by its player: it rolls faster than any wheel, brakes, and jumps from the ground, again as soon as it is down', () => {
     let top = 0;
     const jumps: number[] = [];
     const c = run(flatMatch(), by(0, [10, { t: 'eject', angle: 90 }], [70, { t: 'steer', x: 100 }], [190, { t: 'steer', x: 0 }], [260, { t: 'jump', angle: 90, power: 100 }], [264, { t: 'jump', angle: 90, power: 100 }],
-      [320, { t: 'jump', angle: 90, power: 100 }], [260 + CORE_JUMP_RELOAD, { t: 'jump', angle: 90, power: 100 }]), [], (b) => {
-      if (b.tick === 180) expect(b.world.jvx[b.world.rigCore[0]!]!).toBeGreaterThan(100);
-      if (b.tick === 255) expect(Math.abs(b.world.jvx[b.world.rigCore[0]!]!)).toBeLessThan(5);
-      if (b.tick === 262) expect(jumpReady(b, 0)).toBeLessThan(0.1);
-      if (b.tick === 349) expect(jumpReady(b, 0)).toBeGreaterThan(0.95);
+      [320, { t: 'jump', angle: 90, power: 100 }], [380, { t: 'jump', angle: 90, power: 100 }]), [], (b) => {
+      if (b.tick === 188) expect(b.world.jvx[b.world.rigCore[0]!]!).toBeGreaterThan(200);
+      if (b.tick === 255) { expect(Math.abs(b.world.jvx[b.world.rigCore[0]!]!)).toBeLessThan(5); expect(jumpReady(b, 0)).toBe(true); }
+      if (b.tick > 262 && b.tick < 380) expect(jumpReady(b, 0)).toBe(false);
       if (b.world.rigFuel[0]! < -jumps.length) jumps.push(b.tick);
-      top = Math.max(top, 688 - b.world.jy[b.world.rigCore[0]!]!);
+      if (b.tick > 250) top = Math.max(top, 688 - b.world.jy[b.world.rigCore[0]!]!);
     });
-    expect(jumps).toEqual([261, 261 + CORE_JUMP_RELOAD]);
-    expect(top).toBeGreaterThan(50);
+    // The two in the air came to nothing; the one just before the landing starts with the landing.
+    expect(jumps[0]).toBe(261);
+    expect(jumps).toHaveLength(2);
+    expect(jumps[1]).toBeGreaterThan(388);
+    expect(jumps[1]).toBeLessThan(394);
+    expect(top).toBeGreaterThan(200);
+    expect(top).toBeLessThan(220);
     expect(finishCombat(c).rigs[0]!.alive).toBe(true);
-    expect(jumpReady(c, 1)).toBe(0);
+    expect(jumpReady(c, 1)).toBe(false);
   });
 
   it('is slower uphill, and does not get up a wall or through it', () => {
@@ -104,8 +108,8 @@ describe('a Core out of its cradle', () => {
     let slowest = 200;
     while (!c.done && coreX(c, 0) < 880) { stepCombat(c); if (coreX(c, 0) > 740) slowest = Math.min(slowest, c.world.jvx[c.world.rigCore[0]!]!); }
     expect(coreX(c, 0)).toBeGreaterThan(870);
-    expect(slowest).toBeLessThan(100);
-    expect(slowest).toBeGreaterThan(10);
+    expect(slowest).toBeLessThan(180);
+    expect(slowest).toBeGreaterThan(60);
   });
 
   it('that nobody touches rolls into the coming safe area by itself; whose player has taken it over does as it is told', () => {

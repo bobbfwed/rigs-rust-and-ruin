@@ -103,7 +103,7 @@ export class PilotPanel {
           // (A mouse whose button was let go where the page could not see it.)
           if (q.pointerType === 'mouse' && q.buttons === 0) { this.up(q.pointerId, null); return; }
           // The page may have let go of everything because it lost the focus for a moment. The finger is still there: on with it, as with the stick. (Not a hop: that would start by itself.)
-          if (!this.p.holds(hold, by) && (hold === 'fire' || hold === 'brace' || takesRepeat(hold, this.p.flies))) { this.p.hold(hold, true, by); this.host.changed(); }
+          if (!this.p.holds(hold, by) && (hold === 'fire' || hold === 'brace' || takesRepeat(hold, this.p.jumpGoesOn))) { this.p.hold(hold, true, by); this.host.changed(); }
         },
       });
     } else if (b === this.stick) {
@@ -150,7 +150,7 @@ export class PilotPanel {
     const next = p.mode === 'rig' ? nextShot(c, seat, p.guns) : null, shot = next === 'off' ? null : next, none = next === 'off' ? 'Off' : 'No gun';
     const near = this.host.danger(), lesson = p.mode === 'rig' ? this.host.lesson() : null;
     const beam = surgeReady(c, seat);
-    const key = [beam, near ? `${near.text}${near.dir}` : '', p.mode, small, [...p.held].join(), p.levelOn, p.lying || p.stuck, Math.round(g.level * 20), g.levelling, p.auto, g.righting, lesson, p.guards, p.stopped, p.guns.join(), p.armed('eject'), p.armed('surge'), Math.round(g.jump * 20), Math.round(g.hop * 20), Math.round(g.guard / 30), g.fuel, g.dry, g.most, p.flies, p.air, p.coming, load.join(), shot ? Math.ceil(shot.ticks / 6) : none, p.allGuns, this.hits.count, corePoints(g.core)].join('|');
+    const key = [beam, near ? `${near.text}${near.dir}` : '', p.mode, small, [...p.held].join(), p.levelOn, p.lying || p.stuck, Math.round(g.level * 20), g.levelling, p.auto, g.righting, lesson, p.guards, p.stopped, p.guns.join(), p.armed('eject'), p.armed('surge'), g.jump, Math.round(g.hop * 20), Math.round(g.guard / 30), g.fuel, g.dry, g.most, p.flies, p.air, p.coming, load.join(), shot ? Math.ceil(shot.ticks / 6) : none, p.allGuns, this.hits.count, corePoints(g.core)].join('|');
     const aims = p.mode === 'rig' && this.host.touch;
     this.pad.hidden = this.rim.hidden = !aims;
     this.stick.hidden = !this.host.touch || (p.mode !== 'rig' && p.mode !== 'core');
@@ -174,7 +174,8 @@ export class PilotPanel {
     if (p.mode === 'core') {
       put(this.left, keys ? [hold('left', 'left', 'Left', 'A', 'big'), hold('right', 'right', 'Right', 'D', 'big')] : null);
       put(this.row, h('div', { class: 'bars' }, this.warn(near), this.coreBar(g.core)));
-      put(this.act, hold('jump', 'hop', g.jump >= 1 ? 'Jump' : 'wait', 'Space', `big loads${g.jump < 1 ? ' wait' : ''}`, g.jump));
+      // (Nothing to wait for: it is only dim while the Core is in the air. Held, it jumps at every landing.)
+      put(this.act, hold('jump', 'hop', 'Jump', 'Space', `big${g.jump ? '' : ' wait'}`));
       return;
     }
     // (Thrusters that lift the rig burn for as long as it is held; else it is a hop, which has to load again.)

@@ -86,7 +86,7 @@
 // - A fuel tank that is destroyed goes up after the shells of the tick, through the same blast code, a few per tick.
 
 import {
-  BEAM_HALF, BOUNCE, BRACE_GRIP, BRACE_PUSH, CORE_BOUNCE, CORE_HARDENS, CORE_HIT_MOST, CORE_SHELLS, CORE_JUMP_SPEED, CORE_KNOCKS, CORE_MASS, CORE_R, CORE_ROLL_GRIP, CORE_ROLL_PUSH, CORE_ROLL_SPEED, CORE_TOUGH,
+  BEAM_HALF, BOUNCE, BRACE_GRIP, BRACE_PUSH, CORE_AIR_PUSH, CORE_BOUNCE, CORE_EJECT_SPEED, CORE_HARDENS, CORE_HIT_MOST, CORE_SHELLS, CORE_JUMP_SPEED, CORE_KNOCKS, CORE_MASS, CORE_R, CORE_ROLL_GRIP, CORE_ROLL_PUSH, CORE_ROLL_SPEED, CORE_TOUGH,
   CRACK_CAP, CRACK_RATE, DOME_HALF, DOME_R, DOME_SOAK, DROWN_DEPTH, DROWN_FACTOR, SHOCK_FREE, SHOCK_RECOVER, CRADLE_HALF, CRADLE_PULL, CRADLE_SPEED, FRICTION_GROUND, FRICTION_RIGS, GRAVITY, GROUND_MASS,
   AUTO_AIR, AUTO_LEAN, CEILING_FROM, CEILING_TO, GYRO_AIR, GYRO_AIR_RATE, GYRO_BRAKE, HOP_FULL_MASS, HOP_SPEED, HOP_SPIN, HOP_SPIN_MASS, HOP_TICKS, IMPACT_DAMAGE, IMPACT_SPEED, JOINT_MASS, JOINT_R, MATERIALS, MAT_CABLE,
   MAT_CRADLE, MAT_REACTIVE, MAX_SPEED, PARTS, PART_THRUSTER, REACTIVE_SPENT, SAMPLE_SPACING, SHELLS,
@@ -388,6 +388,8 @@ export interface World {
   rigFuel: Int32Array;
   /** 1 once a Core that is out is steered, and how: -1 (left) to 1. */
   rigSteered: Uint8Array;
+  /** What a loose Core has touched in this tick, as bits: 1 ground under it, 2 ground on its left, 4 on its right. See `grounded`. */
+  rigFoot: Uint8Array;
   rigRoll: Float64Array;
   /** What is left of the damage that shells, blasts and collisions do (1: all of it). */
   harm: number;
@@ -562,7 +564,7 @@ export function createWorld(setup: WorldSetup): World {
     rigFull: new Float64Array(MAX_RIGS), rigBurnt: new Float64Array(MAX_RIGS), rigWings: new Uint8Array(MAX_RIGS), rigMet: new Int16Array(MAX_RIGS).fill(-1), rigCling: new Int32Array(MAX_RIGS), rigAir: new Int32Array(MAX_RIGS), rigSpun: new Float64Array(MAX_RIGS), rigHelp: new Uint8Array(MAX_RIGS), rigAskew: new Uint8Array(MAX_RIGS), rigAuto: new Uint8Array(MAX_RIGS), rigAutoT: new Int32Array(MAX_RIGS), rigAutoStill: new Int32Array(MAX_RIGS), rigAutoFalls: new Uint8Array(MAX_RIGS), rigAutoRest: new Int32Array(MAX_RIGS), rigAutoLeft: new Int16Array(MAX_RIGS), rigAutoJets: new Uint8Array(MAX_RIGS),
     thrJ: new Int32Array(MAX_THRUSTERS), thrX: new Float64Array(MAX_THRUSTERS), thrY: new Float64Array(MAX_THRUSTERS), nThr: 0,
     tkJ: new Int32Array(MAX_THRUSTERS), tkBy: new Int16Array(MAX_THRUSTERS), tkFull: new Float64Array(MAX_THRUSTERS), nTk: 0, tkDone: 0,
-    rigSteered: new Uint8Array(MAX_RIGS), rigRoll: new Float64Array(MAX_RIGS), rigTeam: new Int8Array(MAX_RIGS).fill(-1),
+    rigSteered: new Uint8Array(MAX_RIGS), rigFoot: new Uint8Array(MAX_RIGS), rigRoll: new Float64Array(MAX_RIGS), rigTeam: new Int8Array(MAX_RIGS).fill(-1),
     rigFuel: new Int32Array(MAX_RIGS), rigDealt: new Float64Array(MAX_RIGS), rigLand: new Int32Array(MAX_RIGS),
     rigX0: new Float64Array(MAX_RIGS), rigY0: new Float64Array(MAX_RIGS), rigX1: new Float64Array(MAX_RIGS), rigY1: new Float64Array(MAX_RIGS),
     rigKeys: [],
@@ -753,7 +755,7 @@ export function addRig(w: World, rig: Rig): number {
   w.rigSoft[r] = 1;
   w.rigOut[r] = 0;
   w.rigAlive[r] = rig.alive && rig.core > 0 ? 1 : 0;
-  w.rigDrive[r] = 0; w.rigThrottle[r] = 0; w.rigBrace[r] = 0; w.rigHop[r] = 0; w.rigTilting[r] = 0; w.rigLean[r] = 0; w.rigLeanTo[r] = 0; w.rigLevelT[r] = 0; w.rigLevelDir[r] = 0; w.rigLevel[r] = 0; w.rigLevelAt[r] = 0; w.rigLevelDown[r] = 0; w.rigLevelStill[r] = 0; w.rigSlope[r] = 0; w.rigSlopeCut[r] = 0; w.rigBurn[r] = 0; w.rigThrust[r] = 0; w.rigAloft[r] = 0; w.rigDry[r] = 0; w.rigWork[r] = 0; w.rigFull[r] = 1; w.rigBurnt[r] = 0; w.rigWings[r] = rig.parts.some((p) => p.kind === 'thruster') ? 1 : 0; w.rigMet[r] = -1; w.rigCling[r] = 0; w.rigAir[r] = 0; w.rigSpun[r] = 0; w.rigHelp[r] = 0; w.rigAuto[r] = 0; w.rigAutoT[r] = 0; w.rigAutoStill[r] = 0; w.rigAutoFalls[r] = 0; w.rigAutoRest[r] = 0; w.rigAutoLeft[r] = 0; w.rigAutoJets[r] = 0; w.rigFuel[r] = 0; w.rigSteered[r] = 0; w.rigRoll[r] = 0; w.rigTeam[r] = -1; w.rigDealt[r] = 0; w.rigLand[r] = 0;
+  w.rigDrive[r] = 0; w.rigThrottle[r] = 0; w.rigBrace[r] = 0; w.rigHop[r] = 0; w.rigTilting[r] = 0; w.rigLean[r] = 0; w.rigLeanTo[r] = 0; w.rigLevelT[r] = 0; w.rigLevelDir[r] = 0; w.rigLevel[r] = 0; w.rigLevelAt[r] = 0; w.rigLevelDown[r] = 0; w.rigLevelStill[r] = 0; w.rigSlope[r] = 0; w.rigSlopeCut[r] = 0; w.rigBurn[r] = 0; w.rigThrust[r] = 0; w.rigAloft[r] = 0; w.rigDry[r] = 0; w.rigWork[r] = 0; w.rigFull[r] = 1; w.rigBurnt[r] = 0; w.rigWings[r] = rig.parts.some((p) => p.kind === 'thruster') ? 1 : 0; w.rigMet[r] = -1; w.rigCling[r] = 0; w.rigAir[r] = 0; w.rigSpun[r] = 0; w.rigHelp[r] = 0; w.rigAuto[r] = 0; w.rigAutoT[r] = 0; w.rigAutoStill[r] = 0; w.rigAutoFalls[r] = 0; w.rigAutoRest[r] = 0; w.rigAutoLeft[r] = 0; w.rigAutoJets[r] = 0; w.rigFuel[r] = 0; w.rigSteered[r] = 0; w.rigFoot[r] = 0; w.rigRoll[r] = 0; w.rigTeam[r] = -1; w.rigDealt[r] = 0; w.rigLand[r] = 0;
   w.topoDirty = true;
   return r;
 }
@@ -976,10 +978,17 @@ export function tilt(w: World, rig: number, dir: number): void {
   leanTo(w, rig, dir > 0 ? 90 : dir < 0 ? -90 : null);
 }
 
-/** Whether a rig touches the ground (or lies still on something). */
+/**
+ * Whether a rig touches the ground (or lies still on something). For a loose Core: whether it has something to push off from, which a wall
+ * beside it is not, or it would climb every wall; but ground on both sides is, and so is whatever it has come to rest on.
+ */
 export function grounded(w: World, rig: number): boolean {
   if (w.topoDirty) rebuildBodies(w);
   const root = w.jBody[w.rigCore[rig]!]!;
+  if (w.rigOut[rig] !== 0 && w.bodyAwake[root] !== 0) {
+    const foot = w.rigFoot[rig]!;
+    return (foot & 1) !== 0 || (foot & 6) === 6 || (foot !== 0 && w.bodyStill[root]! >= CORE_RESTS);
+  }
   return w.bodyTouch[root] !== 0 || w.bodyAwake[root] === 0;
 }
 
@@ -992,7 +1001,7 @@ function wake(w: World, joint: number): void {
 /**
  * Fires the jump jets. The cradle's own jets lift the whole rig evenly (so a hop does not tear a rig
  * apart) but have a fixed push, so heavy rigs hop lower. Thrusters push at their own joint, toward
- * the top of the rig. A Core out of its cradle jumps by itself, always as high. `spin` from -100 to 100: the jets push
+ * the top of the rig. A Core out of its cradle jumps by itself, always as high (see `thrown`). `spin` from -100 to 100: the jets push
  * unevenly and turn the rig as it flies, clockwise above 0. (Fuel and footing are the rules' business.)
  */
 export function hop(w: World, rig: number, angle: number, power: number, spin = 0): boolean {
@@ -1002,8 +1011,7 @@ export function hop(w: World, rig: number, angle: number, power: number, spin = 
   wake(w, core);
   if (w.rigOut[rig] !== 0) {
     w.rigFuel[rig] = w.rigFuel[rig]! - 1;
-    w.jvx[core] = w.jvx[core]! + cosDeg(angle) * CORE_JUMP_SPEED * p;
-    w.jvy[core] = w.jvy[core]! - sinDeg(angle) * CORE_JUMP_SPEED * p;
+    throwCore(w, core, angle, CORE_JUMP_SPEED * p);
     return true;
   }
   if (w.rigHop[rig]! > 0) return false;
@@ -1020,7 +1028,29 @@ export function hop(w: World, rig: number, angle: number, power: number, spin = 
   return true;
 }
 
-/** Steers a Core that is out of its cradle: -1 (left) to 1, kept until changed. At 0 it brakes and stays where it is. */
+/** From one ground contact in a tick after so many ticks at rest a loose Core can push off, whichever way the ground lies. */
+const CORE_RESTS = 3;
+/** Ground counts as under a loose Core up to a slope of about 72 degrees: a little steeper than it can roll up. */
+const CORE_UNDER = 0.3;
+
+/**
+ * The speed along one axis after a throw by `by` along it. It is that at least, whatever the Core did before (it may have been falling, or
+ * rolling the other way), and what it had beyond it the same way it keeps: so a jump out of full speed carries further, and many in a row do
+ * not make it faster and faster. A throw that hardly goes along this axis only adds.
+ */
+function thrown(v: number, by: number, share: number): number {
+  if (v * by > 0) return v > 0 ? Math.max(v, by) : Math.min(v, by);
+  return share < 0.2 && share > -0.2 ? v + by : by;
+}
+
+function throwCore(w: World, core: number, angle: number, speed: number): void {
+  const cos = cosDeg(angle);
+  const sin = sinDeg(angle);
+  w.jvx[core] = thrown(w.jvx[core]!, cos * speed, cos);
+  w.jvy[core] = thrown(w.jvy[core]!, -sin * speed, sin);
+}
+
+/** Steers a Core that is out of its cradle: -1 (left) to 1, kept until changed. At 0 it brakes and stays where it is. In the air it only corrects its flight. */
 export function rollCore(w: World, rig: number, x: number): void {
   if (w.rigAlive[rig] === 0 || w.rigOut[rig] === 0) return;
   w.rigSteered[rig] = 1;
@@ -1028,14 +1058,28 @@ export function rollCore(w: World, rig: number, x: number): void {
   if (x !== 0) wake(w, w.rigCore[rig]!);
 }
 
-/** Throws the Core out of its cradle. Everything else of the rig is then debris. */
+/** Steering a loose Core in the air. */
+function driftCore(w: World, rig: number): void {
+  const roll = w.rigRoll[rig]!;
+  const core = w.rigCore[rig]!;
+  if (roll === 0 || w.rigSteered[rig] === 0 || w.rigAlive[rig] === 0 || w.bodyTouch[core] !== 0 || w.bodyAwake[core] === 0) return;
+  const to = roll * CORE_ROLL_SPEED;
+  const v = w.jvx[core]!;
+  const by = CORE_AIR_PUSH * DT;
+  // (Whoever flies faster than that already is not slowed down.)
+  if (roll > 0) { if (v < to) w.jvx[core] = v + by > to ? to : v + by; } else if (v > to) w.jvx[core] = v - by < to ? to : v - by;
+}
+
+/** Whether a body is a Core out of its cradle. Rigs and wreckage are not there for it, nor it for them: nobody can hold it, and it is in nobody's way. */
+const isLoose = (w: World, root: number): boolean => (w.jFlags[root]! & F_CORE) !== 0 && w.rigOut[w.jRig[root]!] !== 0;
+
+/** Throws the Core out of its cradle, faster than it can jump. Everything else of the rig is then debris. */
 export function eject(w: World, rig: number, angle: number): boolean {
   if (w.rigAlive[rig] === 0 || w.rigOut[rig] !== 0) return false;
   const b0 = w.rigB0[rig]!;
   for (let b = b0 + 8; b < b0 + CRADLE_BEAMS; b++) w.bBroken[b] = 1;
   const core = w.rigCore[rig]!;
-  w.jvx[core] = w.jvx[core]! + cosDeg(angle) * 260;
-  w.jvy[core] = w.jvy[core]! - sinDeg(angle) * 260;
+  throwCore(w, core, angle, CORE_EJECT_SPEED);
   w.topoDirty = true;
   rebuildBodies(w);
   return true;
@@ -1196,6 +1240,7 @@ function bodyPass(w: World): void {
   let nroot = 0;
   for (let r = 0; r < w.nr; r++) {
     w.rigX0[r] = Infinity; w.rigY0[r] = Infinity; w.rigX1[r] = -Infinity; w.rigY1[r] = -Infinity;
+    w.rigFoot[r] = 0;
   }
   for (let j = 0; j < nj; j++) {
     if ((jFlags[j]! & F_DEAD) !== 0) continue;
@@ -1260,10 +1305,11 @@ function bodyPass(w: World): void {
   for (let r = 0; r < w.nr; r++) {
     if (w.rigAlive[r] !== 0 && (w.rigDrive[r] !== 0 || w.rigThrottle[r] !== 0 || w.rigHop[r]! > 0 || w.rigThrust[r] !== 0)) wake(w, w.rigCore[r]!);
   }
-  // Pieces whose boxes overlap may touch: they are "hot". A moving piece wakes a sleeping one it reaches.
+  // Pieces whose boxes overlap may touch: they are "hot". A moving piece wakes a sleeping one it reaches. (Loose Cores touch no other piece.)
   if (nroot <= 200) {
     for (let i = 0; i < nroot; i++) {
       const a = roots[i]!;
+      if (isLoose(w, a)) continue;
       const ax0 = bodyX0[a]!, ay0 = bodyY0[a]!, ax1 = bodyX1[a]!, ay1 = bodyY1[a]!;
       const aw = bodyAwake[a]!;
       const am = 4 + bodySpeed[a]! * DT;
@@ -1272,7 +1318,7 @@ function bodyPass(w: World): void {
         const bw = bodyAwake[b]!;
         if (aw === 0 && bw === 0) continue;
         const m = am + bodySpeed[b]! * DT;
-        if (ax0 - m > bodyX1[b]! || ax1 + m < bodyX0[b]! || ay0 - m > bodyY1[b]! || ay1 + m < bodyY0[b]!) continue;
+        if (ax0 - m > bodyX1[b]! || ax1 + m < bodyX0[b]! || ay0 - m > bodyY1[b]! || ay1 + m < bodyY0[b]! || isLoose(w, b)) continue;
         bodyHot[a] = 1;
         bodyHot[b] = 1;
         if (aw === 0 && bodyStill[b] === 0) { bodyAwake[a] = 1; bodyStill[a] = 0; }
@@ -1280,7 +1326,7 @@ function bodyPass(w: World): void {
       }
     }
   } else {
-    for (let i = 0; i < nroot; i++) bodyHot[roots[i]!] = 1;
+    for (let i = 0; i < nroot; i++) bodyHot[roots[i]!] = isLoose(w, roots[i]!) ? 0 : 1;
   }
   if (slept) {
     for (let j = 0; j < nj; j++) {
@@ -1346,7 +1392,7 @@ function addPair(w: World, id: number, px: number, py: number, rad: number, body
   const other = w.jBody[a]!;
   if (other === body) return;
   if (w.bodyAwake[body] === 0 && w.bodyAwake[other] === 0) return;
-  // A Core that has left its cradle passes through the wreck of its own rig, or it would sit caged in it.
+  // What has come off its own rig passes through a Core that is still in its cradle. (One that is out meets nobody: it is never "hot".)
   if (id >= 0 && (w.jFlags[id]! & F_CORE) !== 0 && w.bRig[b] === w.jRig[id]) return;
   if (w.nPair >= MAX_PAIRS) return;
   const c = w.bB[b]!;
@@ -1601,6 +1647,29 @@ function deeper(w: World, x: number, y: number, r: number, best: number): number
   hitNy = ny;
   return best;
 }
+/**
+ * The same for a loose Core, that came from (fromX, fromY) in this small step. Being fast and alone it would find its way through whatever is
+ * thinner than itself: a wall of a few units between the eight points, or the corner where a floor and a roof meet. So its middle never gets
+ * into the ground from outside, and a thin edge that `probeGround` looks past pushes it back the way of the points of its rim that are in it.
+ */
+function probeCore(w: World, x: number, y: number, fromX: number, fromY: number): number {
+  const t = w.terrain;
+  if (t !== null && density(t, x, y) > 12.5 && density(t, fromX, fromY) <= 12.5) return -1;
+  const depth = probeGround(w, x, y, CORE_R);
+  if (depth !== 0 || t === null) return depth;
+  let nx = 0;
+  let ny = 0;
+  for (let k = 0; k < 8; k++) if (density(t, x + CORE_R * RIM_X[k]!, y + CORE_R * RIM_Y[k]!) > 12.5) { nx -= RIM_X[k]!; ny -= RIM_Y[k]!; }
+  const n = Math.sqrt(nx * nx + ny * ny);
+  if (n < 0.1) return 0;
+  nx /= n;
+  ny /= n;
+  let near = CORE_R - 1;
+  while (near > 0 && density(t, x - nx * near, y - ny * near) > 12.5) near--;
+  hitNx = nx;
+  hitNy = ny;
+  return CORE_R - near;
+}
 const D = 0.7071067811865476;
 const RIM_X = [0, D, 1, D, 0, -D, -1, -D];
 const RIM_Y = [1, D, 0, -D, -1, -D, 0, D];
@@ -1727,7 +1796,8 @@ function substep(w: World, flip: boolean): void {
     let x = jx[j]!;
     let y = jy[j]!;
     const rad = jr[j]!;
-    let depth = probeGround(w, x, y, rad);
+    const loose = (jFlags[j]! & F_CORE) !== 0 && w.rigOut[jRig[j]!] !== 0;
+    let depth = loose ? probeCore(w, x, y, jsx[j]!, jsy[j]!) : probeGround(w, x, y, rad);
     if (depth === 0) continue;
     if (depth < 0) {
       // Buried (thrown in by a blast, or ground changed around it): back to where it was, else slowly up.
@@ -1740,6 +1810,7 @@ function substep(w: World, flip: boolean): void {
       cNx[k] = 0;
       cNy[k] = -1;
       cVn[k] = 0;
+      if (loose && t !== null && density(t, x, y) > 12.5) w.rigFoot[jRig[j]!] = 1;
       continue;
     }
     const nx = hitNx;
@@ -1804,6 +1875,7 @@ function substep(w: World, flip: boolean): void {
     jx[j] = x + tx * fix;
     jy[j] = y + ty * fix;
     bodyTouch[jBody[j]!] = 1;
+    if (loose) w.rigFoot[rig] = w.rigFoot[rig]! | (ny < -CORE_UNDER ? 1 : 0) | (nx > CORE_UNDER ? 2 : nx < -CORE_UNDER ? 4 : 0);
     cDepth[k] = depth;
     cNx[k] = nx;
     cNy[k] = ny;
@@ -3337,6 +3409,7 @@ function controlPass(w: World): void {
     if (w.rigAlive[r] !== 0) {
       clingPass(w, r);
       levelPass(w, r);
+      if (w.rigOut[r] !== 0) driftCore(w, r);
     }
     thrustPass(w, r);
     if (w.rigHop[r]! <= 0) continue;

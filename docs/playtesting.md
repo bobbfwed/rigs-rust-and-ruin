@@ -92,7 +92,7 @@ Everything else happens at once, without it: `hold release aim`, the buttons, `n
   Say it again and the hand corrects what it sees. `me.arrow()` is where it stands: `{ angle, power, steady }`. `me.dots()` are the first 0.6 seconds of the flight. The game shows no more.
 - Buttons: `me.level()` rights the rig (again: off), `me.auto(false)` switches off that it rights itself, `me.guard(true)` flak and dome on, `me.guard(false)` off: they last only some seconds in all (`v.me.guardLeft`), so switch them on when shells come, `me.gun(2)` only the second
   gun (0: all), `me.overcharge()` once, costs a part of the Core, `me.eject()` throws the Core out (a loose Core rolls with
-  left and right and jumps with up, but wins no `flag`), `me.giveUp()`.
+  left and right and jumps with up, held: at every landing; it passes through other rigs, but wins no `flag`), `me.giveUp()`.
 
 ### What you see: `const v = me.see()`
 Places are rounded to about 10 units, as by eye.

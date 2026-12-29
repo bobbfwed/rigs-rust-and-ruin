@@ -69,6 +69,11 @@ every browser hands it to `giveLive`; the order of arrival does not matter as lo
 acts of one tick count in the order given. `eject`, `steer` and `jump` (the Core) work in every match; the others only in a
 live one (`MatchState.live`), by the same rules as the orders of the same kind. An act that the rules do not allow at that
 moment does nothing: it is never queued.
+- A Core that is out of its cradle meets no rig and no wreckage: `bodyPass` never makes it "hot", so it is in no pair of `pairPass` and wakes nobody.
+  It jumps whenever it has something to push off from: `grounded` asks `rigFoot` for that (ground under it, on both sides of it, or whatever it has come to rest on, but not a
+  wall beside it). A jump and Eject set its speed instead of adding to it (`throwCore`), so many jumps in a row do not make it faster and faster. In the air `steer` only corrects
+  its flight. Being fast, it has a probe of its own against thin ground (`probeCore`): its middle never gets into the ground from outside.
+  Whoever holds the button sends `jump` again and again; one that comes too early is kept for `CORE_JUMP_WAIT` ticks.
 - A Core that is out of its cradle looks after itself (`autopilot` in `live.ts`): into the coming safe area, up from the
   water, not over a cliff. The first act of its player ends that for the battle. So nobody has to send anything for bots
   or for players who are away.
@@ -109,7 +114,7 @@ for members who are out, until the whole team is. Shots hurt team-mates but earn
   whoever destroyed it. It can set off others, `TANKS_PER_TICK` in a tick; all together never take more of a Core in one battle than `TANK_CORE_MOST`. Tanks torn off do not go up.
 - **`Plan.stops`** are the places that the player of a planned round clicked. `checkPlan` keeps them (at most `STOPS_MAX`); the battle knows only the orders.
 - By hand (live acts) a hop or a Core's jump that cannot start yet, in the air or too soon after the last, is kept
-  for `LEAP_WAIT` ticks and starts at the first touch of the ground.
+  for `LEAP_WAIT` ticks (a jump for `CORE_JUMP_WAIT`) and starts at the first touch of the ground.
 - `hop` takes a `spin` (-100 to 100, clockwise above 0). The order `tilt` leans the rig, also while it drives or
   flies. In `physics.ts` these are `hop(world, rig, angle, power, spin)` and `tilt(world, rig, dir)`; `tilt` is a
   control like `setControls` and holds until it is set to 0.

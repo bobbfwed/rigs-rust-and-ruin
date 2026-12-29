@@ -52,8 +52,10 @@ export class BattleCam {
     if (this.follow === 'me' && !alive(mine)) this.follow = 'action';
     const c = this.cam, q = this.hands;
     if (q && this.follow === 'me') {
-      const j = w.rigCore[mine]!, k = q.near ?? (q.loose ? (this.small() ? 1.6 : 2.1) : this.small() ? 0.8 : 1.15);
-      c.lookAt(w.jx[j]! + w.jvx[j]! * 0.3 + q.x + (c.padR - c.padL) / 2 / k, w.jy[j]! + q.y - 20 / k + (c.padB - c.padT) / 2 / k, k);
+      const j = w.rigCore[mine]!, k = q.near ?? (q.loose ? (this.small() ? 1.05 : 1.45) : this.small() ? 0.8 : 1.15);
+      // (A loose Core goes up and down faster than the view glides after it.)
+      const high = q.loose ? Math.max(-90, Math.min(90, w.jvy[j]! * 0.22)) : 0;
+      c.lookAt(w.jx[j]! + w.jvx[j]! * 0.3 + q.x + (c.padR - c.padL) / 2 / k, w.jy[j]! + high + q.y - 20 / k + (c.padB - c.padT) / 2 / k, k);
       return;
     }
     const at = (i: number): [number, number] => [w.jx[w.rigCore[i]!]!, w.jy[w.rigCore[i]!]!];

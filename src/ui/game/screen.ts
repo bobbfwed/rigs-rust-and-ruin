@@ -908,7 +908,7 @@ export class GameScreen {
     const held = this.holdOf(e), p = this.pilot, c = this.battle, seat = this.ctrl.mySeat ?? -1;
     if (held) {
       // (It may have been down since before the battle, or since the window lost the keyboard.)
-      if (!e.repeat || (!this.keysDown.has(e.code) && takesRepeat(held, p.mode === 'rig' && p.flies))) { this.cam.follow = 'me'; this.keysDown.set(e.code, held); p.hold(held, true, e.code); }
+      if (!e.repeat || (!this.keysDown.has(e.code) && takesRepeat(held, p.jumpGoesOn))) { this.cam.follow = 'me'; this.keysDown.set(e.code, held); p.hold(held, true, e.code); }
       return true;
     }
     if (!c || !this.battleRuns() || e.repeat || e.ctrlKey || e.metaKey) return false;
