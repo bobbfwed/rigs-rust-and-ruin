@@ -53,6 +53,7 @@ Thirty missions for one player, in three sections of ten. `src/sim/missions/type
 - The goal `escort` is won by the Cores of the wards, not by the player's. `Combat.mission.inZone` counts for it as it does for `reach`, and the zone is `def.goal.zone` for both.
 - Foes and friends shoot at the nearest rig of the other side. `FoeDef.aims` keeps a foe to the player or to the wards.
 - A friend with the mind `traveller` drives up to a player in its way and pushes. With `keeps` it stops that far behind them instead, and goes on when they do.
+- A mine does the harm of so many cannon shells, but leaves only a shallow dent in the ground, about a third as deep: a crater in the only road held rigs better than any foe.
 - `Rig.ballast` (from `RigSpec.ballast`) is dead mass spread over the eight joints of the cradle. It counts in everything that asks what a rig weighs, no `BuildOp` changes it, and matches do not have it.
 - A foe's `hits` and the player's become a factor on what a Core takes in this battle, per rig, by the same curve as always.
 - Events for picture and sound go through `EV` like all others: `COG`, `LAMP_HIT`, `LAMP_OUT`, `MINE`, `CAN`, `WON`, `FAILED` (in `physics.ts`).

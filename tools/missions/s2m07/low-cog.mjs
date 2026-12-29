@@ -14,9 +14,9 @@ function* down(me, x) {
 }
 export function* play(me) {
   yield* me.driveTo(420, { secs: 5, hops: false });
-  yield* leg(me, 830, 1110, 820, 100);
-  yield* leg(me, 1430, 1720, 740, 145);
-  yield* leg(me, 2040, 2330, 830, 145);
+  yield* leg(me, 790, 1110, 820, 100);
+  yield* leg(me, 1395, 1720, 740, 145);
+  yield* leg(me, 2020, 2330, 830, 145);
   yield* me.until((v) => v.me.fuel >= 158, 12);
   yield* me.flyTo(2380, 850, { secs: 4, near: 35, through: true });
   yield* me.flyTo(2440, 955, { secs: 5, near: 32 });

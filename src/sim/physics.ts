@@ -19,7 +19,7 @@
 //   wearOutside(world, left, right, floor, beamPoints, corePoints)   the ruin at work outside an area
 //   addDome(world, rig, joint) -> dome         a shield; switched and turned through dOn and dFace
 //   addTarget(world, name, x, y, r, hits, by)  something for shells to hit that is no rig (lamps and mines of missions); moveTarget moves it
-//   mineBlast(world, x, y, power)              the blast and hole of a mine, as strong as so many cannon shells
+//   mineBlast(world, x, y, power)              the blast of a mine, as strong as so many cannon shells, and a shallow dent
 //   rigTilt(world, rig)                        how far the cradle has turned, in whole degrees
 //   leanTo(world, rig, to), holdLevel(world, rig, on)   gyro and side jets: to an angle, or level with the ground, kept until changed
 //   autoUpright(world, rig, may, jets)         auto-upright, asked before every tick: it begins and ends by itself (rigAuto)
@@ -2458,7 +2458,8 @@ export function mineBlast(w: World, x: number, y: number, power: number): void {
   w.atWork = CANNON;
   reachTargets(w, x, y, row.blastR * wide, -1, -1);
   explosion(w, x, y, row.blastR * wide, (row.hit + row.blastHit) * power, row.blastPush * power, -1, CANNON);
-  carve(w, 'blast', x, y, Math.max(1, Math.round(row.carveR * wide)), x, y);
+  // As wide a hole as so many shells make, but shallow: a round one held rigs better than any foe does.
+  carve(w, 'scoop', x, y, Math.max(1, Math.round(row.carveR * wide)), x, y);
   if (w.topoDirty) rebuildBodies(w);
 }
 

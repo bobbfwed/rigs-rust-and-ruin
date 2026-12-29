@@ -15,15 +15,16 @@ const pillar = (x0: number, x1: number, y: number): MapPiece[] => [
 export const mission: MissionDef = {
   id: 's2m07',
   title: 'Running on Fumes',
+  brief: 'Rest on a pillar to refuel. Cans fill you up at once.',
   hint: 'The needle comes back if you sit still. The cans are quicker.',
   map: {
     w: 3840,
     h: 1400,
     pieces: [
       piece(DIRT, [0, 880, 260, 900, 500, 900, 520, 960, 560, 1330, 3230, 1330, 3250, 960, 3270, 900, 3560, 900, 3840, 860], [0, 1400, 3840, 1400], 8, 60),
-      ...pillar(830, 1110, 900),
-      ...pillar(1430, 1720, 820),
-      ...pillar(2040, 2330, 930),
+      ...pillar(780, 1110, 900),
+      ...pillar(1385, 1720, 825),
+      ...pillar(2020, 2330, 930),
       ...pillar(2640, 2940, 850),
       slab(ANCHOR, 0, 3840, 1380, 20),
     ],
@@ -44,7 +45,7 @@ export const mission: MissionDef = {
   mats: [],
   parts: [],
   refuel: 3,
-  secs: 85,
+  secs: 100,
   foes: [],
   things: [
     { t: 'can', id: 'k1', x: 990, y: 865, fuel: 100 },
@@ -56,7 +57,7 @@ export const mission: MissionDef = {
   ],
   goal: { t: 'reach', zone: { x: 3430, y: 740, w: 250, h: 160 } },
   cogs: [
-    { t: 'time', secs: 55 },
+    { t: 'time', secs: 65 },
     { t: 'fetch', ids: ['high'] },
     { t: 'fetch', ids: ['low'] },
   ],

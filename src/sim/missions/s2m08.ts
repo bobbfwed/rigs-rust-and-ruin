@@ -25,6 +25,8 @@ export const mission: MissionDef = {
     h: 1000,
     pieces: [
       piece(DIRT, [0, 690, 300, 700, 900, 700, 1180, 690, 1500, 704, 2100, 696, 2700, 704, 3100, 690, 3600, 690], [0, 1000, 3600, 1000], 6, 90),
+      // (Trodden flat where the rig stands at the start.)
+      slab(DIRT, 590, 710, 700, 30),
       boulder(1250, 690, 40),
       ...perch(1700, 500),
       ...perch(2600, 500),
@@ -64,7 +66,7 @@ export const mission: MissionDef = {
   ],
   goal: { t: 'escort', zone: { x: 3330, y: 564, w: 240, h: 130 } },
   cogs: [
-    { t: 'time', secs: 55 },
+    { t: 'time', secs: 65 },
     { t: 'fetch', ids: ['cog'] },
     { t: 'shoot', ids: ['swing', 'roof'] },
   ],

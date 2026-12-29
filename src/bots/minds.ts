@@ -7,7 +7,7 @@ import {
 } from '../sim/index';
 import type { Combat, LiveAct, MatchState, Mind } from '../sim/index';
 import { atan2Deg, cosDeg, hash3, sinDeg } from '../sim/fixed';
-import { grounded, jointOf, rigMass, rigTilt } from '../sim/physics';
+import { F_DEAD, F_DEBRIS, grounded, jointOf, rigMass, rigTilt } from '../sim/physics';
 import type { World } from '../sim/physics';
 import { shapeOf } from '../sim/place';
 import { surfaceBelow } from '../sim/terrain';
@@ -35,9 +35,11 @@ const LEAD_MOST = 260;
 const HOPELESS = 40;
 /** Leaning more than this it neither drives nor shoots. */
 const LIES = 60;
+/** A turret that leans more than this does not stand level any more (`crooked`). */
+const CROOKED = 10;
 /** It is there once it is so near. */
 const THERE = 24;
-/** A chaser with guns stops this far from the other one. */
+/** A chaser with guns stops this far from the other one, if the mission does not say how far. */
 const STAND_OFF = 200;
 /** A step down of more than this, or ground that falls away that much below a slope of 50 degrees, is a cliff. */
 const STEP_DOWN = 60;
@@ -61,7 +63,7 @@ const OFF = 40;
 /** Rested enough to go up again: this much fuel, or nearly a full tank if that is less. */
 const RESTED = 200;
 
-type Shooter = { range: number; slack: number; every: number };
+type Shooter = { range: number; slack: number; every: number; crooked?: number };
 interface Mark { seat: number; x: number; y: number; vx: number; vy: number; far: number }
 
 /** The nearest rig of the other side that it is to fight (`FoeDef.aims`), no further away than `range`. */
@@ -162,7 +164,8 @@ class Guns {
         const angle = wholeAngle(shot.angle + Math.round(this.err(c, 7)));
         const power = Math.max(1, Math.min(100, Math.round(shot.power * (1 + this.err(c, 8) / 100))));
         acts.push({ t: 'fire', part: gun.at, angle, power, ...(s.split > 0 ? { fuse: Math.max(12, Math.round(shot.ticks * 0.75)) } : {}) });
-        this.next = c.tick + Math.max(1, Math.round(this.how.every * 60));
+        const every = this.how.crooked !== undefined && Math.abs(tilt) > CROOKED ? this.how.crooked : this.how.every;
+        this.next = c.tick + Math.max(1, Math.round(every * 60));
         // (What worked is where it begins next time.)
         this.gun++;
         this.vain = 0;
@@ -277,7 +280,7 @@ class Driver extends Pilot {
         const foe = nearestFoe(c, this.seat, this.noticed ? Infinity : mind.range);
         if (!foe) return null;
         this.noticed = true;
-        return Math.abs(foe.x - x) < (this.armed ? STAND_OFF : THERE) ? null : foe.x;
+        return Math.abs(foe.x - x) < (this.armed ? mind.near ?? STAND_OFF : THERE) ? null : foe.x;
       }
     }
   }
@@ -441,6 +444,15 @@ class Driver extends Pilot {
   }
 }
 
+/** Whether a rig has a gun left that is still on it. */
+function gunsLeft(c: Combat, seat: number): boolean {
+  const w = c.world, r = c.rigOf[seat]!;
+  return c.rigs[seat]!.parts.some((p) => {
+    const j = isGun(p.kind) ? jointOf(w, r, p.at) : -1;
+    return j >= 0 && w.jPart[j]! >= 0 && (w.jFlags[j]! & (F_DEAD | F_DEBRIS)) === 0;
+  });
+}
+
 /** Flies from stop to stop. It comes down when its fuel runs short, and goes up again when it has rested; without thrusters that lift it, it only shoots. */
 class Flier extends Pilot {
   private readonly guns: Guns;
@@ -453,6 +465,7 @@ class Flier extends Pilot {
   /** Going up from the ground: from this height, since this tick; or not. */
   private rising: { y: number; at: number } | null = null;
   private turnedAt = 0;
+  private armed = false;
 
   constructor(seat: number, private readonly mind: Extract<Mind, { t: 'flier' }>) {
     super(seat);
@@ -463,6 +476,7 @@ class Flier extends Pilot {
     const rig = c.rigs[this.seat]!;
     this.wings = new Wings(shapeOf(rig), c.rigOf[this.seat]!, STYLE, rig.gear === 'jets');
     this.from = { x: rig.x, y: rig.y };
+    this.armed = gunsLeft(c, this.seat);
   }
 
   protected act(c: Combat, acts: LiveAct[]): void {
@@ -492,10 +506,13 @@ class Flier extends Pilot {
       this.rests = true;
     }
     const fuel = fuelNow(c, seat);
+    // Without a gun it has no business up there any more.
+    const beaten = this.armed && !gunsLeft(c, seat);
+    if (beaten) this.rests = true;
     if (this.rests) {
       // (Down, but not on its feet yet, or thrown off the ground again.)
       if (!on && c.tick - c.runs.find((q) => q.seat === seat)!.footing > 14) { wings.land(c); return wings.fly(c, seat, this.burning); }
-      if (fuel < Math.min(RESTED, 0.9 * fuelMost(c, seat))) return null;
+      if (beaten || fuel < Math.min(RESTED, 0.9 * fuelMost(c, seat))) return null;
       this.rests = false;
       this.rising = null;
     }

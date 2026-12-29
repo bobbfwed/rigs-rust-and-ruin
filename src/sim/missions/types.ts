@@ -32,17 +32,17 @@ export type FirstRig = 'bare' | 'starter' | RigSpec;
 export type Mind =
   /** Does nothing. */
   | { t: 'idle' }
-  /** Stands there and shoots at the player. */
-  | { t: 'turret'; range: number; slack: number; every: number }
+  /** Stands there and shoots at the player. `crooked`: seconds between two shots, instead of `every`, once it does not stand level any more (what it stands on has given way, say). */
+  | { t: 'turret'; range: number; slack: number; every: number; crooked?: number }
   /** Drives to and fro between two places and shoots at the player, if it has guns. */
   | { t: 'patrol'; x0: number; x1: number; range: number; slack: number; every: number }
-  /** Flies to and fro between places, over and over, and shoots at the player, if it has guns. Its rig must fly. */
+  /** Flies to and fro between places, over and over, and shoots at the player, if it has guns. When the last of them is gone it lands and stays there. Its rig must fly. */
   | { t: 'flier'; stops: readonly (readonly [number, number])[]; range: number; slack: number; every: number }
   /**
    * Drives toward the player once it notices them, and shoots. `shoots`: only at whoever is no further away than this (left out: `range`), so that it can
-   * come from far off in the dark without a shot that gives it away.
+   * come from far off in the dark without a shot that gives it away. `near`: with guns it stops so many units away from them (200 if left out).
    */
-  | { t: 'chaser'; range: number; slack: number; every: number; shoots?: number }
+  | { t: 'chaser'; range: number; slack: number; every: number; shoots?: number; near?: number }
   /**
    * Drives to a place and stays there (a friend to be protected on its way, say). `wait`: seconds before it sets off. `keeps`: it stops while the
    * player is on the way in front of it and nearer than so many units, so that there is room to back up (left out: it drives up to them and pushes).
@@ -76,6 +76,7 @@ export interface FoeDef {
   /**
    * Its jump fuel never runs short. Without it a flier is on the ground for two thirds of the time, because fuel comes back at less than half the
    * rate at which hovering burns it; more tanks only put that off (about 7 seconds in the air for each 120 units, for a small rig).
+   * A rig that was built with tanks is only tireless as long as one of them is left: shot off its back, they are its end up there.
    */
   tireless?: true;
 }

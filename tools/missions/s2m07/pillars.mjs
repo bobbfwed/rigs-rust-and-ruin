@@ -14,9 +14,9 @@ function* down(me, x) {
 }
 export function* play(me) {
   yield* me.driveTo(420, { secs: 5, hops: false });
-  yield* leg(me, 830, 1110, 820, 100);
-  yield* leg(me, 1430, 1720, 740, 145);
-  yield* leg(me, 2040, 2330, 830, 145);
+  yield* leg(me, 790, 1110, 820, 100);
+  yield* leg(me, 1395, 1720, 740, 145);
+  yield* leg(me, 2020, 2330, 830, 145);
   yield* leg(me, 2640, 2940, 770, 145);
   yield* leg(me, 3270, 3600, 820, 145);
   yield* me.driveTo(3530, { secs: 8 });

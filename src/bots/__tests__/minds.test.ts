@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { ANCHOR, DIRT, ROCK, createMatch, createMission, fuelNow, giveLive, hashState, jointKey as k, readLive, startCombat, stepCombat } from '../../sim/index';
 import type { Combat, LiveAct, MapPiece, Mind, MissionDef, RigSpec } from '../../sim/index';
-import { EV, EV_STRIDE, grounded, hashWorld } from '../../sim/physics';
+import { EV, EV_STRIDE, grounded, hashWorld, jointOf } from '../../sim/physics';
 import { piece, slab } from '../../sim/pieces';
 import { FLOOR, attempt, coreX, coreY, draft, drive } from '../../sim/__tests__/missionHelpers';
 import { gameRules } from '../../session/gameRules';
@@ -63,6 +63,17 @@ describe('idle and turret', () => {
     expect(Math.abs(x[500]! - x[60]!)).toBeLessThan(2);
     const s = createMission(draft().id);
     expect(mindFor(s, 0).think(startCombat(s, [null]))).toEqual([]);
+  });
+
+  it('a turret that stands crooked can have a rhythm of its own', () => {
+    const hill = land(4000, slab(DIRT, 0, 4000, FLOOR, 400), piece(DIRT, [800, FLOOR, 1000, FLOOR - 70, 1300, FLOOR - 70, 1500, FLOOR], [800, FLOOR + 50, 1500, FLOOR + 50]));
+    const gaps = (x: number): number => {
+      const { fired } = watch({ map: hill, foes: [foe({ ...turret(1300, 4, 5), crooked: 2 } as Mind, x, { y: 200 })], secs: 30, goal: { t: 'survive', secs: 29 } });
+      return (fired.at(-1)! - fired[0]!) / (fired.length - 1);
+    };
+    expect(gaps(1150)).toBeGreaterThanOrEqual(300);
+    // (No faster than its gun loads.)
+    expect(gaps(900)).toBeLessThanOrEqual(246);
   });
 
   it('a turret stands and shoots at whoever is in range, not more often than it may', () => {
@@ -167,6 +178,9 @@ describe('on wheels', () => {
     expect(x[2300]!).toBeLessThan(900);
     expect(Math.abs(x[2300]! - coreX(c))).toBeLessThan(330);
     expect(fired.length).toBeGreaterThan(5);
+    // How near it comes the mission can say.
+    const far = watch({ foes: [foe({ ...chase, range: 2000, near: 500 }, 1500)], secs: 15, goal: { t: 'survive', secs: 14 } });
+    expect(Math.abs(far.x[800]! - coreX(far.c) - 500)).toBeLessThan(70);
   });
 
   it('a chaser that shoots only from near comes from as far off as any other, and holds its fire until then', () => {
@@ -214,6 +228,33 @@ describe('through the air', () => {
     expect(air / c.tick).toBeGreaterThan(0.95);
     expect(at).toBeGreaterThanOrEqual(6);
     expect(fuelNow(c, 1)).toBeGreaterThan(300);
+  });
+
+  /** Seconds that a tireless flier still has in the air after some of its parts are gone, and how often it was up again after that. */
+  const without = (kind: 'tank' | 'cannon'): { down: number; ups: number; fired: number } => {
+    const at = 8 * 60;
+    let down = -1, ups = 0;
+    const { fired } = watch({ foes: [foe({ ...fly, range: 2500 } as Mind, 1400, { rig: BIRD, tireless: true })] }, undefined, (b) => {
+      const w = b.world;
+      if (b.tick === at) for (const p of b.rigs[1]!.parts) if (p.kind === kind) w.jPart[jointOf(w, b.rigOf[1]!, p.at)] = -1;
+      if (b.tick <= at) return;
+      if (down < 0 && grounded(w, 1)) down = (b.tick - at) / 60;
+      if (down >= 0 && coreY(b, 1) < 380) ups++;
+    });
+    return { down, ups, fired: fired.filter((t) => t > at + 60).length };
+  };
+  it('one that is tireless comes down soon once its last tank is gone, and goes on shooting', () => {
+    const { down, fired } = without('tank');
+    expect(down).toBeGreaterThan(0);
+    expect(down).toBeLessThan(8);
+    expect(fired).toBeGreaterThan(2);
+  });
+  it('one that has lost its last gun lands and stays on the ground', () => {
+    const { down, ups, fired } = without('cannon');
+    expect(down).toBeGreaterThan(0);
+    expect(down).toBeLessThan(8);
+    expect(ups).toBe(0);
+    expect(fired).toBe(0);
   });
 
   it('with its thrusters gone it only shoots', () => {

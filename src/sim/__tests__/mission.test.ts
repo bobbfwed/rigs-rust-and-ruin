@@ -119,7 +119,7 @@ describe('things', () => {
     expect(at(xs[101]! - 60)).toEqual([]);
   });
 
-  it('a mine goes off under a rig, makes a crater, hurts, and sets off its neighbour one tick later', () => {
+  it('a mine goes off under a rig, leaves a shallow dent, hurts, and sets off its neighbour one tick later', () => {
     const { each, got } = log([EV.MINE, EV.EXPLOSION, EV.CARVE]);
     const def = draft({ rig: CART, things: [{ t: 'mine', id: 'n', x: 760, y: FLOOR - 4 }, { t: 'mine', id: 'm', x: 700, y: FLOOR - 4, power: 2 }, { t: 'mine', id: 'far', x: 1100, y: FLOOR - 4 }], secs: 8 });
     const { c, last } = attempt(def, (b) => (b.tick === 0 ? [{ t: 'drive', dir: 1 }] : []), [], (b) => { if (b.tick < 330) each(b); });
@@ -128,13 +128,22 @@ describe('things', () => {
     expect(mines[1]!.tick).toBe(mines[0]!.tick + 1);
     expect(got.filter((g) => g.kind === EV.EXPLOSION && g.tick === mines[0]!.tick)).toHaveLength(1);
     expect(got.filter((g) => g.kind === EV.CARVE).length).toBeGreaterThan(1);
-    expect(surfaceBelow(c.world.terrain!, 700, FLOOR - 60)).toBeGreaterThan(FLOOR + 15);
+    const dent = surfaceBelow(c.world.terrain!, 700, FLOOR - 60) - FLOOR;
+    expect(dent).toBeGreaterThan(2);
+    expect(dent).toBeLessThan(12);
     let worn = 0;
     for (let b = 0; b < c.world.nb; b++) worn += c.world.bWear[b]!;
     expect(worn).toBeGreaterThan(0.1);
     expect(last.got).toEqual([]);
     // Everything is there again at the next try.
     expect(surfaceBelow(groundOf(createMission(def.id)), 700, FLOOR - 60)).toBeLessThan(FLOOR + 2);
+  });
+
+  it('no rig gets stuck where a strong mine went off', () => {
+    const def = draft({ rig: 'starter', hits: 40, things: [{ t: 'mine', id: 'm', x: 700, y: FLOOR - 8, power: 4 }], secs: 12 });
+    const { c, last } = attempt(def, (b) => (b.tick === 60 ? [{ t: 'drive', dir: 1 }] : []), [], (b) => { if (b.tick === 9) launch(b.world, shellIndex('pellet'), 640, FLOOR - 8, 900, 0, -1, 0); });
+    expect(last.got).toEqual([]);
+    expect(c.world.jx[c.world.rigCore[c.rigOf[0]!]!]!).toBeGreaterThan(900);
   });
 
   it('a mine is set off by any shell and by foes', () => {
