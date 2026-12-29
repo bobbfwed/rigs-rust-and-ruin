@@ -1,5 +1,6 @@
 // The first mission. All there is to find out: a Core creeps, wheels drive, and one builds before one drives. Nobody shoots.
-// A bare Core cannot make it: at the crawl of its cradle (36 units a second) it is still on its way when the time is up.
+// A bare Core cannot make it: at the crawl of its cradle (36 units a second), and also hopping whenever its fuel allows (28 seconds), it is still on
+// its way when the time is up.
 
 import { ANCHOR, DIRT } from '../constants';
 import { piece, slab } from '../pieces';
@@ -26,7 +27,7 @@ export const mission: MissionDef = {
   money: 300,
   mats: ['timber', 'steel'],
   parts: ['wheel'],
-  secs: 40,
+  secs: 24,
   foes: [],
   things: [
     // Over the road, a little higher than a small rig reaches: for whoever hops, or builds a mast.

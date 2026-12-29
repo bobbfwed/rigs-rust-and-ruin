@@ -28,13 +28,14 @@ export const mission: MissionDef = {
   parts: ['wheel', 'cannon'],
   // A Core as tough as in a match would not mind this gun at all.
   hits: 12,
-  secs: 60,
+  secs: 75,
   foes: [
     {
       name: 'Duck',
-      // A low hut on four legs, one gun on the roof.
+      // A low hut on four legs, one gun on the roof. So heavy that nobody shoves it off its rise and out of the world.
       rig: {
         mirror: true,
+        ballast: 500,
         beams: [
           [2, 2, 5, 4, 'steel'], [2, 0, 5, 4, 'steel'], [2, 2, 1, 4, 'steel'], [0, 2, 1, 4, 'steel'],
           [2, -2, 0, -4, 'steel'],
@@ -44,7 +45,7 @@ export const mission: MissionDef = {
       x: 2150,
       y: 560,
       mind: { t: 'turret', range: 1100, slack: 5, every: 5 },
-      hits: 3,
+      hits: 2,
     },
   ],
   things: [

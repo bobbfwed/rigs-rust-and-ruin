@@ -1,0 +1,147 @@
+// What was to be seen and heard in a try, as a short list with times, and the moments that are worth a picture.
+
+const pos = (x, y) => `${Math.round(x / 10) * 10}, ${Math.round(y / 10) * 10}`;
+const many = (n, word) => `${n} ${word}${n === 1 ? '' : word.endsWith('s') ? '' : 's'}`;
+const listed = (count) => Object.entries(count).map(([k, n]) => (n > 1 ? `${n} ${k}s` : `a ${k}`)).join(', ');
+
+/** `shots`: filled here with every shell of the player that came down, for the eyes. */
+export function makeStory(S, c, pilot, names, shots) {
+  const { sim, phys } = S, { EV, EV_STRIDE } = phys, w = c.world, def = c.mission.def, me = c.rigOf[0];
+  const lines = [], moments = [];
+  const seatOf = (r) => w.rigSeat[r], shown = (seat) => seat === 0 || !def.dark || sim.seesNow(c, 0, seat);
+  const name = (r) => (r < 0 ? 'nobody' : seatOf(r) === 0 ? 'you' : shown(seatOf(r)) ? names.rigs[seatOf(r)] : 'somebody unseen');
+  const say = (text, tick = c.tick) => { lines.push({ tick, text }); };
+  /** `worth`: 0 to 100. `at`: another place that should be in the picture. */
+  const moment = (worth, text, at = null) => { moments.push({ tick: c.tick, worth, text, at }); };
+  /** By rig: what it has lost lately, told together once nothing more comes for a moment. */
+  const losses = new Map();
+  const loss = (r) => { let q = losses.get(r); if (!q) losses.set(r, q = { from: c.tick, last: c.tick, beams: {}, parts: {}, core: 0, left: 0, why: new Set() }); q.last = c.tick; return q; };
+  const WHY = ['too much load', 'a shell', 'a blast', 'a collision', 'the ruin'];
+
+  /** Shells in the air: by their number. */
+  const flying = new Map();
+  let fired = 0, sent = 0;
+  const was = { mode: '', stuck: false, lying: false, air: false, dry: false, airFrom: 0, hot: false };
+  let quiet = 0, stood = '';
+
+  function target(x, y) {
+    let best = null, least = Infinity;
+    const look = (label, tx, ty) => { const d = Math.hypot(tx - x, ty - y); if (d < least) { least = d; best = { label, dx: x - tx, dy: y - ty, x: tx, y: ty, d }; } };
+    def.foes.forEach((f, i) => { const r = c.rigOf[i + 1]; if (!f.friend && w.rigAlive[r] !== 0 && shown(i + 1)) look(names.rigs[i + 1], w.jx[w.rigCore[r]], w.jy[w.rigCore[r]]); });
+    c.mission.things.forEach((t, i) => { if (t.def.t === 'lamp' && t.goneAt < 0) look(names.things[i], t.x, t.y); });
+    return best;
+  }
+
+  function shells(events) {
+    const now = new Set();
+    for (let i = 0; i < w.ns; i++) {
+      if (w.shLive[i] === 0) continue;
+      const id = w.shId[i];
+      now.add(id);
+      let s = flying.get(id);
+      if (!s) {
+        const kind = sim.SHELLS[w.shKind[i]].id, own = w.shOwner[i] === me;
+        flying.set(id, s = { own, by: w.shOwner[i], kind, from: c.tick, path: [], n: 0, x0: w.shX[i] });
+        if (kind === 'bomblet') continue;
+        const volley = kind === 'pellet' && [...flying.values()].find((q) => q !== s && q.kind === 'pellet' && q.by === s.by && q.from >= c.tick - 1);
+        if (volley) { s.n = volley.n; s.extra = true; continue; }
+        if (own) { s.n = ++fired; s.aim = hits(); say(`you fire shot ${s.n} (${kind}, at ${s.aim})`); moment(30, `shot ${s.n}`); }
+        else if (s.by >= 0) { say(`${name(s.by)} fires`); moment(12, `${name(s.by)} fires`); }
+      }
+      s.x = w.shX[i]; s.y = w.shY[i];
+      if (c.tick % 2 === 0) s.path.push(s.x, s.y);
+    }
+    for (const [id, s] of flying) {
+      if (now.has(id)) continue;
+      flying.delete(id);
+      tracks.push({ own: s.own, from: s.from, to: c.tick, path: s.path });
+      if (s.extra || s.kind === 'bomblet') continue;
+      const boom = events.find((e) => (e[0] === EV.EXPLOSION || e[0] === EV.EMP) && Math.hypot(e[1] - s.x, e[2] - s.y) < 60);
+      const x = boom ? boom[1] : s.x, y = boom ? boom[2] : s.y, near = target(x, y);
+      const struck = events.find((e) => (e[0] === EV.HIT || e[0] === EV.CORE_HIT) && e[6] === s.by && e[3] !== s.by), lamp = events.find((e) => e[0] === EV.LAMP_OUT || e[0] === EV.LAMP_HIT);
+      const out = x < -20 || y > def.map.h || x > def.map.w + 20;
+      if (s.own) {
+        const hit = lamp ? names.things[lamp[3]] : struck ? name(struck[3]) : out ? 'nothing' : 'ground';
+        shots.push({ n: s.n, x, y, hit, tick: c.tick, path: s.path });
+        if (hit === 'ground' || hit === 'nothing') {
+          const short = near && (near.dx * Math.sign(near.x - s.x0) < 0 ? 'short of' : 'beyond');
+          say(`shot ${s.n} ${out ? 'leaves the map' : `comes down at ${pos(x, y)}`}${near && near.d < 900 && !out ? `: ${Math.round(Math.abs(near.dx) / 10) * 10} ${short} ${near.label}${Math.abs(near.dy) > 60 ? ` and ${Math.round(Math.abs(near.dy) / 10) * 10} ${near.dy > 0 ? 'lower' : 'higher'}` : ''}` : ''}`);
+          moment(near ? 40 + Math.max(0, 20 - near.d / 10) : 25, `shot ${s.n} lands`, { x, y });
+        } else { say(`shot ${s.n} hits ${hit} at ${pos(x, y)}`); moment(65, `shot ${s.n} hits ${hit}`, { x, y }); }
+      } else {
+        const j = w.rigCore[me], d = Math.hypot(w.jx[j] - x, w.jy[j] - y);
+        if (struck && struck[3] === me) { say(`a shell of ${name(s.by)} hits you`); moment(55, 'hit'); } else if (d < 250) { say(`a shell of ${name(s.by)} lands ${Math.round(d / 10) * 10} from you, on the ${x < w.jx[j] ? 'left' : 'right'}`); moment(28, 'near miss'); }
+      }
+    }
+  }
+  const hits = () => { const q = S.gunNow(c, 0, pilot.lead, pilot.aim.angle); return `${Math.round(q ? q.angle : pilot.aim.angle)} degrees, power ${Math.round(pilot.aim.power)}`; };
+  const tracks = [];
+
+  function tell(r, q) {
+    const own = r === me, bits = [], beams = Object.values(q.beams).reduce((a, b) => a + b, 0);
+    if (beams) bits.push(`${many(beams, 'beam')} (${Object.entries(q.beams).map(([k, n]) => `${n} ${k}`).join(', ')}; ${[...q.why].join(', ')})`);
+    if (Object.keys(q.parts).length) bits.push(listed(q.parts));
+    const core = q.core > 0.004 && w.rigAlive[r] !== 0 ? `${own ? 'your' : 'its'} Core is hit: ${Math.max(0, Math.round(q.left * 100))}% left` : '';
+    const who = name(r);
+    if (bits.length) say(`${own ? 'you lose' : `${who} loses`} ${bits.join(' and ')}${core ? `; ${core}` : ''}`, q.from);
+    else if (core) say(own ? core : `the Core of ${who} is hit: ${Math.max(0, Math.round(q.left * 100))}% left`, q.from);
+  }
+
+  /** After every tick. */
+  function tick() {
+    const events = [];
+    for (let e = 0; e < w.nev; e++) events.push(w.events.slice(e * EV_STRIDE, e * EV_STRIDE + EV_STRIDE));
+    shells(events);
+    for (const e of events) {
+      const [kind, x, y, a, b, d] = e;
+      switch (kind) {
+        case EV.SNAP: { const q = loss(a); const mat = sim.MATERIALS[e[6]]?.id ?? 'beam'; q.beams[mat] = (q.beams[mat] ?? 0) + 1; q.why.add(WHY[e[5]] ?? 'something'); if (a === me) moment(50, 'beams break'); break; }
+        case EV.PART_LOST: { const q = loss(a), k = sim.PARTS[e[5]]?.id ?? 'part'; q.parts[k] = (q.parts[k] ?? 0) + 1; moment(a === me ? 70 : 45, `${name(a)}: ${k} lost`, { x, y }); break; }
+        case EV.CORE_HIT: { const q = loss(a); q.core += b; q.left = d; if (a !== me) moment(68, `Core of ${name(a)} hit`, { x, y }); else moment(60, 'your Core is hit'); break; }
+        case EV.CORE_OUT: say(`the Core of ${name(a) === 'you' ? 'your rig' : name(a)} is out of its cradle`); moment(80, 'Core out'); break;
+        case EV.CORE_LOST: say(a === me ? `YOUR CORE IS LOST (${['destroyed', 'fell out of the world', 'the ruin'][b] ?? 'destroyed'})` : `${name(a)} is destroyed`); moment(90, `${name(a)}: Core lost`, { x, y }); break;
+        case EV.TANK: say(`a fuel tank of ${name(a)} blows up`); moment(75, 'a tank blows up', { x, y }); break;
+        case EV.GROUND_FALL: if (a > 300) { say(`ground breaks off and falls near ${pos(x, y)}`); moment(45, 'ground falls', { x, y }); } break;
+        case EV.COG: say(`you pick up ${names.things[b]}`); moment(82, `${names.things[b]} taken`, { x, y }); break;
+        case EV.LAMP_HIT: say(`${names.things[a]} is hit and still burns`); moment(60, `${names.things[a]} hit`, { x, y }); break;
+        case EV.LAMP_OUT: say(`${names.things[a]} is shot`); moment(82, `${names.things[a]} shot`, { x, y }); break;
+        case EV.MINE: say(`${names.things[a]} goes off at ${pos(x, y)}`); moment(85, `${names.things[a]} goes off`, { x, y }); break;
+        case EV.CAN: say(`you pick up ${names.things[b]}: fuel +${Math.round(d)}`); moment(70, `${names.things[b]} taken`, { x, y }); break;
+        case EV.WON: say('WON'); moment(99, 'won'); break;
+        case EV.FAILED: say(`LOST: ${{ core: w.rigAlive[me] !== 0 ? 'your Core has been out of its cradle for too long' : 'your Core is gone', time: 'the time is up', ward: 'the one you had to protect is gone', cargo: 'what you had to bring is lost' }[c.mission.why]}`); moment(99, 'lost'); break;
+        default:
+      }
+    }
+    for (const [r, q] of losses) if (c.tick - q.last > 18 || c.done) { losses.delete(r); tell(r, q); }
+
+    // How the own rig gets on.
+    const j = w.rigCore[me], x = w.jx[j], y = w.jy[j];
+    if (w.rigAlive[me] !== 0 && pilot.mode === 'rig') {
+      if (pilot.stuck && !was.stuck) { say(`you are stuck at ${pos(x, y)}: the wheels turn, and nothing moves`); moment(65, 'stuck'); }
+      if (pilot.lying && !was.lying) { say(`the rig has tipped over at ${pos(x, y)}`); moment(75, 'tipped over'); }
+      if (!pilot.lying && was.lying) say('it stands again');
+      if (pilot.air && !was.air) { was.airFrom = c.tick; }
+      if (!pilot.air && was.air && c.tick - was.airFrom > 45) { say(`you come down at ${pos(x, y)} after ${((c.tick - was.airFrom) / 60).toFixed(1)} s in the air`); moment(35, 'comes down'); }
+      const dry = w.rigDry[me] !== 0;
+      if (dry && !was.dry && pilot.flies) { say('the fuel is used up'); moment(60, 'no fuel'); }
+      Object.assign(was, { stuck: pilot.stuck, lying: pilot.lying, air: pilot.air, dry });
+      const edge = c.ruin, hot = edge.kind !== 'none' && (x < edge.left || x > edge.right || y > edge.floor);
+      if (hot && !was.hot) { say(`you are in the ${edge.kind === 'flood' ? 'water' : 'storm'}`); moment(60, `in the ${edge.kind}`); }
+      was.hot = hot;
+    }
+    if (lines.length !== sent) { sent = lines.length; quiet = c.tick; }
+    if (c.tick - quiet >= 240 && w.rigAlive[me] !== 0 && !c.done) {
+      const root = w.jBody[j], still = Math.hypot(w.bodyVx[root], w.bodyVy[root]) < 12, vx = Math.round(w.bodyVx[root] / 10) * 10, here = pos(x, y);
+      // (Where it stands is said once.)
+      if (!still || stood !== here) say(still ? `you stand still at ${here}` : `you are at ${here}, moving ${Math.abs(vx)} to the ${vx < 0 ? 'left' : 'right'}`); else quiet = c.tick;
+      stood = still ? here : '';
+    }
+  }
+  const act = (a) => {
+    if (a.t === 'hop') { say(`you hop (power ${a.power})`); moment(20, 'hop'); }
+    if (a.t === 'eject') { say('you eject the Core'); moment(80, 'eject'); }
+    if (a.t === 'surge') { say('you overcharge the Core'); moment(60, 'overcharge'); }
+    if (a.t === 'level' && a.on) say('you press Level');
+  };
+  return { tick, act, say, lines: () => lines.sort((a, b) => a.tick - b.tick), moments, tracks, flying };
+}
