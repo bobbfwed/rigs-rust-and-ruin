@@ -59,9 +59,13 @@ function paint(map: MapDef): string {
 
 export function mapSketch(id: string): HTMLElement | null {
   const map = MAPS.find(m => m.id === id);
-  if (!map) return null;
-  let url = kept.get(id);
-  if (url === undefined) { url = paint(map); kept.set(id, url); }
+  return map ? sketchOfMap(map) : null;
+}
+
+/** The same for any map: that of a mission, say. */
+export function sketchOfMap(map: MapDef): HTMLElement | null {
+  let url = kept.get(map.id);
+  if (url === undefined) { url = paint(map); kept.set(map.id, url); }
   if (!url) return null;
   const img = document.createElement('img');
   img.className = 'map-sketch';

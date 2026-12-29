@@ -20,6 +20,18 @@ describe('the phone\'s Back', () => {
     }
   });
 
+  it('goes up one level at a time where there is one, and says nothing then', () => {
+    let level = 2, entries = 0, told = 0;
+    const k = new BackKey({ push: (): void => { entries++; }, holds: (): boolean => level > 0, up: (): boolean => { level--; return true; }, tell: (): void => { told++; } });
+    k.look();
+    entries--; k.back();
+    expect([level, entries, told]).toEqual([1, 1, 0]);
+    entries--; k.back();
+    expect([level, entries, told]).toEqual([0, 0, 0]);
+    k.back(); // (the browser leaves the page now)
+    expect(level).toBe(0);
+  });
+
   it('does nothing in the menu, and is ready again for the next room', () => {
     let room = true, pushed = 0, told = 0;
     const k = new BackKey({ push: (): void => { pushed++; }, holds: (): boolean => room, tell: (): void => { told++; } });

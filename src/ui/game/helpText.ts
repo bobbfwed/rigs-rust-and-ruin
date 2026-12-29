@@ -44,6 +44,8 @@ const LIVE_KEYS: Lines = [
   ['A, D or arrows', 'Drive, or roll a loose Core'], ['Mouse', 'Aim: direction and power'], ['Space or left button', 'Fire, for as long as it is held (a loose Core jumps)'], ['W or up', 'Hop, or thrust while held'], ['S or down', 'Brace'],
   ['T', 'Level with the ground'], ['G', 'Auto-upright on, off'], ['Q, E', 'Lean; in the air every rig can'], ['1 to 9, 0', 'Choose a gun; once more for all of its kind; 0 for all guns'], ['F, R', 'Shields, overcharge (twice)'], ['X', 'Eject the Core (twice)'], ['Wheel', 'Zoom'],
 ];
+/** In a mission R begins the try anew, so the overcharge has another key. */
+const MISSION_KEYS: Lines = [['R', 'Again: back to building, at any time'], ...LIVE_KEYS.map((l): Lines[number] => (l[0] === 'F, R' ? ['F, C', l[1]] : l))];
 const PLAN_KEYS: Lines = [
   ['Space', 'Play the plan, and pause'], ['Right click on a flag', 'Takes that stop away'], ['Arrows', 'Move the view'], ['Shift while dragging', 'Tenths of a second on the timeline'], ['X, in the battle', 'Eject the Core (twice)'], ['A, D, Space', 'Steer a loose Core'],
 ];
@@ -53,7 +55,7 @@ const KEYS: Lines = [
 
 export interface HelpPart { title: string; lines: Lines; keys?: true }
 /** The battle of this match first, keys last. */
-export function helpParts(live: boolean): HelpPart[] {
-  return live ? [{ title: 'Keys of the live battle', lines: LIVE_KEYS, keys: true }, { title: 'The live battle', lines: LIVE }, { title: 'Building', lines: BUILD }, { title: 'Keys while building', lines: KEYS, keys: true }]
+export function helpParts(live: boolean, mission = false): HelpPart[] {
+  return live ? [{ title: mission ? 'Keys of the battle' : 'Keys of the live battle', lines: mission ? MISSION_KEYS : LIVE_KEYS, keys: true }, { title: 'The live battle', lines: LIVE }, { title: 'Building', lines: BUILD }, { title: 'Keys while building', lines: KEYS, keys: true }]
     : [{ title: 'Building', lines: BUILD }, { title: 'The plan and its battle', lines: PLANNED }, { title: 'Keys', lines: [...PLAN_KEYS, ...KEYS], keys: true }];
 }

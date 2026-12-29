@@ -11,7 +11,9 @@ import { h } from '../dom';
 import type { Pointers } from './pointer';
 
 export interface Spot { x: number; y: number; color: number; me: boolean; /** False: only a last known place. */ now: boolean; /** Of the own team. */ mate?: boolean }
-export interface MiniView { world: World; cam: Camera; ruin: Ruin; spots: readonly Spot[]; crates: readonly Crate[]; /** Nobody is known: the middle is marked as the way to go. */ middle?: boolean; /** Noises from beyond sight, for marks at the sides. */ heard?: readonly Heard[]; pad: { l: number; t: number; r: number; b: number } }
+/** Something of a mission: what is to be picked up, shot or avoided, and the flag. */
+export interface Mark { kind: 'cog' | 'lamp' | 'mine' | 'can' | 'goal'; x: number; y: number }
+export interface MiniView { /** In a mission. */ marks?: readonly Mark[]; world: World; cam: Camera; ruin: Ruin; spots: readonly Spot[]; crates: readonly Crate[]; /** Nobody is known: the middle is marked as the way to go. */ middle?: boolean; /** Noises from beyond sight, for marks at the sides. */ heard?: readonly Heard[]; pad: { l: number; t: number; r: number; b: number } }
 
 /** The rigs on the overview during a battle: where they are if they can be seen, else where they were last seen. */
 export function spotsOf(c: Combat, me: number, color: (seat: number) => number): Spot[] {
@@ -29,6 +31,24 @@ export function spotsOf(c: Combat, me: number, color: (seat: number) => number):
 /** Point of the map under a point of the strip, clamped to the map. */
 export function toMap(px: number, py: number, w: number, hh: number, W: number, H: number): { x: number; y: number } {
   return { x: Math.max(0, Math.min(1, px / w)) * W, y: Math.max(0, Math.min(1, py / hh)) * H };
+}
+
+const MARK: Record<Mark['kind'], string> = { cog: '#ffcf63', lamp: '#ff9a52', mine: '#ff5f4c', can: '#58cbe0', goal: '#a6f0a8' };
+function drawMark(g: CanvasRenderingContext2D, kind: Mark['kind'], x: number, y: number): void {
+  g.fillStyle = MARK[kind];
+  g.strokeStyle = 'rgba(6,9,20,.9)';
+  g.lineWidth = 2;
+  g.beginPath();
+  if (kind === 'goal') {
+    // A small flag, as in the world.
+    g.moveTo(x - 1, y); g.lineTo(x - 1, y - 15); g.lineTo(x + 10, y - 11); g.lineTo(x + 1, y - 7); g.lineTo(x + 1, y); g.closePath();
+  } else if (kind === 'mine') { g.moveTo(x, y - 4); g.lineTo(x + 4, y + 3); g.lineTo(x - 4, y + 3); g.closePath(); } else if (kind === 'can') g.rect(x - 2.5, y - 3.5, 5, 7);
+  else g.arc(x, y, kind === 'cog' ? 4 : 3.4, 0, Math.PI * 2);
+  g.stroke();
+  g.fill();
+  if (kind !== 'cog') return;
+  g.fillStyle = 'rgba(6,9,20,.9)';
+  g.beginPath(); g.arc(x, y, 1.4, 0, Math.PI * 2); g.fill();
 }
 
 export class MiniMap {
@@ -78,7 +98,7 @@ export class MiniMap {
     // The ground changes as holes are made: read it again twice a second at most.
     if (this.world !== v.world || this.groundAt < 0 || tick - this.groundAt >= 30) { this.world = v.world; this.groundAt = tick; this.readGround(v.world); this.drawn = ''; }
     const c = v.cam;
-    const key = `${Math.round(c.x)},${Math.round(c.y)},${c.k.toFixed(3)},${Math.round(v.ruin.left)},${Math.round(v.ruin.floor)},${v.crates.length},${v.middle ? 'm' : ''},${(v.heard ?? []).map(k => `${k.dir}${k.up}${k.far}`).join('')},${v.spots.map(s => `${Math.round(s.x / 20)}:${Math.round(s.y / 20)}:${s.now ? 1 : 0}`).join()}`;
+    const key = `${Math.round(c.x)},${Math.round(c.y)},${c.k.toFixed(3)},${Math.round(v.ruin.left)},${Math.round(v.ruin.floor)},${v.crates.length},${v.middle ? 'm' : ''},${(v.heard ?? []).map(k => `${k.dir}${k.up}${k.far}`).join('')},${(v.marks ?? []).map(m => `${m.kind}${Math.round(m.x / 20)}:${Math.round(m.y / 20)}`).join()},${v.spots.map(s => `${Math.round(s.x / 20)}:${Math.round(s.y / 20)}:${s.now ? 1 : 0}`).join()}`;
     if (key === this.drawn) return;
     this.drawn = key;
     const g = this.canvas.getContext('2d')!;
@@ -102,6 +122,7 @@ export class MiniMap {
     g.setLineDash([]);
     g.fillStyle = '#ffc98a';
     for (const k of v.crates) g.fillRect(k.x * s - 2, k.y * s - 2, 4, 4);
+    for (const m of v.marks ?? []) drawMark(g, m.kind, m.x * s, m.y * s);
     for (const p of v.spots) {
       g.globalAlpha = p.now ? 1 : 0.5;
       if (p.me) { g.strokeStyle = '#ffffff'; g.lineWidth = 1.5; g.beginPath(); g.arc(p.x * s, p.y * s, 7, 0, Math.PI * 2); g.stroke(); }

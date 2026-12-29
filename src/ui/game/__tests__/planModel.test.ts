@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { MATERIALS, PARTS, checkPlan, createMatch, jointKey } from '../../../sim/index';
-import type { MatchState, Order } from '../../../sim/index';
-import { PlanModel, ownOrders } from '../planModel';
+import { MATERIALS, PARTS, checkPlan, createMatch, createMission, jointKey } from '../../../sim/index';
+import type { BuildOp, MatchState, Order } from '../../../sim/index';
+import { PlanModel, ownOrders, stillBuilds } from '../planModel';
 import { testMatch } from './helpers';
 
 const gun = (m: PlanModel): number => m.rig.parts.find(p => p.kind === 'cannon')!.at;
@@ -247,4 +247,29 @@ describe('a plan the rules always take', () => {
     expect(next.moves.length).toBe(m.moves.length);
     return next;
   };
+});
+
+describe('the plan of a mission from one try to the next', () => {
+  const state = createMission('s1m01');
+  const wheel = (x: number): BuildOp => ({ t: 'part', at: jointKey(x, 2), kind: 'wheel', facing: 0 });
+  it('undo works on what was built before the last try', () => {
+    const first = new PlanModel(state, 0);
+    first.change(wheel(2), wheel(-2));
+    const next = new PlanModel({ ...state, round: 2 }, 0, { build: [...first.build], orders: [] });
+    next.remember(first);
+    expect(next.rig.parts).toHaveLength(2);
+    // (Both wheels were one step of the hand.)
+    next.undo();
+    expect([next.rig.parts.length, next.canUndo]).toEqual([0, false]);
+    next.redo();
+    expect(next.rig.parts).toHaveLength(2);
+  });
+  it('after a reload step by step, and what cannot be built any more is left out from there on', () => {
+    const build = [wheel(2), wheel(-2)], m = new PlanModel(state, 0, { build, orders: [] });
+    m.remember(null);
+    m.undo();
+    expect([m.rig.parts.length, m.canUndo, m.canRedo]).toEqual([1, true, true]);
+    expect(stillBuilds(state, 0, [wheel(2), { t: 'part', at: jointKey(-2, 2), kind: 'howitzer', facing: 0 }, wheel(-2)])).toEqual([wheel(2)]);
+    expect(stillBuilds(state, 0, build)).toEqual(build);
+  });
 });

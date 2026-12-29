@@ -20,6 +20,7 @@ import {
   BALLS, FLAMES, S_BALL, S_BURST, S_FLAME,
 } from './sprites';
 import type { Sprites } from './sprites';
+import { G_GOAL } from './things';
 import { Rand, TAU, clamp, hash01 } from './util';
 import type { Ctx } from './util';
 
@@ -317,6 +318,52 @@ export class Effects {
     this.camera.jolt(9, x, y);
   }
 
+  // What happens in a mission of the campaign (things.ts draws what lies about in it).
+
+  /** A cog is picked up. */
+  private cogTaken(x: number, y: number): void {
+    this.flare(x, y, 74, 0.9, G_HOT, 0.5, 0.4);
+    this.flare(x, y, 92, 0.8, S_BURST, 0.4, 0.5);
+    this.flare(x, y, 24, 1, G_WHITE, 0.22, 0.6);
+    this.light(x, y, 210, 1.2, G_HOT, 0.6);
+    this.ringAt(x, y, 62, 0.9, 0.42);
+    this.spray(x, y, 26, -Math.PI / 2, 1.5, 230, 0.8, SPARK_HOT);
+  }
+  /** A lamp is struck, and still burns. */
+  private lampHit(x: number, y: number): void {
+    this.flare(x, y, 46, 0.9, G_HOT, 0.25, 0.4);
+    this.spray(x, y, 14, -Math.PI / 2, 2.8, 190, 0.5, SPARK_CHIP);
+  }
+  /** And this was the last: glass, a flash, and it is dark. */
+  private lampOut(x: number, y: number): void {
+    this.flare(x, y, 110, 0.9, G_FIRE, 0.45, 0.3);
+    this.flare(x, y, 80, 0.9, S_BURST + 1, 0.3, 0.6);
+    this.flare(x, y, 26, 1, G_WHITE, 0.16, 0.5);
+    this.light(x, y, 240, 1.3, G_FIRE, 0.45);
+    this.ringAt(x, y, 58, 0.7, 0.35);
+    this.spray(x, y, 26, Math.PI / 2, 2.6, 200, 1, SPARK_CHIP);
+    this.spray(x, y, 16, -Math.PI / 2, Math.PI, 240, 0.6, SPARK_COOL);
+    for (let i = this.count(5); i > 0; i--) this.puff(x, y, (this.rand.next() - 0.5) * 30, -10 - this.rand.next() * 20, 5, 1.8, 0.6, 1 + this.rand.next() * 0.6, 0.3);
+  }
+  /** Fuel for the jets. */
+  private canTaken(x: number, y: number): void {
+    this.flare(x, y, 66, 0.9, G_COOL, 0.5, 0.4);
+    this.ringAt(x, y, 46, -0.8, 0.4);
+    this.light(x, y, 150, 0.9, G_COOL, 0.5);
+    this.spray(x, y, 18, -Math.PI / 2, 1.8, 170, 0.6, SPARK_COOL);
+    for (let i = this.count(5); i > 0; i--) this.puff(x, y, (this.rand.next() - 0.5) * 40, -14, 5, 2, 0.5, 0.7 + this.rand.next() * 0.4);
+  }
+  /** Won: green light goes up from the Core. */
+  private triumph(x: number, y: number): void {
+    this.flare(x, y, 240, 0.8, G_GOAL, 1.4, 0.3);
+    this.flare(x, y - 60, 60, 0.9, G_GOAL, 1.2, 0.5, 0, -170);
+    this.flare(x, y, 170, 0.8, S_BURST, 0.7, 0.8);
+    this.light(x, y, 380, 1.4, G_GOAL, 1.4);
+    this.ringAt(x, y, 120, 0.9, 0.6);
+    this.ringAt(x, y, 200, 0.6, 0.9);
+    for (const side of [-0.5, 0, 0.5]) this.spray(x, y - 10, 22, -Math.PI / 2 + side, 0.35, 460, 1.3, side === 0 ? SPARK_HOT : SPARK_SEAT + 3);
+  }
+
   pulse(x: number, y: number, r: number): void {
     this.flare(x, y, r * 1.8, 0.7, G_ELECTRIC, 0.7, 0.3);
     this.flare(x, y, r * 0.7, 1, G_WHITE, 0.25, 0.6);
@@ -526,6 +573,13 @@ export class Effects {
           else this.beyond(x, y, 0.4 + 0.5 * b);
           break;
         case EV.GROUND_FALL: this.crumble(w); break;
+        case EV.COG: this.cogTaken(x, y); break;
+        case EV.LAMP_HIT: this.lampHit(x, y); break;
+        case EV.LAMP_OUT: this.lampOut(x, y); break;
+        // (The blast is an explosion like any other; this is the lid that flies off.)
+        case EV.MINE: this.ringAt(x, y, 80 + 20 * b, 0.9, 0.4); this.spray(x, y, 20, -Math.PI / 2, 0.7, 420, 0.8, SPARK_HOT); break;
+        case EV.CAN: this.canTaken(x, y); break;
+        case EV.WON: this.triumph(x, y); break;
         case EV.EMP: if (eyes.spot(x, y, b)) this.pulse(x, y, a); this.empOn(w, x, y, a); break;
         case EV.SPLIT:
           if (!eyes.spot(x, y)) break;

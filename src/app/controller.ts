@@ -24,11 +24,15 @@ import { chooseSuccessor } from '../session/seating';
 import type { KeyStore } from '../session/store';
 import { sameRelease, versionDisplay, versionMismatchText } from '../session/versionText';
 import type { LiveAct, Plan } from '../sim/types';
+import { Campaign } from '../campaign';
+import { MISSIONS } from '../sim/missions/index';
 import type { FullScreen } from './fullScreen';
+import type { Tried } from './missionDesk';
+import { MissionDesk } from './missionDesk';
 import type { SoloSummary } from './soloSave';
 import { SoloSave } from './soloSave';
 
-export type Screen = 'menu' | 'lobby' | 'game';
+export type Screen = 'menu' | 'campaign' | 'lobby' | 'game';
 export type TransportKind = 'internet' | 'local' | 'solo';
 
 export interface AppLocation {
@@ -43,6 +47,9 @@ export interface AppDeps {
   transport(kind: TransportKind): Transport;
   /** Where this device keeps its name and device token. */
   identity: KeyStore;
+  /** Where it keeps the campaign (left out: in the same place), and the ids of all missions in order (left out: those of the game). */
+  progress?: KeyStore;
+  missions?: readonly string[];
   rules: GameRules;
   location: AppLocation;
   appVersion: string;
@@ -83,6 +90,8 @@ export interface AppState {
    */
   connection: OnlineStatus | null;
   solo: boolean;
+  /** The list of missions is open; without a room it is the screen. */
+  list: boolean;
   installAvailable: boolean;
   /** How to install on this browser when it offers no install button, or null. */
   installNote: string | null;
@@ -259,11 +268,18 @@ export class AppController {
   private hidden = false;
   /** The solo match kept on this device (soloSave.ts). */
   private readonly soloSave: SoloSave;
+  /** The campaign on this device, and the mission being played. */
+  readonly campaign: Campaign;
+  private readonly desk: MissionDesk;
 
   constructor(deps: AppDeps) {
     this.deps = deps;
     this.soloSave = new SoloSave(deps.identity, deps.rules, deps.appVersion);
     this.sched = deps.scheduler ?? realScheduler;
+    const store = deps.progress ?? deps.identity;
+    this.campaign = new Campaign(store, deps.missions ?? MISSIONS.map(m => m.id));
+    this.campaign.subscribe(() => this.emit());
+    this.desk = new MissionDesk(this.campaign, store);
     const savedName = cleanName(deps.identity.get(NAME_KEY) ?? '').slice(0, NAME_MAX);
     let token = deps.identity.get(TOKEN_KEY) ?? '';
     if (!/^[0-9a-f]{32}$/.test(token)) {
@@ -279,7 +295,7 @@ export class AppController {
       focus: joinCode ? (savedName ? 'join' : 'name') : null,
       transportKind: new URLSearchParams(deps.location.search).get('t') === 'local' ? 'local' : 'internet',
       busy: null, error: null, errorReload: false, notice: null, linkBox: null,
-      online: null, connection: null, solo: false, installAvailable: false, installNote: null,
+      online: null, connection: null, solo: false, list: false, installAvailable: false, installNote: null,
     };
   }
 
@@ -303,7 +319,7 @@ export class AppController {
 
   get screen(): Screen {
     const room = this.room;
-    return !room ? 'menu' : room.phase === 'lobby' ? 'lobby' : 'game';
+    return !room ? (this.state.list ? 'campaign' : 'menu') : room.phase === 'lobby' ? 'lobby' : 'game';
   }
 
   /** The room as this device last saw it. */
@@ -411,6 +427,7 @@ export class AppController {
     if (connection !== this.state.connection) this.state = { ...this.state, connection };
     if (o?.client.takeRejoinedFresh()) this.notify(REJOINED_FRESH_TEXT);
     this.showNews(o?.client.room ?? null);
+    this.desk.look(o?.client.room ?? null);
     // (The planning time may begin while the page is hidden: a battle ended meanwhile.)
     if (this.hidden) this.pauseSolo();
     this.keepSolo();
@@ -494,7 +511,7 @@ export class AppController {
 
   /** What has to be kept of a solo match in case this page goes. */
   private keepSolo(): void {
-    if (this.state.solo) this.soloSave.follow(this.room, this.mySeat, this.client?.draft ?? null, this.hidden);
+    if (this.state.solo && this.mission === null) this.soloSave.follow(this.room, this.mySeat, this.client?.draft ?? null, this.hidden);
   }
 
   private async fillSolo(): Promise<void> {
@@ -504,11 +521,81 @@ export class AppController {
     for (const s of room.seats) if (s.kind === 'open') await client.setSeat(s.index, 'bot', DEFAULT_BOT_LEVEL);
   }
 
-  /** Leave the room on purpose and go back to the menu. A solo room ends; a host hands over. */
+  // ── The campaign ────────────────────────────────────────────────────────────────
+
+  /** The mission being played, or null. */
+  get mission(): string | null { return this.room?.match?.mission ?? null; }
+  /** The campaign as the mission being played counts in it (missionDesk.ts), and the last try at it. */
+  get book(): Campaign { return this.desk.book; }
+  get tried(): Tried | null { return this.desk.last; }
+
+  openCampaign(): void { if (this.state.busy || this.room) return; this.campaign.refresh(); this.set({ list: true, error: null, focus: null }); }
+  closeCampaign(): void { this.set({ list: false, error: null }); }
+
+  /** Play a mission: from the list, or straight from another one. `anyway`: also one that is not open yet. */
+  async playMission(id: string, anyway = false): Promise<void> {
+    if (this.state.busy || !this.campaign.ids.includes(id) || !(anyway || this.campaign.isOpen(id) || this.book.isOpen(id))) return;
+    if (this.mission !== null) {
+      this.giveUpTry();
+      this.desk.begin(id);
+      this.state.online?.hostSession?.playMission(id);
+      return;
+    }
+    if (this.room) return;
+    this.fullScreen?.begin();
+    this.desk.begin(id);
+    this.state = { ...this.state, list: true };
+    // (Nobody needs a name to play alone.)
+    const name = cleanName(this.state.name).slice(0, NAME_MAX).trim() || 'You';
+    if (!await this.connect('Setting up…', null, () => OnlineRoom.host({ ...this.options('solo', name), mission: id }), true)) this.desk.end();
+  }
+  /** A mission by the page's address (`?mission=s1m05`), for trying things out. One that is not open leaves no trace in the campaign. */
+  async playFromAddress(): Promise<void> {
+    const id = new URLSearchParams(this.deps.location.search).get('mission');
+    if (id !== null) await this.playMission(id, true);
+  }
+
+  /** Back to building, in the middle of a try. One that is won already is seen to its end instead, or nobody would hear of it. */
+  retryMission(): void {
+    const o = this.state.online, run = o?.runner;
+    if (!o || this.mission === null || this.room?.phase !== 'battle') return;
+    const now = run?.battle ? this.deps.rules.missionResult?.(run.battle) : undefined;
+    if (now?.won) { run!.skip(); return; }
+    this.giveUpTry();
+    this.fullScreen?.goOn();
+    o.hostSession?.retryMission();
+  }
+  /** Write down what the running try has come to. */
+  private giveUpTry(): void {
+    const battle = this.state.online?.runner.battle;
+    const now = this.room?.phase === 'battle' && battle ? this.deps.rules.missionResult?.(battle) : undefined;
+    if (now) this.desk.gaveUp(now);
+  }
+
+  /** One level up, for the Back of a phone: from a battle to building, from there to the list, from the list to the menu. False: nothing to do. */
+  goBack(): boolean {
+    if (this.mission !== null) { if (this.room?.phase === 'battle') this.retryMission(); else this.leave(); return true; }
+    if (this.room || !this.state.list) return false;
+    this.closeCampaign();
+    return true;
+  }
+
+  /** Progress and designs as a file to keep, and back from one: says in plain words what it brought. */
+  saveCampaign(): void {
+    const name = this.campaign.exportName(), text = this.campaign.exportText();
+    if (this.deps.download) this.deps.download(name, text);
+    else this.set({ linkBox: { title: 'Your campaign', text, hint: 'Saving a file is not available here. Select the text and copy it by hand.' } });
+  }
+  loadCampaign(text: unknown): { ok: boolean; text: string } {
+    const got = this.campaign.importText(text);
+    return got.ok ? { ok: true, text: got.text } : { ok: false, text: got.message };
+  }
+
+  /** Leave the room on purpose and go back to the menu (from a mission: to the list). A solo room ends; a host hands over. */
   leave(): void {
     const { online, solo } = this.state;
+    if (this.mission !== null) { this.giveUpTry(); this.desk.end(); } else if (solo) this.soloSave.end();
     this.detach();
-    if (solo) this.soloSave.end();
     online?.leave(solo ? { endRoom: true } : {});
     this.set({ online: null, connection: null, solo: false, error: null, linkBox: null, focus: null });
   }
@@ -595,7 +682,7 @@ export class AppController {
   /** In the lobby: to start. While planning: the plan is final (`plan`, or the last draft). */
   setReady(ready: boolean, plan?: Plan): Promise<boolean> { return this.command(this.client?.setReady(ready, plan)); }
   /** The plan as the player has it now (the client session sends it at most once per second). */
-  setDraft(plan: Plan): void { this.client?.setDraft(plan); }
+  setDraft(plan: Plan): void { this.client?.setDraft(plan); if (this.mission !== null) this.desk.draft(plan.build); }
   setColor(color: SeatColor): Promise<boolean> { return this.command(this.client?.setColor(color)); }
   /** The room plays in teams. */
   get teams(): boolean { return this.room?.settings.teams === true; }

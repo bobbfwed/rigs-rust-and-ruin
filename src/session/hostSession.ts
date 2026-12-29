@@ -19,7 +19,7 @@ import type { ClientMsg, ClosedWhy, HostMsg, OwnDraft, WireError } from './proto
 import { PROTOCOL, parseClientMsg } from './protocol';
 import type { BattleInfo, ChatEntry, Room, RoomSettings, Seat } from './room';
 import {
-  AWAY_GRACE_RANGE, MAX_PLAYERS, MIN_PLAYERS, NAME_MAX, PLAN_TIMES, TEAM_NAMES, appendLog, battleWaitsFor, botRoleOf, cleanName, clipName, dealtTeam, inMatch,
+  AWAY_GRACE_RANGE, MAX_PLAYERS, MIN_PLAYERS, NAME_MAX, PLAN_TIMES, SEAT_COLORS, TEAM_NAMES, appendLog, battleWaitsFor, botRoleOf, cleanName, clipName, dealtTeam, defaultSettings, inMatch,
   isHumanControlled, newLobbyRoom, onlyHostPlays, openSeat, planTimeOf, planningWaitsFor, sameName, seatBotLevel, stillIn, teamSeats, withoutPause,
 } from './room';
 import type { BattleResult, GameRules } from './rules';
@@ -46,6 +46,8 @@ export interface HostOptions {
   battleMs?: number | null;
   /** With `room`: a solo match kept on this device goes on (app/soloSave.ts). Nobody took anything over, so nothing is said. */
   kept?: boolean;
+  /** A room for this mission of the campaign, for the host alone. There is no message that asks for one: it cannot come about in an online room. */
+  mission?: string;
   scheduler?: Scheduler;
   /** Measures how long the bots think in one go; injectable for tests. */
   workClock?: () => number;
@@ -247,6 +249,11 @@ export class HostSession implements LiveDesk {
     this.planLeftMs = opts.planLeftMs ?? null;
     const hostName = clipName(opts.hostName);
 
+    if (opts.mission !== undefined) {
+      this.room = this.missionRoom(opts.mission, opts.code, hostName);
+      this.tokens.set(opts.hostToken, 0);
+      return;
+    }
     if (!opts.room) {
       this.room = newLobbyRoom(opts.code, hostName);
       this.tokens.set(opts.hostToken, 0);
@@ -417,6 +424,60 @@ export class HostSession implements LiveDesk {
       this.afterChange();
     });
     return true;
+  }
+
+  // Missions of the campaign: calls of the host's own page, never messages.
+
+  /** The room of a mission: the player in seat 0, everybody else played by the mind the mission gives them, and no limit to the building. */
+  private missionRoom(id: string, code: string, player: string, tries = 1): Room {
+    const { createMission, missionNames } = this.rules;
+    if (!createMission) throw new SessionError('NO_MISSION', 'These rules have no missions.');
+    const match = { ...createMission(id), round: tries }, names = missionNames?.(match) ?? [], n = match.rigs.length;
+    const settings: RoomSettings = { ...defaultSettings(), playerCount: n, map: match.map, planMs: 0, teams: true, live: true };
+    const seats = match.rigs.map((_, i): Seat => {
+      const seat = openSeat(i, SEAT_COLORS[i]!, match.teams?.[i] === 1 ? 1 : 0);
+      return i === 0 ? { ...seat, kind: 'human', name: player, connected: true } : { ...seat, kind: 'bot', botId: DEFAULT_BOT_LEVEL, name: clipName(names[i], `Rig ${i + 1}`) };
+    });
+    return { ...newLobbyRoom(code, player, settings), phase: 'planning', seats, match };
+  }
+
+  /** From one mission to the next in the same room. */
+  playMission(id: string): boolean {
+    const r = this.room;
+    if (this.disposed || r.match?.mission === undefined) return false;
+    const next = this.missionRoom(id, r.code, r.seats[0]!.name, r.match.round + 1);
+    this.guard(() => {
+      this.dropBattle();
+      this.clearPlanTimer();
+      this.drafts.clear();
+      this.room = { ...next, gen: r.gen, log: r.log };
+      this.afterChange();
+    });
+    return true;
+  }
+
+  /** The running try at a mission is given up: back to building at once, in the same world. */
+  retryMission(): boolean {
+    const { match, battle } = this.room;
+    if (this.disposed || match?.mission === undefined || !battle) return false;
+    const next: MatchState = { ...match, round: match.round + 1 };
+    delete next.last;
+    this.guard(() => {
+      this.dropBattle();
+      this.room = withoutPause(this.room);
+      this.beginPlanning(next);
+      this.afterChange();
+    });
+    return true;
+  }
+
+  /** Nothing of the running battle counts any more. */
+  private dropBattle(): void {
+    this.wake.clearTimeout(this.battleTimer);
+    this.battleTimer = null;
+    this.battleTimerFor = null;
+    this.own = null;
+    this.reports.clear();
   }
 
   /** A solo battle stands still, or goes on where it was (setPaused). */
@@ -945,11 +1006,7 @@ export class HostSession implements LiveDesk {
     if (!battle || !match) return;
     const after = this.ownResult(match, battle.plans, battle.live);
     this.compareReports();
-    this.wake.clearTimeout(this.battleTimer);
-    this.battleTimer = null;
-    this.battleTimerFor = null;
-    this.own = null;
-    this.reports.clear();
+    this.dropBattle();
     const bets = this.bets.settle(this.room);
     if (bets.length) this.room = { ...this.room, bets };
     if (!after.over) { this.beginPlanning(after); return; }

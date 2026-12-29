@@ -36,9 +36,12 @@ const isBeam = (b: unknown): boolean => isObj(b) && (b.line === undefined || (Ar
 /** What a rig is fitted with, if anything: a device that exists, and whole steps of what can be tuned. */
 const isFitted = (r: Obj): boolean => (r.gear === undefined || GEARS.some(g => g.id === r.gear)) && [r.engine, r.tread].every(n => n === undefined || (isInt(n) && n >= 0 && n <= TUNE_MOST));
 
-/** Whether `x` has the shape of a MatchState with `seats` rigs. */
-export function isMatchState(x: unknown, seats: number): x is MatchState {
-  if (!isObj(x) || x.v !== 1 || !isStr(x.map, 40) || !numbers(x, ['seed', 'round', 'winner', 'wind']) || typeof x.over !== 'boolean') return false;
+/**
+ * Whether `x` has the shape of a MatchState with `seats` rigs. A mission of the campaign is played on one's own device only: `own` says that the
+ * host session is on this very page. From anybody else a state with a mission is refused.
+ */
+export function isMatchState(x: unknown, seats: number, own = false): x is MatchState {
+  if (!isObj(x) || (x.mission !== undefined && !(own && isStr(x.mission, 40))) || x.v !== 1 || !isStr(x.map, 40) || !numbers(x, ['seed', 'round', 'winner', 'wind']) || typeof x.over !== 'boolean') return false;
   if (!Array.isArray(x.rigs) || x.rigs.length !== seats || !Array.isArray(x.carves) || x.carves.length > MAX_LIST) return false;
   const rigsOk = x.rigs.every((r: unknown, i) => isObj(r) && r.seat === i && typeof r.alive === 'boolean'
     && numbers(r, ['x', 'y', 'core', 'credits', 'outRound', 'damageDealt'])
@@ -109,9 +112,11 @@ function logOf(x: unknown, seats: number): LogEntry[] {
   return out;
 }
 
-export function acceptRoom(x: unknown): Room | null {
+/** `own`: it comes from the host session of this very page, which may play a mission (with nobody else in it, if the mission has no foes). */
+export function acceptRoom(x: unknown, own = false): Room | null {
   if (!isObj(x) || x.v !== 1 || !isStr(x.code, 16) || !PHASES.includes(x.phase)) return null;
-  if (!Array.isArray(x.seats) || x.seats.length < MIN_PLAYERS || x.seats.length > MAX_PLAYERS) return null;
+  const least = own && isObj(x.match) && x.match.mission !== undefined ? 1 : MIN_PLAYERS;
+  if (!Array.isArray(x.seats) || x.seats.length < least || x.seats.length > MAX_PLAYERS) return null;
   const n = x.seats.length;
   const seats = seatsOf(x.seats);
   const settings = settingsOf(x.settings, n);
@@ -120,7 +125,7 @@ export function acceptRoom(x: unknown): Room | null {
   let match: MatchState | null = null;
   let battle: BattleInfo | null = null;
   if (phase !== 'lobby') {
-    if (!isMatchState(x.match, n) || seats.some(s => s.kind === 'open')) return null;
+    if (!isMatchState(x.match, n, own) || seats.some(s => s.kind === 'open')) return null;
     match = x.match;
   }
   if (phase === 'battle') {

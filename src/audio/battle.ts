@@ -297,6 +297,11 @@ export class BattleSound {
         case EV.FLAK: this.ask(ear, SOUND.flak, b, c, 1); this.ask(ear, SOUND.airburst, x, y, 1); break;
         case EV.SURGE: this.ask(ear, SOUND.surge, x, y, 1, 1, 0.12); break;
         case EV.CRATE: this.ask(ear, SOUND.crate, x, y, 1); break;
+        case EV.COG: this.ask(ear, SOUND.cog, x, y, 1); break;
+        case EV.LAMP_HIT: this.ask(ear, SOUND.lampHit, x, y, 1); break;
+        case EV.LAMP_OUT: this.ask(ear, SOUND.lampOut, x, y, 1); break;
+        case EV.MINE: this.ask(ear, SOUND.mine, x, y, 1); break;
+        case EV.CAN: this.ask(ear, SOUND.can, x, y, 1); break;
       }
     }
     if (blasts) this.reactive(w, ear);

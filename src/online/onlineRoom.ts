@@ -102,8 +102,9 @@ function settingsFrom(o: OnlineOptions): Settings {
   };
 }
 
-function clientSession(conn: Conn, s: Settings): ClientSession {
+function clientSession(conn: Conn, s: Settings, mission = false): ClientSession {
   return new ClientSession(conn, {
+    mission,
     name: s.name, token: s.token, rules: s.rules, now: (): number => s.sched.now(), scheduler: s.sched,
     ...(s.appVersion !== undefined ? { appVersion: s.appVersion } : {}),
   });
@@ -266,8 +267,9 @@ export class OnlineRoom {
   /**
    * Host a room: a new one, or (`copy`) this browser's copy of a room whose host is gone and
    * that nobody took over. Without `code`, a fresh code is picked, and picked again if it is taken.
+   * `mission`: one of the campaign, for this page alone (the controller only does that on the in-memory link).
    */
-  static async host(opts: OnlineOptions & { code?: string; copy?: { room: Room; seat: number; kept?: boolean } }): Promise<OnlineRoom> {
+  static async host(opts: OnlineOptions & { code?: string; mission?: string; copy?: { room: Room; seat: number; kept?: boolean } }): Promise<OnlineRoom> {
     const s = settingsFrom(opts);
     const fixed = opts.code !== undefined;
     let code = fixed ? normalizeCode(opts.code!) : makeRoomCode();
@@ -293,6 +295,7 @@ export class OnlineRoom {
         ...(s.randomSeed ? { randomSeed: s.randomSeed } : {}),
         ...(s.workClock ? { workClock: s.workClock } : {}),
         ...(opts.copy ? { room: opts.copy.room, hostSeat: opts.copy.seat, ...(opts.copy.kept ? { kept: true } : {}) } : {}),
+        ...(opts.mission !== undefined ? { mission: opts.mission } : {}),
       };
       session = new HostSession(hostOpts);
     } catch (e) {
@@ -301,7 +304,7 @@ export class OnlineRoom {
       throw e;
     }
     door.open(session);
-    const client = clientSession(session.connectLocal(), s);
+    const client = clientSession(session.connectLocal(), s, opts.mission !== undefined);
     const room = new OnlineRoom(s, code, client, { host: session, handle });
     await room.untilWelcomed(false);
     return room;

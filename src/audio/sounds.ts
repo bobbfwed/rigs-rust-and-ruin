@@ -679,6 +679,46 @@ const ROWS = {
     noise(x, rnd, { seconds: s, gain: 0.7, env: (t) => 0.85 + 0.15 * Math.sin(t * 9 + Math.sin(t * 4)), pass: 'band', cutoff: (t) => 2300 + 260 * Math.sin(t * 2.1), q: 0.7 });
     noise(x, rnd, { seconds: s, gain: 0.35, env: 1, pass: 'band', cutoff: 760, q: 0.8 });
   }),
+
+  // ---------------------------------------------------------------------------------- missions of the campaign
+  /** A cog is picked up: brass that rings, one step up, and a ratchet's click. */
+  cog: row(-18, 3, 6, 2, (rnd) => {
+    const x = silence(1.1);
+    strike(x, rnd, 0, 1046, [1, 2.4, 3.9], 0.16, 0.7, 0.002);
+    strike(x, rnd, 0.09, 1568, [1, 2.4, 3.9], 0.26, 0.8, 0.002);
+    for (let i = 0; i < 3; i++) strike(x, rnd, 0.02 + i * 0.03, 2500, BAR.slice(0, 2), 0.006, 0.3);
+    return finish(x, 0.25);
+  }),
+  /** A shell strikes a lamp that holds: glass that sings. */
+  lampHit: row(-20, 2, 4, 2, (rnd) => {
+    const x = silence(0.6);
+    strike(x, rnd, 0, 2100, [1, 1.52, 2.31], 0.07, 0.8, 0.001);
+    noise(x, rnd, { seconds: 0.05, gain: 0.5, env: hit(0.008), pass: 'high', cutoff: 2600 });
+    return finish(x, 0.12);
+  }),
+  /** And one that does not: it bursts, and the pieces come down. */
+  lampOut: row(-16.5, 3, 4, 3, (rnd) => {
+    const x = silence(1.4);
+    noise(x, rnd, { seconds: 0.3, gain: 1, env: hit(0.035, 0.001), pass: 'high', cutoff: 2200 });
+    tone(x, { seconds: 0.25, hz: glide(420, 90, 0.05), gain: 0.5, env: hit(0.05, 0.002), bend: 0.3 });
+    for (let i = 0; i < 12; i++) strike(x, rnd, 0.04 + rnd() * rnd() * 0.8, between(rnd, 2300, 5200), [1, 1.61], 0.03, 0.12 + rnd() * 0.22, 0.001);
+    return finish(x, 0.3);
+  }),
+  /** A mine's lid, a moment before the bang fills everything. */
+  mine: row(-17, 2, 4, 2, (rnd) => {
+    const x = silence(0.5);
+    strike(x, rnd, 0, 1700, BAR.slice(0, 3), 0.02, 0.9);
+    strike(x, rnd, 0.03, 640, SHEET, 0.07, 0.8);
+    return finish(x, 0.1);
+  }),
+  /** A can of fuel: the cap, and a few gulps. */
+  can: row(-19, 2, 6, 2, (rnd) => {
+    const x = silence(0.9);
+    strike(x, rnd, 0, 820, SHEET.slice(0, 3), 0.03, 0.6);
+    for (let i = 0; i < 4; i++) tone(x, { at: 0.1 + i * 0.13, seconds: 0.12, hz: glide(210 + i * 45, 340 + i * 60, 0.05), gain: 0.7 - i * 0.1, env: hit(0.045, 0.012), bend: 0.2 });
+    noise(x, rnd, { at: 0.08, seconds: 0.5, gain: 0.4, env: hit(0.2, 0.05), pass: 'band', cutoff: 700, q: 0.8 });
+    return finish(x, 0.15);
+  }),
 } satisfies Record<string, SoundRow>;
 
 export type SoundId = keyof typeof ROWS;

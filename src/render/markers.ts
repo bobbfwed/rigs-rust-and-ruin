@@ -44,6 +44,16 @@ export function drawChevrons(g: Ctx, x: number, y: number, s: number): void {
   g.restore();
 }
 
+/** A shield: a friend that must not be lost. */
+function drawShield(g: Ctx, x: number, y: number, s: number): void {
+  g.save();
+  g.translate(x, y);
+  g.scale(s, s);
+  g.fillStyle = '#eaf4f8';
+  g.fill(new Path2D('M0-1.150 1-.7V.1C1 .7.500 1.050 0 1.300-.5 1.050-1 .7-1 .1V-.7Z'));
+  g.restore();
+}
+
 const H = 20;
 
 export class Markers {
@@ -52,11 +62,13 @@ export class Markers {
   private names: readonly string[] = [];
   private you = -1;
   private mates: readonly boolean[] = [];
+  private wards: readonly boolean[] = [];
   private ratio = 1;
 
   /** Names by seat, and the seat of the player at this screen (-1: only watching). */
-  setPlayers(names: readonly string[], you: number, mates: readonly boolean[] = []): void {
+  setPlayers(names: readonly string[], you: number, mates: readonly boolean[] = [], wards: readonly boolean[] = []): void {
     this.mates = mates;
+    this.wards = wards;
     this.names = names;
     this.you = you;
     this.plates.fill(null);
@@ -90,7 +102,7 @@ export class Markers {
     g.strokeStyle = mate ? '#eaf4f8' : mine ? TEAM_LINE[color]! : rgba(TEAM_LINE[color]!, 0.55);
     g.lineWidth = mine || mate ? 1.8 : 1.1;
     g.stroke();
-    if (mate) drawChevrons(g, 9, H / 2, 4);
+    if (mate && this.wards[seat]) drawShield(g, 9, H / 2, 5.4); else if (mate) drawChevrons(g, 9, H / 2, 4);
     // The small tip points at the rig.
     g.fillStyle = TEAM_LINE[color]!;
     g.beginPath();

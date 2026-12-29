@@ -2,7 +2,7 @@
 // goes. Prices and what is allowed come from the rules (Draft).
 
 import { Draft, isWheel, jointX, jointY, mendOps } from '../../sim/index';
-import type { Beam, BuildOp, Part, Rig } from '../../sim/index';
+import type { Beam, BuildOp, BuildRules, Part, Rig } from '../../sim/index';
 
 const beamKey = (b: Pick<Beam, 'a' | 'b'>): string => (b.a < b.b ? `${b.a}:${b.b}` : `${b.b}:${b.a}`);
 /** How near a beam is to the Core: by its nearer end. */
@@ -21,8 +21,8 @@ export interface Repair {
 }
 
 /** The most important first: beams from the Core outward, so that everything hangs on something; wheels; guns; the rest. */
-export function repairOps(had: Rig | null, now: Rig, round: number): Repair {
-  const d = new Draft(now, round);
+export function repairOps(had: Rig | null, now: Rig, rules: number | BuildRules): Repair {
+  const d = new Draft(now, rules);
   const ops: BuildOp[] = [];
   const take = (op: BuildOp): boolean => { if (d.try(op) !== null) return false; ops.push(op); return true; };
   const before = d.rig.credits;

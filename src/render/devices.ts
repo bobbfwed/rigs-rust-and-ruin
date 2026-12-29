@@ -165,6 +165,26 @@ export function paintPipe(g: Ctx): void {
   g.fillRect(-1.5, -1.3, 3, 0.8);
 }
 
+/** Where the iron blocks of ballast hang on the cradle, the first ones first. */
+const BLOCKS: readonly number[] = [-23.5, 11, 23.5, 11, -23.5, 0.5, 23.5, 0.5];
+/** So much dead weight to a block. */
+const BLOCK_MASS = 150;
+/** Dead weight that a mission has bolted to the cradle: rusty iron blocks at its sides. The canvas stands in the cradle's frame. */
+export function drawBallast(g: Ctx, mass: number): void {
+  if (mass <= 0) return;
+  const n = Math.max(2, Math.min(4, Math.ceil(mass / BLOCK_MASS)));
+  for (let i = 0; i < n; i++) {
+    const x = BLOCKS[i * 2]!, y = BLOCKS[i * 2 + 1]!;
+    g.fillStyle = OUTLINE; g.fillRect(x - 7.6, y - 5.4, 15.2, 10.8);
+    g.fillStyle = '#4a3430'; g.fillRect(x - 6.6, y - 4.4, 13.2, 8.8);
+    g.fillStyle = '#7d4a34'; g.fillRect(x - 6.6, y - 4.4, 13.2, 2.4);
+    g.fillStyle = 'rgba(4,6,14,.45)'; g.fillRect(x - 6.6, y + 2.4, 13.2, 2);
+    // The strap that holds it, and the moon on its upper edge.
+    g.fillStyle = '#c9a24a'; g.fillRect(x - 1.5, y - 5, 3, 10);
+    g.fillStyle = rgba(RIM_BRIGHT, 0.8); g.fillRect(x - 6.6, y - 4.6, 13.2, 0.6);
+  }
+}
+
 // --- a leg at work -----------------------------------------------------------------------------------
 
 /** How far the legs are out, 0 to 1, by how far the go has got: out at a blow, and slowly back. */

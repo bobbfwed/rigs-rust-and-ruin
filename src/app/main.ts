@@ -9,6 +9,7 @@ import { localTransport } from '../net/local';
 import { createMemoryHub } from '../net/memory';
 import { peerTransport } from '../net/peer';
 import { keepRelayChecked } from '../net/relayCheck';
+import { CAMPAIGN_KEY, DESIGNS_KEY } from '../campaign';
 import { gameRules } from '../session/gameRules';
 import type { KeyStore } from '../session/store';
 import { localStorageStore, sessionStorageStore } from '../session/store';
@@ -80,6 +81,8 @@ document.addEventListener('fullscreenchange', () => fullScreen.changed());
 const ctrl = new AppController({
   transport,
   identity: identityStore(),
+  // (Two tabs with a player each, for testing, have a campaign each.)
+  ...(params.get('t') === 'local' ? {} : { progress: localStorageStore() }),
   rules: gameRules,
   appVersion: __APP_VERSION__,
   location: { search: window.location.search, base: window.location.origin + window.location.pathname },
@@ -93,12 +96,16 @@ if (import.meta.env.DEV || params.has('debug')) (window as unknown as { __app: A
 
 const root = document.getElementById('app');
 if (root) mountApp(root, ctrl, __APP_VERSION__);
+void ctrl.playFromAddress();
+// Another tab has written down something of the campaign.
+window.addEventListener('storage', (e) => { if (e.key === null || e.key === CAMPAIGN_KEY || e.key === DESIGNS_KEY) ctrl.campaign.refresh(); });
 keepRelayChecked(); // quietly, so that hosting or joining later need not wait for it
 
 // The Back of a phone does not throw anybody out of a match.
 const backKey = new BackKey({
   push: (): void => { window.history.pushState(null, ''); },
-  holds: (): boolean => ctrl.room !== null,
+  holds: (): boolean => ctrl.room !== null || ctrl.screen === 'campaign',
+  up: (): boolean => ctrl.goBack(),
   tell: (): void => ctrl.notify('Still here. To leave, use Leave in the menu.'),
 });
 ctrl.subscribe(() => backKey.look());

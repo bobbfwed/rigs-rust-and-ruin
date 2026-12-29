@@ -191,7 +191,7 @@ export class PilotPanel {
         // (On the ground push-off legs cannot lean it, in the air every rig can.)
         hold('leanl', 'leanl', 'Lean', 'Q', 'p-small'), hold('leanr', 'leanr', 'Lean', 'E', 'p-small'),
         small ? null : shield,
-        press('surge', 'overcharge', p.armed('surge') ? 'Press again' : 'Overcharge', 'R', () => this.host.surge(), p.armed('surge') ? 'armed' : '')));
+        press('surge', 'overcharge', p.armed('surge') ? 'Press again' : 'Overcharge', c.mission ? 'C' : 'R', () => this.host.surge(), p.armed('surge') ? 'armed' : '')));
     this.more();
     // (Eject has a place of its own: it must be there however many guns there are.)
     // The ring around Fire fills until the next gun is ready, and the words count down to it: holding goes on, also while nothing can be seen to happen.

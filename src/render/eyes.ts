@@ -7,6 +7,7 @@ import { GLOW_SIGHT, SEE_ALL_ROUND } from '../sim/constants';
 import type { Combat } from '../sim/combat';
 import { EV, EV_STRIDE } from '../sim/physics';
 import type { World } from '../sim/physics';
+import { missionOf } from '../sim/missions/index';
 import { near, noise, seesNow } from '../sim/sight';
 import { allied } from '../sim/teams';
 import type { Heard } from '../sim/types';
@@ -57,7 +58,8 @@ export class Eyes {
       this.looks[o] = w.jx[j]!; this.looks[o + 1] = w.jy[j]!; this.looks[o + 2] = c.range[s]!;
     }
     // (Somebody who is out goes on seeing what the team sees; without anybody left in it, everything.)
-    this.all = this.n === 0 || c.before.over || c.before.round >= SEE_ALL_ROUND;
+    const def = missionOf(c.before);
+    this.all = this.n === 0 || (def ? !def.dark : c.before.over || c.before.round >= SEE_ALL_ROUND);
     for (let r = 0; r < w.nr; r++) this.hidden[r] = seesNow(c, viewer, w.rigSeat[r]!) ? 0 : 1;
     if (this.all) return;
     const core = me >= 0 ? w.rigCore[me]! : -1;

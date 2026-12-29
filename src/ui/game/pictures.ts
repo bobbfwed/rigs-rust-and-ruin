@@ -38,6 +38,18 @@ const ART = {
   gyro: `<circle cx="12" cy="12" r="8.6" fill="none" stroke="currentColor" stroke-width="2"/><ellipse cx="12" cy="12" rx="3.6" ry="8.6" fill="none" stroke="currentColor" stroke-width="1.7" transform="rotate(28 12 12)"/><circle cx="12" cy="12" r="2.3" fill="currentColor"/>`,
   jets: `${full('M4.2 4h5v4.6l1.6 3.4H2.6l1.6-3.4zM14.8 4h5v4.6l1.6 3.4h-8.2l1.6-3.4z')}${line('M4.6 14.8v2.6M6.7 14.8v6M8.8 14.8v2.6M15.2 14.8v2.6M17.3 14.8v6M19.4 14.8v2.6', 1.7)}`,
   legs: `${line('M4 5h16', 3)}${line('M8 6 5 12.5 7.5 19M16 6l3 6.5L16.5 19', 2.2)}${line('M4.6 20h5.8M13.6 20h5.8', 2.4)}`,
+  // The campaign: what a mission asks for.
+  cog: '<path fill-rule="evenodd" d="M19.36 10.11L22.27 10.37L22.27 13.63L19.36 13.89L18.54 15.87L20.41 18.11L18.11 20.41L15.87 18.54L13.89 19.36L13.63 22.27L10.37 22.27L10.11 19.36L8.13 18.54L5.89 20.41L3.59 18.11L5.46 15.87L4.64 13.89L1.73 13.63L1.73 10.37L4.64 10.11L5.46 8.13L3.59 5.89L5.89 3.59L8.13 5.46L10.11 4.64L10.37 1.73L13.63 1.73L13.89 4.64L15.87 5.46L18.11 3.59L20.41 5.89L18.54 8.13ZM12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8z" fill="currentColor" stroke="currentColor" stroke-width="1" stroke-linejoin="round"/>',
+  flag: `${line('M6 21.500V3', 2.2)}${full('M7 3.500c4-2 7 2 12 0v9c-5 2-8-2-12 0z')}`,
+  target: `<circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/>${line('M12 1.800v5M12 17.200v5M1.800 12h5M17.200 12h5', 2.2)}`,
+  shield: full('M12 2.500 20 5.500v6c0 5-3.500 8.500-8 10.500-4.500-2-8-5.500-8-10.500v-6z'),
+  heart: full('M12 20.800C5 15.500 2.800 12 2.800 8.500 2.800 5.500 5 3.600 7.500 3.600c1.900 0 3.500 1 4.500 2.700 1-1.700 2.600-2.700 4.500-2.700 2.500 0 4.700 1.900 4.700 4.900 0 3.500-2.200 7-9.200 12.300z'),
+  clock: `<circle cx="12" cy="13" r="8.200" fill="none" stroke="currentColor" stroke-width="2.200"/>${line('M12 8.200V13l3.200 2.200M9.500 2.300h5', 2.2)}`,
+  coin: `<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.200"/><circle cx="12" cy="12" r="5.400" fill="none" stroke="currentColor" stroke-width="1.600"/>${line('M12 9.300v5.400', 2.2)}`,
+  lamp: `<circle cx="12" cy="12.500" r="5.600" fill="currentColor"/>${line('M9.500 4h5M9.500 21h5', 2.4)}${line('M3.200 7.500 5 8.700M20.800 7.500 19 8.700M2 13.500h2.200M19.800 13.500H22M3.800 19l1.600-1.200M20.200 19l-1.600-1.200', 1.8)}`,
+  bulb: `${line('M8.800 15.500C7 14.200 5.800 12.200 5.800 9.800a6.200 6.200 0 0 1 12.400 0c0 2.400-1.200 4.400-3 5.700v2H8.800zM9.500 20.800h5', 2)}`,
+  weight: `${full('M7.500 8h9l3.500 12.500H4z')}<circle cx="12" cy="5.200" r="2.600" fill="none" stroke="currentColor" stroke-width="2"/>`,
+  design: `${line('M4 19 12 5l8 14zM8.200 12h7.600M12 19l-3.800-7M12 19l3.800-7', 1.8)}`,
 } as const;
 export type Art = keyof typeof ART;
 

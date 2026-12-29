@@ -1,0 +1,207 @@
+/* The campaign: the list of missions, what a mission asks for over the picture, the card after a try, the designs.
+   Colours through the variables of src/app/style.css; brass for cogs, the green of the flag for what is won. */
+
+:root { --brass: #ffcf63; --brass-low: #b8752a; --goal: #a6f0a8; }
+
+/* ---- the menu ---- */
+.menu-buttons .campaign-btn { grid-column: 1 / -1; flex-flow: row wrap; column-gap: 10px; min-height: 64px; }
+.campaign-btn .ic { width: 28px; height: 28px; }
+.campaign-btn > span:nth-of-type(1) { font-size: 19px; }
+.campaign-btn .sub { flex: none; }
+@media (max-height: 500px) and (min-width: 640px) {
+  .menu-buttons:has(.campaign-btn) { grid-template-columns: 1.1fr 1fr 1fr; }
+  .menu-buttons .campaign-btn { grid-column: auto; min-height: 0; column-gap: 6px; row-gap: 0; align-content: center; }
+  .campaign-btn > span:nth-of-type(1) { font-size: 16px; }
+  .campaign-btn .ic { width: 20px; height: 20px; }
+  .campaign-btn .sub { flex-basis: 100%; }
+  .menu-buttons:has(.campaign-btn) .btn { padding: 4px 6px; }
+  .menu-buttons:has(.campaign-btn) .sub { font-size: 13px; }
+}
+
+/* ---- the list ---- */
+.campaign { min-height: 100dvh; }
+.campaign-body { display: flex; flex-direction: column; gap: 14px; width: 100%; max-width: 1240px; margin: 0 auto; flex: 1 1 auto; }
+.campaign .topbar::before { inset: -8px -50vw 0; }
+.campaign h1 { margin: 0; font-size: 22px; letter-spacing: 0.02em; }
+.campaign .topbar .btn .ic { width: 16px; height: 16px; }
+.file-pick { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.tally { display: inline-flex; align-items: center; gap: 5px; color: var(--text-2); font-variant-numeric: tabular-nums; font-size: 15px; white-space: nowrap; }
+.tally b { color: var(--text); font-size: 18px; }
+.tally.all b { font-size: 24px; }
+.cogs { display: inline-flex; gap: 3px; }
+.cog.ic { width: 20px; height: 20px; color: rgba(140, 170, 205, 0.3); }
+.cog.ic.on { color: var(--brass); filter: drop-shadow(0 0 5px rgba(255, 170, 60, 0.55)); }
+.chapters { display: flex; flex-direction: column; gap: 14px; }
+.chapter { padding: 12px 14px 14px; border-radius: 12px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line), inset 0 1px 0 1px var(--line-hi); }
+.chapter-head { display: flex; align-items: center; gap: 10px; min-height: 30px; margin-bottom: 10px; }
+.chapter-head small { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; background: var(--panel-3); font-weight: 700; font-size: 14px; }
+.chapter-head h2 { flex: 1; margin: 0; font-size: 18px; letter-spacing: 0.04em; text-transform: none; color: var(--text); }
+.chapter.empty { padding-bottom: 12px; }
+.chapter.empty .chapter-head { margin-bottom: 0; }
+.chapter.closed { background: rgba(7, 11, 26, 0.72); box-shadow: inset 0 0 0 1px var(--line); }
+.chapter.closed h2, .chapter.closed small { color: var(--text-2); }
+.gate { display: inline-flex; align-items: center; gap: 7px; font-size: 15px; font-weight: 600; color: var(--warm); }
+.gate .ic { width: 17px; height: 17px; }
+.chapter:not(.closed) .gate { color: var(--text-2); font-weight: 500; }
+.missions { display: grid; grid-template-columns: repeat(auto-fill, minmax(208px, 1fr)); gap: 10px; }
+.missions li { display: flex; }
+/* A tile: its land in the dusk, the number on it, title and cogs below. */
+.mission {
+  position: relative; flex: 1; min-width: 0; height: 132px; padding: 0 11px 9px; border-radius: 10px; overflow: hidden; text-align: left; isolation: isolate;
+  display: grid; grid-template-columns: 1fr auto; grid-template-rows: 1fr auto; align-items: end; gap: 0 8px;
+  background: linear-gradient(180deg, #0c1838 0%, #1f5570 26%, #6c5590 44%, #c4627e 56%, #f08a4c 66%, #0a0f1f 75%); box-shadow: inset 0 0 0 1px var(--line); transition: transform 0.12s;
+}
+.mission .land { position: absolute; z-index: -2; left: 0; right: 0; top: 0; height: 100px; overflow: hidden; }
+.mission .land .map-sketch { width: 100%; height: 100%; object-fit: cover; object-position: 50% 62%; background: none; border-radius: 0; filter: brightness(0.5) saturate(1.1); }
+.mission::before { content: ""; position: absolute; z-index: -1; inset: auto 0 0; height: 62px; background: linear-gradient(180deg, transparent, rgba(6, 10, 24, 0.88) 42%, rgba(6, 10, 24, 0.97)); }
+.mission::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--line), inset 0 1px 0 1px var(--line-hi); pointer-events: none; }
+.mission .num { position: absolute; left: 9px; top: 7px; min-width: 30px; height: 30px; padding: 0 7px; display: grid; place-items: center; border-radius: 8px; background: rgba(6, 10, 24, 0.7); font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.mission-name { grid-column: 1 / -1; grid-row: 1; font-size: 17px; font-weight: 700; line-height: 1.15; }
+.mission .cogs { grid-row: 2; margin-top: 5px; }
+.mission.won::after { box-shadow: inset 0 0 0 1px rgba(255, 207, 99, 0.45); }
+.mission.next::after { box-shadow: inset 0 0 0 2px var(--warm), inset 0 0 26px rgba(255, 157, 63, 0.25); }
+.mission.next { box-shadow: 0 0 22px var(--warm-glow); }
+.next-tag { position: absolute; right: 9px; top: 7px; height: 30px; padding: 0 12px; display: grid; place-items: center; border-radius: 8px; background: var(--warm-face); color: var(--ink); font-weight: 700; font-size: 15px; }
+.mission.locked { cursor: default; background: linear-gradient(180deg, #0a1024, #131d38 70%, #0a0f1f 71%); }
+.mission.locked .land .map-sketch { filter: brightness(0.3) saturate(0.4); }
+.mission.locked .mission-name, .mission.locked .num { color: var(--text-3); }
+.mission .lock { grid-row: 2; width: 20px; height: 20px; margin-top: 5px; color: var(--text-3); }
+@media (hover: hover) { .mission:not(.locked):hover { transform: translateY(-2px); } }
+.keep { padding: 2px 0 8px; display: flex; flex-direction: column; gap: 8px; }
+.keep-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.keep .said { flex: 1 1 260px; font-size: 14px; color: var(--text-2); }
+.not-kept { padding: 9px 12px; border-radius: 9px; background: var(--panel-2); box-shadow: inset 0 0 0 2px var(--warn); font-weight: 600; }
+@media (max-height: 500px) {
+  .campaign-body { gap: 9px; }
+  .chapters { gap: 9px; }
+  .chapter { padding: 8px 10px 10px; }
+  .chapter-head { margin-bottom: 6px; }
+  .missions { grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 8px; }
+  .mission { height: 108px; padding: 0 9px 7px; }
+  .mission .land { height: 80px; }
+  .mission-name { font-size: 15px; }
+  .mission .num { left: 7px; top: 6px; min-width: 26px; height: 26px; font-size: 16px; }
+  .next-tag { right: 7px; top: 6px; height: 26px; padding: 0 9px; font-size: 14px; }
+  .cog.ic { width: 18px; height: 18px; }
+}
+@media (max-width: 480px) { .missions { grid-template-columns: 1fr 1fr; } .campaign h1 { font-size: 19px; } }
+/* Portrait: the top bar of the list stays in one row. */
+@media (max-width: 520px) { .campaign .topbar { flex-wrap: nowrap; } .campaign .topbar-title { flex-basis: auto; } .chapter-head { flex-wrap: wrap; } }
+
+/* ---- what is asked for, over the picture ---- */
+.goals { display: flex; gap: 5px; min-width: 0; pointer-events: auto; }
+.game-live .goal { position: relative; flex: none; flex-direction: row; align-items: center; gap: 7px; min-width: 44px; padding: 0 10px !important; pointer-events: auto; }
+.goal .sign, .won-cog .sign { display: inline-flex; align-items: center; gap: 5px; }
+.goal b { font-size: 17px; }
+.game-live .goal .ic { width: 22px; height: 22px; color: var(--cool); }
+.game-live .goal.main .ic { color: var(--goal); }
+.game-live .goal .sign-heart { color: #ff9a92; }
+.game-live .goal.main { box-shadow: inset 0 0 0 1px rgba(166, 240, 168, 0.5), inset 0 1px 0 1px var(--line-hi); }
+.part-sign { display: inline-block; width: 30px; height: 22px; background: center / contain no-repeat; }
+.goal.is-missed { opacity: 0.62; }
+.goal.is-missed b { color: var(--bad); text-decoration: line-through; text-decoration-thickness: 2px; }
+.game-live .goal.is-missed .ic:not(.has-cog) { color: var(--text-3); }
+.goal.is-met b { color: var(--ok); }
+.game-live .goal.is-met .ic:not(.has-cog) { color: var(--ok); }
+/* Its cog is the player's already: a small one in brass on the corner. */
+.game-live .goal .has-cog { position: absolute; right: -4px; bottom: -4px; width: 19px; height: 19px; color: var(--brass); filter: drop-shadow(0 0 2px #04060e) drop-shadow(0 0 2px #04060e); }
+.mission-title { display: flex; flex-direction: column; justify-content: center; line-height: 1.15; pointer-events: none; text-shadow: 0 1px 6px var(--night), 0 0 2px var(--night); white-space: nowrap; }
+.mission-title b { font-size: 21px; }
+.in-mission .hud-top .calls { animation: calls 0.55s ease-in-out infinite alternate; }
+.in-mission .fly-word .ic { color: var(--text-2); }
+/* The shop of a mission has a few things only: no long empty panel. */
+.in-mission .side-right { bottom: auto !important; max-height: calc(100% - 12px - var(--st) - var(--sb)); padding-bottom: 3px !important; }
+.in-mission .side-right .tiles { padding-bottom: 0; }
+.in-mission .side-right.scrolls { -webkit-mask: none; mask: none; }
+@media (min-height: 520px) {
+  .in-mission .hud-top .mission-title { min-width: 190px; padding: 0 8px; }
+  .goals { gap: 8px; }
+  .game-live .goal { padding: 0 14px !important; }
+  .goal b { font-size: 20px; }
+  .game-live .goal .ic { width: 26px; height: 26px; }
+  .in-mission .side-left .tip { min-height: 0; }
+}
+@media (max-height: 519px) {
+  .in-mission .mission-title { position: absolute; left: 4px; top: calc(100% + 4px); flex-direction: row; align-items: baseline; gap: 7px; }
+  .in-mission .mission-title b { font-size: 15px; }
+  /* While driving nothing of the shop is there: the bar has the whole width. */
+  .game-live.in-mission:not(.planning) .hud-top { left: calc(6px + var(--sl)); right: calc(6px + var(--sr)); }
+  .in-mission .goal b { font-size: 15px; }
+  .in-mission .money small { display: none; }
+  .in-mission .hud-top .ready { min-width: 62px; }
+}
+@media (max-height: 519px) and (max-width: 800px) {
+  .in-mission .goals { gap: 3px; }
+  .game-live.in-mission .goal { padding: 0 6px !important; gap: 4px; }
+  .game-live.in-mission .goal .ic:not(.has-cog) { width: 18px; height: 18px; }
+  .in-mission .goal .sign { gap: 3px; }
+  .in-mission .goal b { font-size: 14px; }
+}
+
+/* ---- the card after a try ---- */
+.game-live .sheet.try-card { width: min(560px, calc(100vw - 20px - var(--sl) - var(--sr))); box-shadow: 0 18px 60px var(--shadow), inset 0 0 0 1px var(--line); }
+.game-live .sheet.try-card.won { box-shadow: 0 18px 60px var(--shadow), 0 0 60px rgba(120, 230, 130, 0.12), inset 0 0 0 1px rgba(166, 240, 168, 0.55); }
+/* On a large screen the card stands beside the rig it is about. */
+@media (min-height: 520px) and (min-width: 1100px) { .game-live .sheet.try-card { left: auto; right: 5vw; transform: translateY(-50%); } }
+.try-head { padding: 14px 18px 0; text-align: center; }
+.try-head h2 { margin: 2px 0 0; font-size: 26px; letter-spacing: 0.01em; text-transform: none; color: var(--text); }
+.try-card.won .try-head h2 { color: var(--goal); }
+.game-live .try-head small { font-size: 14px; }
+.try-body { padding: 8px 18px 4px; min-height: 0; }
+.won-cogs { display: flex; justify-content: center; gap: 12px; margin: 8px 0 10px; }
+.won-cog { display: flex; flex-direction: column; align-items: center; gap: 5px; min-width: 76px; color: var(--text-2); }
+.game-live .won-cog .big-cog { width: 58px; height: 58px; color: rgba(140, 170, 205, 0.22); }
+.game-live .won-cog.on .big-cog { color: var(--brass); filter: drop-shadow(0 0 9px rgba(255, 170, 60, 0.6)); }
+.won-cog.on .foot { color: var(--text); }
+.game-live .won-cog .foot .ic { width: 17px; height: 17px; }
+.won-cog .foot b { font-size: 15px; font-variant-numeric: tabular-nums; }
+/* A new one flies in, spinning, one after the other. */
+.won-cog.fresh .big-cog { animation: cog-in 0.7s cubic-bezier(0.2, 0.9, 0.3, 1.15) both; animation-delay: calc(0.15s + var(--n) * 0.22s); }
+@keyframes cog-in { from { transform: translate(calc((1.5 - var(--n)) * 60px), -170px) rotate(-400deg) scale(2.1); opacity: 0; } 60% { opacity: 1; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .won-cog.fresh .big-cog { animation: none; } }
+.lost .won-cogs { margin: 6px 0; }
+.game-live .lost .won-cog .big-cog { width: 40px; height: 40px; }
+.numbers { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px 26px; margin-bottom: 8px; font-variant-numeric: tabular-nums; }
+.numbers > span { display: inline-flex; align-items: center; gap: 7px; }
+.numbers b { font-size: 18px; }
+.game-live .numbers .ic { width: 19px; height: 19px; color: var(--cool); }
+.numbers em { font-style: normal; font-size: 13px; font-weight: 700; color: var(--goal); }
+.game-live .numbers small { font-size: 13px; }
+.try-card .words { text-align: center; margin: 4px 0 8px; }
+.gate-open, .hint-line { display: flex; align-items: center; justify-content: center; gap: 9px; margin: 6px 0; padding: 9px 12px; border-radius: 9px; background: var(--panel-2); font-size: 16px; }
+.gate-open { box-shadow: inset 0 0 0 1px var(--brass); }
+.game-live .gate-open .ic { color: var(--brass); }
+.game-live .hint-line .ic { flex: none; color: var(--warm); }
+.try-foot { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding: 8px 14px 14px; }
+.try-foot .btn-warm { min-width: 130px; }
+.try-foot kbd { font: 600 12px/15px ui-monospace, monospace; border: 1px solid currentColor; border-radius: 4px; padding: 0 5px; opacity: 0.65; }
+@media (pointer: coarse) { .try-foot kbd { display: none; } }
+@media (max-height: 519px) {
+  .try-head { padding: 8px 14px 0; }
+  .try-head h2 { font-size: 21px; }
+  .try-body { padding: 2px 14px 0; }
+  .won-cogs { margin: 4px 0 6px; }
+  .game-live .won-cog .big-cog { width: 46px; height: 46px; }
+  .won-cog { gap: 2px; }
+  .numbers { margin-bottom: 2px; }
+  .try-card .words { font-size: 15px; margin: 2px 0 6px; }
+  .try-foot { padding: 6px 12px 10px; }
+}
+/* (How the hands work stands under the bar here: the bar says how the mission stands.) */
+@media (max-height: 339px) { .game-live.in-mission .lesson { top: calc(56px + var(--st)); min-height: 0; padding: 4px 10px; } .game-live .won-cog .big-cog { width: 38px; height: 38px; } .gate-open, .hint-line { margin: 3px 0; padding: 5px 10px; } }
+
+/* ---- designs, in the menu of a mission ---- */
+.designs h3 { display: flex; align-items: baseline; gap: 10px; margin: 4px 0 8px; font-size: 16px; }
+.design-save .btn { flex: none; }
+.design-save { display: flex; gap: 8px; margin-bottom: 8px; }
+.design-save .name-input { flex: 1 1 auto; height: 44px; font-size: 16px; user-select: text; -webkit-user-select: text; }
+.design-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; }
+.design-list li { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 8px; border-radius: 9px; background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--line); }
+.design-pic { flex: none; width: 58px; height: 46px; }
+.design-list .who b { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.design-list .who small { white-space: normal; line-height: 1.2; }
+.design-list .no .design-pic { opacity: 0.45; }
+.design-list .no .who small { color: var(--bad); }
+.design-list .btn.off { opacity: 0.55; }
+.design-list .btn { padding: 0 10px; }
+.design-list .x .ic { width: 20px; height: 20px; }

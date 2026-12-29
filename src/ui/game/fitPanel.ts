@@ -31,7 +31,7 @@ export const AUTO_TEXT = `Leaning over ${AUTO_LEAN} degrees, the rig rights itse
 
 const pips = (n: number): HTMLElement => h('span', { class: 'pips', attrs: { 'aria-label': `${n} of ${TUNE_MOST} steps` } }, Array.from({ length: TUNE_MOST }, (_, i) => h('i', { class: i < n ? 'on' : '' })));
 
-export interface FitHost { model: PlanModel; editing: boolean; open: FitId | null; toggle(id: FitId): void; tune(what: TuneId): void; gear(to: GearId): void; auto(on: boolean): void }
+export interface FitHost { model: PlanModel; editing: boolean; open: FitId | null; toggle(id: FitId): void; tune(what: TuneId): void; gear(to: GearId): void; auto(on: boolean): void; /** What the shop has of it: in a mission perhaps not everything. */ sells(id: GearId | TuneId): boolean }
 
 /** The two tiles of the shop. */
 export function fitTiles(o: FitHost): HTMLElement[] {
@@ -41,8 +41,8 @@ export function fitTiles(o: FitHost): HTMLElement[] {
   }, pic, h('span', { class: 'nm', text: id === 'drive' ? 'Drive' : 'Level' }), h('span', { class: 'pr' }, foot));
   const steps = tuned(rig, 'engine') + tuned(rig, 'tread');
   return [
-    tile('drive', `Drive: engine ${tuned(rig, 'engine')} and tread ${tuned(rig, 'tread')} of ${TUNE_MOST}`, art('engine', 'ic fit-pic'), steps ? `+${steps}` : 'tune'),
-    tile('level', `Level: ${GEAR_NAMES[gear]}`, art(gear, 'ic fit-pic'), gear),
+    ...(!o.sells('engine') && !o.sells('tread') ? [] : [tile('drive', `Drive: engine ${tuned(rig, 'engine')} and tread ${tuned(rig, 'tread')} of ${TUNE_MOST}`, art('engine', 'ic fit-pic'), steps ? `+${steps}` : 'tune')]),
+    ...(!o.sells('gyro') ? [] : [tile('level', `Level: ${GEAR_NAMES[gear]}`, art(gear, 'ic fit-pic'), gear)]),
   ];
 }
 
@@ -62,7 +62,7 @@ export function fitPanel(o: FitHost): HTMLElement {
   const has = gearOf(rig).id;
   return h('div', { class: 'fit panel', attrs: { 'data-panel': 'fit', 'data-fit-panel': 'level', role: 'group', 'aria-label': 'Level' } },
     head('Level', 'Gets the rig level again, and turns it. One at a time.'),
-    h('div', { class: 'fit-cards' }, GEARS.map((g) => {
+    h('div', { class: 'fit-cards' }, GEARS.filter(g => o.sells(g.id)).map((g) => {
       const on = g.id === has, t = GEAR_TEXT[g.id];
       return h('button', { class: `fit-card${on ? ' on' : ''}${!on && g.price > money ? ' dear' : ''}`, disabled: !o.editing, attrs: { 'data-gear': g.id, 'aria-pressed': String(on), 'aria-label': `${GEAR_TITLE[g.id]}${on ? ', fitted' : g.price ? `, ${g.price}` : ', free'}` }, onclick: () => { if (!on) o.gear(g.id); } },
         h('span', { class: 'fit-name' }, art(g.id, 'ic fit-ic'), h('b', { text: GEAR_TITLE[g.id] }), h('span', { class: 'pr' }, on ? [art('check'), 'fitted'] : g.price ? String(g.price) : 'free')),

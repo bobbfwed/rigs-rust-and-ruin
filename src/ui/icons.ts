@@ -29,6 +29,7 @@ const ICONS = {
   shrink: line('M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5'),
   skip: '<path d="M5 6v12l7-6zM12.5 6v12l7-6z" fill="currentColor"/>',
   download: line('M12 3.5v11M7.5 10l4.5 4.5 4.5-4.5M4.5 19.5h15'),
+  upload: line('M12 14.500V3.500M7.500 8 12 3.500 16.500 8M4.500 19.500h15'),
   chat: `<path d="${BUBBLE}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>${line('M7.5 9.5h9M7.5 13h6', 1.9)}`,
   chatOff: `<path d="${BUBBLE}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>${line('M3.5 3.5l17 17', 2.4)}`,
 } as const;

@@ -32,7 +32,7 @@ export interface Device {
 let seed = 11;
 
 export function device(w: AppWorld, o: {
-  name?: string; search?: string; identity?: KeyStore; app?: string; offline?: boolean; clipboard?: boolean; fullScreen?: FullScreen;
+  name?: string; search?: string; identity?: KeyStore; app?: string; offline?: boolean; clipboard?: boolean; fullScreen?: FullScreen; rules?: AppDeps['rules']; missions?: readonly string[];
   transport?: (kind: TransportKind) => Transport;
 } = {}): Device {
   const d: Omit<Device, 'ctrl'> = { identity: o.identity ?? memoryStore(), transports: [], asked: [], copied: [], saved: [] };
@@ -45,7 +45,8 @@ export function device(w: AppWorld, o: {
       return t;
     },
     identity: d.identity,
-    rules: fakeRules,
+    rules: o.rules ?? fakeRules,
+    ...(o.missions ? { missions: o.missions } : {}),
     location: { search: o.search ?? '', base: 'https://example.test/rigs/' },
     appVersion: o.app ?? 'test',
     scheduler: w.clock,

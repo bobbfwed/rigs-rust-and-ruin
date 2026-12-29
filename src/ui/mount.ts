@@ -3,6 +3,7 @@
 // chat has its own layer, made once (chat/chatDock.ts).
 
 import type { AppController, LinkBox, Screen } from '../app/controller';
+import { campaignView } from './campaign/campaignView';
 import { createChatDock } from './chat/chatDock';
 import { closeConfirm, refreshConfirm } from './confirmDialog';
 import { h } from './dom';
@@ -38,8 +39,9 @@ export function mountApp(root: HTMLElement, ctrl: AppController, version: string
       // (A field that goes away with its screen takes the phone's keyboard along.)
       if (document.activeElement instanceof HTMLElement && screenHost.contains(document.activeElement)) document.activeElement.blur();
       closeConfirm(); // a question belongs to the screen it was asked on
+      view?.unmounted?.();
       screen = ctrl.screen;
-      view = screen === 'menu' ? menuView(ctrl, version) : screen === 'lobby' ? lobbyView(ctrl) : gameView(ctrl);
+      view = screen === 'menu' ? menuView(ctrl, version) : screen === 'campaign' ? campaignView(ctrl) : screen === 'lobby' ? lobbyView(ctrl) : gameView(ctrl);
       view.update();
       screenHost.replaceChildren(view.el);
       document.body.dataset.screen = screen;

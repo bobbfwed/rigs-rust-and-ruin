@@ -35,6 +35,25 @@ export const LINES = {
   /** The match is over. */
   won: ['{a} is the last one standing. It creaks a little.', '{a} wins the hill, and whatever is left of it.', '{a} remains. That was the whole idea.', '{a} wins. The rust gets the rest.', 'All is quiet, except for {a}.'],
   draw: ['Nobody wins. The rust does.', 'A draw. The ground is undefeated.', 'Everyone lost at the same time. Very punctual.', 'No rigs, no winner, no refunds.', 'The night keeps this one.'],
+  /** After a try at a mission that was lost: the Core, the time, a friend to be looked after ({a}), what had to be brought. */
+  tryCore: [
+    'The Core has left the project.', 'That was load testing. Now you know the load.', 'It worked, up to the point where it did not.', 'The Core sends its regards, from several places.',
+    'Structurally, a success until the end.', 'Nothing the scrap yard has not seen before.', 'The Core was the important part. Noted for next time.',
+  ],
+  tryTime: [
+    'A fine drive. A little short of anywhere.', 'The flag was not in a hurry either.', 'Time is up. It usually is.', 'Slow is also a speed. Not this one.', 'You would have made it by tomorrow.', 'The clock was the only thing that finished.',
+  ],
+  tryWard: [
+    '{a} had hoped for more of an escort.', '{a} would like to discuss the word "protect".', '{a} is now everybody\'s problem.', 'You are fine. {a} is not. That was the wrong way round.', '{a} trusted you. Briefly.',
+  ],
+  tryCargo: [
+    'You arrived. The cargo had other plans.', 'Delivered: one rig, some excuses.', 'The parcel got out on the way.', 'Something fell off. It was the reason for the trip.', 'The road has the cargo now.',
+  ],
+  /** Won; and won with all four cogs there are. */
+  tryWon: [
+    'It held. Do not touch it.', 'Done, and most of it is still attached.', 'That was planned. Say it was planned.', 'The rig would like to lie down now.', 'Better than the drawing.', 'Signed off. The inspector was looking elsewhere.',
+  ],
+  tryFull: ['All four. There is nothing left to improve but the paint.', 'All four cogs. The drawer is full.', 'Nothing to add. That does not happen often here.', 'All four. The scrap yard is almost proud.', 'Complete. Please do not ask how it was built.'],
   /** Someone who is out has named a winner. */
   bet: ['Noted. No pressure on {a}.', '{a} it is. {a} has not been told.', 'Your faith in {a} is on file.', '{a}? Brave.', 'Done. {a} will never know.'],
 } as const satisfies Record<string, readonly string[]>;
@@ -60,5 +79,6 @@ export const HINTS = {
   go: { title: 'Send it somewhere', text: 'Move shows the ground your rig can get to. Tap a place there: it finds the way by itself. More taps, more stops.' },
   line: { title: 'Say when', text: 'The battle lasts 20 seconds, and this is all of them. Tap where the cannon should fire. The Route line shows where the rig is by then.' },
   ready: { title: 'Ready', text: 'Everyone plans in secret, then it all happens at once. Press Ready when it looks like a plan.' },
+  part: { title: 'Bolt something on', text: 'Tap a part, then a joint of the rig. Or pull it there.' },
   readyLive: { title: 'Ready', text: 'Everyone builds in secret. Press Ready, and the battle begins: you drive, aim and fire yourself.' },
 } as const;

@@ -4,12 +4,16 @@
 
 import type { BuildOp, LiveAct, LiveInput, MatchSetup, MatchState, Plan, Result, Rig } from '../sim/types';
 import { TICK_RATE } from '../sim/types';
+import type { MissionResult } from '../sim/missions/types';
 import type { BotLevel } from './botLevels';
 
 export interface GameRules<B = unknown> {
   createMatch(setup: MatchSetup): MatchState;
   /** A mission of the campaign, by its id: seat 0 is the player, all others are bot seats whose `liveBot` behaves as the mission says. */
   createMission?(id: string): MatchState;
+  /** The names of its rigs by seat ('' for the player), and what came, or would come now, of a try at it. */
+  missionNames?(state: MatchState): string[];
+  missionResult?(battle: B): MissionResult;
   applyBuild(state: MatchState, seat: number, ops: readonly BuildOp[]): Result<Rig>;
   /** Judges a plan from outside and rebuilds it from known fields. `plan` may be anything. */
   checkPlan(state: MatchState, seat: number, plan: unknown): Result<Plan>;

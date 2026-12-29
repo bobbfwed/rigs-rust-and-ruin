@@ -7,8 +7,9 @@ import { clockText, listNames } from '../../app/lobby';
 import { planningWaitsFor, stillIn } from '../../session/room';
 import type { Room } from '../../session/room';
 import type { BattleRunner } from '../../session/battleRun';
-import { CELL, CORE_MEND_MAX, MATERIALS, PARTS, SHELLS, allied, combatTicks, coreMendCost, incomeForecast, loaded, materialIndex, partIndex, seesNow, shellIndex, shellPath, teamOf, whereabouts } from '../../sim/index';
-import type { BuildOp, Combat, MatchState, MaterialId, Order, PartId, Rig, Ruin } from '../../sim/index';
+import { CELL, CORE_MEND_MAX, MATERIALS, PARTS, SHELLS, allied, buildRules, combatTicks, coreMendCost, forSale, incomeForecast, loaded, materialIndex, missionOf, partIndex, seesNow, shellIndex, shellPath, teamOf, whereabouts } from '../../sim/index';
+import type { BuildOp, Combat, MatchState, MaterialId, MissionDef, Order, PartId, Plan, Rig, Ruin } from '../../sim/index';
+import { MissionSide } from '../campaign/missionSide';
 import { chatSlot } from '../chat/chatDock';
 import { connectionBanner, messageStrip } from '../common';
 import { askConfirm } from '../confirmDialog';
@@ -50,7 +51,8 @@ import { LimitWord, beyond, drawLiveAim, drawLoading, drawStretch, mouseAim } fr
 import { Pilot, gauges, gunNow, kindOf as gunKind, takesRepeat } from './pilot';
 import type { Hold } from './pilot';
 import { PilotPanel, gunPicture } from './pilotPanel';
-import { PlanModel, ownOrders } from './planModel';
+import type { Tried } from '../../app/missionDesk';
+import { PlanModel, ownOrders, stillBuilds } from './planModel';
 import { Playhead } from './playhead';
 import { Pointers } from './pointer';
 import type { Drag, Press } from './pointer';
@@ -85,10 +87,11 @@ const deviceStore = (): Storage | null => { try { return localStorage; } catch {
 /** Names that fit under a small picture. */
 const SHORT: Partial<Record<Tool, string>> = { bigwheel: 'Big', giantwheel: 'Giant', tank: 'Tank', repair: 'Repair', reactive: 'React.', cut: 'Remove' };
 const NEXT: Record<Ruin['kind'], string> = { storm: 'STORM NEXT ROUND', crumble: 'BREAKS OFF NEXT ROUND', flood: 'WATER NEXT ROUND', none: 'STORM NEXT ROUND' };
-const nextText = (r: Ruin): string | null => (r.next.left === r.left && r.next.right === r.right && r.next.floor === r.floor ? null : NEXT[r.kind]);
+/** (In a mission nothing waits for a next round: the ruin comes in this very battle, and a line shows how far.) */
+const nextText = (r: Ruin, mission = false): string | null => (mission ? (r.kind === 'none' ? null : `${r.kind === 'flood' ? 'WATER' : 'STORM'} COMES THIS FAR`) : r.next.left === r.left && r.next.right === r.right && r.next.floor === r.floor ? null : NEXT[r.kind]);
 
 type PanelId = 'none' | 'people' | 'help';
-interface Summary { before: MatchState; after: MatchState; rows: SeatReport[]; words: string; saw: string; heard: string; shots: readonly ShotReport[]; losses: readonly string[] }
+interface Summary { before: MatchState; after: MatchState; rows: SeatReport[]; words: string; saw: string; heard: string; shots: readonly ShotReport[]; losses: readonly string[]; /** In a mission: the try that the card is about. */ tried?: Tried }
 
 /** The button that a key holds down in a battle; a loose Core (`core`) has no guns, so Space jumps too. */
 function holdKey(code: string, core: boolean): Hold | null {
@@ -124,6 +127,10 @@ export class GameScreen {
   /** The player's hands during the battle: the Core, or in live rounds everything. */
   readonly pilot: Pilot;
   private readonly panelOf: PilotPanel;
+  /** Everything that is different in a mission of the campaign. */
+  private readonly side: MissionSide;
+  /** The plan of the last try at a mission: its steps can still be undone in the next one. */
+  private kept: { id: string; model: PlanModel } | null = null;
   /** Pulled to its rim the aiming ring fires as well. */
   private rim = loadRing(deviceStore());
   /** A line of the running battle: who was knocked out, what was found. */
@@ -211,6 +218,11 @@ export class GameScreen {
     this.mini = new MiniMap(this.ptr, (x, y) => { this.moved(); const c = this.pic.r.camera; c.lookAt(x + (c.padR - c.padL) / 2 / c.tk, y + (c.padB - c.padT) / 2 / c.tk); }, () => this.small());
     this.pilot = new Pilot(act => this.ctrl.live(act), () => performance.now());
     this.pilot.auto = loadAuto(deviceStore());
+    this.side = new MissionSide({
+      ctrl, touch: this.touch, small: (): boolean => this.small(), camera: (): Picture['r']['camera'] => this.pic.r.camera, editing: (): boolean => this.mayEdit(), say: (t): void => this.say(t), changed: (): void => this.changed(),
+      button: (a, label, run, o): HTMLElement => this.button(a, label, run, o), clock: (): string => this.clockShown, flush: (): void => this.send(true),
+      closeCard: (): void => this.closeSummary(), closePanel: (): void => { this.panel = 'none'; this.changed(); }, help: (): void => { this.panel = 'help'; this.changed(); },
+    });
     this.panelOf = new PilotPanel(this.pilot, {
       auto: (): void => this.setAuto(!this.pilot.auto),
       rim: (): boolean => this.rim, setRim: (on): void => { this.rim = on; saveRing(deviceStore(), on); },
@@ -227,6 +239,8 @@ export class GameScreen {
 
   small(): boolean { return window.innerHeight < 520; }
   private get room(): Room { return this.ctrl.room!; }
+  /** The mission being played, or null in a match. */
+  private get mission(): MissionDef | null { const m = this.ctrl.room?.match; return (m && missionOf(m)) ?? null; }
   private changed(): void { this.dirty = true; this.lastTouch = performance.now(); }
 
   say(text: string): void {
@@ -257,7 +271,8 @@ export class GameScreen {
     listen(window, 'focusin', (e) => { if ((e.target as Element | null)?.matches('input, textarea')) this.letGo(); });
     // (Also over the buttons: the mouse aims wherever it is.)
     listen(window, 'pointermove', (e) => { const p = e as PointerEvent; if (p.pointerType !== 'mouse') return; this.mouse = { x: p.clientX, y: p.clientY }; if (this.ed && !this.battleShown() && this.ed.hover(p.clientX, p.clientY, p.target === this.pic.canvas)) this.lastTouch = performance.now(); });
-    listen(this.el, 'pointerdown', e => { this.shift = (e as PointerEvent).shiftKey; });
+    listen(this.el, 'pointerdown', e => { this.shift = (e as PointerEvent).shiftKey; this.side.endLook(this.ed); });
+    listen(this.el, 'wheel', () => this.side.endLook(this.ed));
     listen(document, 'visibilitychange', () => { if (document.hidden) { this.send(true); this.letGo(); } });
   }
 
@@ -334,6 +349,7 @@ export class GameScreen {
     this.planKey = key;
     this.readyBy = 0;
     this.onOver = null;
+    if (state.mission !== undefined) { this.followMission(state, seat!); return; }
     if (state.round === 1) { this.rush = false; if (this.summary?.after.seed !== state.seed) this.summary = null; }
     this.ptr.cancel();
     const b = this.battle;
@@ -350,6 +366,21 @@ export class GameScreen {
     if (!this.summary) this.battle = null;
     this.sceneKey = '';
   }
+
+  /** Building for a mission, for the first time or after a try: then with a card about it, and with the same rig. */
+  private followMission(state: MatchState, seat: number): void {
+    this.ptr.cancel();
+    const tried = this.side.triedBefore(state), before = this.battleBefore;
+    this.summary = tried && this.battle && before ? { before, after: state, rows: [], words: '', saw: '', heard: '', shots: [], losses: [], tried } : null;
+    if (this.summary) { this.side.opened(); this.cam.follow = 'free'; this.cardAt = performance.now(); if (tried?.result.won) sound.ui('win'); } else this.battle = null;
+    this.ed = null;
+    this.panel = 'none';
+    this.sceneKey = '';
+    this.sizeDirty = true;
+    this.startEditor(state, seat);
+  }
+  /** Since when the card of a try is there: a key that was still down in the battle must not close it. */
+  private cardAt = 0;
 
   /**
    * Somebody whose page saw the battle before `state` gets its summary. (Where only bots are left to plan,
@@ -378,7 +409,12 @@ export class GameScreen {
 
   private startEditor(state: MatchState, seat: number): void {
     const old = this.lastTool;
-    const model = new PlanModel(state, seat, this.ctrl.state.online!.client.draft);
+    const def = missionOf(state), draft = this.ctrl.state.online!.client.draft, build = def ? stillBuilds(state, seat, draft?.build ?? this.ctrl.book.mission(def.id).build ?? []) : [];
+    const model = new PlanModel(state, seat, def ? { build, orders: [] } satisfies Plan : draft);
+    if (def) {
+      model.remember(this.kept?.id === def.id ? this.kept.model : null);
+      this.kept = { id: def.id, model };
+    }
     model.beginAuto(this.pilot.auto);
     this.sentVersion = UNSENT;
     this.planFrom = performance.now();
@@ -388,12 +424,18 @@ export class GameScreen {
       walls: (lasting): readonly Box[] => { const r = this.cardHost.firstElementChild?.getBoundingClientRect(), w = this.walls(lasting); return r?.width ? [...w, { left: r.left, top: r.top, right: r.right, bottom: r.bottom }] : w; }, nameOf: (s): string => this.room.seats[s]?.name ?? '', colorOf: (s): number => this.colorOf(s), had: (): Rig | null => (this.hadFor(state) ? this.had : null), shots: (): readonly ShotReport[] => (this.hadFor(state) ? this.shots : []),
     });
     if (old) { this.ed.tool = old; this.ed.mat = old; }
+    if (def) {
+      // (Whatever was in the hand before: only what this shop has.)
+      const mat = old && def.mats.includes(old) ? old : def.mats[0];
+      if (mat) this.ed.mat = mat;
+      this.ed.tool = mat ?? def.parts[0] ?? 'cut';
+    }
     this.ed.mirror = this.mirrored;
     this.sceneKey = '';
   }
 
   /** Whether what is kept is of the battle just before this state. */
-  private hadFor(state: MatchState): boolean { return this.battleBefore?.seed === state.seed && this.battleBefore.round === state.round - 1; }
+  private hadFor(state: MatchState): boolean { return state.mission === undefined && this.battleBefore?.seed === state.seed && this.battleBefore.round === state.round - 1; }
 
   /** Where the panels are, without the bar of what is selected (it finds its place among them): read a few times a second.
    *  `lasting`: without the messages that are gone in a moment. */
@@ -476,7 +518,9 @@ export class GameScreen {
   // --- the plan goes to the host ------------------------------------------------------------------------
 
   private send(now = false): void {
-    const m = this.ed?.model;
+    const m = this.ed?.model, match = this.ctrl.room?.match;
+    // (The room may be another one by now: that plan was not for it.)
+    if (m && (m.state.mission !== match?.mission || m.state.seed !== match?.seed || m.state.round !== match.round)) return;
     if (!m || m.version === this.sentVersion || !this.ctrl.room || !this.ctrl.state.online?.client.mayPlan) return;
     const left = this.ctrl.msLeft(this.ctrl.room.deadline), at = performance.now();
     if (!hasNews({ version: m.version, sent: this.sentVersion, auto: m.auto, left, age: at - this.planFrom })) return;
@@ -564,7 +608,7 @@ export class GameScreen {
     const moving = Math.abs(c.tk / c.k - 1) > 0.001 || Math.hypot(c.tx - c.x, c.ty - c.y) * c.k > 0.3;
     if (same && !moving && !news && !ed.finding && !this.ptr.drag && !head.playing && now - this.lastTouch > 500 && now - this.lastDraw < 98) return;
     this.lastDraw = now;
-    this.pic.r.drawBattle({ alpha: 1, dt: head.playing ? dt : Math.min(dt, 1 / 60), ruin: state.ruin, next: nextText(state.ruin) });
+    this.pic.r.drawBattle({ alpha: 1, dt: head.playing ? dt : Math.min(dt, 1 / 60), ruin: state.ruin, next: nextText(state.ruin, state.mission !== undefined) });
     this.drawOverPlan(ed, now);
   }
   private readonly filmIds = new WeakMap<object, number>();
@@ -673,7 +717,7 @@ export class GameScreen {
     const seat = this.ctrl.mySeat ?? -1, w = c.world, p = this.pilot, was = p.mode;
     if (!this.battleRuns()) { if (p.mode !== 'none') { p.pause(); this.dirty = true; } if (!this.ctrl.paused) this.cam.hands = null; this.panelOf.render(this.small()); return; }
     const armed = p.guns.length > 0;
-    if (p.look(c, seat)) { this.remark('Your Core is loose: steer it!'); this.cam.follow = 'me'; this.near = null; }
+    if (p.look(c, seat)) { this.remark(c.mission && this.side.hopeless(c.mission.def, c) ? 'The Core has to arrive in its cradle' : 'Your Core is loose: steer it!'); this.cam.follow = 'me'; this.near = null; }
     if (p.mode !== was) { this.dirty = true; this.sizeDirty = true; if (was === 'none' && p.mode === 'rig' && this.handsIn !== this.battleKey) { this.handsIn = this.battleKey; this.cam.follow = 'me'; this.near = null; } }
     this.aimNow(c);
     this.teachHands();
@@ -735,7 +779,7 @@ export class GameScreen {
   private lesson: string | null = null;
   private teachHands(): void {
     const p = this.pilot, l = this.handHints, on = p.mode === 'rig';
-    if (on) l.look(performance.now(), { drive: p.side !== 0, fire: p.held.has('fire'), hop: !p.flies && p.held.has('jump'), fly: p.air && p.turning }, p.flies);
+    if (on) l.look(performance.now(), { drive: p.side !== 0, fire: p.held.has('fire'), hop: !p.flies && p.held.has('jump'), fly: p.air && p.turning }, p.flies, p.guns.length > 0);
     const text = on && l.step ? HAND_TEXT[this.touch ? 'touch' : 'keys'][l.step] : null;
     if ((text === null) !== (this.lesson === null)) this.sizeDirty = true;
     this.lesson = text;
@@ -834,7 +878,7 @@ export class GameScreen {
     if ((p.mode === 'eject' || p.mode === 'rig') && e.code === 'KeyX') { this.eject(); return true; }
     if (p.mode !== 'rig') return false;
     if (e.code === 'KeyF') { p.setGuards(c, seat, !p.guards); return true; }
-    if (e.code === 'KeyR') { p.twice('surge', Math.round(p.aim.angle)); return true; }
+    if (e.code === (c.mission ? 'KeyC' : 'KeyR')) { p.twice('surge', Math.round(p.aim.angle)); return true; }
     if (e.code === 'KeyT') { p.level(); return true; }
     if (e.code === 'KeyG') { this.setAuto(!p.auto); return true; }
     const n = /^Digit(\d)$/.exec(e.code)?.[1];
@@ -868,7 +912,12 @@ export class GameScreen {
     this.pic.r.look(c, seat);
     const w = c.world, hidden = this.pic.r.eyes.hidden;
     if (!this.ptr.drag?.pans) this.cam.update(w, c.rigOf[seat] ?? -1, typeof this.cam.follow === 'number' ? c.rigOf[this.cam.follow] ?? -1 : -1, i => hidden[i] === 0);
-    this.pic.drawFight(c, live ? Math.min(1, run.behind) : 1, this.ctrl.paused ? 0 : dt, nextText(c.before.ruin));
+    if (c.mission) {
+      const { def } = c.mission, key2 = this.side.keyOf(def, c);
+      if (key2 !== this.missionKey) { this.missionKey = key2; this.dirty = true; }
+      this.pic.r.things.dim = def.goal.t === 'reach' && this.side.hopeless(def, c);
+    }
+    this.pic.drawFight(c, live ? Math.min(1, run.behind) : 1, this.ctrl.paused ? 0 : dt, nextText(c.before.ruin, c.mission !== null));
     drawCrates(this.pic.overlay(), this.pic.r.camera, c.crates, this.lastFrame / 1000);
     this.steer(c);
     this.drawHands(this.pic.overlay(), c);
@@ -876,9 +925,12 @@ export class GameScreen {
     this.moveStrip(c, live ? Math.min(1, run.behind) : 0);
   }
 
+  private missionKey = '';
+
   private playPlan(now: number, dt: number): void {
     const state = this.room.match!;
-    const ed = this.ed;
+    const ed = this.ed, def = this.mission;
+    if (def && ed) this.side.look(def, ed, now);
     const without = ed ? ed.seat : -1;
     if (ed && this.readyBy > 0) this.finishWay(ed);
     if (ed) ed.handedIn = this.room.seats[ed.seat]?.ready === true;
@@ -904,16 +956,17 @@ export class GameScreen {
         this.extraTold = state.seed;
         setTimeout(() => { if (this.el.isConnected && this.ed && !this.battleShown() && this.room.match?.round === 1 && this.panel === 'none' && !this.ed.card && !this.ptr.drag && !this.ed.head.shown && !this.hints.current) this.say(`A poor start: ${extra} extra to spend`); }, 5000);
       }
-      if (!back) { if (ed) ed.greet(this.zoom); else this.overview(state); this.pic.r.camera.snap(); }
+      if (!back) { if (def) this.side.greet(def, now); if (ed) ed.greet(this.zoom); else this.overview(state); this.pic.r.camera.snap(); }
     }
     const c = this.pic.r.camera;
     const moving = Math.abs(c.tk / c.k - 1) > 0.001 || Math.hypot(c.tx - c.x, c.ty - c.y) * c.k > 0.3;
     // Nothing moves: ten pictures a second are enough for the lamps, and spare the battery.
     // (While a way is worked out, the sign of life at the flags turns.)
-    if (!moving && !news && !ed?.finding && !this.ptr.drag && now - this.lastTouch > 500 && now - this.lastDraw < 98) return;
+    // (In a mission cogs turn and lamps swing: a little oftener.)
+    if (!moving && !news && !ed?.finding && !this.ptr.drag && now - this.lastTouch > 500 && now - this.lastDraw < (def ? 48 : 98)) return;
     const step = Math.min(0.1, (now - this.lastDraw) / 1000);
     this.lastDraw = now;
-    this.pic.drawPlan(Math.max(dt, step), ed?.buildView() ?? null, state.ruin, nextText(state.ruin));
+    this.pic.drawPlan(Math.max(dt, step), ed?.buildView() ?? null, state.ruin, nextText(state.ruin, def !== null));
     this.drawOverPlan(ed, now);
   }
   private planSeen = '';
@@ -925,8 +978,13 @@ export class GameScreen {
 
   /** What is known of the other rigs while planning. */
   private found: ReturnType<typeof whereabouts> = [];
-  private colorOf(seat: number): number { return Math.max(0, PLAYER_COLOR_IDS.indexOf(this.room.seats[seat]?.color ?? 'blue')); }
-  private who(): Who { return { names: this.room.seats.map(s => s.name), colors: this.room.seats.map((_, i) => this.colorOf(i)), you: this.ctrl.mySeat ?? -1, mates: this.room.seats.map((_, i) => this.mate(i)) }; }
+  private colorOf(seat: number): number {
+    // (In a mission by sides: the player blue, friends green, foes red.)
+    const m = this.ctrl.room?.match;
+    if (m?.mission !== undefined) return PLAYER_COLOR_IDS.indexOf(seat === 0 ? 'blue' : allied(m, 0, seat) ? 'green' : 'red');
+    return Math.max(0, PLAYER_COLOR_IDS.indexOf(this.room.seats[seat]?.color ?? 'blue'));
+  }
+  private who(): Who { return { names: this.room.seats.map(s => s.name), colors: this.room.seats.map((_, i) => this.colorOf(i)), you: this.ctrl.mySeat ?? -1, mates: this.room.seats.map((_, i) => this.mate(i)), wards: this.room.seats.map((_, i) => this.mission?.foes[i - 1]?.ward === true) }; }
   /** Of the own team, and not oneself. */
   private mate(seat: number): boolean { const m = this.room.match, me = this.ctrl.mySeat; return !!m?.teams && me !== null && seat !== me && allied(m, me, seat); }
 
@@ -952,7 +1010,8 @@ export class GameScreen {
       if (this.ed) spots.push({ ...this.ed.placeOf(null), color: this.colorOf(me), me: true, now: true });
     }
     const state = this.room.match!;
-    this.mini.draw({ world: this.pic.world, cam: this.pic.r.camera, ruin: c?.ruin ?? state.ruin, spots, crates: c?.crates ?? state.crates ?? [], pad: this.pads, middle: !c && this.ed !== null && spots.length < 2 && !state.heard?.[me]?.length, heard: c ? (c.heard[me] ?? []).filter(k => k !== null) : state.heard?.[me] ?? [] }, this.small() ? 230 : 340, this.small() ? 74 : 120, c?.tick ?? 0);
+    const def = this.mission;
+    this.mini.draw({ ...(def ? { marks: this.side.marks(def, c?.mission ?? null) } : {}), world: this.pic.world, cam: this.pic.r.camera, ruin: c?.ruin ?? state.ruin, spots, crates: c?.crates ?? state.crates ?? [], pad: this.pads, middle: !def && !c && this.ed !== null && spots.length < 2 && !state.heard?.[me]?.length, heard: c ? (c.heard[me] ?? []).filter(k => k !== null) : state.heard?.[me] ?? [] }, this.small() ? 230 : 340, this.small() ? 74 : 120, c?.tick ?? 0);
   }
 
   // --- the game's own remarks -----------------------------------------------------------------------------
@@ -971,9 +1030,13 @@ export class GameScreen {
   private tell(c: Combat): void {
     const w = c.world;
     const me = this.ctrl.mySeat ?? -1;
-    const name = (s: number): string => this.room.seats[s]?.name ?? '';
+    // (Somebody who has given no name is "You" on the sign over the rig; in a sentence it is their rig.)
+    const nameless = c.mission !== null && this.room.seats[me]?.name === 'You', name = (s: number): string => (nameless && s === me ? 'your rig' : this.room.seats[s]?.name ?? ''), say = (text: string): void => this.remark(text.charAt(0).toUpperCase() + text.slice(1));
     for (let n = 0; n < w.nev; n++) {
       const o = n * EV_STRIDE;
+      // (Won is heard at once, and once more with the card; the loss of the own Core has its own sound.)
+      if (w.events[o] === EV.WON) sound.ui('ready');
+      if (w.events[o] === EV.FAILED && w.events[o + 4] !== 0) sound.ui('out');
       if (w.events[o] === EV.CRATE && w.rigSeat[w.events[o + 3]!] === me) this.remark(line('crate', c.before.round + c.tick, { n: w.events[o + 4]! }));
     }
     for (let i = 0; i < w.nr; i++) {
@@ -983,10 +1046,11 @@ export class GameScreen {
         if (seat === me) sound.ui('out');
         const by = w.rigLostBy[i]!;
         const kind: LineKind = w.rigLost[i] === LOST.RUIN ? 'ruin' : w.rigLost[i] === LOST.FALL ? 'fall' : w.rigLost[i] === LOST.CRASH ? 'crash' : by >= 0 && by !== i ? 'shot' : 'shotAlone';
-        this.remark(line(kind, c.before.seed + c.before.round * 7 + seat, { a: name(seat), b: by >= 0 ? name(w.rigSeat[by]!) : '' }));
+        // (Of the own one the card says it in a moment.)
+        if (!c.mission || seat !== me) say(line(kind, c.before.seed + c.before.round * 7 + seat, { a: name(seat), b: by >= 0 ? name(w.rigSeat[by]!) : '' }));
       } else if (w.rigOut[i] !== 0 && w.rigAlive[i] !== 0 && !this.told[seat] && seesNow(c, me, seat)) {
         this.told[seat] = 1;
-        this.remark(line('bare', c.before.seed + c.before.round * 5 + seat, { a: name(seat) }));
+        if (!c.mission || seat !== me) say(line('bare', c.before.seed + c.before.round * 5 + seat, { a: name(seat) }));
       }
     }
   }
@@ -1070,6 +1134,8 @@ export class GameScreen {
     if (e.key === 'Shift') this.shift = true;
     const t = e.target as HTMLElement | null;
     if (t?.closest?.('input, textarea, select, [contenteditable], .confirm-veil, .chat-panel')) return;
+    if (this.missionKeys(e)) { e.preventDefault(); this.changed(); return; }
+    this.side.endLook(this.ed);
     if (this.battleShown() && this.handKey(e)) { e.preventDefault(); this.changed(); return; }
     const ed = this.ed;
     const k = e.key.toLowerCase();
@@ -1105,7 +1171,23 @@ export class GameScreen {
     }
     if (ed && !this.battleShown() && (k === 'l' || k === 'pageup' || k === 'pagedown')) { if (k === 'l') ed.toggleLift(); else ed.lift(k === 'pageup' ? HIGH_STEP / 2 : -HIGH_STEP / 2); done(); return; }
     if (k === 'm') { this.toggleView(); done(); }
-    else if (k >= '1' && k <= '6' && ed && this.mayEdit()) { this.lastTool = MATS[Number(k) - 1]!; ed.pickTool(this.lastTool); done(); }
+    else if (k >= '1' && k <= '6' && ed && this.mayEdit()) { const mat = this.matsOf(ed)[Number(k) - 1]; if (mat) { this.lastTool = mat; ed.pickTool(mat); done(); } }
+  }
+
+  /** Again, at any time, with one key; and what the card offers. True if it was one of these. */
+  private missionKeys(e: KeyboardEvent): boolean {
+    if (!this.mission || e.ctrlKey || e.metaKey || e.altKey || e.repeat || this.ctrl.paused) return false;
+    const { summary } = this;
+    if (summary?.tried) {
+      if (performance.now() - this.cardAt < 350) return e.code === 'KeyR' || e.key === 'Enter';
+      if (e.key === 'Enter' && !(e.target as Element | null)?.closest?.('button')) { this.side.goOn(summary.tried); return true; }
+      if (e.code !== 'KeyR') return false;
+      this.closeSummary();
+      return true;
+    }
+    if (e.code !== 'KeyR' || this.room.phase !== 'battle') return false;
+    this.ctrl.retryMission();
+    return true;
   }
 
   // --- the panels --------------------------------------------------------------------------------------------------
@@ -1186,6 +1268,8 @@ export class GameScreen {
     this.el.classList.toggle('few', room.seats.length <= 4);
     this.el.classList.toggle('editing', editing);
     this.el.classList.toggle('dragging', this.ptr.drag !== null);
+    const def = this.mission;
+    this.el.classList.toggle('in-mission', def !== null);
     const put = (el: HTMLElement, ...c: Child[]): void => { const n = el.cloneNode(false) as HTMLElement; append(n, c); morph(el, n); };
 
     this.renderTop(room, ed, editing, me?.ready === true, put);
@@ -1226,7 +1310,8 @@ export class GameScreen {
     this.renderNotes(room, me?.autopilot === true, put);
     this.renderSheet(room, put);
     this.hints.offer = ed && editing ? this.tipsFor(ed) : [];
-    this.hints.render(editing && this.toast.hidden && !this.fitOpen && this.panel === 'none' && !this.ptr.drag && !ed?.card && this.ed?.armed === null);
+    this.hints.mission = def !== null;
+    this.hints.render(editing && !this.side.looking && this.toast.hidden && !this.fitOpen && this.panel === 'none' && !this.ptr.drag && !ed?.card && this.ed?.armed === null);
     if (editing) this.teach();
   }
 
@@ -1234,6 +1319,11 @@ export class GameScreen {
     const text = o.text === undefined ? label : o.text;
     return h('button', { class: `btn ${o.cls ?? 'btn-quiet'}${text === null ? ' only' : ''}`, disabled: !!o.off, attrs: { 'aria-label': label, ...(o.id ? { 'data-do': o.id } : {}), ...(o.pressed !== undefined ? { 'aria-pressed': String(o.pressed) } : {}) }, onclick: run }, typeof a === 'string' ? art(a) : a, text === null ? null : h('span', { text }));
   }
+
+  private menuButton(): HTMLElement { return this.button('menu', 'Menu', () => { this.panel = this.panel === 'none' ? 'people' : 'none'; this.changed(); }, { text: null, id: 'menu' }); }
+
+  /** The materials that the shop has. */
+  private matsOf(ed: Editor): readonly MaterialId[] { return ed.state.mission === undefined ? MATS : MATS.filter(k => forSale(buildRules(ed.state), k) === null); }
 
   private renderTop(room: Room, ed: Editor | null, editing: boolean, ready: boolean, put: (el: HTMLElement, ...c: Child[]) => void): void {
     const m = room.match!;
@@ -1244,7 +1334,12 @@ export class GameScreen {
     const clock = h('span', { class: 'pill panel clock-pill', attrs: { 'data-panel': 'clock', role: 'timer' } },
       h('small', { attrs: { 'data-kind': m.live ? 'live' : 'planned' }, text: planning ? `Round ${m.round}${m.live ? ', live' : small ? '' : ', planned'}` : `Battle ${room.phase === 'finished' ? this.battleBefore?.round ?? m.round : m.round}` }), h('b', { attrs: { 'data-clock': '' }, text: this.clockShown }));
     const chat = this.ctrl.chatAvailable ? chatSlot('game') : null;
-    const menu = this.button('menu', 'Menu', () => { this.panel = this.panel === 'none' ? 'people' : 'none'; this.changed(); }, { text: null, id: 'menu' });
+    const menu = this.menuButton(), def = this.mission;
+    if (def) {
+      put(this.top, ...(ed ? this.side.topWhileBuilding(def, ed) : this.battle && room.phase === 'battle' ? this.side.topInBattle(def, this.battle) : [h('span', { class: 'gap' })]),
+        ed ? h('button', { class: 'btn btn-warm ready', disabled: !editing, attrs: { 'data-do': 'ready' }, onclick: () => this.ready() }, 'Go') : null, menu);
+      return;
+    }
     if (ed) {
       const f = incomeForecast(ed.state, ed.seat);
       const over = ed.model.rig.credits > f.carry; // what is above that is lost after the round
@@ -1316,6 +1411,7 @@ export class GameScreen {
       tune: (what): void => { ed.build({ t: 'tune', what }); this.changed(); },
       gear: (to): void => { ed.build({ t: 'gear', to }); this.changed(); },
       auto: (on): void => { if (this.mayEdit()) this.setAuto(on); },
+      sells: (id): boolean => forSale(buildRules(ed.state), id) === null,
     };
   }
 
@@ -1345,13 +1441,13 @@ export class GameScreen {
       return b;
     };
     const mats = this.left.cloneNode(false) as HTMLElement;
-    const fits = h('div', { class: 'tiles fits' }, fitTiles(this.fitting(ed, editing)));
-    append(mats, [tight ? null : h('h2', null, 'Beams', h('small', { text: 'per metre' })),
-      h('div', { class: 'tiles' }, MATS.map(k => { const row = MATERIALS[materialIndex(k)]!; return tile(k, String(Math.round(row.price * 100) / 10), false, 1); })),
-      small ? null : [this.dense ? null : h('h2', null, 'Whole rig'), fits, this.dense ? null : h('h2', null, 'Parts'), h('div', { class: 'tiles parts' }, this.partTiles(tile, money)), h('p', { class: 'tip' }, ed.tool === 'cut' ? [h('b', { text: 'Remove' }), 'Tap a beam or a part. What is new gives all its money back, the rest half.'] : [h('b', { text: isMaterial(ed.tool) ? MAT_NAME[ed.tool] : PART_NAME[ed.tool] }), TIP[ed.tool]])]]);
+    const devices = fitTiles(this.fitting(ed, editing)), fits = devices.length ? h('div', { class: 'tiles fits' }, devices) : null, sold = this.matsOf(ed);
+    append(mats, [tight || !sold.length ? null : h('h2', null, 'Beams', h('small', { text: 'per metre' })),
+      h('div', { class: 'tiles' }, sold.map(k => { const row = MATERIALS[materialIndex(k)]!; return tile(k, String(Math.round(row.price * 100) / 10), false, 1); })),
+      small ? null : [this.dense || !fits ? null : h('h2', null, 'Whole rig'), fits, this.dense ? null : h('h2', null, 'Parts'), h('div', { class: 'tiles parts' }, this.partTiles(tile, money, ed)), h('p', { class: 'tip' }, ed.tool === 'cut' ? [h('b', { text: 'Remove' }), 'Tap a beam or a part. What is new gives all its money back, the rest half.'] : [h('b', { text: isMaterial(ed.tool) ? MAT_NAME[ed.tool] : PART_NAME[ed.tool] }), TIP[ed.tool]])]]);
     morph(this.left, mats);
     const parts = this.right.cloneNode(false) as HTMLElement;
-    if (small) append(parts, [fits, h('div', { class: 'tiles parts' }, this.partTiles(tile, money))]);
+    if (small) append(parts, [fits, h('div', { class: 'tiles parts' }, this.partTiles(tile, money, ed))]);
     const top = this.right.scrollTop;
     morph(this.right, parts);
     this.right.scrollTop = top;
@@ -1364,8 +1460,10 @@ export class GameScreen {
     this.more.hidden = r.hidden || !this.small() || r.scrollHeight - r.clientHeight - r.scrollTop < 8;
   }
 
-  private partTiles(tile: (kind: Tool, price: string, dear: boolean, from: number) => HTMLElement, money: number): HTMLElement[] {
-    return [...SHOP.map(k => { const row = PARTS[partIndex(k)]!; return tile(k, String(row.price), row.price > money, row.from); }), tile('cut', '', false, 1)];
+  private partTiles(tile: (kind: Tool, price: string, dear: boolean, from: number) => HTMLElement, money: number, ed: Editor): HTMLElement[] {
+    const mission = ed.state.mission !== undefined, rules = buildRules(ed.state);
+    // (In a match what comes later is shown with its round; a mission has it or not.)
+    return [...SHOP.filter(k => !mission || forSale(rules, k) === null).map(k => { const row = PARTS[partIndex(k)]!; return tile(k, String(row.price), row.price > money, mission ? 1 : row.from); }), tile('cut', '', false, 1)];
   }
 
   /** Pulled sideways a part comes along; pulled up or down the list scrolls. */
@@ -1417,7 +1515,8 @@ export class GameScreen {
         items.push(this.button('mirror', 'Build on both sides at once', () => { ed.mirror = this.mirrored = !ed.mirror; this.say(ed.mirror ? 'What you build on one side appears on the other, too' : 'Each side by itself again'); this.changed(); }, { id: 'mirror', text: small ? null : 'Mirror', pressed: ed.mirror, cls: ed.mirror ? 'btn-on' : 'btn-quiet' }));
       }
       if (ed.owned && (ed.item || ed.sel?.t === 'part')) items.push(this.button('fire', 'Bring what is chosen into the picture', () => { ed.showAim(); this.changed(); }, { id: 'aim-view', text: small ? null : 'Aim', cls: 'btn-cool' }));
-      const fix = editing ? ed.repair() : null;
+      if (this.mission) items.push(...this.side.row(this.mission, ed));
+      const fix = editing && !this.mission ? ed.repair() : null;
       if (fix && (fix.ops.length || fix.missing)) {
         const text = fix.mend && fix.rebuild ? (small ? `${fix.mend} + rebuild ${fix.rebuild}` : `Mend ${fix.mend}, rebuild ${fix.rebuild}`) : fix.rebuild ? `Rebuild, ${fix.rebuild}` : fix.mend ? (small ? `Mend ${fix.mend}` : `Mend all, ${fix.mend}`) : 'Rebuild: no money';
         items.push(this.button('mend', `Mend what is worn for ${fix.mend} and put back what was lost for ${fix.rebuild}${fix.missing ? `; ${fix.missing} more cannot be paid` : ''}`, () => ed.repairAll(), { id: 'mend-all', text, off: !fix.ops.length }));
@@ -1571,7 +1670,7 @@ export class GameScreen {
       const cut = both({ t: 'cut', a: s.a, b: s.b }), mend = price({ t: 'mend', a: s.a, b: s.b });
       return frame(title(MAT_NAME[b.mat], `load ${Math.round(load * 100)}%${strengthOf(b.mat, b.a, b.b).squeeze < 0.995 ? `, ${strengthText(b.mat, b.a, b.b)} at this length` : ''}${b.wear > 0 ? `, ${Math.round(b.wear * 100)}% worn` : ''}${cut.sides}`),
         h('div', { class: 'card-row' },
-          h('span', { class: 'swaps' }, MATS.map((k) => {
+          h('span', { class: 'swaps' }, MATS.filter(k => k === b.mat || this.matsOf(ed).includes(k)).map((k) => {
             const q = k === b.mat ? null : both({ t: 'beam', a: s.a, b: s.b, mat: k });
             return h('button', { class: `tile${k === b.mat ? ' on' : ''}${q && !q.ok ? ' dear' : ''}`, attrs: { 'data-swap': k, 'aria-label': `${MAT_NAME[k]}${q?.ok ? `, ${q.text}${q.sides}` : ''}`, 'aria-pressed': String(k === b.mat) }, onclick: () => { if (k !== b.mat && ed.alter({ t: 'beam', a: s.a, b: s.b, mat: k })) { ed.sel = { t: 'beam', a: s.a, b: s.b }; ed.card = true; } } },
               h('i', { class: 'pic', style: `width:40px;height:20px;background-image:url(${tilePicture(k, 40, 20)})` }), h('span', { class: 'pr', text: q ? (q.ok ? q.text : 'no') : 'now' }));
@@ -1602,7 +1701,7 @@ export class GameScreen {
     if (s?.t === 'core') {
       const cost = coreMendCost(ed.rig);
       const q = price({ t: 'mendCore' });
-      return frame(title(`Core ${corePoints(ed.rig.core)}%`, 'If it is lost, you are out'),
+      return frame(title(`Core ${corePoints(ed.rig.core)}%`, this.mission ? (ed.rig.ballast ? `Carries ${ed.rig.ballast} of ballast that cannot be taken off` : 'If it is lost, so is this try') : 'If it is lost, you are out'),
         cost > 0 ? h('div', { class: 'card-row' }, this.button('mend', `Mend up to ${CORE_MEND_MAX} points for ${cost}`, () => ed.build({ t: 'mendCore' }), { id: 'mend-core', off: !q.ok, text: `Mend, ${cost}` })) : null);
     }
     return null;
@@ -1625,7 +1724,8 @@ export class GameScreen {
     else if (!this.summary && seat !== null && room.seats[seat]?.ready && !bot) line = waits.length ? `Ready. Waiting for ${listNames(waits.map(name))}.` : 'Everyone is ready.';
     // (Not while something with a handle is being set: it would lie on it, and the bar of the order says it too.)
     const held = this.ed?.item?.o.t;
-    const danger = this.ed && !this.summary && !this.ed.aiming && held !== 'fire' && room.phase === 'planning' ? this.ed.warning() : null;
+    if (this.mission) line = null; // (nobody is waited for, and what comes in this battle is no surprise of the next round)
+    const danger = this.ed && !this.mission && !this.summary && !this.ed.aiming && held !== 'fire' && room.phase === 'planning' ? this.ed.warning() : null;
     put(this.notes,
       connectionBanner(this.ctrl), messageStrip(this.ctrl),
       bot && !this.summary ? h('div', { class: 'note-line panel', attrs: { 'data-panel': 'bot' } }, h('span', { text: 'A bot plays your seat for now.' }), actionButton('Take my seat back', 'btn btn-warm', () => this.ctrl.takeSeatBack())) : null,
@@ -1653,6 +1753,7 @@ export class GameScreen {
     if (this.summary) this.closed = `${this.summary.after.seed}:${this.summary.after.round}`;
     this.summary = null;
     this.sizeDirty = true;
+    if (this.mission) this.unsay();
     if (this.room.phase === 'finished') { this.onOver?.(); return; }
     if (this.room.phase === 'battle') { this.changed(); return; }
     this.battle = null;
@@ -1667,10 +1768,12 @@ export class GameScreen {
     const x = (label: string, run: () => void): HTMLElement => h('button', { class: 'x', attrs: { 'aria-label': label, 'data-do': 'close' }, onclick: run }, art('cross'));
     let body: Child = null;
     if (this.ctrl.paused) {
-      body = h('div', { class: 'veil pause-veil' }, h('div', { class: 'panel pause-box', attrs: { role: 'dialog', 'aria-label': 'Match paused', 'data-panel': 'pause' } },
-        h('h2', { text: 'Match paused' }), h('p', { text: room.phase === 'battle' ? 'The page was hidden, so the battle stands still. Resume goes on from this very moment.' : `The page was hidden while your ${room.match?.live ? 'building' : 'planning'} time was running. Resume starts the time again in full.` }),
+      body = h('div', { class: 'veil pause-veil' }, h('div', { class: 'panel pause-box', attrs: { role: 'dialog', 'aria-label': this.mission ? 'Paused' : 'Match paused', 'data-panel': 'pause' } },
+        h('h2', { text: this.mission ? 'Paused' : 'Match paused' }), h('p', { text: room.phase === 'battle' ? 'The page was hidden, so the battle stands still. Resume goes on from this very moment.' : `The page was hidden while your ${room.match?.live ? 'building' : 'planning'} time was running. Resume starts the time again in full.` }),
         h('div', { class: 'card-row' }, h('button', { class: 'btn btn-warm btn-xl', attrs: { 'data-game': 'resume' }, onclick: () => this.ctrl.resume() }, art('play'), 'Resume'), this.leaveButton())));
-    } else if (this.panel === 'people') {
+    } else if (this.mission && this.panel === 'people') body = this.side.menu(this.mission, room.match!, this.summary ? null : this.ed);
+    else if (this.mission && this.summary?.tried && this.panel === 'none') body = this.side.card(this.mission, this.summary.tried, this.battle);
+    else if (this.panel === 'people') {
       body = h('div', { class: 'sheet panel', attrs: { role: 'dialog', 'aria-label': 'Menu', 'data-panel': 'sheet', 'data-sheet': 'people' } },
         h('div', { class: 'sheet-head' }, h('h2', { text: 'Players' }), this.button('help', 'How to play', () => { this.panel = 'help'; this.changed(); }, { id: 'help' }), this.leaveButton(), x('Close', close)),
         h('div', { class: 'scrolls sheet-body' }, h('div', { class: 'menu-tools' }, soundRow(), fullScreenButton(this.ctrl)), h('div', { class: 'players' }, room.seats.map(s => playerRow(this.ctrl, room, s))), waitingRows(this.ctrl, room), saveRecord(this.ctrl)));
@@ -1685,20 +1788,22 @@ export class GameScreen {
     const online = ctrl.state.online;
     return h('button', {
       class: 'btn btn-quiet', attrs: { 'data-do': 'leave' }, onclick: () => {
+        // (Nothing is lost by leaving a mission: the rig is kept.)
+        if (this.mission) { this.send(true); ctrl.leave(); return; }
         if (online?.status === 'closed') { ctrl.leave(); return; }
         askConfirm({
           question: ctrl.state.solo ? 'Leave the match? It ends.' : 'Leave the match? The others continue, and you can come back with the same room code.', confirmLabel: 'Leave',
           stillValid: () => online !== null && ctrl.state.online === online, onConfirm: () => { if (ctrl.state.online === online) ctrl.leave(); },
         });
       },
-    }, 'Leave');
+    }, this.mission ? 'Missions' : 'Leave');
   }
 
   private helpSheet(x: HTMLElement): HTMLElement {
-    const parts = helpParts(this.room.match?.live === true);
+    const parts = helpParts(this.room.match?.live === true, this.mission !== null);
     return h('div', { class: 'sheet panel', attrs: { role: 'dialog', 'aria-label': 'How to play', 'data-panel': 'sheet', 'data-sheet': 'help' } },
       h('div', { class: 'sheet-head' }, h('h2', { text: 'How to play' }), h('button', { class: 'btn btn-quiet', attrs: { 'data-do': 'hints-again' }, onclick: () => { this.hints.again(); this.handHints.again(); this.panel = 'none'; this.changed(); } }, 'Show the first hints again'), x),
-      h('div', { class: 'scrolls sheet-body help' }, h('p', { class: 'goal' }, h('b', { text: HINTS.goal.text })), parts.map(p => h('div', { class: p.keys ? 'keys' : '' }, h('h3', { text: p.title }), h('dl', { class: 'help-list' }, p.lines.map(([k, v]) => h('div', null, h('dt', { text: k }), h('dd', { text: v }))))))));
+      h('div', { class: 'scrolls sheet-body help' }, this.mission ? null : h('p', { class: 'goal' }, h('b', { text: HINTS.goal.text })), parts.map(p => h('div', { class: p.keys ? 'keys' : '' }, h('h3', { text: p.title }), h('dl', { class: 'help-list' }, p.lines.map(([k, v]) => h('div', null, h('dt', { text: k }), h('dd', { text: v }))))))));
   }
 
   private summarySheet(room: Room, s: Summary): HTMLElement {
@@ -1787,6 +1892,7 @@ export class GameScreen {
     const c = this.pic.r.camera;
     const el = (q: string): { x: number; y: number } | null => { const r = this.el.querySelector(q)?.getBoundingClientRect(); return r && r.width ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; };
     const rig = ed.rig;
+    if (id === 'part') return el('[data-tool="wheel"]');
     if (id === 'flag') return ed.model.stops.length ? ed.stops.spot(ed.model.stops[ed.model.stops.length - 1]!) : null;
     if (id === 'ready') return el('[data-do="ready"]');
     if (id === 'lift') return el('[data-do="lift"]');
@@ -1803,12 +1909,14 @@ export class GameScreen {
     const beams = ed.model.build.filter(b => b.t === 'beam').length, big = ed.tool === 'bigwheel' || ed.tool === 'giantwheel' || ed.tool === 'track';
     // (Not at one that is not reached: there is something else to say about that.)
     const last = ed.model.stops[ed.model.stops.length - 1], there = last !== undefined && !ed.finding && ed.stops.way.arrival(last.id) !== null;
+    if (ed.state.mission !== undefined) return ed.model.build.length === 0 && ed.model.rig.parts.length === 0 && this.matsOf(ed).length > 0 ? ['part'] : [];
     return [...(there ? ['flag' as const] : []), ...(beams > 0 ? ['join' as const] : []), ...(big || beams > 3 || ed.state.round > 1 ? ['lift' as const] : [])];
   }
 
   /** Doing what a hint says is as good as reading it. */
   private teach(): void {
     const m = this.ed!.model;
+    if (m.build.some(b => b.t === 'part')) this.hints.did('part');
     if (m.build.some(b => b.t === 'beam')) this.hints.did('beam');
     if (m.build.some(b => b.t === 'split')) this.hints.did('join');
     if (this.ed!.hangs) this.hints.did('lift');

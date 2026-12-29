@@ -42,7 +42,8 @@ export class SoloSave {
    * battle begins, and when the page is `leaving` the screen (perhaps for good).
    */
   follow(room: Room | null, seat: number | null, plan: Plan | null, leaving: boolean): void {
-    if (!room?.match || seat === null) return;
+    // (Missions of the campaign keep their own builds, and leave the match that is kept here alone.)
+    if (!room?.match || room.match.mission !== undefined || seat === null) return;
     if (room.phase === 'finished') { this.end(); return; }
     if (!inMatch(room)) return;
     const round = `${room.match.seed}:${room.match.round}`;

@@ -37,6 +37,8 @@ export function gameView(ctrl: AppController): View {
       if (room && !running && !live) append(fresh, finished(ctrl, room));
       morph(over, fresh);
     },
+    // (At once: it listens to the whole window, and there may be no room any more.)
+    unmounted(): void { live?.dispose(); live = null; },
   };
   return view;
 }

@@ -215,6 +215,7 @@ play is the same host session on an in-memory link.
 9. A solo match pauses when its page is hidden while planning against a limit, or in a battle. Resume starts
    the planning time again in full; a battle goes on from the same tick (the host moves `BattleInfo.at` by the
    length of the pause, and lets go of what the player held). Matches with other people never pause.
+   A mission of the campaign is such a solo match without a lobby: [campaign.md](campaign.md), "The session".
 10. A solo match is kept on the device (`src/app/soloSave.ts`, key `rrr.solo`) at the start of every planning
    phase, with the player's plan, so that a page the phone has thrown away can go on with it from the menu. Only
    the same build does; the slot is emptied when the match is over or left on purpose.

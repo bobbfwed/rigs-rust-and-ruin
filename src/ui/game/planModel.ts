@@ -3,7 +3,7 @@
 // The orders that move the rig are not made by the player: the way to the stops is worked out in the background
 // (way.ts) and handed in here with `takeRoute`. They count only for the rig they were worked out for.
 
-import { applyBuild, checkPlan, partIndex, PARTS } from '../../sim/index';
+import { Draft, applyBuild, buildRules, checkPlan, partIndex, PARTS } from '../../sim/index';
 import type { BuildOp, MatchState, Order, Plan, Refusal, Result, Rig, Stop } from '../../sim/index';
 import { isMove } from './timelineMath';
 
@@ -22,6 +22,14 @@ export const shapeOf = (rig: Rig): string => JSON.stringify([rig.beams.map(b => 
 
 /** Of the orders of another round those that can be taken over: where to go was for another place, and is worked out anew. */
 export const ownOrders = (orders: readonly Order[]): Order[] => orders.filter(o => !isMove(o));
+
+/** As many of these steps, from the first on, as can still be built: a mission may have changed since they were kept. */
+export function stillBuilds(state: MatchState, seat: number, build: readonly BuildOp[]): BuildOp[] {
+  const rig = state.rigs[seat];
+  if (!rig) return [];
+  const draft = new Draft(rig, buildRules(state)), bad = build.findIndex(op => draft.try(op) !== null);
+  return build.slice(0, bad < 0 ? build.length : bad);
+}
 
 export class PlanModel {
   /** The rig as it stands with everything built so far. A new object after every change of it. */
@@ -59,6 +67,16 @@ export class PlanModel {
     const stops = ((whole.ok ? whole.value.stops : bare?.ok ? bare.value.stops : undefined) ?? []).map(s => this.stop(s)), moves = orders.filter(isMove);
     if (stops.length) this.route = { shape: this.shapeNow, orders: moves };
     this.now = { build, items: this.fit(build, rig.value, orders.filter(o => !isMove(o)).map(o => this.item(o))), stops, old: stops.length ? NONE : moves };
+  }
+
+  /**
+   * What undo takes back at first. `old`: the plan of the last try at the same mission, if the page still has it. Without it every
+   * step that was kept can be taken back by itself.
+   */
+  remember(old: PlanModel | null): void {
+    const { build } = this.now;
+    if (old && JSON.stringify(old.now.build) === JSON.stringify(build)) { this.past = [...old.past]; this.future = [...old.future]; return; }
+    this.past = build.map((_, i) => ({ ...NOTHING, build: build.slice(0, i) })).slice(-HISTORY);
   }
 
   get build(): readonly BuildOp[] { return this.now.build; }

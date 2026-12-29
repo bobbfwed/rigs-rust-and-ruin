@@ -6,7 +6,7 @@ import type { Renderer } from '../../render/index';
 import type { UiSound } from '../../audio/index';
 import type { BuildView } from '../../render/build';
 import {
-  COMBAT_TICKS, allied, cradleKeys, GRID, MATERIALS, PARTS, SHELLS, aimPath, beamLength, beamPrice, dearness, groundOf, inArc, isWheel, materialIndex, partIndex, restLoads, shellIndex, shellPath, standing, turnBetween, whereabouts, wholeAngle,
+  COMBAT_TICKS, allied, cradleKeys, GRID, MATERIALS, PARTS, SHELLS, aimPath, beamLength, beamPrice, buildRules, dearness, groundOf, inArc, isWheel, materialIndex, partIndex, restLoads, shellIndex, shellPath, standing, turnBetween, whereabouts, wholeAngle,
 } from '../../sim/index';
 import { solidAt, surfaceBelow } from '../../sim/terrain';
 import type { BuildOp, JointKey, MatchState, MaterialId, Order, PartId, Plan, Refusal, Rig } from '../../sim/index';
@@ -578,7 +578,7 @@ export class Editor {
       // What the player has taken off since then is not lost.
       const gone = new Set(this.model.build.flatMap(o => (o.t === 'cut' || o.t === 'split' ? [`${Math.min(o.a, o.b)}:${Math.max(o.a, o.b)}`] : o.t === 'unpart' ? [`p${o.at}`] : [])));
       const want = had && { ...had, beams: had.beams.filter(b => !gone.has(`${Math.min(b.a, b.b)}:${Math.max(b.a, b.b)}`)), parts: had.parts.filter(p => !gone.has(`p${p.at}`)) };
-      this.fixing = { built: this.model.built, r: repairOps(want, this.rig, this.state.round) };
+      this.fixing = { built: this.model.built, r: repairOps(want, this.rig, buildRules(this.state)) };
     }
     return this.fixing.r;
   }

@@ -7,13 +7,13 @@ import { Renderer } from '../../render/index';
 import { QUALITY } from '../../render/quality';
 import type { Frame } from '../../render/rigs';
 import { Sprites } from '../../render/sprites';
-import { groundOf } from '../../sim/index';
-import type { Combat, MatchState, Ruin } from '../../sim/index';
+import { groundOf, missionOf } from '../../sim/index';
+import type { Combat, MatchState, MissionRun, Ruin } from '../../sim/index';
 import { addRig, createWorld } from '../../sim/physics';
 import type { World } from '../../sim/physics';
 
 /** The players as the picture shows them, by seat. `you`: -1 for somebody without a rig. */
-export interface Who { names: readonly string[]; colors: readonly number[]; you: number; mates: readonly boolean[] }
+export interface Who { names: readonly string[]; colors: readonly number[]; you: number; mates: readonly boolean[]; /** Friends in a mission that must not be lost. */ wards?: readonly boolean[] }
 /** Round in which it is deep night; round 1 has the last ember of the sunset. */
 const DARKEST = 10;
 
@@ -57,7 +57,7 @@ export class Picture {
   }
 
   loadFight(f: Combat, state: MatchState, who: Who): void {
-    this.load(f.world, state, who);
+    this.load(f.world, state, who, f.mission);
     this.scene = 'fight';
   }
 
@@ -65,10 +65,10 @@ export class Picture {
   loadFilm(world: World, state: MatchState, who: Who): void { this.load(world, state, who); this.scene = 'fight'; }
   jumpFilm(world: World, state: MatchState, dug: boolean): void { this.r.jump(world, dug, { map: state.map, seed: state.seed, carves: state.carves }); }
 
-  private load(world: World, state: MatchState, who: Who): void {
-    const t = performance.now();
+  private load(world: World, state: MatchState, who: Who, run: MissionRun | null = null): void {
+    const t = performance.now(), def = missionOf(state);
     this.world = world;
-    this.r.load(world, { map: state.map, seed: state.seed, carves: state.carves, ...who, night: Math.min(1, (state.round - 1) / (DARKEST - 1)) });
+    this.r.load(world, { map: state.map, seed: state.seed, carves: state.carves, ...who, night: Math.min(1, ((def?.light ?? state.round) - 1) / (DARKEST - 1)), mission: def ? { def, run } : null, ballast: state.rigs.map(r => r.ballast ?? 0) });
     this.r.quality.rest();
     this.r.effects.domes.forEach(d => { d.on = false; });
     this.loadMs = performance.now() - t;

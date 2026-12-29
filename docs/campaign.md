@@ -61,6 +61,24 @@ the live bots of a match (`gameRules.liveBot` gives the mind of a seat by itself
 The session stops every battle after two minutes, so `secs` is 115 at most. The summary of the round is the card of the mission.
 `rrr.solo` never holds a mission.
 
+- `HostOptions.mission` begins a room with a mission (`HostSession.missionRoom`): no lobby, one seat for each rig, 0 for the player. `retryMission` gives up the running battle and
+  `playMission` puts another mission into the same room. All three are calls of the host's own page; **there is no message for any of them**, and `acceptRoom` refuses a room
+  with a mission unless the host session is on the same page (`own`).
+- `MatchState.round` goes on counting when the room changes to another mission, so no two building phases of a room have the same number.
+- `src/app/missionDesk.ts` writes tries down: once for every `MatchState.last`, and what `missionResult` says when one is given up after more than two seconds. A mission opened by
+  the page's address (`?mission=s1m05`) that is not open yet is played on a copy of the campaign that is thrown away.
+
+### The page
+- `AppController`: `openCampaign`, `playMission(id)`, `retryMission`, `goBack` (the Back of a phone: battle, building, list, menu), `tried` (the last try, for the card),
+  `book` (the campaign as this mission counts in it). `screen` is `campaign` while the list is shown.
+- The game screen asks `missionSide.ts` for everything that is different in a mission: top bar, menu, card, the first look at the goal. What a mission asks for as signs and numbers is
+  worked out in `goals.ts`, without the page.
+- The plan of a mission goes on from try to try (`PlanModel.remember`), so undo reaches back over a battle. After a reload every step that was kept can be undone by itself.
+- `src/render/things.ts` draws cogs, lamps, mines, cans and the flag, while building from the mission and in a battle from `Combat.mission`. Sides have fixed colours: the player blue, friends
+  green, foes red; a ward has a shield on its sign. `light` stands in for the round in the sky, `dark` for sight.
+- R begins the try again, so the overcharge is on C in a mission.
+- `node tools/campaign.mjs [mouse|touch] [address] [--picture=folder]` tries all of it on the running page.
+
 ### Saved on the device
 `rrr.campaign`: for each mission the cogs (all tries together), the best time, the least money, the number of tries, and the last build.
 `rrr.designs`: saved designs. The file for keeping holds both. Loading a file never takes anything away: of every mission the better of both counts.

@@ -4,6 +4,7 @@
 import type { AppController } from '../app/controller';
 import type { Child } from './dom';
 import { h, morph, on } from './dom';
+import { art } from './game/pictures';
 import { fullScreenButton } from './fullScreenButton';
 import { icon, mark } from './icons';
 import { soundRow } from './soundRow';
@@ -16,6 +17,8 @@ export interface View {
   update(): void;
   /** Called once the element is in the page. */
   mounted?(): void;
+  /** Called when another view takes its place. */
+  unmounted?(): void;
 }
 
 export function menuView(ctrl: AppController, version: string): View {
@@ -27,7 +30,10 @@ export function menuView(ctrl: AppController, version: string): View {
     onkeydown: (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); nameInput.blur(); } },
   });
 
-  const soloBtn = h('button', { class: 'btn btn-warm big', attrs: { 'data-menu': 'solo' }, onclick: () => { void ctrl.solo(); } },
+  const campaignSub = h('span', { class: 'sub' });
+  const campaignBtn = h('button', { class: 'btn btn-warm big campaign-btn', attrs: { 'data-menu': 'campaign' }, onclick: () => ctrl.openCampaign() },
+    art('cog'), h('span', { text: 'Campaign' }), campaignSub);
+  const soloBtn = h('button', { class: 'btn btn-quiet big', attrs: { 'data-menu': 'solo' }, onclick: () => { void ctrl.solo(); } },
     icon('bot'), 'Play solo', h('span', { class: 'sub', text: 'against bots' }));
   const hostBtn = h('button', { class: 'btn btn-quiet big', attrs: { 'data-menu': 'host' }, onclick: () => { void ctrl.host(); } },
     icon('host'), 'Host a game', h('span', { class: 'sub', text: 'get a room code' }));
@@ -85,7 +91,7 @@ export function menuView(ctrl: AppController, version: string): View {
       alone('name-form', () => nameInput.blur(), h('label', { class: 'field', attrs: { for: 'name' } }, h('span', { class: 'label', text: 'Your name' }), nameInput)),
       messages,
       cont,
-      h('div', { class: 'menu-buttons' }, soloBtn, hostBtn),
+      h('div', { class: 'menu-buttons' }, campaignBtn, soloBtn, hostBtn),
       alone('field', enterCode,
         h('span', { class: 'label', text: 'Join with a room code' }),
         h('div', { class: 'join' }, h('label', { class: 'code' }, boxes, codeInput), joinBtn)),
@@ -102,12 +108,14 @@ export function menuView(ctrl: AppController, version: string): View {
   let lastInstall = '';
   const update = (): void => {
     const s = ctrl.state;
-    for (const b of [hostBtn, joinBtn, soloBtn, contBtn, dropBtn]) b.disabled = s.busy !== null;
+    for (const b of [campaignBtn, hostBtn, joinBtn, soloBtn, contBtn, dropBtn]) b.disabled = s.busy !== null;
     const saved = ctrl.savedSolo;
     cont.hidden = saved === null;
     // (One warm button at a time: with a match to go on with, that is the one.)
-    soloBtn.classList.toggle('btn-warm', saved === null);
-    soloBtn.classList.toggle('btn-quiet', saved !== null);
+    campaignBtn.classList.toggle('btn-warm', saved === null);
+    campaignBtn.classList.toggle('btn-quiet', saved !== null);
+    const { have, most } = ctrl.campaign.cogs;
+    campaignSub.textContent = have > 0 ? `${have} of ${most} cogs` : 'start here';
     if (saved) contSub.textContent = `Round ${saved.round}, ${saved.map}, ${saved.bots} ${saved.bots === 1 ? 'bot' : 'bots'}`;
     const strip = messageStrip(ctrl);
     messages.replaceChildren(...(strip ? [strip] : []));

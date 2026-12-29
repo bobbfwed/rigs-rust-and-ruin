@@ -48,6 +48,8 @@ export interface ClientOptions {
   now?: () => number;
   scheduler?: Scheduler;
   appVersion?: string;
+  /** The host session is on this very page and plays a mission: only then a room with a mission is taken. */
+  mission?: boolean;
 }
 
 /** A changed plan goes to the host at most this often. */
@@ -161,6 +163,7 @@ export class ClientSession {
   private readonly clock: () => number;
   private readonly sched: Scheduler;
   private readonly app: string;
+  private readonly own: boolean;
   private readonly listeners = new Set<() => void>();
   private readonly hostLost = new Set<() => void>();
   private readonly resultListeners = new Set<(battle: string, state: MatchState, ticks: number) => void>();
@@ -183,6 +186,7 @@ export class ClientSession {
     this.sched = opts.scheduler ?? realScheduler;
     this.clock = opts.now ?? ((): number => this.sched.now());
     this.app = opts.appVersion ?? 'dev';
+    this.own = opts.mission === true;
     this.conn = conn;
     this.attach(conn);
   }
@@ -600,7 +604,7 @@ export class ClientSession {
         break;
       case 'room': {
         this.answered(msg.re ?? null);
-        const room = acceptRoom(msg.room);
+        const room = acceptRoom(msg.room, this.own);
         if (!room) return;
         // (The acts of the battle come by themselves; the room is sent without them.)
         if (room.battle && room.battle.id === this.room?.battle?.id) room.battle.live = this.room.battle.live;
@@ -646,7 +650,7 @@ export class ClientSession {
         return;
       }
       case 'fix':
-        if (!this.room || !isMatchState(msg.state, this.room.seats.length)) return;
+        if (!this.room || !isMatchState(msg.state, this.room.seats.length, this.own)) return;
         this.fixed = { battle: msg.battle, state: msg.state };
         break;
     }
@@ -661,7 +665,7 @@ export class ClientSession {
       if (this.conn.open) this.conn.close();
       return true;
     }
-    const room = acceptRoom(msg.room);
+    const room = acceptRoom(msg.room, this.own);
     if (!room || (msg.seat !== null && (msg.seat < 0 || msg.seat >= room.seats.length))) return false;
     // Back in the lobby as a newcomer (its own seat was not kept for it): the page says so once.
     if (msg.newSeat === true && this.seat !== null && room.phase === 'lobby') this.rejoinedFresh = true;

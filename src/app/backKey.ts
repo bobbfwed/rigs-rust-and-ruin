@@ -6,8 +6,10 @@
 export interface BackParts {
   /** history.pushState with the present address. */
   push: () => void;
-  /** Whether leaving now would cost a room or a match. */
+  /** Whether there is something to come back from: a room or a match that leaving would cost, or the campaign. */
   holds: () => boolean;
+  /** Goes one level up, where Back does that (in the campaign). False: it does not here. */
+  up?: () => boolean;
   /** Says how one leaves. */
   tell: () => void;
 }
@@ -28,7 +30,8 @@ export class BackKey {
   back(): void {
     this.set = false;
     if (!this.parts.holds()) return;
+    const went = this.parts.up?.() ?? false;
     this.look();
-    this.parts.tell();
+    if (!went) this.parts.tell();
   }
 }

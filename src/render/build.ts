@@ -269,6 +269,7 @@ export class BuildPainter {
     for (let i = 0; i < this.chains.n; i++) drawBelt(g, K, left, top, art.wheels(this.look.step), x, y, this.chains, i, this.look);
     const gear = gearIndex(rig.gear);
     const cx = (rig.x - left) * K, cy = (rig.y - top) * K;
+    this.rigs.weights(g, cx, cy, K, 0, rig.ballast ?? 0);
     this.rigs.fittings(g, art, cx, cy, K, 0, gear, rig.engine ?? 0, false);
     if (gear === GEAR_JETS) for (let q = 0; q < 2; q++) {
       const j = this.podJ[q]!, side = q === 0 ? -1 : 1;

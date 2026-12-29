@@ -12,7 +12,7 @@ export type HandStep = keyof typeof DONE_MS;
 /** Whoever has built a rig that flies wants to do that first. */
 const STEPS: readonly HandStep[] = ['fly', 'drive', 'fire', 'hop'];
 /** What a rig can do now: it hops, or it flies. The other one waits for a rig that can. */
-const fits = (s: HandStep, flies: boolean): boolean => (s === 'fly' ? flies : s === 'hop' ? !flies : true);
+const fits = (s: HandStep, flies: boolean, armed: boolean): boolean => (s === 'fly' ? flies : s === 'hop' ? !flies : s === 'fire' ? armed : true);
 
 export const HAND_TEXT: Record<'touch' | 'keys', Record<HandStep, string>> = {
   keys: { drive: 'Drive with A and D.', fire: 'The mouse aims: further from the rig, more power. Hold Space or the button: every gun fires again as it loads.', hop: 'Hold W and let go: a hop. Held longer, it goes further.', fly: 'Hold W: thrust. In the air Q and E lean the rig, and it flies that way.' },
@@ -32,11 +32,12 @@ export class HandHints {
   }
 
   private flies = false;
-  get step(): HandStep | null { return STEPS.find(s => !this.done.has(s) && fits(s, this.flies)) ?? null; }
+  private armed = true;
+  get step(): HandStep | null { return STEPS.find(s => !this.done.has(s) && fits(s, this.flies, this.armed)) ?? null; }
 
-  /** Every frame of a live battle in which the player has the rig: what is being done right now, and whether the rig flies. True when the hint changes. */
-  look(now: number, doing: Record<HandStep, boolean>, flies: boolean): boolean {
-    if (flies !== this.flies) { this.flies = flies; this.shown = 0; }
+  /** Every frame of a live battle in which the player has the rig: what is being done right now, and whether the rig flies and has a gun. True when the hint changes. */
+  look(now: number, doing: Record<HandStep, boolean>, flies: boolean, armed = true): boolean {
+    if (flies !== this.flies || armed !== this.armed) { this.flies = flies; this.armed = armed; this.shown = 0; }
     const was = this.step, dt = this.last < 0 ? 0 : Math.min(100, now - this.last);
     this.last = now;
     if (!was) return false;

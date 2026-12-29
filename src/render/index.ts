@@ -18,6 +18,8 @@ import { EV, EV_STRIDE } from '../sim/physics';
 import type { World } from '../sim/physics';
 import type { Combat } from '../sim/combat';
 import { mapById } from '../sim/maps';
+import type { MissionRun } from '../sim/mission';
+import type { MissionDef } from '../sim/missions/types';
 import type { MapDef } from '../sim/terrain';
 import { CELL } from '../sim/types';
 import type { Carve, JointKey, Ruin } from '../sim/types';
@@ -36,6 +38,7 @@ import { Rigs } from './rigs';
 import type { Frame } from './rigs';
 import { RuinPainter } from './ruin';
 import { Sky } from './sky';
+import { Things } from './things';
 import { G_COOL, Sprites } from './sprites';
 import { clamp, context, hash01, makeCanvas } from './util';
 import type { Ctx } from './util';
@@ -70,10 +73,16 @@ export interface LoadOptions {
   you?: number;
   /** By seat: plays in the same team as the player at this screen (not that player). */
   mates?: readonly boolean[];
+  /** By seat: a friend whose Core must not be lost. */
+  wards?: readonly boolean[];
   /** By seat: which of the player colours it has. Left out: the colour with the seat's own number. */
   colors?: readonly number[];
   /** How far the night is: 0 the last ember of sunset, 1 deep night with only the moon. */
   night?: number;
+  /** By seat: dead weight on the cradle. */
+  ballast?: readonly number[];
+  /** A mission of the campaign: what lies about in it. `run`: its running battle, null while building. */
+  mission?: { def: MissionDef; run: MissionRun | null } | null;
 }
 
 export interface BattleView {
@@ -98,6 +107,8 @@ export class Renderer {
   readonly camera = new Camera();
   readonly effects: Effects;
   readonly rigs: Rigs;
+  /** Cogs, lamps, mines and the flag of a mission. */
+  readonly things: Things;
   /** What the player at this screen may see. Everything, until `look` says otherwise. */
   readonly eyes: Eyes;
   readonly quality: QualityPicker;
@@ -142,6 +153,7 @@ export class Renderer {
     this.eyes = new Eyes(this.rigs.hidden);
     this.effects = new Effects(this.sprites, this.rigs, this.camera, this.eyes);
     this.build = new BuildPainter(this.rigs, this.sprites);
+    this.things = new Things(this.sprites);
     this.quality = new QualityPicker(options.saver ? 1 : options.touch ? 1 : 2);
     if (options.quality !== undefined) {
       this.quality.fixed = options.quality;
@@ -209,9 +221,11 @@ export class Renderer {
     this.eyes.open();
     this.rigs.settle();
     this.rigs.attach(world);
+    for (let r = 0; r < world.nr; r++) this.rigs.ballast[r] = o.ballast?.[world.rigSeat[r]!] ?? 0;
     this.rigs.warmUp();
     this.effects.attach(world, this.ground);
-    this.markers.setPlayers(o.names ?? [], o.you ?? -1, o.mates ?? []);
+    this.things.load(o.mission?.def ?? null, o.mission?.run ?? null, this.ground);
+    this.markers.setPlayers(o.names ?? [], o.you ?? -1, o.mates ?? [], o.wards ?? []);
     this.placeMist();
     this.quality.rest();
   }
@@ -290,6 +304,7 @@ export class Renderer {
     this.effects.advance(dt, this.world);
     this.embers.advance(dt);
     this.ruin.advance(dt);
+    this.things.advance(dt);
   }
 
   drawBattle(v: BattleView): void {
@@ -308,9 +323,12 @@ export class Renderer {
     this.rigs.fireLights(w, f, q.fires, q.fireLight);
     this.effects.addLights(lights, w, v.alpha);
     this.embers.addLights(lights);
+    this.things.addLights(lights, w.tick, v.alpha);
     lights.choose(q.lights, f.left, f.top, f.right, f.bottom);
     this.drawWorld(dt, this.horizon(), true);
+    this.things.drawBehind(g, f, w);
     this.rigs.draw(g, w, f);
+    this.things.draw(g, f, w, v.alpha);
     this.effects.draw(g, w, f, v.alpha);
     this.drawFront(v.ruin ?? null, v.next ?? null);
     if (v.ruin && v.ruin.kind !== 'flood' && v.ruin.kind !== 'none') this.rigs.shineThrough(g, w, f, v.ruin.left, v.ruin.right);

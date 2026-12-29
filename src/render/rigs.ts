@@ -13,7 +13,7 @@ import type { World } from '../sim/physics';
 import { solidAt } from '../sim/terrain';
 import { GRID, jointX, jointY } from '../sim/types';
 import { Chains, drawBelt } from './belts';
-import { GYRO_X, GYRO_Y, HIP_X, HIP_Y, PIPE_X, PIPE_Y, POD_MOUTH, POD_OUT, drawStrut, findPods, groundUnder, legsOut } from './devices';
+import { GYRO_X, GYRO_Y, HIP_X, HIP_Y, PIPE_X, PIPE_Y, POD_MOUTH, POD_OUT, drawBallast, drawStrut, findPods, groundUnder, legsOut } from './devices';
 import type { Lights } from './lights';
 import { MOON_X, MOON_Y, OUTLINE, SEAT_COLOR, TEAM_LINE } from './palette';
 import {
@@ -188,6 +188,8 @@ export class Rigs {
   // Per rig: steps of engine and tread, the frame of its cradle (middle, cosine and sine; ok 0: it is no more).
   readonly engine = new Uint8Array(32);
   readonly tread = new Uint8Array(32);
+  /** Dead weight on the cradle, by rig (only in missions; whoever loads a world sets it). */
+  readonly ballast = new Float32Array(32);
   readonly midX = new Float32Array(32);
   readonly midY = new Float32Array(32);
   readonly cos = new Float32Array(32);
@@ -767,6 +769,8 @@ export class Rigs {
         this.drawn++;
       }
     }
+    // (Over the outline here: from afar nothing would be seen of them behind it.)
+    for (let r = 0; r < w.nr; r++) if (this.ballast[r]! > 0 && this.ok[r] !== 0 && this.seen(w, r, f)) this.weights(g, (this.midX[r]! - left) * K, (this.midY[r]! - top) * K, this.cos[r]! * K, this.sin[r]! * K, this.ballast[r]!);
     // Parts keep a readable size.
     const art = this.sheet(1);
     const grow1 = Math.max(1, 0.62 / k);
@@ -1034,6 +1038,7 @@ export class Rigs {
       if (gear === GEAR_JETS && this.dark[r]! <= 0) this.sideJets(g, f, r, big);
       if (out > 0.02) this.legs(g, art, f, r, out);
       if (wide) continue;
+      this.weights(g, ex, ey, c, s, this.ballast[r]!);
       this.fittings(g, art, ex, ey, c, s, gear, this.engine[r]!, out > 0.02);
       if (gear === GEAR_JETS) for (let k = 0; k < 2; k++) this.podArt(g, art, (this.podX(r, k) - left) * K, (this.podY(r, k) - top) * K, c, s, k);
     }
@@ -1062,6 +1067,13 @@ export class Rigs {
     }
     g.globalAlpha = 1;
     g.globalCompositeOperation = 'source-over';
+  }
+
+  /** Ballast on a cradle whose frame in device pixels is given. Also for the build screen. */
+  weights(g: Ctx, ex: number, ey: number, c: number, s: number, mass: number): void {
+    if (mass <= 0) return;
+    g.setTransform(c, s, -s, c, ex, ey);
+    drawBallast(g, mass);
   }
 
   /** Exhausts and folded legs on a cradle whose frame in device pixels is given. Also for the build screen. */
