@@ -275,6 +275,21 @@ describe('through the air', () => {
   });
 });
 
+describe('in the water', () => {
+  it('a foe shoots until the flood is over its Core, and then no more', () => {
+    const cliff = land(4000, slab(DIRT, 0, 4000, FLOOR, 400), slab(ROCK, 0, 700, FLOOR - 300, 300));
+    const flood = { kind: 'flood', from: { left: 0, right: 4000, floor: 1000 }, to: { left: 0, right: 4000, floor: FLOOR - 120 }, secs: 20, round: 1 } as const;
+    const part = { start: { x: 400, y: FLOOR - 400 }, foes: [foe({ t: 'turret', range: 3000, slack: 3, every: 3 }, 1100)], secs: 40, goal: { t: 'survive', secs: 39 } as const };
+    const dry = watch({ ...part, map: cliff });
+    let wet = -1;
+    const { fired } = watch({ ...part, map: { ...cliff, ruin: flood } }, undefined, (c) => { if (wet < 0 && coreY(c, 1) > c.ruin.floor) wet = c.tick; });
+    expect(wet).toBeGreaterThan(0);
+    expect(fired.length).toBeGreaterThan(0);
+    expect(Math.max(...fired)).toBeLessThanOrEqual(wet);
+    expect(Math.max(...dry.fired)).toBeGreaterThan(wet + 300);
+  });
+});
+
 describe('the sides', () => {
   it('foes shoot at friends of the player, and friends at foes', () => {
     const mind: Mind = { t: 'turret', range: 900, slack: 1, every: 4 };

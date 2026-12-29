@@ -130,6 +130,8 @@ class Guns {
     const r = c.rigOf[this.seat]!;
     const tilt = rigTilt(w, r);
     if (tilt > LIES || tilt < -LIES) return;
+    // (Under water its guns are silent: whoever has sunk it is not to be shot at from down there.)
+    if (c.ruin.kind === 'flood' && w.jy[w.rigCore[r]!]! > c.ruin.floor) return;
     const guns = c.rigs[this.seat]!.parts.filter((p) => isGun(p.kind) && loaded(c, this.seat, p.at) >= 1);
     if (guns.length === 0) return;
     for (let flights = 0; flights < FLIGHTS;) {
