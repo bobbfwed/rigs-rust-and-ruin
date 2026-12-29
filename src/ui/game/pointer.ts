@@ -22,6 +22,8 @@ export interface PointerHost {
   press(p: Press, button: number): Drag | null;
   pinch(dx: number, dy: number, factor: number, x: number, y: number): void;
   wheel(x: number, y: number, factor: number): void;
+  /** Something with buttons has only just appeared where the hands were busy: what is pressed now was meant for what was there before. `since`: ms since the press before this one. */
+  fresh(since: number): boolean;
   /** Anything about a drag changed. */
   changed(): void;
 }
@@ -33,6 +35,7 @@ export class Pointers {
   private two: { d: number; x: number; y: number } | null = null;
   private readonly off: (() => void)[] = [];
   private pressed: EventTarget | null = null;
+  private pressedAt = -1e9;
 
   constructor(private readonly canvas: HTMLElement, root: HTMLElement, private readonly host: PointerHost) {
     const on = <E extends Event>(el: EventTarget, type: string, fn: (e: E) => void, opts?: AddEventListenerOptions): void => {
@@ -49,11 +52,11 @@ export class Pointers {
     on<TouchEvent>(root, 'touchmove', e => { if (e.cancelable && !(e.target as Element).closest?.('.scrolls, .scrolls-x, input, textarea')) e.preventDefault(); }, { passive: false });
     on(root, 'gesturestart', e => e.preventDefault());
     // The browser sends a click after a touch ends. What the touch opened may by then be under the
-    // finger, so a click only counts where the press began (detail 0: keyboard).
-    on<PointerEvent>(root, 'pointerdown', e => { this.pressed = e.target; }, { capture: true });
+    // finger, so a click only counts where the press began (detail 0: keyboard), and only if that was no stray press.
+    on<PointerEvent>(root, 'pointerdown', e => { const now = performance.now(); this.pressed = this.host.fresh(now - this.pressedAt) ? null : e.target; this.pressedAt = now; }, { capture: true });
     on<MouseEvent>(root, 'click', e => {
       const from = this.pressed as Node | null, to = e.target as Node;
-      if (e.detail > 0 && from && from !== to && !to.contains(from) && !from.contains(to)) { e.stopPropagation(); e.preventDefault(); }
+      if (e.detail > 0 && (!from || (from !== to && !to.contains(from) && !from.contains(to)))) { e.stopPropagation(); e.preventDefault(); }
     }, { capture: true });
   }
 

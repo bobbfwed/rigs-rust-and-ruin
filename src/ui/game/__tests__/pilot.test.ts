@@ -1,6 +1,6 @@
 // What hands and keys send during a battle, against the real rules.
 import { beforeEach, describe, expect, it } from 'vitest';
-import { combatDone, coreState, createMatch, giveLive, jointKey, startCombat, stepCombat } from '../../../sim/index';
+import { combatDone, coreState, createMatch, createMission, giveLive, jointKey, startCombat, stepCombat } from '../../../sim/index';
 import type { Combat, LiveAct } from '../../../sim/index';
 import { F_DEBRIS, jointOf, rigTilt } from '../../../sim/physics';
 import type { PartId } from '../../../sim/index';
@@ -317,6 +317,12 @@ describe('a whole rig in a live round', () => {
     expect(p.stuck).toBe(true);
     held(90);
     expect(p.stuck).toBe(false);
+  });
+  it('speaks of bigger wheels only where the shop has them', () => {
+    const small = (id: string): boolean => { const s = createMission(id), b = startCombat(s, s.rigs.map(() => null)), q = new Pilot(() => undefined, () => 0); q.begin(b, 0); q.look(b, 0); return q.smallWheels; };
+    expect(['s1m03', 's1m08', 's3m02'].map(small)).toEqual([true, true, true]);
+    // (Nothing but the small ones for sale, or nothing at all.)
+    expect(['s1m04', 's1m05', 's2m07'].map(small)).toEqual([false, false, false]);
   });
   it('fires all guns unless the player chooses, and a choice holds for the match', () => {
     const cannon = c.before.rigs[0]!.parts.find(q => q.kind === 'cannon')!, J = [...new Set(c.before.rigs[0]!.beams.flatMap(b => [b.a, b.b]))].filter(k => !c.before.rigs[0]!.parts.some(q => q.at === k));

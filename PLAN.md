@@ -260,7 +260,7 @@ Thirty missions for one player; the rules and the code are in `docs/campaign.md`
 | 9 | Sound, more maps, balance, install and offline play | |
 | 10 | **0.1.5:** live rounds, teams, rehearsal on the timeline, hops by dragging, a Core steered by hand | **Done 2026-12-23:** live rounds lead |
 | 11 | **0.1.6:** live by default with new controls, wheels, tracks and tuning, getting level, longer beams, joints anywhere, lifting | **Published 2026-12-24.** The owner no longer gets stuck in small holes and finds building fun |
-| 12 | **0.2.0:** a campaign of thirty missions, designs, progress in a file; the aiming ring fires | Missions played blind in three rounds, all checks pass. **Built 2026-12-29, not published: the owner tries it first** |
+| 12 | **0.2.0:** a campaign of thirty missions, designs, progress in a file; the aiming ring fires | Final version of every mission played blind by at least two players and won on the page with mouse and touch (`tools/playpage.mjs`), all checks pass. **Built 2026-12-29, not published: the owner tries it first** |
 
 2 and 4 do not depend on each other and run at the same time.
 
@@ -359,3 +359,6 @@ Thirty missions for one player; the rules and the code are in `docs/campaign.md`
    tries than the players in `.claude/playtests/`, the hands (`tools/playmission/hands.mjs`) should be set to that first, and the missions after them.
 7. **Wheels wedge at the rim of a gap, and crumbs of shot ground hang in the air** (pieces with less than about 22 units of air below them count as held). Both are old and in matches as well; missions
    are built around them. Recommendation: look at both after 0.2.0, with the bot matches measured again.
+8. **The campaign does not get harder evenly.** Tries to the first win on the final missions, two to four blind players each (2026-12-29): section 1 1.6 on average, section 2 1.3, section 3 3.3.
+   Recommendation: make missions 14, 17, 18 and 20 harder (2 to 3 tries), play Thread the Needle before Glass Cannon, and have the changed ones played blind again.
+9. **The guardian of the last mission is outside the picture in the second half of the fight,** if one shoots from behind the hill: the picture follows the own rig. Recommendation: show both while it lives.

@@ -2,7 +2,7 @@
 // steered. In live rounds the whole rig is: driving, hopping or flying, leaning, aiming, firing. Keys, mouse and buttons
 // all end here as the same wishes; this turns them into live acts, and sends each only when something changes.
 
-import { GRAVITY, HOP_FULL_MASS, HOP_RELOAD, HOP_SPEED, PARTS, TICK_RATE, THRUST_FUEL, THRUST_MASS, combatTicks, coreState, flies, fuelMost, fuelNow, fuelTank, gearOf, guardLeft, inArc, jumpReady, levelReady, levelling, loaded, partIndex, swungOver } from '../../sim/index';
+import { GRAVITY, HOP_FULL_MASS, HOP_RELOAD, HOP_SPEED, PARTS, TICK_RATE, THRUST_FUEL, THRUST_MASS, buildRules, combatTicks, coreState, flies, forSale, fuelMost, fuelNow, fuelTank, gearOf, guardLeft, inArc, jumpReady, levelReady, levelling, loaded, partIndex, swungOver } from '../../sim/index';
 import type { Combat, GearId, JointKey, LiveAct, PartId } from '../../sim/index';
 import { CORE_TOUGH, SURGE_COST, isWheel } from '../../sim/constants';
 import { F_DEAD, F_DEBRIS, jointOf, rigMass, rigTilt } from '../../sim/physics';
@@ -347,8 +347,13 @@ export class Pilot {
     this.sent.level = true;
     this.say('level', { t: 'level', on: true });
   }
-  /** What would help against being stuck is not there: nothing but the smallest wheels. */
-  get smallWheels(): boolean { const l = this.c?.rigs[this.seat]?.parts.filter(p => isWheel(p.kind)) ?? []; return l.length > 0 && l.every(p => p.kind === 'wheel'); }
+  /** What would help against being stuck is not there, but to be had: nothing but the smallest wheels, and a shop with bigger ones (that of a mission may have none). */
+  get smallWheels(): boolean {
+    const l = this.c?.rigs[this.seat]?.parts.filter(p => isWheel(p.kind)) ?? [];
+    if (!this.c || !l.length || l.some(p => p.kind !== 'wheel')) return false;
+    const rules = buildRules(this.c.before);
+    return PARTS.some(p => p.rolls !== undefined && p.id !== 'wheel' && forSale(rules, p.id) === null);
+  }
 
   setGuards(c: Combat, seat: number, on: boolean): void {
     if (this.mode !== 'rig') return;

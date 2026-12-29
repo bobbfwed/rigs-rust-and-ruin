@@ -98,6 +98,9 @@ const nextText = (r: Ruin, mission = false): string | null => (mission ? (r.kind
 type PanelId = 'none' | 'people' | 'help';
 interface Summary { before: MatchState; after: MatchState; rows: SeatReport[]; words: string; saw: string; heard: string; shots: readonly ShotReport[]; losses: readonly string[]; /** In a mission: the try that the card is about. */ tried?: Tried }
 
+/** For so long after the card of a try has appeared, ms, no key and no press on it counts, and for a while longer none that comes so soon after the one before: whoever fires or taps in quick succession does it a few times more before seeing the card. */
+const CARD_FRESH_MS = 400, SERIES_MS = 300, SERIES_MOST_MS = 1500;
+
 /** The button that a key holds down in a battle; a loose Core (`core`) has no guns, so Space jumps too. */
 function holdKey(code: string, core: boolean): Hold | null {
   switch (code) {
@@ -208,6 +211,7 @@ export class GameScreen {
       press: (p, b): Drag | null => this.press(p, b),
       pinch: (dx, dy, f, x, y): void => { if (this.nearer(f)) return; this.pan(dx, dy); this.pic.r.camera.zoomAt(f, x, y); this.pic.r.camera.snap(); },
       wheel: (x, y, f): void => { if (this.nearer(f)) return; this.moved(); this.pic.r.camera.zoomAt(f, x, y); },
+      fresh: (since): boolean => { const t = performance.now() - this.cardAt; return this.summary?.tried !== undefined && (t < CARD_FRESH_MS || (t < SERIES_MOST_MS && since < SERIES_MS)); },
       // (While the picture is pulled along nothing on the panels changes; what does, `moved` says.)
       changed: (): void => { const pans = this.ptr.drag?.pans === true; this.lastTouch = performance.now(); if (!pans || !this.panning) this.dirty = true; this.panning = pans; },
     });
@@ -386,7 +390,7 @@ export class GameScreen {
     this.sizeDirty = true;
     this.startEditor(state, seat);
   }
-  /** Since when the card of a try is there: a key that was still down in the battle must not close it. */
+  /** Since when the card of a try is there: a key that was still down in the battle must not close it, nor a shot or a tap that was meant for the rig. */
   private cardAt = 0;
 
   /**
@@ -741,7 +745,7 @@ export class GameScreen {
     if (p.mode !== was) { this.dirty = true; this.sizeDirty = true; if (was === 'none' && p.mode === 'rig' && this.handsIn !== this.battleKey) { this.handsIn = this.battleKey; this.cam.follow = 'me'; this.near = null; } }
     this.aimNow(c);
     this.teachHands();
-    if (p.mode === 'rig' && was === 'rig' && this.flew && !p.flies) this.remark('Too weak to fly now: W only hops');
+    if (p.mode === 'rig' && was === 'rig' && this.flew && !p.flies) this.remark('Too weak to fly now: it only hops');
     this.flew = p.mode === 'rig' && p.flies;
     if (armed && p.mode === 'rig' && !p.guns.length) this.remark('No gun is left');
     if (p.stuck && p.smallWheels && this.stuckTold !== c.before.seed) { this.stuckTold = c.before.seed; this.remark('Stuck on small wheels. The shop has bigger ones.', 6000); }
@@ -1214,7 +1218,7 @@ export class GameScreen {
     if (!this.mission || e.ctrlKey || e.metaKey || e.altKey || e.repeat || this.ctrl.paused) return false;
     const { summary } = this;
     if (summary?.tried) {
-      if (performance.now() - this.cardAt < 350) return e.code === 'KeyR' || e.key === 'Enter';
+      if (performance.now() - this.cardAt < CARD_FRESH_MS) return e.code === 'KeyR' || e.key === 'Enter';
       if (e.key === 'Enter' && !(e.target as Element | null)?.closest?.('button')) { this.side.goOn(summary.tried); return true; }
       if (e.code !== 'KeyR') return false;
       this.closeSummary();

@@ -216,6 +216,11 @@ describe('a part', () => {
   });
 });
 
+it('a new gun points at the nearest foe, never at a friend who stands nearer', () => {
+  const to = (team: number): number => desk(false, 1, 3000, (s) => { const [me, near, far] = s.rigs; near!.x = me!.x - 200; far!.x = me!.x + 400; s.teams = [0, team, 1]; }, null, 'terraces', 5, 3).e.facingFor('cannon');
+  expect([to(1), to(0)]).toEqual([140, 40]);
+});
+
 describe('the rig on its crane', () => {
   it('is only a picture: nothing of it is in the plan, and building goes on up there', () => {
     const d = desk(), y = d.e.rig.y;

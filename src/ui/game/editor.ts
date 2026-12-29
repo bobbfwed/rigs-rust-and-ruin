@@ -615,11 +615,12 @@ export class Editor {
 
   clear(): void { this.reframe = false; this.sel = null; this.order = null; this.card = false; if (this.view === 'aim' && !this.owned) this.showRig(); }
 
-  /** Which way a new part points: toward the nearest other rig, by its kind. */
+  /** Which way a new part points: toward the nearest rig that is no friend, by its kind. */
   facingFor(kind: PartId): number {
     let near = Infinity;
     let right = this.rig.x < (this.state.ruin.next.left + this.state.ruin.next.right) / 2;
     for (const o of whereabouts(this.state, this.seat)) {
+      if (allied(this.state, this.seat, o.seat)) continue;
       const d = Math.abs(o.x - this.rig.x);
       if (d < near) { near = d; right = o.x > this.rig.x; }
     }
