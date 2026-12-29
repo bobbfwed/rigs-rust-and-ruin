@@ -1,6 +1,6 @@
 # Rigs, Rust, and Ruin
 
-A game for 2 to 8 players in the browser: build a rig out of beams, then drive it into battle
+A game for 1 to 8 players in the browser: build a rig out of beams, then drive it into battle
 yourself, or plan the round in secret and watch every plan play out at the same moment.
 
 **Play it now: https://bobbfwed.github.io/rigs-rust-and-ruin/**
@@ -26,6 +26,9 @@ so far. There is also a [test page for the physics](https://bobbfwed.github.io/r
 
 The last Core standing wins, or the last team with a Core.
 
+**Alone:** a campaign of thirty missions. Each has its own money, parts and trouble, more than one
+way out of it, and four cogs to earn. The title is all the instruction there is, or nearly.
+
 ![A battle: eight rigs on several levels, with the storm closing in](docs/screens/battle.png)
 
 ![A live battle: the arrow at the cannon shows direction and power](docs/screens/live.png)
@@ -44,7 +47,7 @@ The design and the build order are in [PLAN.md](PLAN.md).
 
 ## Release history
 
-- **0.2.00** (not published yet): a campaign for one player, and an aiming ring that fires at its rim.
+- **0.2.00** (not published yet): a campaign of thirty missions for one player, designs to save, a file to keep your progress, and an aiming ring that fires at its rim.
 - **0.1.09** (26 December 2026): every hit on a Core counts, rigs right themselves, all weapons fire together while you hold Fire, and much faster online games on one wifi.
 - **0.1.08** (24 December 2026): made for real phones: full screen, a pause when you are called away, and matches against bots that can be continued.
 - **0.1.07** (24 December 2026): rigs that fly, fuel that comes back, fuel tanks, and planned battles where you click where to go.
