@@ -98,7 +98,7 @@ function card(def, o) {
   const more = (k) => (k.t === 'time' ? `   (${secs.toFixed(1)} s)` : k.t === 'money' ? `   (${r.spent} spent)` : '');
   return [
     r.won ? `RESULT: WON in ${secs.toFixed(1)} s` : `RESULT: LOST after ${secs.toFixed(1)} s: ${why}`,
-    `  [${r.cogs[0] ? 'x' : ' '}] ${goalSigns(def)}`, ...def.cogs.map((k, i) => `  [${r.cogs[i + 1] ? 'x' : ' '}] ${cogSign(k, k.ids ? got(k) : 0)}${more(k)}`),
+    `  [${r.cogs[0] ? 'x' : ' '}] ${goalSigns(def)}`, ...def.cogs.map((k, i) => `  [${r.cogs[i + 1] ? 'x' : ' '}] ${cogSign(k, k.ids ? got(k) : 0, def)}${more(k)}`),
     ...(r.won ? [] : ['  (Challenges only count in a try that wins.)']),
   ];
 }
@@ -112,14 +112,15 @@ async function tryIt(team) {
   const r = await team.ask('play', { id, text, seed: (numberOf(p.name) + n * 7919) % 2147483647, skill: hands, title: `${id} try ${n} of ${p.name}` });
   if (r.refused.length) { print(...refusedLines(r)); process.exitCode = 1; return; }
   print(`${r.def.title} (${id}), try ${n} of ${p.name}${old ? ', once more' : ''}; hands: ${hands}`, ...buildLines(r), 'What happened:');
+  // A program that breaks off is a slip of the pen, and no try. What was to be seen until then is told, and no more.
+  if (r.error) r.lines = r.lines.filter((l) => l.t <= r.errorAt / 60);
   for (const l of r.lines) print(`${l.t.toFixed(1).padStart(7)}  ${l.text}`);
   for (const l of r.said.slice(0, 40)) print(`         printed: ${l.slice(0, 200)}`);
+  if (r.error) { print('Your program has an error: this does not count as a try.'); process.exitCode = 1; return; }
   print(...card(r.def, r));
-  // (A slip of the pen is no try; whoever has seen something of it has had one.)
-  if (r.error && r.errorAt < 30) { print('The program stopped at once: this does not count as a try.'); process.exitCode = 1; return; }
   if (!old) {
     save(`${base}.mjs`, text);
-    const line = { n, at: new Date().toISOString(), skill: hands, spent: r.spent, won: r.result.won, why: r.result.why ?? (r.result.won ? null : 'given up'), secs: Math.round(r.result.ticks / 6) / 10, cogs: r.result.cogs, file: `${p.name}/try-${two(n)}.mjs`, ...(r.error ? { error: r.error } : {}) };
+    const line = { n, at: new Date().toISOString(), skill: hands, spent: r.spent, won: r.result.won, why: r.result.why ?? (r.result.won ? null : 'given up'), secs: Math.round(r.result.ticks / 6) / 10, cogs: r.result.cogs, file: `${p.name}/try-${two(n)}.mjs` };
     p.tries.push(line);
     save(p.log, `${p.tries.map((t) => JSON.stringify(t)).join('\n')}\n`);
   }
@@ -157,8 +158,8 @@ async function solve(team) {
   }));
   print(`${def.title} (${id}): ${goalSigns(def)}; hands: ${skill}, ${n} times each`);
   const wide = Math.max(18, ...rows.map((r) => r.name.length + 2));
-  const line = (r) => `  ${r.name.padEnd(wide)}${share(r.won, r.n).padStart(5)}${r.cogs.map((c) => share(c, r.n).padStart(12)).join('')}${(r.secs === null ? '-' : `${r.secs.toFixed(1)} s`).padStart(10)}${String(r.spent ?? '-').padStart(7)}  ${r.whys.slice(0, 2).map(([w, k]) => `${w} (${k})`).join(', ')}`;
-  print(`  ${'solution'.padEnd(wide)}  won${def.cogs.map((k) => cogSign(k).padStart(12)).join('')}    median  spent  lost because`);
+  const line = (r) => `  ${r.name.padEnd(wide)}${share(r.won, r.n).padStart(5)}${r.cogs.map((c) => share(c, r.n).padStart(16)).join('')}${(r.secs === null ? '-' : `${r.secs.toFixed(1)} s`).padStart(10)}${String(r.spent ?? '-').padStart(7)}  ${r.whys.slice(0, 2).map(([w, k]) => `${w} (${k})`).join(', ')}`;
+  print(`  ${'solution'.padEnd(wide)}  won${def.cogs.map((k) => cogSign(k, 0, def).padStart(16)).join('')}    median  spent  lost because`);
   for (const r of rows.filter((q) => !q.trivial)) print(line(r));
   print('  -- without thinking (first rig, nothing spent):');
   for (const r of rows.filter((q) => q.trivial)) print(line(r));
@@ -169,7 +170,7 @@ async function solve(team) {
   if (good.length < TWO) faults.push(`${good.length} solutions in tools/missions/${id}: at least ${TWO} are needed`);
   if (!good.some((r) => r.won / r.n >= WINS)) faults.push(`no solution wins ${WINS * 100}% of the time`);
   for (const r of good) if (r.won === 0) faults.push(`the solution ${r.name} never wins`);
-  def.cogs.forEach((k, i) => { if (!good.some((r) => r.cogs[i] / r.n >= EARNED)) faults.push(`no solution earns "${cogSign(k)}" ${EARNED * 100}% of the time`); });
+  def.cogs.forEach((k, i) => { if (!good.some((r) => r.cogs[i] / r.n >= EARNED)) faults.push(`no solution earns "${cogSign(k, 0, def)}" ${EARNED * 100}% of the time`); });
   for (const r of rows) if (r.trivial && r.won / r.n >= BY_LUCK && !(ok === true || (Array.isArray(ok) && ok.includes(r.name)))) faults.push(`"${r.name}" wins without thinking (${share(r.won, r.n)})`);
   print(...(faults.length ? ['NOT GOOD:', ...faults.map((f) => `  ${f}`)] : ['ALL GOOD']));
   // (The table shows average hands with all solutions; other runs are only looked at.)

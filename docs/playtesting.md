@@ -32,6 +32,7 @@ The goal and the three challenges are only given as signs:
 | `clock 0:25` | Win within that time. |
 | `coin 90` | Win with a rig on which you spent no more than that. |
 | `cog 0/2`, `lamp 0/1` | Touch all the cogs with your rig; shoot all the lamps. (Lamps can also be part of the goal.) |
+| `brass cog 0/2`, `copper cog 0/1` | Two challenges with cogs of their own: `look` says which cog is of which colour. |
 
 Winning earns one cog, each challenge one more. Challenges only count in a try that wins, and add up over tries: different rigs may earn different ones.
 The battle clock is the time you have. If your Core is destroyed or falls out of the world, the try is lost.
@@ -88,8 +89,8 @@ Everything else happens at once, without it: `hold release aim`, the buttons, `n
 - What you see is 0.25 seconds old. At full speed that is 35 units on wheels, and up to 90 in the air: let go early.
 - `me.aim(angle, power)`: the arrow swings there in up to 0.4 seconds, and is then off by some 2.5 degrees and 4 of power, less after a small correction.
   Say it again and the hand corrects what it sees. `me.arrow()` is where it stands: `{ angle, power, steady }`. `me.dots()` are the first 0.6 seconds of the flight. The game shows no more.
-- Buttons: `me.level()` rights the rig (again: off), `me.auto(false)` switches off that it rights itself, `me.guard(true)` flak and dome on, `me.gun(2)` only the second
-  gun (0: all), `me.overcharge()` a beam from the Core, once, in the direction of the aim, at the price of a part of the Core, `me.eject()` throws the Core out (a loose Core rolls with
+- Buttons: `me.level()` rights the rig (again: off), `me.auto(false)` switches off that it rights itself, `me.guard(true)` flak and dome on, `me.guard(false)` off: they last only some seconds in all (`v.me.guardLeft`), so switch them on when shells come, `me.gun(2)` only the second
+  gun (0: all), `me.overcharge()` once, costs a part of the Core, `me.eject()` throws the Core out (a loose Core rolls with
   left and right and jumps with up, but wins no `flag`), `me.giveUp()`.
 
 ### What you see: `const v = me.see()`
@@ -98,26 +99,27 @@ Places are rounded to about 10 units, as by eye.
 | | |
 |---|---|
 | `v.t`, `v.left`, `v.wind` | seconds since the start, seconds left, wind (above 0 to the right; it moves shells, not rigs) |
-| `v.me` | `x y vx vy lean onGround lying stuck core` (percent), `left right top bottom` (how far the rig reaches), `fuel fuelMost guns ready` (1: loaded) `lostBeams lostParts parts loose` |
+| `v.me` | `x y vx vy lean onGround lying stuck core` (percent), `left right top bottom` (how far the rig reaches), `fuel fuelMost guns ready` (1: a chosen gun is loaded) `lostBeams lostParts parts loose` |
 | ... of a rig that flies | `flies airSeconds` (how long the fuel lasts) `dry falling landing` (where it comes down if you let go now) |
 | ... while you charge a hop | `hop: { power, x, y }`: where the dots of the hop end. Otherwise null |
 | `v.rigs`, `v.rig('Name')` | the others: `name friend x y vx vy lean hurt` ("whole", "scratched", "hurt", "nearly gone") `parts loose` |
-| `v.things`, `v.thing('cog1')` | what is still there: `name t x y vx vy`; `t` is `cog lamp mine can` |
-| `v.gone('lamp1')` | it was taken, shot or destroyed (also for rigs) |
+| `v.things`, `v.thing('cog1')` | what is still there: `name t x y vx vy`; `t` is `cog lamp mine can`; `colour`, if there are cogs of two |
+| `v.gone('lamp1')`, `v.hurt('Name')` | it was taken, shot or destroyed (also for rigs); in a word: "whole" ... "nearly gone", "destroyed", "not to be seen" |
 | `v.shells`, `v.shots` | shells in the air: `x y vx vy mine`; where yours came down: `n x y hit t path` |
 | `v.zone`, `v.edge` | the green box: `x y w h`; the storm or the water: `kind left right floor` |
 | `v.ground(x)` | height of the ground at x, below your own height; `v.ground(x, y)`: below y; null: none |
 | `v.clear(x0, y0, x1, y1)` | true if no ground lies on the straight line between two places, as it is now: whether something still stands or hangs there |
 
 ### What your hands have learned
-These do what somebody does after a little practice, with the same two hands and the same errors. All with `yield*`:
+These do what somebody does after a little practice, with the same two hands and the same errors. All with `yield*`. A place can be written `x, y` or `{ x, y }`:
 - `me.driveTo(x, { secs, near, hops })`: drives there and stops. Gives false if it does not get there. Hops if it is stuck (not with `hops: false`).
 - `me.hop(power)`: charges and lets go; 45 at a touch, 100 after 0.9 seconds. It goes where `left` or `right` is held, else straight up. `me.tap(key, secs)`: presses for a moment.
-- `me.flyTo(x, y, { secs, near, through })`: flies in a straight line to a place in the air and stops there (`through`: passes it). From the ground it lifts off first. It does not see what is in the way:
-  fly around things in several steps. `me.hover(secs)` stays about where it is, `me.land({ x })` comes down (at x). After `flyTo` always say what comes next, or you fall.
+- `me.flyTo(x, y, { secs, near, through })`: flies in a straight line to a place in the air and stops there (`through`: passes it, not too fast to turn there). From the ground it lifts off first, and with an empty tank it rests there until there is enough for the way. It does not see what is in the way:
+  fly around things in several steps. `me.hover(secs)` stays about where it is, `me.land({ x })` comes down (at x). When `flyTo` or `hover` ends, arrived or not, your hand lets go of
+  `up`: say at once what comes next, or you fall.
 - `me.aimAt(target, { lob, angle })`: aims at `'Name'`, `'lamp1'` or a place `{ x, y }`, guessing the distance; every shot that was seen to miss makes the next guess better.
   By itself it takes a middling bow, and shoots flat at a place in plain view. `lob`: high, over what is between. `angle`: your own choice, in degrees above the ground, to either side.
-- `me.shootAt(target, { shots, secs, lob, angle })`: aims, waits until loaded, fires, watches, corrects. True once the target is gone
+- `me.shootAt(target, { shots, secs, lob, angle })`: aims, waits until loaded, fires, watches, corrects. What moves and is out of reach for a moment, it waits for. True once the target is gone
   (a place never is). If the angle does not carry that far, it takes the nearest one that does, and the story says so.
 - `me.together(a, b)`: both at once with the same hands: `yield* me.together(me.driveTo(900), me.shootAt('Name', { shots: 3 }))`.
 

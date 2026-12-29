@@ -111,6 +111,8 @@ export function makeHands(S, pilot, skill, rng, now, note) {
     /** Presses a button once. */
     button: (act) => queue({ act }),
     isDown: (name) => down.has(name),
+    /** When it last went down or up, ms. */
+    movedAt: (name) => last.get(name) ?? -1e9,
     /** For how many of the last `secs` seconds the key "up" was down. */
     upFor(secs) {
       const t = now(), from = t - secs * 1000;

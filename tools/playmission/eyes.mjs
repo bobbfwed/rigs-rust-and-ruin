@@ -5,6 +5,15 @@
 const FINE = 10, COARSE = 20, FAR = 900;
 const to = (n, step) => Math.round(n / step) * step + 0;
 
+/**
+ * With two challenges of the kind "fetch" their cogs have two colours: brass for the first, copper for the second. By thing; undefined: there is only one kind,
+ * or it belongs to none of them.
+ */
+export function coloursOf(def) {
+  const kinds = def.cogs.filter((k) => k.t === 'fetch');
+  return def.things.map((t) => (kinds.length < 2 ? undefined : COLOURS[kinds.findIndex((k) => k.ids.includes(t.id))]));
+}
+export const COLOURS = ['brass', 'copper'];
 /** What each thing and each foe is called, for the hands, the pictures and the story: the same names everywhere. */
 export function namesOf(def) {
   const count = {}, used = {};
@@ -18,7 +27,7 @@ const hurtWord = (hp) => (hp > 0.97 ? 'whole' : hp > 0.7 ? 'scratched' : hp > 0.
 /** `delay`: milliseconds. `shots`: the landed shots of the player, as the story notes them: { n, x, y, hit, tick }. */
 export function makeEyes(S, c, pilot, delay, shots) {
   const { sim, phys, terrain } = S;
-  const w = c.world, def = c.mission.def, names = namesOf(def), t0 = w.terrain;
+  const w = c.world, def = c.mission.def, names = namesOf(def), colours = coloursOf(def), t0 = w.terrain;
   const back = Math.round((delay * 60) / 1000), film = [];
   const parts0 = c.rigs[0].parts.length;
   const alive = (j) => w.jPart[j] >= 0 && (w.jFlags[j] & (phys.F_DEAD | phys.F_DEBRIS)) === 0;
@@ -52,9 +61,10 @@ export function makeEyes(S, c, pilot, delay, shots) {
     const shells = [];
     for (let i = 0; i < w.ns; i++) if (w.shLive[i] !== 0) shells.push([w.shX[i], w.shY[i], w.shVX[i], w.shVY[i], w.shOwner[i] === r]);
     return {
-      tick: c.tick, me, beams, g, hop, down, shells, guns: guns.length, ready: guns.reduce((n, p) => Math.max(n, sim.loaded(c, 0, p.at)), 0),
+      tick: c.tick, me, beams, g, hop, down, shells, guns: guns.length, ready: guns.map((p) => [p.at, sim.loaded(c, 0, p.at)]),
       mode: pilot.mode, flies: pilot.flies, air: pilot.air, stuck: pilot.stuck, lying: pilot.lying, falls: pilot.flies && S.fallsHard(c, 0),
       rigs: def.foes.map((_, i) => rigNow(i + 1)), things: c.mission.things.map((t) => ({ x: t.x, y: t.y, vx: (t.x - t.px) * 60, vy: (t.y - t.py) * 60, gone: t.goneAt >= 0 })),
+      guards: c.guards.filter((q) => q.seat === 0).map((q) => [q.kind, sim.guardLeft(c, 0, q.key) / 60]),
       ruin: c.ruin.kind === 'none' ? null : { kind: c.ruin.kind, left: c.ruin.left, right: c.ruin.right, floor: c.ruin.floor }, shots: shots.length,
     };
   }
@@ -77,14 +87,17 @@ export function makeEyes(S, c, pilot, delay, shots) {
     return out;
   }
 
-  let cached = null, cachedAt = -1;
+  /** How far the guns have loaded that the player has chosen: the first of them that will fire. */
+  const readiest = (s) => s.ready.reduce((n, [at, ready]) => (pilot.guns.includes(at) ? Math.max(n, ready) : n), 0);
+
+  let cached = null, cachedAt = -1, cachedGuns = null;
   function see() {
     const s = film[Math.max(0, film.length - 1 - back)];
-    if (cached && cachedAt === s.tick) return cached;
+    if (cached && cachedAt === s.tick && cachedGuns === pilot.guns) return cached;
     const { me } = s;
     const at = (x, y) => { const step = Math.abs(x - me.x) > FAR || Math.abs(y - me.y) > FAR ? COARSE : FINE; return { x: to(x, step), y: to(y, step) }; };
     const speed = (vx, vy) => ({ vx: to(vx, FINE), vy: to(vy, FINE) });
-    const things = def.things.flatMap((t, i) => (s.things[i].gone ? [] : [{ name: names.things[i], t: t.t, ...at(s.things[i].x, s.things[i].y), ...speed(s.things[i].vx, s.things[i].vy) }]));
+    const things = def.things.flatMap((t, i) => (s.things[i].gone ? [] : [{ name: names.things[i], t: t.t, ...(colours[i] ? { colour: colours[i] } : {}), ...at(s.things[i].x, s.things[i].y), ...speed(s.things[i].vx, s.things[i].vy) }]));
     const rigs = s.rigs.flatMap((q, i) => (!q.alive || !q.seen ? [] : [{
       name: names.rigs[i + 1], friend: def.foes[i].friend === true, ...at(q.x, q.y), ...speed(q.vx, q.vy), lean: to(q.tilt, 5), hurt: hurtWord(q.hp), parts: q.parts, loose: q.out,
     }]));
@@ -97,7 +110,8 @@ export function makeEyes(S, c, pilot, delay, shots) {
         left: to(me.x0, FINE), right: to(me.x1, FINE), top: to(me.y0, FINE), bottom: to(me.y1, FINE),
         fuel: s.g.fuel, fuelMost: s.g.most, flies: s.flies, airSeconds: s.g.seconds === null ? null : Math.round(s.g.seconds * 10) / 10, dry: s.g.dry, falling: s.falls,
         hop: s.hop && { power: s.hop.power, ...at(s.hop.x, s.hop.y) }, landing: s.down && at(s.down.x, s.down.y),
-        parts: me.parts, lostParts: parts0 - Object.values(me.parts).reduce((a, b) => a + b, 0), lostBeams: beams0 - s.beams, guns: s.guns, ready: Math.round(s.ready * 100) / 100,
+        ...(s.guards.length ? { guardLeft: Object.fromEntries(['dome', 'flak'].flatMap((k) => { const l = s.guards.filter((q) => q[0] === k); return l.length ? [[k, Math.round(Math.max(...l.map((q) => q[1])) * 10) / 10]] : []; })) } : {}),
+        parts: me.parts, lostParts: parts0 - Object.values(me.parts).reduce((a, b) => a + b, 0), lostBeams: beams0 - s.beams, guns: s.guns, ready: Math.round(readiest(s) * 100) / 100,
       },
       rigs, things, shells: s.shells.map(([x, y, vx, vy, mine]) => ({ ...at(x, y), ...speed(vx, vy), mine })),
       shots: shots.slice(0, s.shots).map((q) => ({ n: q.n, ...at(q.x, q.y), hit: q.hit, t: Math.round(q.tick / 6) / 10, path: seenPath(q) })),
@@ -106,8 +120,9 @@ export function makeEyes(S, c, pilot, delay, shots) {
       ground: (x, y = me.y - 40) => ground(x, y),
       clear: (x0, y0, x1, y1) => { if (![x0, y0, x1, y1].every(Number.isFinite)) throw new Error('clear(x0, y0, x1, y1): four numbers are needed.'); return terrain.rayGround(w.terrain, x0, y0, x1, y1) < 0; },
       rig: (name) => rigs.find((q) => q.name === name) ?? null, thing: (name) => things.find((q) => q.name === name) ?? null, gone: (name) => gone.has(name),
+      hurt: (name) => (gone.has(name) ? 'destroyed' : rigs.find((q) => q.name === name)?.hurt ?? (names.things.includes(name) ? 'whole' : 'not to be seen')),
     };
-    cachedAt = s.tick;
+    cachedAt = s.tick; cachedGuns = pilot.guns;
     return cached;
   }
 

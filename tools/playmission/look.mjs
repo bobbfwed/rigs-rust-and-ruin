@@ -1,6 +1,6 @@
 // What a player gets to see of a mission before building, in words: the pictograms of the game, the shop, the first rig, the world.
 
-import { namesOf } from './eyes.mjs';
+import { COLOURS, coloursOf, namesOf } from './eyes.mjs';
 
 export const clock = (secs) => `${Math.floor(secs / 60)}:${String(Math.floor(secs % 60)).padStart(2, '0')}`;
 const round = (n) => Math.round(n / 10) * 10 + 0;
@@ -16,19 +16,20 @@ export function goalSigns(def) {
   if (wards.length) out.push(`heart ${wards.map((f) => f.name).join(', ')}`);
   return out.join(' + ');
 }
-/** A challenge. `got`: how many of its things a try has got. */
-export function cogSign(k, got = 0) {
+/** A challenge. `got`: how many of its things a try has got. `def`: of the mission, which says whether there are cogs of two colours. */
+export function cogSign(k, got, def) {
+  const kinds = def.cogs.filter((q) => q.t === 'fetch'), colour = k.t === 'fetch' && kinds.length > 1 ? `${COLOURS[kinds.indexOf(k)]} ` : '';
   switch (k.t) {
     case 'time': return `clock ${clock(k.secs)}`;
     case 'money': return `coin ${k.most}`;
-    case 'fetch': return `cog ${got}/${k.ids.length}`;
+    case 'fetch': return `${colour}cog ${got}/${k.ids.length}`;
     default: return `lamp ${got}/${k.ids.length}`;
   }
 }
 
 export function lookText(S, state, def) {
-  const { sim, terrain } = S, out = [], names = namesOf(def), t = sim.groundOf(state), me = state.rigs[0];
-  out.push(`${def.title}   (${def.id})`, ...(def.brief ? [def.brief] : []), '', `Goal:         ${goalSigns(def)}`, `Challenges:   ${def.cogs.map((k) => cogSign(k)).join('   |   ')}`, `Battle clock: ${clock(def.secs)}`, '', `Money: ${def.money}`);
+  const { sim, terrain } = S, out = [], names = namesOf(def), colours = coloursOf(def), t = sim.groundOf(state), me = state.rigs[0];
+  out.push(`${def.title}   (${def.id})`, ...(def.brief ? [def.brief] : []), '', `Goal:         ${goalSigns(def)}`, `Challenges:   ${def.cogs.map((k) => cogSign(k, 0, def)).join('   |   ')}`, `Battle clock: ${clock(def.secs)}`, '', `Money: ${def.money}`);
   out.push('Shop, materials (price of each step of the grid; full strength up to a length; longest):');
   for (const id of def.mats) { const m = sim.MATERIALS[sim.materialIndex(id)]; out.push(`  ${id.padEnd(9)} ${(m.price * 10).toFixed(0).padStart(3)} a step, full strength to ${m.sound / 10} steps, longest ${m.reach / 10}; carries ${m.pull} pulled, ${m.squeeze} squeezed; weighs ${(m.mass * 10).toFixed(1)} a step`); }
   out.push('Shop, parts:');
@@ -53,7 +54,7 @@ export function lookText(S, state, def) {
     out.push(`  ${names.rigs[i + 1].padEnd(14)} ${round(r.x)}, ${round(r.y)}   (${f.friend ? 'friend' : 'foe'}; ${Object.entries(count).map(([k, n]) => `${n} ${k}`).join(', ') || 'no parts'})`);
   });
   if (def.dark) out.push('  It is dark: other rigs are only seen from near.');
-  def.things.forEach((q, i) => out.push(`  ${names.things[i].padEnd(14)} ${round(q.x)}, ${round(q.y)}${q.path ? `   (moves to and fro to ${round(q.path.x)}, ${round(q.path.y)})` : ''}`));
+  def.things.forEach((q, i) => out.push(`  ${names.things[i].padEnd(14)} ${round(q.x)}, ${round(q.y)}${colours[i] ? `   (${colours[i]})` : ''}${q.path ? `   (moves to and fro to ${round(q.path.x)}, ${round(q.path.y)})` : ''}`));
   const { ruin } = def.map;
   if (ruin) { const area = (q) => `x ${Math.max(0, round(q.left))} to ${Math.min(def.map.w, round(q.right))}, above y ${Math.min(def.map.h, round(q.floor))}`; out.push(`  A ${ruin.kind} closes in. Safe at first: ${area(ruin.from)}; at the end: ${area(ruin.to)}`); }
   if (def.wind) out.push(`  Wind ${Math.abs(def.wind)} to the ${def.wind > 0 ? 'right' : 'left'}`);

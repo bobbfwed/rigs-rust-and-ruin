@@ -88,9 +88,11 @@ export function playTry(S, state, ops, play, { skill = 'average', seed = 1, film
   const snaps = [], trail = [];
   const keep = () => { snaps.push(snapshot(S, c, pilot, snaps.at(-1) ?? null)); };
   if (film) keep();
-  let count = 0;
+  let count = 0, stuck = false, lying = false;
   while (!c.done && !given) {
     if (!ended) { try { if (task.next().done) ended = true; } catch (e) { fail(e); } check(); }
+    // (How it stood when it was decided: afterwards nobody drives any more.)
+    if (c.mission.endAt < 0) { stuck = pilot.stuck; lying = pilot.lying; }
     hands.tick();
     pilot.look(c, 0);
     for (const [seat, mind] of minds) for (const act of mind.think(c)) sim.giveLive(c, { tick: c.tick, seat, act });
@@ -109,7 +111,7 @@ export function playTry(S, state, ops, play, { skill = 'average', seed = 1, film
   const result = sim.missionResult(c), j = c.world.rigCore[c.rigOf[0]];
   return {
     result, given, error, errorAt, lines: story.lines().map((l) => ({ t: l.tick / 60, text: l.text })), shots: shots.length,
-    end: { x: c.world.jx[j], y: c.world.jy[j], tick: c.tick }, stuck: pilot.stuck, lying: pilot.lying, film: film ? { snaps, trail, moments: story.moments, tracks: story.tracks } : null,
+    end: { x: c.world.jx[j], y: c.world.jy[j], tick: c.tick }, stuck, lying, film: film ? { snaps, trail, moments: story.moments, tracks: story.tracks } : null,
   };
 }
 export { weigh };
