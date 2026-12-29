@@ -71,8 +71,10 @@ describe('a mission', () => {
     const { w, a } = make();
     await open(w, a, 's1m91');
     const before = a.ctrl.room!.match!;
+    // (Whoever wants to drive on at once has to know whether there is a next try.)
+    expect(a.ctrl.retryMission()).toBe(false);
     await go(w, a);
-    a.ctrl.retryMission();
+    expect(a.ctrl.retryMission()).toBe(true);
     await over(w, a);
     // (After a moment only it was no try.)
     expect(a.ctrl.campaign.mission('s1m91').tries).toBe(0);
@@ -97,7 +99,7 @@ describe('a mission', () => {
     await go(w, a);
     a.ctrl.live({ t: 'drive', dir: 1 });
     await until(w, () => (a.ctrl.state.online!.runner.battle as { mission?: { won: boolean } } | null)?.mission?.won === true);
-    a.ctrl.retryMission();
+    expect(a.ctrl.retryMission()).toBe(false);
     await over(w, a);
     expect(a.ctrl.tried?.result.won).toBe(true);
     expect(a.ctrl.campaign.mission('s1m91').tries).toBe(1);

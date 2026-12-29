@@ -8,7 +8,7 @@ What changed in each release, for players. Newest first.
 
 - Three sections of ten missions. Build a rig from little money, get it across gaps, hills and mines, blow doors open, survive, escort, outrun a storm, learn to fly, and meet a guardian with three heads. The title is the clue.
 - Every mission has four cogs: one for winning, three for doing it fast, cheaply, or with something fetched or shot on the way. They add up over tries, and different rigs earn different cogs. 25 cogs open the next section.
-- Every mission has its own money, parts and first rig, and more than one way to win. "Again" (R) starts the next try at once, with your rig as you left it. Stuck after three tries? There is a hint.
+- Every mission has its own money, parts and first rig, and more than one way to win. "Again" (R) drives the same rig from the start at once, "Change rig" (B) takes you back to building, and "Reset rig" gives you the first rig back. Stuck after three tries? There is a hint.
 - Save the rigs you like as designs and build them again wherever money and parts allow it.
 - Your progress stays in this browser. "Save to file" keeps it for longer or takes it to another device; loading a file never takes anything away.
 - On a phone the aiming ring fires, too: pull it right to its rim. It fires with the power at which your thumb last rested, so you can go on correcting the aim. The button "Rim fires" above the ring switches that off and on, also in the middle of a battle.

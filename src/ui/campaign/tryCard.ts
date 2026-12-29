@@ -12,7 +12,10 @@ import { signItem } from './goalBar';
 import { challengeItem, challengeWords, exact } from './goals';
 
 export interface CardHost {
+  /** The same rig once more, at once. */
   again(): void;
+  /** Back to building. */
+  build(): void;
   /** It was lost because the Core came out of its cradle, where it had to arrive in it. */
   stranded: boolean;
   /** Null: there is no next one now. */
@@ -56,6 +59,7 @@ export function tryCard(def: MissionDef, t: Tried, tries: number, o: CardHost): 
     h('div', { class: 'try-foot' },
       button('missions', null, 'Missions', 'btn-quiet', () => o.missions()),
       o.hint && !o.hint.shown ? button('hint', art('bulb'), 'Hint', 'btn-quiet', () => o.hint!.show()) : null,
-      button('again', art('again'), 'Again', o.next ? 'btn-quiet' : 'btn-warm', () => o.again(), 'R'),
+      button('build', art('rig'), 'Change rig', 'btn-cool', () => o.build(), 'B'),
+      button('again', art('again'), 'Drive again', o.next ? 'btn-cool' : 'btn-warm', () => o.again(), 'R'),
       o.next ? button('next', art('right'), 'Next mission', 'btn-warm', () => o.next!()) : null));
 }

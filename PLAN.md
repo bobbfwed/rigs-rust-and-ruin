@@ -62,6 +62,7 @@ order. Read it first and update it first.
 | 2026-12-28 | Progress is kept in the browser and can be saved to a file and loaded from it. |
 | 2026-12-28 | **The aiming ring on a phone fires, too,** when it is pulled right to its rim, everywhere in the game. A switch on the screen turns that on and off during play. |
 | 2026-12-22 | First push as soon as there is something to see, so the owner can set up Pages. Later pushes wait for the owner. |
+| 2026-12-29 | **After the owner played the first ten missions (37 of 40 cogs):** the difficulty of section 1 is good, and it teaches a fair bit. After a try, and in the middle of one, there are two ways on: change the rig, or drive the same rig again without the building screen. A button beside Mirror builds the first rig again. The first look at the map has to run smoothly and stay long enough to be read. |
 
 ## 2. The game
 

@@ -45,7 +45,7 @@ const LIVE_KEYS: Lines = [
   ['T', 'Level with the ground'], ['G', 'Auto-upright on, off'], ['Q, E', 'Lean; in the air every rig can'], ['1 to 9, 0', 'Choose a gun; once more for all of its kind; 0 for all guns'], ['F, R', 'Shields, overcharge (twice)'], ['X', 'Eject the Core (twice)'], ['Wheel', 'Zoom'],
 ];
 /** In a mission R begins the try anew, so the overcharge has another key. */
-const MISSION_KEYS: Lines = [['R', 'Again: back to building, at any time'], ...LIVE_KEYS.map((l): Lines[number] => (l[0] === 'F, R' ? ['F, C', l[1]] : l))];
+const MISSION_KEYS: Lines = [['R', 'Again: from the start with the same rig, at any time'], ['B', 'Back to building, at any time'], ...LIVE_KEYS.map((l): Lines[number] => (l[0] === 'F, R' ? ['F, C', l[1]] : l))];
 const PLAN_KEYS: Lines = [
   ['Space', 'Play the plan, and pause'], ['Right click on a flag', 'Takes that stop away'], ['Arrows', 'Move the view'], ['Shift while dragging', 'Tenths of a second on the timeline'], ['X, in the battle', 'Eject the Core (twice)'], ['A, D, Space', 'Steer a loose Core'],
 ];

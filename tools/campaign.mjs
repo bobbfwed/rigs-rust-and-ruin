@@ -78,20 +78,31 @@ async function play() {
   await t.check('two wheels, and the coin counts them', async () => { await t.wheels(); const n = await t.ev('__game.ed.model.rig.parts.length'), c = await t.ev('document.querySelector("[data-goal=c3]").textContent'); return (n === 2 && /^80\/50/.test(c)) || [n, c]; });
   await t.check('Go: the battle runs, and the clock of the challenge with it', async () => { await t.go(); const a = await t.ev('document.querySelector("[data-goal=c2] b").textContent'); await sleep(2300); const b = await t.ev('document.querySelector("[data-goal=c2] b").textContent'); return a > b || [a, b]; });
   await t.pic('battle');
-  await t.check('Again in the middle: one press, no question, and the rig is there', async () => {
-    if (touch) await t.press('[data-do="retry"]'); else await t.key('r');
+  await t.check('Again in the middle: the next try runs at once, with the same rig and without building', async () => {
+    const was = await t.ev('__app.room.match.round');
+    if (touch) await t.press('[data-do="again"]'); else await t.key('r');
+    const on = await t.until(`__app.room.phase==="battle"&&__app.room.match.round===${was + 1}&&__game.battle?.tick>5&&__game.battle.tick<200`, 6000);
+    return (on && await t.ev('__game.battle.rigs[0].parts.length') === 2 && await t.ev('!document.querySelector("[data-do=ready],.confirm-box,[data-sheet]")')) || await t.ev('[__app.room.phase,__app.room.match.round,__game.battle?.tick]');
+  });
+  await t.pic('again');
+  await t.check('Rig in the middle: one press, no question, back to building, and the rig is there', async () => {
+    if (touch) await t.press('[data-do="build"]'); else await t.key('b');
     return (await t.building() && await t.ev('__game.ed.model.rig.parts.length') === 2 && await t.ev('!document.querySelector(".confirm-box,[data-sheet]")')) || 'not building';
   });
   await t.check('what was built can still be undone, and done again', async () => { await t.press('[data-do="undo"]'); const a = await t.ev('__game.ed.model.rig.parts.length'); await t.press('[data-do="redo"]'); return (a === 1 && await t.ev('__game.ed.model.rig.parts.length') === 2) || a; });
-  await t.check('a try that comes to nothing: the card says why, and Again is the button', async () => {
+  await t.check('a try that comes to nothing: the card says why, and leads to building or straight into the next try', async () => {
     await t.go(); await t.ev('(()=>{const c=__game.battle;c.mission.def.secs*1;c.world.rigHp[0]=0;c.world.rigAlive[0]=0})()');
     if (!await t.until('!!document.querySelector("[data-sheet=try]")', 60000)) return 'no card';
     await sleep(500); await t.pic('card-lost');
     const r = await t.ev('(()=>{const c=document.querySelector("[data-sheet=try]");return [c.dataset.won,c.querySelector("h2").textContent,c.querySelector(".words").textContent.length>10,!!c.querySelector("[data-do=next]"),c.querySelector("[data-do=again]").classList.contains("btn-warm")]})()');
     if (r[0] !== 'false' || r[1] !== 'The Core is lost' || !r[2] || r[3] || !r[4]) return r;
-    await t.press('[data-do="again"]'); return await t.building();
+    await t.press('[data-do="build"]'); if (!await t.building()) return 'not building';
+    await t.go(); await t.ev('(()=>{const c=__game.battle;c.world.rigHp[0]=0;c.world.rigAlive[0]=0})()');
+    if (!await t.until('!!document.querySelector("[data-sheet=try]")', 60000)) return 'no second card';
+    await sleep(500); await t.press('[data-do="again"]');
+    return await t.until('__app.room.phase==="battle"&&__game.battle?.tick>5&&!document.querySelector("[data-sheet]")', 6000) || 'no new battle';
   });
-  await t.check('to the flag: won', async () => { await t.go(); return await t.drive('!!__game.battle?.mission?.won'); });
+  await t.check('to the flag: won', async () => { return await t.drive('!!__game.battle?.mission?.won'); });
   await t.check('the card: won, with cogs, time and money', async () => {
     if (!await t.until('document.querySelector("[data-sheet=try]")?.dataset.won==="true"', 15000)) return 'no card';
     await sleep(1700); await t.pic('card-won');
@@ -129,8 +140,8 @@ async function keep() {
       await t.pic('designs');
       return await t.ev('__app.campaign.designs.length===1&&!!document.querySelector("[data-design=Rollo] svg")');
     });
-    await t.check('Start over gives the first rig, and Undo brings the other back', async () => { await t.press('[data-do="start-over"]'); await sleep(200); const a = await t.parts(); await t.press('[data-do="undo"]'); return (a === '' && await t.parts() === built) || a; });
-    await t.check('the design is built again with one press', async () => { await t.press('[data-do="menu"]'); await t.press('[data-do="start-over"]'); await t.press('[data-do="menu"]'); await t.press('[data-design="Rollo"] [data-do="design-load"]'); await sleep(200); return await t.parts() === built; });
+    await t.check('Reset rig gives the first rig, and Undo brings the other back', async () => { await t.press('[data-do="close"]'); await t.press('[data-do="start-over"]'); await sleep(200); const a = await t.parts(); await t.press('[data-do="undo"]'); return (a === '' && await t.parts() === built) || a; });
+    await t.check('the design is built again with one press', async () => { await t.press('[data-do="start-over"]'); await t.press('[data-do="menu"]'); await t.press('[data-design="Rollo"] [data-do="design-load"]'); await sleep(200); return await t.parts() === built; });
     await t.check('a design that does not fit says why', async () => {
       await t.ev('__app.campaign.saveDesign({...__game.ed.model.rig,parts:[{at:33406,kind:"howitzer",facing:90,wear:0}]},"Dream")'); await t.press('[data-do="menu"]'); await sleep(200);
       const s = await t.ev('document.querySelector("[data-design=Dream] small").textContent'); await t.press('[data-design="Dream"] [data-do="design-delete"]'); await t.press('[data-confirm-ok]'); await sleep(200);

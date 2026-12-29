@@ -42,6 +42,8 @@ export interface SideHost {
   /** Everything that is not sent yet goes out, before the screen is left. */
   flush(): void;
   closeCard(): void;
+  /** The next try begins at once, with the rig as it is: from the card, or in the middle of one. */
+  driveAgain(): void;
   closePanel(): void;
   help(): void;
 }
@@ -72,15 +74,15 @@ export class MissionSide {
     const { ctrl } = this.host, book = ctrl.book, next = t.result.won ? book.next(t.id) : null, m = c?.mission ?? null;
     return tryCard(def, t, book.mission(t.id).tries - 1, {
       stranded: t.result.why === 'core' && c !== null && m !== null && m.outAt >= 0 && c.world.rigAlive[m.me] !== 0,
-      again: (): void => this.host.closeCard(),
+      again: (): void => this.host.driveAgain(), build: (): void => this.host.closeCard(),
       next: next === null ? null : (): void => this.next(next),
       missions: (): void => this.leave(),
       hint: book.hintDue(t.id) ? { shown: this.hinted, show: (): void => { this.hinted = true; this.host.changed(); } } : null,
     });
   }
   opened(): void { this.hinted = false; }
-  /** Enter on the card: on to the next mission, or once more. */
-  goOn(t: Tried): void { const next = t.result.won ? this.host.ctrl.book.next(t.id) : null; if (next !== null) this.next(next); else this.host.closeCard(); }
+  /** Enter on the card, as its brightest button: on to the next mission, or once more. */
+  goOn(t: Tried): void { const next = t.result.won ? this.host.ctrl.book.next(t.id) : null; if (next !== null) this.next(next); else this.host.driveAgain(); }
   private next(id: string): void { void this.host.ctrl.playMission(id); }
   private leave(): void { this.host.flush(); this.host.ctrl.leave(); }
 
@@ -109,7 +111,8 @@ export class MissionSide {
   topInBattle(def: MissionDef, c: Combat): Child[] {
     const o = this.host, m = c.mission, lost = this.hopeless(def, c) || this.stuck, over = (m?.endAt ?? -1) >= 0;
     return [
-      o.button('again', 'Again: back to building (R)', () => o.ctrl.retryMission(), { id: 'retry', text: 'Again', cls: lost ? 'btn-warm calls' : 'btn-quiet', off: over && m!.won }),
+      o.button('again', 'Again: from the start with this rig (R)', () => o.driveAgain(), { id: 'again', text: 'Again', cls: lost ? 'btn-warm calls' : 'btn-quiet', off: over && m!.won }),
+      o.button('rig', 'Change the rig: back to building (B)', () => o.ctrl.retryMission(), { id: 'build', text: 'Rig', cls: lost ? 'btn-cool' : 'btn-quiet', off: over && m!.won }),
       this.bar(def, this.standing(c)),
       h('span', { class: 'gap' }),
       this.wind(c.before),
@@ -150,6 +153,7 @@ export class MissionSide {
     return [
       there ? o.button(def.goal.t === 'reach' || def.goal.t === 'escort' ? 'flag' : 'target', 'Show the goal', () => this.showGoal(def, ed), { id: 'goal', text: 'Goal', cls: 'btn-cool' }) : null,
       (rig.ballast ?? 0) >= BALLAST_SEEN ? h('span', { class: 'btn fly-word', attrs: { role: 'status', 'data-ballast': String(rig.ballast) } }, art('weight'), h('span', null, h('b', { text: `Ballast ${rig.ballast}` }), o.small() ? null : h('small', { text: 'dead weight, bolted on' }))) : null,
+      o.button('first', 'Reset: the rig as the mission gave it', () => { this.replace(ed, []); o.say('The first rig again. Undo brings yours back.'); }, { id: 'start-over', text: o.small() ? 'Reset' : 'Reset rig', off: !o.editing() || ed.model.build.length === 0 }),
       o.ctrl.book.hintDue(def.id) ? o.button('bulb', 'Hint', () => o.say(def.hint), { id: 'hint' }) : null,
     ];
   }
@@ -182,7 +186,7 @@ export class MissionSide {
       h('div', { class: 'sheet-head' }, h('h2', { text: def.title }), o.button('help', 'How to play', () => o.help(), { id: 'help', text: o.small() ? 'Help' : 'How to play' }),
         h('button', { class: 'btn btn-quiet', attrs: { 'data-do': 'leave' }, onclick: () => this.leave() }, 'Missions'), x),
       h('div', { class: 'scrolls sheet-body' },
-        h('div', { class: 'menu-tools' }, soundRow(), fullScreenButton(o.ctrl), ed ? o.button('undo', 'Start over with the first rig', () => { this.replace(ed, []); o.say('The first rig again. Undo brings yours back.'); }, { id: 'start-over', text: 'Start over', off: !live || ed.model.build.length === 0 }) : null),
+        h('div', { class: 'menu-tools' }, soundRow(), fullScreenButton(o.ctrl)),
         ed ? this.designs.render({
           campaign: o.ctrl.campaign, state, rig: ed.model.rig, editing: live, say: t => o.say(t), changed: () => o.changed(),
           load: (ops, name): void => { this.replace(ed, ops); o.say(`${name} is built. Undo brings back what you had.`); },

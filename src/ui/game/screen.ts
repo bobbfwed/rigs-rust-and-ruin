@@ -230,7 +230,7 @@ export class GameScreen {
     this.side = new MissionSide({
       ctrl, touch: this.touch, small: (): boolean => this.small(), camera: (): Picture['r']['camera'] => this.pic.r.camera, editing: (): boolean => this.mayEdit(), say: (t): void => this.say(t), changed: (): void => this.changed(),
       button: (a, label, run, o): HTMLElement => this.button(a, label, run, o), clock: (): string => this.clockShown, flush: (): void => this.send(true),
-      closeCard: (): void => this.closeSummary(), closePanel: (): void => { this.panel = 'none'; this.changed(); }, help: (): void => { this.panel = 'help'; this.changed(); },
+      closeCard: (): void => this.closeSummary(), driveAgain: (): void => this.driveAgain(), closePanel: (): void => { this.panel = 'none'; this.changed(); }, help: (): void => { this.panel = 'help'; this.changed(); },
     });
     this.panelOf = new PilotPanel(this.pilot, {
       auto: (): void => this.setAuto(!this.pilot.auto),
@@ -967,6 +967,7 @@ export class GameScreen {
     const state = this.room.match!;
     const ed = this.ed, def = this.mission;
     if (def && ed) this.side.look(def, ed, now);
+    if (this.againBy > 0 && ed && this.mayEdit()) { const on = now < this.againBy; this.againBy = 0; if (on) this.sayReady(false); }
     const without = ed ? ed.seat : -1;
     if (ed && this.readyBy > 0) this.finishWay(ed);
     if (ed) ed.handedIn = this.room.seats[ed.seat]?.ready === true;
@@ -1213,19 +1214,26 @@ export class GameScreen {
     else if (k >= '1' && k <= '6' && ed && this.mayEdit()) { const mat = this.matsOf(ed)[Number(k) - 1]; if (mat) { this.lastTool = mat; ed.pickTool(mat); done(); } }
   }
 
-  /** Again, at any time, with one key; and what the card offers. True if it was one of these. */
+  /** Until when, by the page's clock, the rig is sent off as soon as it stands there again: building is passed over. */
+  private againBy = 0;
+  /** The next try at a mission at once, with the rig as it is. (One that is won already goes to its card instead.) */
+  private driveAgain(): void {
+    if (this.summary) this.closeSummary(); else if (!this.ctrl.retryMission()) return;
+    this.againBy = performance.now() + 2000;
+  }
+
+  /** Again or back to building, at any time, with one key; and what the card offers. True if it was one of these. */
   private missionKeys(e: KeyboardEvent): boolean {
     if (!this.mission || e.ctrlKey || e.metaKey || e.altKey || e.repeat || this.ctrl.paused) return false;
     const { summary } = this;
     if (summary?.tried) {
-      if (performance.now() - this.cardAt < CARD_FRESH_MS) return e.code === 'KeyR' || e.key === 'Enter';
+      if (performance.now() - this.cardAt < CARD_FRESH_MS) return e.code === 'KeyR' || e.code === 'KeyB' || e.key === 'Enter';
       if (e.key === 'Enter' && !(e.target as Element | null)?.closest?.('button')) { this.side.goOn(summary.tried); return true; }
-      if (e.code !== 'KeyR') return false;
-      this.closeSummary();
+      if (e.code === 'KeyR') this.driveAgain(); else if (e.code === 'KeyB') this.closeSummary(); else return false;
       return true;
     }
-    if (e.code !== 'KeyR' || this.room.phase !== 'battle') return false;
-    this.ctrl.retryMission();
+    if (this.room.phase !== 'battle') return false;
+    if (e.code === 'KeyR') this.driveAgain(); else if (e.code === 'KeyB') this.ctrl.retryMission(); else return false;
     return true;
   }
 

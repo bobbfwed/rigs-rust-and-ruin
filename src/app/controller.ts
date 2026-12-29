@@ -555,15 +555,15 @@ export class AppController {
     if (id !== null) await this.playMission(id, true);
   }
 
-  /** Back to building, in the middle of a try. One that is won already is seen to its end instead, or nobody would hear of it. */
-  retryMission(): void {
+  /** Back to building, in the middle of a try. One that is won already is seen to its end instead, or nobody would hear of it: then false. */
+  retryMission(): boolean {
     const o = this.state.online, run = o?.runner;
-    if (!o || this.mission === null || this.room?.phase !== 'battle') return;
+    if (!o || this.mission === null || this.room?.phase !== 'battle') return false;
     const now = run?.battle ? this.deps.rules.missionResult?.(run.battle) : undefined;
-    if (now?.won) { run!.skip(); return; }
+    if (now?.won) { run!.skip(); return false; }
     this.giveUpTry();
     this.fullScreen?.goOn();
-    o.hostSession?.retryMission();
+    return o.hostSession?.retryMission() ?? false;
   }
   /** Write down what the running try has come to. */
   private giveUpTry(): void {

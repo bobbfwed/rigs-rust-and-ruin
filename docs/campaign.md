@@ -88,7 +88,8 @@ The session stops every battle after two minutes, so `secs` is 115 at most. The 
 - A try that is won is written down at once when the page is hidden or left (`MissionDesk.mayGo`); its end adds what is new and does not count it twice.
 - `src/render/things.ts` draws cogs, lamps, mines, cans and the flag, while building from the mission and in a battle from `Combat.mission`. Sides have fixed colours: the player blue, friends
   green, foes red; a ward has a shield on its sign. `light` stands in for the round in the sky, `dark` for sight.
-- R begins the try again, so the overcharge is on C in a mission.
+- Two ways on from a try, in the middle of it and on its card: "Again" (R) drives the same rig from the start at once, "Rig" or "Change rig" (B) goes back to building. (So the overcharge is on C in a mission.)
+  "Again" passes through the building phase within a moment (`GameScreen.againBy`), so host and rules know nothing of it. "Reset rig", beside Mirror, builds the first rig again.
 - If two challenges are of the same kind (two `fetch`, or two `shoot`), the things of the second one are copper instead of brass, and of another shape: in the world, on the small map, in the
   top bar and on the card (`src/render/metals.ts`).
 - "Again" lights up once a try has no future (`stranded.ts`): the last gun is gone where something has to be destroyed (and no beam of the Core is left), or the rig lies or is held fast although
