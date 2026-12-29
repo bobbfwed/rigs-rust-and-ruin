@@ -1,11 +1,9 @@
-// Ahead of the friend with the gun it came with, and a shell for every mine before the friend gets there. Who never stops is hardly hit.
+// Only the mines, and never stop: with luck the friend gets past both Eyes.
 export function* play(me) {
-  for (const [mine, x] of [['mine1', 660], ['mine2', 1130], ['mine3', 1580], ['mine4', 2030]]) {
-    yield* me.driveTo(x, { secs: 6, near: 40 });
-    yield* me.shootAt(mine, { shots: 6, secs: 20 });
-  }
-  me.hold('right');
-  yield* me.until((v) => v.me.x > 3300, 20);
-  me.release();
-  yield* me.driveTo(3540, { secs: 6 });
+  yield* me.shootAt('mine1', { shots: 4, secs: 15 });
+  yield* me.driveTo(1110, { secs: 6, near: 40 });
+  yield* me.shootAt('mine2', { shots: 4, secs: 15 });
+  yield* me.driveTo(1760, { secs: 6, near: 40 });
+  yield* me.shootAt('mine3', { shots: 5, secs: 15 });
+  yield* me.driveTo(3540, { secs: 20 });
 }

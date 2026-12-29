@@ -1,6 +1,5 @@
-// A flier with nothing but the tank every rig has: no leg is too long for it, but no two of them go into one. Resting on a pillar fills it slowly,
-// the cans do it at once. Its wheels and its thruster are kept, and the shop has no tank and no thruster: with either there is no lake any more
-// (one tank more crosses it without a stop), or only a rig that is harder to fly.
+// A flier with nothing but the tank every rig has: no leg is too long for it, but no two of them go into one. Resting on a pillar fills it in a few
+// seconds, the cans do it at once. There is no shop: with a tank more it crosses the lake without a stop, with a second thruster it is only harder to fly.
 
 import { ANCHOR, DIRT, ROCK } from '../constants';
 import { piece, shape, slab } from '../pieces';
@@ -9,7 +8,7 @@ import type { MissionDef } from './types';
 
 /** A pillar of rock from the bed of the lake, wider at the foot, with a level top from x0 to x1. */
 const pillar = (x0: number, x1: number, y: number): MapPiece[] => [
-  shape(ROCK, [x0, y + 6, x0 + 16, y, x1 - 16, y, x1, y + 6, x1 + 12, y + 90, x1 - 6, y + 200, x1 + 40, 1340, x0 - 40, 1340, x0 + 8, y + 220, x0 - 10, y + 100], 6, 0, 10),
+  shape(ROCK, [x0 - 6, y + 26, x0 + 26, y, x1 - 26, y, x1 + 6, y + 26, x1 + 12, y + 90, x1 - 6, y + 200, x1 + 40, 1340, x0 - 40, 1340, x0 + 8, y + 220, x0 - 10, y + 100], 6, 0, 16),
   slab(ANCHOR, x0 + 50, x1 - 50, y + 60, 14),
 ];
 
@@ -41,23 +40,23 @@ export const mission: MissionDef = {
     parts: [[4, 3, 'wheel'], [0, 2, 'thruster']],
   },
   keep: true,
-  money: 100,
-  mats: ['timber', 'steel'],
-  parts: ['wheel'],
-  secs: 95,
+  money: 0,
+  mats: [],
+  parts: [],
+  refuel: 3,
+  secs: 85,
   foes: [],
   things: [
     { t: 'can', id: 'k1', x: 990, y: 865, fuel: 100 },
     { t: 'can', id: 'k2', x: 1905, y: 720, fuel: 120 },
     { t: 'can', id: 'k3', x: 2820, y: 815, fuel: 100 },
     { t: 'can', id: 'k4', x: 2400, y: 600, fuel: 160 },
-    { t: 'can', id: 'k5', x: 2210, y: 895, fuel: 100 },
     { t: 'cog', id: 'high', x: 2520, y: 500 },
     { t: 'cog', id: 'low', x: 2450, y: 975 },
   ],
   goal: { t: 'reach', zone: { x: 3430, y: 740, w: 250, h: 160 } },
   cogs: [
-    { t: 'time', secs: 50 },
+    { t: 'time', secs: 55 },
     { t: 'fetch', ids: ['high'] },
     { t: 'fetch', ids: ['low'] },
   ],

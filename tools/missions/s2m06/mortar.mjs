@@ -1,22 +1,19 @@
-// A mortar beside another: their holes are as wide as the rig. Through the roof, and drop in.
+// Two mortars at the two thin places of the roof, and drop in.
 export const build = (b) => { b.unpart(0, -5); b.part(0, -5, 'mortar', 90); b.part(2, -4, 'mortar', 90); };
-export function* play(me) {
-  yield* me.driveTo(1440, { secs: 15 });
-  yield* me.shootAt({ x: 1705, y: 620 }, { shots: 1, secs: 8, lob: true });
-  yield* me.shootAt({ x: 1745, y: 620 }, { shots: 1, secs: 8, lob: true });
-  yield* me.shootAt({ x: 1725, y: 640 }, { shots: 1, secs: 8, lob: true });
-  for (let i = 0; i < 6; i++) {
+/** One thin place of the roof, then the other, and in as soon as there is a way down. */
+function* roof(me) {
+  for (let i = 0; i < 8; i++) {
+    for (const x of [1618, 1834]) {
+      yield* me.driveTo(1400, { secs: 5 });
+      yield* me.shootAt({ x, y: 612 }, { shots: 1, secs: 8, lob: true });
+    }
+    if ((me.see().ground(1725) ?? 0) < 700) continue;
     me.hold('right');
-    yield* me.until((v) => v.me.y > 720 || (v.me.stuck && v.me.x > 1600), 5);
-    if (me.see().me.y > 720) break;
+    yield* me.until((v) => v.me.y > 700 || v.me.stuck, 6);
     me.release();
-    // It sits in its hole: up and back out of it, and once more on the edge that held it.
-    me.hold('left');
-    yield* me.hop(100);
-    yield* me.until((v) => v.me.x < 1600, 2);
-    me.release();
-    yield* me.driveTo(1480, { secs: 4 });
-    yield* me.shootAt({ x: 1705 + (i % 2) * 50, y: 640 }, { shots: 1, secs: 8, lob: true });
+    if (me.see().me.y > 700) return;
   }
-  me.release();
+}
+export function* play(me) {
+  yield* roof(me);
 }

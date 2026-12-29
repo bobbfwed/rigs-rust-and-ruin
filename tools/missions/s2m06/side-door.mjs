@@ -1,7 +1,7 @@
-// Over the cliff, round, and through the thin wall with the gun it came with.
+// Over the cliff for the cog in the valley, and from there through the thin wall with the gun it came with.
 export function* play(me) {
   me.hold('right');
-  yield* me.until((v) => v.me.x > 2060, 25);
+  yield* me.until((v) => v.me.x > 2320, 25);
   me.release();
   yield* me.driveTo(2090, { secs: 6, hops: false });
   if (me.see().me.lying) { me.level(); yield* me.wait(1.5); }

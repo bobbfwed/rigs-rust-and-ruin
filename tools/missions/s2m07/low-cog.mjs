@@ -1,27 +1,28 @@
-// One rest on the first pillar, over the second along the can to the third, and from there down for the low cog with a full tank.
+// From pillar to pillar, and from the third one down toward the water with a full tank.
+/** Up first, then across at that height, and down as soon as there is ground below; then a little further on, for the next run. */
+function* leg(me, x0, x1, y, fuel) {
+  yield* me.until((v) => v.me.fuel >= fuel, 10);
+  const v = me.see().me, high = Math.min(v.y - 70, y);
+  yield* me.flyTo(v.x + 40, high, { secs: 4, near: 40, through: true });
+  yield* me.flyTo(x0 + 135, high, { secs: 10, near: 60 });
+  yield* down(me, x1 - 70);
+}
+function* down(me, x) {
+  yield* me.land();
+  if (me.see().me.lying) { me.level(); yield* me.wait(1); }
+  yield* me.driveTo(x, { secs: 3, hops: false });
+}
 export function* play(me) {
   yield* me.driveTo(420, { secs: 5, hops: false });
-  yield* me.flyTo(480, 790, { secs: 4, near: 40, through: true });
-  yield* me.flyTo(990, 780, { secs: 8, near: 55 });
-  yield* me.land();
-  yield* me.driveTo(1000, { secs: 3, hops: false });
-  yield* me.until((v) => v.me.fuel >= 145, 10);
-  yield* me.flyTo(1030, 760, { secs: 4, near: 40, through: true });
-  yield* me.flyTo(1500, 720, { secs: 6, through: true, near: 60 });
-  yield* me.flyTo(1905, 720, { secs: 6, through: true, near: 35 });
-  yield* me.flyTo(2210, 800, { secs: 8, near: 55 });
-  yield* me.land();
-  yield* me.driveTo(2270, { secs: 3, hops: false });
-  yield* me.until((v) => v.me.fuel >= 158, 20);
-  yield* me.flyTo(2390, 850, { secs: 4, near: 35, through: true });
+  yield* leg(me, 830, 1110, 820, 100);
+  yield* leg(me, 1430, 1720, 740, 145);
+  yield* leg(me, 2040, 2330, 830, 145);
+  yield* me.until((v) => v.me.fuel >= 158, 12);
+  yield* me.flyTo(2380, 850, { secs: 4, near: 35, through: true });
   yield* me.flyTo(2440, 955, { secs: 5, near: 32 });
-  yield* me.flyTo(2600, 760, { secs: 8, near: 50, through: true });
-  yield* me.flyTo(2830, 750, { secs: 8, near: 55 });
-  yield* me.land();
-  yield* me.driveTo(2870, { secs: 3, hops: false });
-  yield* me.until((v) => v.me.fuel >= 120, 10);
-  yield* me.flyTo(2890, 740, { secs: 4, near: 40, through: true });
-  yield* me.flyTo(3480, 780, { secs: 8, near: 60 });
-  yield* me.land();
+  yield* me.flyTo(2560, 760, { secs: 8, near: 50, through: true });
+  yield* me.flyTo(2790, 750, { secs: 8, near: 55 });
+  yield* down(me, 2870);
+  yield* leg(me, 3270, 3600, 820, 145);
   yield* me.driveTo(3530, { secs: 8 });
 }

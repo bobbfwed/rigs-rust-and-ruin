@@ -6,11 +6,11 @@ export const build = (b) => {
 };
 export function* play(me) {
   me.hold('right');
-  yield* me.until((v) => v.me.x > 2960, 30);
+  yield* me.until((v) => v.me.x > 3260, 30);
   me.release();
-  yield* me.flyTo(3080, 560, { secs: 4, near: 45, through: true });
-  yield* me.flyTo(3720, 500, { secs: 8, near: 60, through: true });
-  yield* me.flyTo(4180, 460, { secs: 8, near: 60 });
+  yield* me.flyTo(3380, 560, { secs: 4, near: 45, through: true });
+  yield* me.flyTo(4050, 500, { secs: 8, near: 60, through: true });
+  yield* me.flyTo(4550, 460, { secs: 8, near: 60 });
   yield* me.land();
-  yield* me.driveTo(4210, { secs: 5 });
+  yield* me.driveTo(4560, { secs: 5 });
 }

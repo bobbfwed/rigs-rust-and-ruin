@@ -1,5 +1,6 @@
-// Tidal flats: the water comes up everywhere at once, so the deepest dip fills first, and it is the last on the way. Whoever drives as always is too
-// late there: faster, through the air, or along what is left of the old jetty over it.
+// Tidal flats: the water comes up everywhere at once, so the deepest dip fills first, and it is the last on the way. It is wet there from the
+// beginning, and nobody gets through it alive: over it leads what is left of the old jetty, or the air. Behind the start is a basin that is
+// dry for only a while.
 
 import { ANCHOR, DIRT, ROCK } from '../constants';
 import { boulder, girder, piece, shape, slab } from '../pieces';
@@ -10,42 +11,42 @@ export const mission: MissionDef = {
   title: 'High Tide',
   hint: 'The far end floods first.',
   map: {
-    w: 4380,
+    w: 4720,
     h: 1100,
     pieces: [
       piece(DIRT, [
-        0, 590, 400, 600, 640, 755, 960, 762, 1200, 640, 1480, 636, 1740, 815, 2200, 822, 2440, 664, 2800, 660,
-        2830, 700, 2900, 880, 2960, 900, 3600, 900, 4080, 560, 4380, 552,
-      ], [0, 1100, 4380, 1100], 8, 70),
+        0, 780, 40, 800, 250, 800, 460, 608, 700, 600, 940, 735, 1260, 742, 1500, 640, 1780, 636, 2000, 786, 2440, 794, 2640, 664, 3100, 660,
+        3130, 700, 3200, 910, 3260, 950, 3880, 950, 4430, 560, 4720, 552,
+      ], [0, 1100, 4720, 1100], 8, 70),
       // The jetty: what still hangs on the shore, and a piece that stands by itself.
-      girder(2700, 660, 3100, 660),
-      girder(3320, 660, 3690, 660),
-      slab(ANCHOR, 3460, 3550, 676, 10),
-      boulder(1960, 820, 26),
-      shape(ROCK, [2760, 676, 2796, 676, 2790, 760, 2840, 900, 2740, 900], 4, 0, 10),
-      slab(ANCHOR, 0, 4380, 1080, 20),
+      girder(3000, 660, 3400, 660),
+      girder(3640, 660, 4040, 660),
+      slab(ANCHOR, 3770, 3890, 676, 10),
+      boulder(2220, 792, 24),
+      shape(ROCK, [3060, 676, 3096, 676, 3090, 760, 3140, 940, 3040, 940], 4, 0, 10),
+      slab(ANCHOR, 0, 4720, 1080, 20),
     ],
-    ruin: { kind: 'flood', from: { left: 0, right: 4380, floor: 978 }, to: { left: 0, right: 4380, floor: 600 }, secs: 42, round: 33 },
+    ruin: { kind: 'flood', from: { left: 0, right: 4720, floor: 930 }, to: { left: 0, right: 4720, floor: 600 }, secs: 42, round: 33 },
   },
   seed: 29,
   wind: 0,
   light: 3,
-  start: { x: 200, y: 540 },
+  start: { x: 540, y: 540 },
   rig: 'starter',
-  money: 350,
+  money: 400,
   mats: ['timber', 'steel'],
   parts: ['wheel', 'bigwheel', 'track', 'tank', 'thruster'],
   tunes: true,
   secs: 50,
   foes: [],
   things: [
-    { t: 'cog', id: 'jetty', x: 3505, y: 505 },
-    { t: 'cog', id: 'deep', x: 3130, y: 870 },
+    { t: 'cog', id: 'jetty', x: 3830, y: 530 },
+    { t: 'cog', id: 'basin', x: 190, y: 768 },
   ],
-  goal: { t: 'reach', zone: { x: 4120, y: 400, w: 200, h: 170 } },
+  goal: { t: 'reach', zone: { x: 4470, y: 400, w: 200, h: 170 } },
   cogs: [
-    { t: 'time', secs: 28 },
+    { t: 'time', secs: 24 },
     { t: 'fetch', ids: ['jetty'] },
-    { t: 'fetch', ids: ['deep'] },
+    { t: 'fetch', ids: ['basin'] },
   ],
 };

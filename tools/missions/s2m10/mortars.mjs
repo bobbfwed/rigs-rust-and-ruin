@@ -1,5 +1,5 @@
-// Three mortars from behind the hill: wide shells that need no exact hit, and make holes for it to sit in.
-export const build = (b) => { b.unpart(0, -5); b.part(0, -5, 'mortar', 90); b.part(-2, -4, 'mortar', 90); b.part(2, -4, 'mortar', 90); };
+// Two mortars beside the cannon, from behind the hill: wide shells that need no exact hit, and Second comes to them.
+export const build = (b) => { b.part(-2, -4, 'mortar', 90); b.part(2, -4, 'mortar', 90); };
 /** Volley after volley. Whoever gets no shot away, or hits nothing for long, goes nearer. */
 function* fight(me) {
   let dull = 0;

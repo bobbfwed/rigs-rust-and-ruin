@@ -246,7 +246,7 @@ class Driver extends Pilot {
 
   constructor(seat: number, private readonly mind: Extract<Mind, { t: 'turret' | 'patrol' | 'chaser' | 'traveller' }>) {
     super(seat);
-    this.guns = 'every' in mind ? new Guns(seat, mind) : null;
+    this.guns = 'every' in mind ? new Guns(seat, mind.t === 'chaser' && mind.shoots !== undefined ? { ...mind, range: mind.shoots } : mind) : null;
   }
 
   protected begin(c: Combat): void {
@@ -272,7 +272,7 @@ class Driver extends Pilot {
       case 'patrol':
         if (Math.abs(x - this.to!) < THERE) this.turn();
         return this.to;
-      case 'traveller': return c.tick < mind.wait * 60 || Math.abs(mind.x - x) < THERE ? null : mind.x;
+      case 'traveller': return c.tick < mind.wait * 60 || Math.abs(mind.x - x) < THERE || this.behind(c, x, mind.x, mind.keeps ?? 0) ? null : mind.x;
       case 'chaser': {
         const foe = nearestFoe(c, this.seat, this.noticed ? Infinity : mind.range);
         if (!foe) return null;
@@ -280,6 +280,13 @@ class Driver extends Pilot {
         return Math.abs(foe.x - x) < (this.armed ? STAND_OFF : THERE) ? null : foe.x;
       }
     }
+  }
+  /** Whether the player is on the way in front of it, too near. (Not once they are where it is going: there it comes up to them.) */
+  private behind(c: Combat, x: number, to: number, keeps: number): boolean {
+    const r = c.rigOf[PLAYER]!;
+    if (keeps <= 0 || r < 0 || c.world.rigAlive[r] === 0) return false;
+    const p = c.world.jx[c.world.rigCore[r]!]!, dir = to > x ? 1 : -1;
+    return (p - x) * dir > 0 && Math.abs(p - x) < keeps && Math.abs(to - p) > keeps;
   }
   private turn(): void {
     if (this.mind.t !== 'patrol') return;

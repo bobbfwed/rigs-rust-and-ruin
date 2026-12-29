@@ -149,6 +149,15 @@ describe('on wheels', () => {
     expect(cliff.acts.filter((a) => a.tick > 1200).length).toBeLessThan(4);
   });
 
+  it('a traveller that keeps its distance stops behind the player, goes on when they do, and comes up to them at the end', () => {
+    const go: Mind = { t: 'traveller', x: 2400, wait: 0, keeps: 300 };
+    // The player (start at 300) stands in the way for ten seconds, then drives to where the other one is going.
+    const { x, c } = watch({ map: land(4000, slab(DIRT, 0, 4000, FLOOR, 400)), start: { x: 900, y: 500 }, rig: BUGGY, foes: [foe(go, 300, { friend: true })], secs: 40, goal: { t: 'survive', secs: 39 } }, (b) => (b.tick === 600 ? [{ t: 'drive', dir: 1 }] : b.tick === 1260 ? [{ t: 'drive', dir: 0 }] : []));
+    expect(Math.abs(x[590]! - 600)).toBeLessThan(60);
+    expect(coreX(c)).toBeGreaterThan(2200);
+    expect(x[2300]!).toBeGreaterThan(2200);
+  });
+
   it('a chaser stays until it notices somebody, then comes near them and shoots', () => {
     const chase: Mind = { t: 'chaser', range: 900, slack: 5, every: 3 };
     const still = watch({ foes: [foe(chase, 1500)], secs: 15, goal: { t: 'survive', secs: 14 } });
@@ -158,6 +167,17 @@ describe('on wheels', () => {
     expect(x[2300]!).toBeLessThan(900);
     expect(Math.abs(x[2300]! - coreX(c))).toBeLessThan(330);
     expect(fired.length).toBeGreaterThan(5);
+  });
+
+  it('a chaser that shoots only from near comes from as far off as any other, and holds its fire until then', () => {
+    const from = (shoots?: number): number => {
+      const { fired, x, c } = watch({ foes: [foe({ t: 'chaser', range: 3000, slack: 5, every: 3, ...(shoots === undefined ? {} : { shoots }) }, 2300)], secs: 25, goal: { t: 'survive', secs: 24 } });
+      expect(x[600]!).toBeLessThan(1500);
+      return Math.abs(x[fired[0]! - 1]! - coreX(c));
+    };
+    expect(from()).toBeGreaterThan(900);
+    expect(from(500)).toBeLessThanOrEqual(505);
+    expect(from(500)).toBeGreaterThan(350);
   });
 });
 

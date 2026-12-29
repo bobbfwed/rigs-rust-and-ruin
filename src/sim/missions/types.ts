@@ -38,8 +38,11 @@ export type Mind =
   | { t: 'patrol'; x0: number; x1: number; range: number; slack: number; every: number }
   /** Flies to and fro between places, over and over, and shoots at the player, if it has guns. Its rig must fly. */
   | { t: 'flier'; stops: readonly (readonly [number, number])[]; range: number; slack: number; every: number }
-  /** Drives toward the player once it notices them, and shoots. */
-  | { t: 'chaser'; range: number; slack: number; every: number }
+  /**
+   * Drives toward the player once it notices them, and shoots. `shoots`: only at whoever is no further away than this (left out: `range`), so that it can
+   * come from far off in the dark without a shot that gives it away.
+   */
+  | { t: 'chaser'; range: number; slack: number; every: number; shoots?: number }
   /**
    * Drives to a place and stays there (a friend to be protected on its way, say). `wait`: seconds before it sets off. `keeps`: it stops while the
    * player is on the way in front of it and nearer than so many units, so that there is room to back up (left out: it drives up to them and pushes).
