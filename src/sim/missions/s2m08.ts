@@ -21,20 +21,22 @@ export const mission: MissionDef = {
   brief: 'Bring Pilgrim to the flag. It drives by itself. Stay ahead.',
   hint: 'It walks into everything. Go first.',
   map: {
-    w: 3600,
+    w: 3720,
     h: 1000,
     pieces: [
-      piece(DIRT, [0, 690, 300, 700, 900, 700, 1180, 690, 1500, 704, 2100, 696, 2700, 704, 3100, 690, 3600, 690], [0, 1000, 3600, 1000], 6, 90),
+      piece(DIRT, [0, 690, 300, 700, 900, 700, 1180, 690, 1500, 704, 2100, 696, 2700, 704, 3100, 690, 3720, 690], [0, 1000, 3720, 1000], 6, 90),
       // (Trodden flat where the rig stands at the start.)
       slab(DIRT, 590, 710, 700, 30),
       boulder(1250, 690, 40),
       ...perch(1700, 500),
       ...perch(2600, 500),
-      slab(ANCHOR, 3300, 3600, 540, 24),
-      slab(ANCHOR, 0, 3600, 980, 20),
+      // The shelter: a roof and a back wall, so that nobody drives out of the world behind the flag.
+      slab(ANCHOR, 3300, 3720, 540, 24),
+      slab(ANCHOR, 3640, 3720, 540, 170),
+      slab(ANCHOR, 0, 3720, 980, 20),
     ],
     // Not fast, but it comes: whoever stands and waits pays for it.
-    ruin: { kind: 'storm', from: { left: -1200, right: 3600, floor: 1000 }, to: { left: 2600, right: 3600, floor: 1000 }, secs: 90 },
+    ruin: { kind: 'storm', from: { left: -1200, right: 3720, floor: 1000 }, to: { left: 2600, right: 3720, floor: 1000 }, secs: 90 },
   },
   seed: 28,
   wind: 0,
@@ -50,7 +52,8 @@ export const mission: MissionDef = {
   foes: [
     {
       name: 'Pilgrim', friend: true, ward: true,
-      rig: { mirror: true, beams: [[2, 2, 4, 3, 'steel'], [2, 0, 4, 3, 'steel']], parts: [[4, 3, 'track']] },
+      // (Heavy and with a good grip: a rig that is parked in front of the flag, or on it, it pushes along.)
+      rig: { mirror: true, ballast: 200, tread: 3, beams: [[2, 2, 4, 3, 'steel'], [2, 0, 4, 3, 'steel']], parts: [[4, 3, 'track']] },
       x: 420, y: 640, mind: { t: 'traveller', x: 3450, wait: 3, keeps: 220 }, hits: 1,
     },
     { name: 'Left Eye', rig: eye, x: 1700, y: 470, mind: { t: 'turret', range: 540, slack: 1, every: 1.3 }, hits: 1, aims: 'ward' },

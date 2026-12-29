@@ -1,5 +1,5 @@
 // Down into the ravine, first up the side one came from, below the bridge, to the cog; then up the other side.
-export const build = (b) => { b.beam(-5, 4, -8, 4, 'steel'); b.beam(-5, -1, -8, 4, 'steel'); b.part(-8, 4, 'bigwheel'); b.part(12, 4, 'bigwheel'); };
+export const build = (b) => { b.beam(-5, 4, -8, 4, 'steel'); b.beam(-5, -1, -8, 4, 'steel'); b.part(-8, 4, 'bigwheel'); b.part(9, 4, 'bigwheel'); };
 function* climb(me, key, there, secs) {
   const end = me.see().t + secs;
   me.hold(key);

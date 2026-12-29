@@ -8,7 +8,7 @@ import type { MissionDef } from './types';
 export const mission: MissionDef = {
   id: 's3m08',
   title: 'What Goes Up',
-  hint: 'It carries its fuel on its back.',
+  hint: 'Straight up, when it is over you. Or shoot the fuel off its back: then it has to land.',
   map: {
     w: 3000,
     h: 1300,
@@ -45,14 +45,14 @@ export const mission: MissionDef = {
       // On the roof, out of reach of a first volley.
       x: 2560, y: 800,
       mind: { t: 'flier', stops: [[2250, 480], [1500, 740], [800, 740], [1200, 470], [1700, 560], [900, 600], [1350, 760], [2200, 500]], range: 950, slack: 6, every: 2.5 },
-      hits: 3,
+      hits: 4,
       tireless: true,
     },
   ],
   things: [
     // Practice: they move as evenly as it does, and more slowly.
-    { t: 'lamp', id: 'l1', x: 420, y: 330, r: 20, path: { x: 820, y: 330, secs: 6 } },
-    { t: 'lamp', id: 'l2', x: 1050, y: 230, r: 20, path: { x: 1500, y: 230, secs: 7 } },
+    { t: 'lamp', id: 'l1', x: 450, y: 450, r: 22, path: { x: 850, y: 450, secs: 7 } },
+    { t: 'lamp', id: 'l2', x: 1050, y: 380, r: 22, path: { x: 1450, y: 380, secs: 8 } },
   ],
   goal: { t: 'destroy' },
   cogs: [{ t: 'shoot', ids: ['l1', 'l2'] }, { t: 'money', most: 120 }, { t: 'time', secs: 24 }],

@@ -13,10 +13,10 @@ export const mission: MissionDef = {
     w: 3200,
     h: 1500,
     pieces: [
-      // The near bank, the ravine with sides of 50 degrees, and the far bank, a little higher.
-      piece(DIRT, [0, 610, 300, 600, 880, 600, 1300, 1100, 1553, 1100, 1985, 586, 2300, 582, 2640, 584, 2790, 496, 3010, 492, 3200, 510], [0, 1500, 3200, 1500], 0, 14),
+      // The near bank, the ravine with sides of 50 degrees, and the far bank, with a worn edge that a wheel gets over.
+      piece(DIRT, [0, 610, 300, 600, 880, 600, 1300, 1100, 1550, 1100, 1950, 622, 1974, 598, 2300, 590, 2640, 584, 2790, 496, 3010, 492, 3200, 510], [0, 1500, 3200, 1500], 0, 14),
       // What is left of the bridge and of its piers.
-      girder(840, 600, 1640, 600), slab(GIRDER, 996, 1008, 612, 150), slab(GIRDER, 1236, 1248, 612, 110), slab(GIRDER, 1476, 1488, 612, 70),
+      girder(840, 600, 1654, 600), slab(GIRDER, 996, 1008, 612, 150), slab(GIRDER, 1236, 1248, 612, 110), slab(GIRDER, 1476, 1488, 612, 70),
       boulder(120, 606, 30),
       slab(ANCHOR, 200, 780, 720, 24), slab(ANCHOR, 2150, 2900, 720, 24), slab(ANCHOR, 0, 3200, 1480, 20),
       slab(ROCK, 1306, 1546, 1106, 40),
@@ -32,7 +32,7 @@ export const mission: MissionDef = {
       [2, 2, 5, 4, 'steel'], [2, 0, 5, 4, 'steel'], [2, 0, 5, -1, 'steel'], [2, -2, 5, -1, 'steel'], [5, -1, 5, 4, 'steel'], [2, -2, 0, -4, 'steel'],
       [-2, 2, -5, 4, 'steel'], [-2, 0, -5, 4, 'steel'], [-2, 0, -5, -1, 'steel'], [-2, -2, -5, -1, 'steel'], [-5, -1, -5, 4, 'steel'], [-2, -2, 0, -4, 'steel'],
       // The boom.
-      [5, 4, 12, 4, 'steel'], [5, -1, 9, -2, 'steel'], [9, -2, 5, 4, 'timber'], [9, -2, 12, 4, 'timber'],
+      [5, 4, 9, 4, 'steel'], [5, -1, 9, -2, 'steel'], [9, -2, 5, 4, 'timber'], [9, -2, 9, 4, 'timber'],
     ],
     parts: [[5, 4, 'wheel'], [-5, 4, 'wheel'], [0, -4, 'cannon', 40]],
   },

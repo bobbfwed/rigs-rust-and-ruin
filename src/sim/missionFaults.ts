@@ -120,6 +120,7 @@ export function missionFaults(def: MissionDef): string[] {
     if (mind.t === 'patrol' && Math.abs(mind.x1 - mind.x0) < 80) say(`${f.name}: the ends of its patrol are too close to each other.`);
     for (const x of mind.t === 'patrol' ? [mind.x0, mind.x1] : mind.t === 'traveller' ? [mind.x] : []) if (x < 0 || x > map.w) say(`${f.name}: ${x} is out of the map.`);
     if ('slack' in mind && !(mind.slack >= 0 && mind.every > 0 && mind.range > 0)) say(`${f.name}: range, slack and every have to be above 0 (slack may be 0).`);
+    if (mind.t === 'turret' && mind.crooked !== undefined && !(mind.crooked > 0)) say(`${f.name}: crooked has to be above 0.`);
     if (mind.t === 'chaser' && mind.shoots !== undefined && !(mind.shoots > 0 && mind.shoots <= mind.range)) say(`${f.name}: shoots has to be above 0 and no more than its range.`);
   }
   if (!sized || def.foes.length + 1 > MAX_SEATS) return out;

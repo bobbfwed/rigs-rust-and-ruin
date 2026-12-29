@@ -24,7 +24,8 @@ export const mission: MissionDef = {
     h: 1700,
     pieces: [
       piece(DIRT, [0, 1490, 300, 1500, 1300, 1500, 1800, 1480], [0, 1700, 1800, 1700], 5, 40),
-      ...right(1250, 1020), ...left(1020, 680), ...right(790, 1020), ...left(560, 640), ...right(330, 1020),
+      // The fourth reaches into the middle: whoever comes straight up has to go around it, and then the other way around the top one.
+      ...right(1250, 1020), ...left(1020, 680), ...right(790, 1020), ...left(560, 925), ...right(330, 940),
       // What people climbed here once.
       slab(GIRDER, 1700, 1712, 1364, 130),
       slab(ANCHOR, 0, 1800, 1680, 20),
@@ -47,7 +48,7 @@ export const mission: MissionDef = {
   things: [
     { t: 'mine', id: 'm1', x: 480, y: 1105, power: 2 },
     { t: 'mine', id: 'm2', x: 760, y: 880, power: 2 },
-    { t: 'mine', id: 'm3', x: 1105, y: 540, power: 2 },
+    { t: 'mine', id: 'm3', x: 1190, y: 530, power: 2 },
     { t: 'can', id: 'f1', x: 1300, y: 1215, fuel: 200 },
     { t: 'can', id: 'f2', x: 1300, y: 755, fuel: 200 },
     // At the edge of the second shelf, for whoever passes close to the Lodger.
@@ -56,5 +57,5 @@ export const mission: MissionDef = {
     { t: 'cog', id: 'c2', x: 1540, y: 720 },
   ],
   goal: { t: 'reach', zone: { x: 1220, y: 140, w: 420, h: 190 } },
-  cogs: [{ t: 'money', most: 180 }, { t: 'fetch', ids: ['c1', 'c2'] }, { t: 'time', secs: 13 }],
+  cogs: [{ t: 'money', most: 250 }, { t: 'fetch', ids: ['c1', 'c2'] }, { t: 'time', secs: 22 }],
 };

@@ -9,9 +9,10 @@ export function* play(me) {
   yield* me.flyTo(900, 1300, { through: true });
   yield* me.flyTo(900, 1000, { through: true });
   yield* me.flyTo(900, 850, { through: true });
-  yield* me.flyTo(890, 560, { through: true, near: 50 });
-  yield* me.flyTo(890, 420, { through: true });
-  yield* me.flyTo(940, 210, { near: 60 });
+  yield* me.flyTo(1010, 650, { near: 60 });
+  yield* me.flyTo(1010, 490, { through: true, near: 50 });
+  yield* me.flyTo(880, 410, { near: 60 });
+  yield* me.flyTo(880, 220, { near: 60 });
   yield* me.flyTo(1300, 220, { near: 60 });
   yield* me.land({ x: 1360 });
 }

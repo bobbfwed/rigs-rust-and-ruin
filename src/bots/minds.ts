@@ -37,6 +37,8 @@ const HOPELESS = 40;
 const LIES = 60;
 /** A turret that leans more than this does not stand level any more (`crooked`). */
 const CROOKED = 10;
+/** Within this of the place it is sent to a traveller waits for nobody any more. */
+const LAST_WAY = 400;
 /** It is there once it is so near. */
 const THERE = 24;
 /** A chaser with guns stops this far from the other one, if the mission does not say how far. */
@@ -284,10 +286,10 @@ class Driver extends Pilot {
       }
     }
   }
-  /** Whether the player is on the way in front of it, too near. (Not once they are where it is going: there it comes up to them.) */
+  /** Whether the player is on the way in front of it, too near. (Not on the last of its way: whoever stands there is pushed on.) */
   private behind(c: Combat, x: number, to: number, keeps: number): boolean {
     const r = c.rigOf[PLAYER]!;
-    if (keeps <= 0 || r < 0 || c.world.rigAlive[r] === 0) return false;
+    if (keeps <= 0 || Math.abs(to - x) <= LAST_WAY || r < 0 || c.world.rigAlive[r] === 0) return false;
     const p = c.world.jx[c.world.rigCore[r]!]!, dir = to > x ? 1 : -1;
     return (p - x) * dir > 0 && Math.abs(p - x) < keeps && Math.abs(to - p) > keeps;
   }

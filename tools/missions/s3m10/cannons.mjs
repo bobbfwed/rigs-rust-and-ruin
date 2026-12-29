@@ -12,7 +12,7 @@ function* journey(me) {
   yield* me.shootAt('mine2', { shots: 4, secs: 14, angle: 6 });
   yield* me.driveTo(1700, { secs: 6 });
   yield* over(me, 1945);
-  yield* over(me, 2450);
+  yield* over(me, 2482);
 }
 /** A run and a full hop from the brink at x. */
 function* over(me, x) {

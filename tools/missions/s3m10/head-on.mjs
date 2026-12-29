@@ -1,4 +1,4 @@
-// Head on: clusters and a step more engine, up onto the crest, and everything at the Warden itself until it gives in.
+// Head on: clusters and a step more engine, up onto the crest, and everything at the Warden itself: the bomblets take the legs along.
 export const build = (b) => { b.tune('engine'); b.mirror((m) => m.part(2, -4, 'cluster')); };
 /** The leap, the gallery and its mines, and the stone in the lake. */
 function* journey(me) {
@@ -12,7 +12,7 @@ function* journey(me) {
   yield* me.shootAt('mine2', { shots: 4, secs: 14, angle: 6 });
   yield* me.driveTo(1700, { secs: 6 });
   yield* over(me, 1945);
-  yield* over(me, 2450);
+  yield* over(me, 2482);
 }
 /** A run and a full hop from the brink at x. */
 function* over(me, x) {

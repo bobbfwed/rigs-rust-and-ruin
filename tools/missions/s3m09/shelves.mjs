@@ -20,8 +20,10 @@ export function* play(me) {
   yield* rest(me, 870);
   yield* me.flyTo(1180, 680, { near: 60 });
   yield* me.flyTo(920, 670, { near: 70 });
-  yield* me.flyTo(890, 420, { near: 70 });
-  yield* me.flyTo(930, 210, { near: 60 });
+  yield* me.flyTo(1010, 650, { near: 60 });
+  yield* me.flyTo(1010, 490, { through: true, near: 50 });
+  yield* me.flyTo(880, 410, { near: 60 });
+  yield* me.flyTo(880, 220, { near: 60 });
   yield* me.flyTo(1300, 210, { near: 60 });
   yield* me.land({ x: 1360 });
 }

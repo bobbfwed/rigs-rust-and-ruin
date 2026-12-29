@@ -68,7 +68,7 @@ export interface SeatRun {
   rests: number;
   tanks: number;
   dry: boolean;
-  /** It uses up no fuel (some foes of missions). */
+  /** It uses up no fuel (some foes of missions), as long as one of the tanks is left that it was built with. */
   readonly tireless: boolean;
   /** So many times as fast as usual does fuel come back while it stands on the ground (`MissionDef.refuel`): 1, but for the player of some missions. */
   readonly refuel: number;
@@ -367,7 +367,8 @@ export function flies(c: Combat, seat: number): boolean {
 
 /** Takes fuel (in sixtieths of a unit). `rest`: nothing comes back for a while after it. */
 function use(c: Combat, run: SeatRun, much: number, rest: boolean): void {
-  if (run.tireless) return;
+  // (Its tanks are what keeps such a foe going: with the last of them gone it is like anybody else.)
+  if (run.tireless && (run.drums.length === 0 || run.tanks > 0)) return;
   const got = Math.min(much, run.fuel);
   run.fuel -= got;
   run.spent += got;

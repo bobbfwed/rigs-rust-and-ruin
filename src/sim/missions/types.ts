@@ -45,7 +45,7 @@ export type Mind =
   | { t: 'chaser'; range: number; slack: number; every: number; shoots?: number; near?: number }
   /**
    * Drives to a place and stays there (a friend to be protected on its way, say). `wait`: seconds before it sets off. `keeps`: it stops while the
-   * player is on the way in front of it and nearer than so many units, so that there is room to back up (left out: it drives up to them and pushes).
+   * player is on the way in front of it and nearer than so many units, so that there is room to back up (left out: it drives up to them and pushes; so it does on the last 400 units in any case).
    */
   | { t: 'traveller'; x: number; wait: number; keeps?: number }
   /** A computer player of the normal game. */

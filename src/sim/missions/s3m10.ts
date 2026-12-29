@@ -38,7 +38,7 @@ export const mission: MissionDef = {
       // The gallery: a mountain from here to the sky, and a door through it.
       shape(ROCK, [1130, 730, 1110, 640, 1160, 400, 1140, -60, 1800, -60, 1780, 380, 1810, 620, 1770, 730], 5, 0, 24), slab(ANCHOR, 1200, 1720, 300, 40),
       slab(GIRDER, 1130, 1770, 730, 10),
-      ...pillar(2115, 340),
+      ...pillar(2085, 405),
       // The Warden's yard: a hill that hides it, and banks of earth to stand behind, falling toward the pit.
       piece(DIRT, [2620, 850, 2960, 850, 3110, 780, 3180, 780, 3330, 846, 3620, 850, 3740, 800, 3800, 800, 3920, 856, 4220, 862, 4340, 812, 4400, 812, 4540, 884, 4830, 900], [2635, 1400, 4810, 1400], 0, 60),
       slab(ANCHOR, 2700, 4700, 1040, 40),
@@ -63,16 +63,18 @@ export const mission: MissionDef = {
   parts: ['wheel', 'bigwheel', 'track', 'cannon', 'scatter', 'mortar', 'cluster', 'drill', 'emp', 'flak', 'thruster', 'tank'],
   gears: ['gyro', 'jets'],
   tunes: true,
-  hits: 11,
+  hits: 9,
+  refuel: 3,
   secs: 115,
   foes: [
-    { name: 'Warden', rig: WARDEN, x: 5150, y: 780, facing: 180, mind: { t: 'turret', range: 2050, slack: 5, every: 3 }, hits: 8 },
+    { name: 'Warden', rig: WARDEN, x: 5150, y: 780, facing: 180, mind: { t: 'turret', range: 2050, slack: 5, every: 2.7, crooked: 1.7 }, hits: 15 },
   ],
   things: [
     { t: 'mine', id: 'm1', x: 1300, y: 838, power: 2 }, { t: 'mine', id: 'm2', x: 1600, y: 838, power: 2 },
-    { t: 'can', id: 'f1', x: 2830, y: 815, fuel: 120 },
-    { t: 'cog', id: 'c1', x: 745, y: 640 }, { t: 'cog', id: 'c2', x: 1450, y: 770 }, { t: 'cog', id: 'c3', x: 3770, y: 722 },
+    // Whoever comes to the lake with an empty tank is to need patience, and no luck.
+    { t: 'can', id: 'f1', x: 2290, y: 815, fuel: 120 }, { t: 'can', id: 'f2', x: 2830, y: 815, fuel: 120 },
+    { t: 'cog', id: 'c1', x: 745, y: 640 }, { t: 'cog', id: 'c2', x: 1870, y: 700 }, { t: 'cog', id: 'c3', x: 3770, y: 722 },
   ],
   goal: { t: 'destroy' },
-  cogs: [{ t: 'fetch', ids: ['c1', 'c2', 'c3'] }, { t: 'money', most: 250 }, { t: 'time', secs: 85 }],
+  cogs: [{ t: 'fetch', ids: ['c1', 'c2', 'c3'] }, { t: 'money', most: 250 }, { t: 'time', secs: 75 }],
 };

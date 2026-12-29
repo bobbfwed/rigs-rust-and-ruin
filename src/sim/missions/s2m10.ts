@@ -18,9 +18,9 @@ export const mission: MissionDef = {
       // (Trodden flat where the rig stands at the start.)
       slab(DIRT, 440, 560, 798, 30),
       piece(ROCK, [0, 900, 1320, 890, 1360, 760, 1752, 760, 1800, 890, 3200, 900], [0, 1200, 3200, 1200], 8),
-      // The hollow. Its roof hangs on the near side only, by a thin neck. At the far end there is a crack, on a slant: who looks down it sees ground, and drives on.
-      piece(AIR, [1362, 576, 1402, 576, 1412, 592, 1750, 592], [1362, 880, 1420, 894, 1700, 894, 1750, 880]),
-      shape(AIR, [1716, 548, 1727, 548, 1766, 602, 1755, 602], 0, 0, 0),
+      // The hollow. Its roof hangs on the near side only, by a thin neck; the rest is too thick for shells that go astray. At the far end there is a crack, on a slant: who looks down it sees ground, and drives on.
+      piece(AIR, [1362, 576, 1402, 576, 1412, 612, 1750, 612], [1362, 880, 1420, 894, 1700, 894, 1750, 880]),
+      shape(AIR, [1690, 548, 1701, 548, 1766, 622, 1755, 622], 0, 0, 0),
       // The ends of the ground: nobody gets out of this.
       shape(ROCK, [0, 610, 70, 640, 110, 730, 170, 830, 0, 830], 8, 0, 20),
       shape(ROCK, [3200, 620, 3120, 636, 3096, 720, 3030, 830, 3200, 830], 8, 0, 20),

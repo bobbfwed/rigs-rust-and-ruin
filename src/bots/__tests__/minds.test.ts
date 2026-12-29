@@ -1,7 +1,7 @@
 // The foes and friends of missions: each does what its mind says, by proper acts, and does the same again.
 import { describe, expect, it } from 'vitest';
-import { ANCHOR, DIRT, ROCK, createMatch, createMission, fuelNow, giveLive, hashState, jointKey as k, readLive, startCombat, stepCombat } from '../../sim/index';
-import type { Combat, LiveAct, MapPiece, Mind, MissionDef, RigSpec } from '../../sim/index';
+import { ANCHOR, DIRT, ROCK, createMatch, createMission, fuelNow, giveLive, hashState, jointKey as k, missionById, readLive, startCombat, stepCombat } from '../../sim/index';
+import type { Combat, LiveAct, MapPiece, Mind, MissionDef, MissionResult, RigSpec } from '../../sim/index';
 import { EV, EV_STRIDE, grounded, hashWorld, jointOf } from '../../sim/physics';
 import { piece, slab } from '../../sim/pieces';
 import { FLOOR, attempt, coreX, coreY, draft, drive } from '../../sim/__tests__/missionHelpers';
@@ -20,14 +20,14 @@ const foe = (mind: Mind, x: number, more: Partial<Foe> = {}): Foe => ({ name: 'F
 const land = (w: number, ...pieces: MapPiece[]): MissionDef['map'] => ({ w, h: 1000, pieces: [...pieces, slab(ANCHOR, 0, w, 980, 20)] });
 const flat = land(4000, slab(DIRT, 0, 4000, FLOOR, 400));
 
-interface Seen { c: Combat; acts: { tick: number; act: LiveAct }[]; fired: number[]; x: number[] }
+interface Seen { c: Combat; last: MissionResult; acts: { tick: number; act: LiveAct }[]; fired: number[]; x: number[] }
 /** Lets the rig in seat 1 (and all after it) follow its mind, while the player does what the test says. */
 function watch(part: Partial<MissionDef>, hands?: (c: Combat) => LiveAct[], each?: (c: Combat) => void): Seen {
   const def = draft({ map: flat, secs: 60, goal: { t: 'survive', secs: 59 }, hits: 5000, ...part });
   const s = createMission(def.id);
   const minds = def.foes.map((_, i) => mindFor(s, i + 1));
-  const out: Omit<Seen, 'c'> = { acts: [], fired: [], x: [] };
-  const { c } = attempt(s, hands, [], (b) => { out.x[b.tick] = coreX(b, 1); each?.(b); }, (b) => minds.forEach((m, i) => {
+  const out: Omit<Seen, 'c' | 'last'> = { acts: [], fired: [], x: [] };
+  const { c, last } = attempt(s, hands, [], (b) => { out.x[b.tick] = coreX(b, 1); each?.(b); }, (b) => minds.forEach((m, i) => {
     for (const act of m.think(b)) {
       expect(readLive(act)).toEqual(act);
       giveLive(b, { tick: b.tick, seat: i + 1, act });
@@ -36,7 +36,7 @@ function watch(part: Partial<MissionDef>, hands?: (c: Combat) => LiveAct[], each
       if (act.t === 'fire') out.fired.push(b.tick);
     }
   }));
-  return { c, ...out };
+  return { c, last, ...out };
 }
 const upright = (c: Combat, seat = 1): boolean => c.world.rigAlive[seat] === 1 && c.world.rigOut[seat] === 0;
 /** The nearest that shells of a rig came to the Core of the player, shot by shot. */
@@ -167,6 +167,17 @@ describe('on wheels', () => {
     expect(Math.abs(x[590]! - 600)).toBeLessThan(60);
     expect(coreX(c)).toBeGreaterThan(2200);
     expect(x[2300]!).toBeGreaterThan(2200);
+  });
+
+  it('the friend of s2m08 gets into the box wherever in it the player stands, parked or with the feet in the ground', () => {
+    const def = missionById('s2m08')!, { goal, foes } = def, friend = foes.find((f) => f.ward)!;
+    if (goal.t !== 'escort') throw new Error('no escort');
+    const { x, w } = goal.zone;
+    for (const px of [x - 100, x + 5, x + 60, x + w / 2, x + w - 5]) for (const brace of [false, true]) {
+      const { last } = watch({ map: def.map, goal, things: [], hits: 5000, rig: 'starter', start: { x: px, y: 640 }, foes: [{ ...friend, x: 2700 }], secs: 40 }, (c) => (brace && c.tick === 0 ? [{ t: 'brace', on: true }] : []));
+      expect(last.won, `${px} ${brace}`).toBe(true);
+      expect(last.ticks, `${px} ${brace}`).toBeLessThan(60 * 25);
+    }
   });
 
   it('a chaser stays until it notices somebody, then comes near them and shoots', () => {
