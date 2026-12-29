@@ -25,10 +25,10 @@ export const mission: MissionDef = {
       piece(DIRT, [0, 650, 420, 650, 436, 900, 1000, 900, 1200, 910, 1370, 900, 1440, 862, 1500, 900, 2020, 900, 2080, 948, 2170, 948, 2230, 900, 3290, 900, 3340, 800, 3400, 780], [0, 1100, 3400, 1100], 6, 60),
       slab(ANCHOR, 0, 3400, 1080, 20),
       piece(ROCK, [0, 700, 380, 700], [0, 1000, 380, 1000], 12),
-      // The old conveyor above it, in three stretches. It runs on past the flag, so whoever stays up there has to come back.
+      // The old conveyor above it, in three stretches. It breaks off so that whoever drives off its end comes down at the flag.
       ...deck(610, 650, 900, 650),
       ...deck(1080, 650, 1700, 630),
-      ...deck(1900, 640, 3040, 670),
+      ...deck(1900, 640, 2760, 665),
     ],
   },
   seed: 16,
@@ -60,16 +60,16 @@ export const mission: MissionDef = {
     { t: 'mine', id: 'mine6', x: 2130, y: 770, power: 2 },
     { t: 'mine', id: 'mine7', x: 1390, y: 500, power: 2 },
     // The one that lies on the upper road.
-    { t: 'mine', id: 'mine8', x: 2420, y: 649, power: 2 },
-    // One at the foot of the quay, behind the back of whoever drives off it, the other in the ditch.
-    { t: 'cog', id: 'cog1', x: 480, y: 860 },
-    { t: 'cog', id: 'cog2', x: 2125, y: 925 },
+    { t: 'mine', id: 'mine8', x: 2420, y: 651, power: 2 },
+    // Both for the upper road: over its first hole, and high above the flag, for a hop off its end.
+    { t: 'cog', id: 'cog1', x: 990, y: 575 },
+    { t: 'cog', id: 'cog2', x: 2840, y: 535 },
     { t: 'lamp', id: 'lamp1', x: 740, y: 480 },
     { t: 'lamp', id: 'lamp2', x: 2060, y: 470 },
   ],
-  goal: { t: 'reach', zone: { x: 2700, y: 740, w: 200, h: 160 }, bring: { part: 'tank', n: 3 } },
+  goal: { t: 'reach', zone: { x: 2830, y: 740, w: 200, h: 160 }, bring: { part: 'tank', n: 3 } },
   cogs: [
-    { t: 'time', secs: 18 },
+    { t: 'time', secs: 16 },
     { t: 'fetch', ids: ['cog1', 'cog2'] },
     { t: 'shoot', ids: ['lamp1', 'lamp2'] },
   ],

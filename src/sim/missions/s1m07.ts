@@ -16,9 +16,9 @@ export const mission: MissionDef = {
       // A hillock on this side, garden beds on the other.
       piece(DIRT, [0, 740, 420, 750, 620, 740, 760, 672, 870, 668, 1040, 750, 1400, 750, 1440, 742, 1490, 742, 1530, 750, 1800, 750, 1840, 742, 1890, 742, 1930, 750, 2300, 750, 2420, 690, 2600, 680], [0, 1100, 2600, 1100], 5, 90),
       slab(ANCHOR, 0, 2600, 1080, 20),
-      // The fence, on a foot that is thinner than the rest of it. (Rock below, so that shells at the foot dig no ditch.)
+      // The fence, tapering to a thin foot, so that little is left standing wherever it breaks. (Rock below, so that shells at the foot dig no ditch.)
       piece(ROCK, [1110, 752, 1330, 752], [1110, 800, 1330, 800], 3),
-      shape(DIRT, [1176, 470, 1224, 470, 1222, 712, 1210, 732, 1210, 756, 1190, 756, 1190, 732, 1178, 712], 3, 0, 8),
+      shape(DIRT, [1176, 470, 1224, 470, 1222, 630, 1208, 690, 1207, 756, 1193, 756, 1192, 690, 1178, 630], 3, 0, 8),
       // The shed: a back wall of rock, a roof of turf.
       shape(ROCK, [1800, 575, 1842, 575, 1850, 800, 1800, 800], 3, 0, 6),
       slab(ANCHOR, 1812, 1834, 590, 120),
@@ -33,7 +33,7 @@ export const mission: MissionDef = {
   money: 350,
   mats: ['timber', 'steel', 'plate'],
   parts: ['wheel', 'bigwheel', 'scatter', 'mortar'],
-  hits: 8,
+  hits: 10,
   secs: 90,
   foes: [
     {
@@ -41,7 +41,7 @@ export const mission: MissionDef = {
       rig: {
         mirror: true,
         ballast: 500,
-        beams: [[2, 2, 5, 4, 'steel'], [2, 0, 5, 4, 'steel'], [2, 2, 1, 4, 'steel'], [0, 2, 1, 4, 'steel'], [2, -2, 0, -4, 'steel']],
+        beams: [[2, 2, 5, 4, 'steel'], [2, 0, 5, 4, 'steel'], [2, 2, 1, 4, 'timber'], [0, 2, 1, 4, 'timber'], [2, -2, 0, -4, 'steel']],
         parts: [[0, -4, 'cannon', 160]],
       },
       x: 1710,
@@ -56,7 +56,7 @@ export const mission: MissionDef = {
   ],
   goal: { t: 'destroy' },
   cogs: [
-    { t: 'time', secs: 30 },
+    { t: 'time', secs: 35 },
     { t: 'money', most: 0 },
     { t: 'shoot', ids: ['lamp1', 'lamp2'] },
   ],

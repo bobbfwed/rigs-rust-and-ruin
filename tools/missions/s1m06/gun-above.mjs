@@ -18,8 +18,8 @@ export function* play(me) {
   yield* me.driveTo(2060);
   yield* me.shootAt('mine8', { shots: 5, secs: 12 });
   me.hold('right');
-  yield* me.until((v) => v.me.x > 3060, 25);
+  yield* me.until((v) => v.me.x > 2790, 25);
   me.release();
   yield* me.until((v) => v.me.y > 820, 4);
-  yield* me.driveTo(2800);
+  yield* me.driveTo(2930);
 }

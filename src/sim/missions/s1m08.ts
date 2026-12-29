@@ -25,7 +25,7 @@ export const mission: MissionDef = {
       shape(ROCK, [4060, 520, 4100, 490, 4420, 490, 4440, 700, 4380, 700, 4370, 530, 4080, 535], 4, 0, 14),
       slab(ANCHOR, 4130, 4360, 502, 12),
     ],
-    ruin: { kind: 'storm', from: { left: -450, right: 4600, floor: 1000 }, to: { left: 4040, right: 4600, floor: 1000 }, secs: 33 },
+    ruin: { kind: 'storm', from: { left: -350, right: 4600, floor: 1000 }, to: { left: 4040, right: 4600, floor: 1000 }, secs: 31 },
   },
   seed: 18,
   wind: 0,

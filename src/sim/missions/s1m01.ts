@@ -18,9 +18,9 @@ export const mission: MissionDef = {
       piece(DIRT, [0, 600, 540, 600, 680, 520, 860, 520, 980, 540, 1120, 512, 1240, 512, 1380, 536, 1500, 510, 2000, 510], [0, 800, 2000, 800], 5, 80),
       // The crane of the scrapyard: a tower that also shuts the yard on the left, its arm, and what is left of the hook.
       slab(GIRDER, 130, 156, 330, 290),
-      girder(60, 330, 490, 330),
+      girder(60, 330, 440, 330),
       girder(156, 420, 250, 336),
-      slab(GIRDER, 446, 454, 340, 110),
+      slab(GIRDER, 396, 404, 340, 120),
       // Somebody's old weights at the end of the road.
       boulder(1930, 506, 34),
       slab(ANCHOR, 0, 2000, 780, 20),
@@ -37,8 +37,9 @@ export const mission: MissionDef = {
   secs: 30,
   foes: [],
   things: [
-    // It hangs from the crane, in the same picture as the first rig, and higher than that reaches: for whoever builds upward, or hops.
-    { t: 'cog', id: 'cog', x: 450, y: 498 },
+    // It hangs from the crane, higher than a small cart reaches: for whoever builds upward, or hops. (So close to the start that on a phone it shows
+    // in the gap between the signs and the buttons.)
+    { t: 'cog', id: 'cog', x: 400, y: 512, r: 22 },
   ],
   goal: { t: 'reach', zone: { x: 1660, y: 330, w: 220, h: 200 } },
   cogs: [

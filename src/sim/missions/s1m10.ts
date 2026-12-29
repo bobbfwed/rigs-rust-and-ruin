@@ -2,7 +2,7 @@
 // is good against the one is bad against the other, and both shoot meanwhile. New is that a foe need not be hit: what it stands on will do.
 
 import { AIR, ANCHOR, DIRT, ROCK } from '../constants';
-import { piece, shape, slab } from '../pieces';
+import { girder, piece, shape, slab } from '../pieces';
 import type { MissionDef } from './types';
 
 export const mission: MissionDef = {
@@ -17,9 +17,10 @@ export const mission: MissionDef = {
       piece(DIRT, [640, 888, 660, 882, 700, 900, 1080, 900, 1200, 935, 1330, 935, 1450, 900, 1900, 900, 2060, 868, 2180, 868, 2330, 900, 2770, 900, 2805, 878, 2840, 874, 3000, 1010, 3176, 1010, 3180, 872, 3240, 870, 3600, 880], [700, 1300, 3600, 1300], 6, 90),
       slab(ANCHOR, 720, 3600, 1280, 20),
       piece(ROCK, [2768, 902, 2805, 878, 2840, 874, 2992, 1006], [2768, 1040, 2992, 1040], 3),
-      // (The rim on the far side hangs over: from above nothing gets in there.)
-      shape(ROCK, [2994, 868, 3010, 852, 3220, 846, 3300, 880, 3300, 1060, 3180, 1060, 3176, 900, 3020, 888], 3, 0, 12),
+      // (The rim on the far side hangs over, thick and under a riveted plate: one is to see that from above nothing gets in there.)
+      shape(ROCK, [2990, 860, 3000, 822, 3260, 818, 3310, 880, 3300, 1060, 3180, 1060, 3176, 900, 3020, 888], 3, 0, 12),
       slab(ANCHOR, 3200, 3270, 920, 20),
+      girder(2974, 806, 3280, 802, 0, 20),
       // The needle: a pointed stump, a waist of earth, and the head of rock on it.
       shape(ROCK, [340, 1300, 400, 960, 440, 800, 452, 740, 468, 740, 482, 800, 520, 960, 590, 1300], 6, 0, 20),
       slab(ANCHOR, 420, 510, 1200, 60),

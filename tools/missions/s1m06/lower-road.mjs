@@ -11,6 +11,6 @@ export function* play(me) {
   if (!me.see().gone('cog1')) yield* me.driveTo(500, { secs: 5 });
   me.hold('right');
   for (const x of [880, 1540, 2440]) yield* over(me, x);
-  yield* me.until((v) => v.me.x > 2760, 25);
+  yield* me.until((v) => v.me.x > 2890, 25);
   me.release();
 }

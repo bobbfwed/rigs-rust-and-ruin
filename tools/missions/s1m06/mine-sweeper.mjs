@@ -9,5 +9,5 @@ export function* play(me) {
     yield* me.driveTo(x);
     yield* me.shootAt(mine, { shots: 7, secs: 25 });
   }
-  yield* me.driveTo(2800);
+  yield* me.driveTo(2930);
 }

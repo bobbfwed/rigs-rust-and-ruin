@@ -12,7 +12,7 @@ function* flat(me, x, y) {
 function inTheWay(me, x) {
   let y = null;
   const road = x > 1200 ? 698 : 674;
-  for (const dx of [-24, -12, 0, 12, 22]) { const top = me.see().ground(x + dx, road - 95); if (top < road - 14) y = Math.min(y ?? 999, Math.max(road - 108, top + 8)); }
+  for (const dx of x > 1200 ? [-50, -42, 48, 56] : [-14, 0, 14]) { const top = me.see().ground(x + dx, road - 95); if (top < road - 14) y = Math.min(y ?? 999, Math.max(road - 108, top + 8)); }
   return y;
 }
 /** One shell after the other at what is still in the way there. Then through, or back and once more. */

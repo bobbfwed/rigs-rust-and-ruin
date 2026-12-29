@@ -1,5 +1,5 @@
-// First shots, at things that do not shoot back: two doors of dirt in walls of rock, and three lamps. Rock stands, dirt goes. Both doors hang,
-// with a slit of light under them: the first by a thin neck at the height of the gun, the second with all its width.
+// First shots, at things that do not shoot back: two doors of dirt in walls of rock, and three lamps. Rock stands, dirt goes. The first door
+// is one leaf, the second two: knock, and knock again.
 
 import { AIR, ANCHOR, DIRT, ROCK } from '../constants';
 import { girder, off, piece, slab } from '../pieces';
@@ -9,10 +9,17 @@ import type { MissionDef } from './types';
 /** Paving that no gun breaks, along a line: nobody gets stuck in a hole of his own in a doorway. */
 const paved = (line: number[]): MapPiece => piece(ANCHOR, line, off(0, 16, line));
 
+/**
+ * A leaf of a door: dirt that hangs free, a crack below the lintel. Whatever hits it anywhere, all of it comes down, and nothing stays behind that
+ * could hold a rig. (Ground that hangs on nothing falls at the first hole near it, if there is more than 20 of air below: see PROP_CELLS in
+ * terrain.ts. The leaf has to be thin: a hole gets narrower toward the back, and the upper half would stay propped on the lower one.)
+ */
+const leaf = (x0: number, x1: number, y0: number, y1: number): MapPiece => slab(DIRT, x0, x1, y0, y1 - y0);
+
 export const mission: MissionDef = {
   id: 's1m04',
   title: 'Knock Knock',
-  hint: 'A door is weakest where it hangs.',
+  hint: 'Rock stands. Dirt gives way.',
   map: {
     w: 2300,
     h: 900,
@@ -25,24 +32,21 @@ export const mission: MissionDef = {
       slab(ANCHOR, 20, 200, 470, 20),
       paved([96, 674, 260, 674, 350, 650]),
       girder(150, 526, 256, 526),
-      slab(DIRT, 206, 222, 538, 110),
+      leaf(209, 219, 542, 648),
       // The two walls reach the sky, with ANCHOR inside.
       piece(ROCK, [860, 0, 1000, 0], [890, 532, 1000, 532], 0),
       piece(ROCK, [1480, 0, 1640, 0], [1500, 556, 1610, 556], 0),
       slab(ANCHOR, 925, 975, 0, 510),
       slab(ANCHOR, 1530, 1580, 0, 530),
       // Paving and lintels.
-      paved([780, 650, 870, 674, 1080, 674]),
-      paved([1390, 674, 1480, 698, 1690, 698]),
+      paved([350, 650, 780, 650, 870, 674, 1390, 674, 1480, 698, 1690, 698]),
       girder(880, 526, 1010, 526),
       girder(1490, 550, 1620, 550),
-      // The first door hangs. (Less than 22 of air below it, and it would count as standing: see PROP_CELLS in terrain.ts.)
-      slab(DIRT, 943, 957, 536, 74),
-      slab(DIRT, 926, 974, 606, 42),
-      // The second is one thick block, hanging as well: whatever is cut off below the cut comes down with it.
-      slab(DIRT, 1530, 1578, 560, 112),
+      leaf(945, 955, 542, 648),
+      leaf(1504, 1514, 566, 672),
+      leaf(1602, 1612, 566, 672),
       // A beam across the yard, for the lamp in the middle.
-      girder(990, 290, 1510, 290),
+      girder(990, 370, 1510, 370),
       slab(ANCHOR, 0, 2300, 880, 20),
     ],
   },
@@ -58,8 +62,8 @@ export const mission: MissionDef = {
   foes: [],
   things: [
     { t: 'lamp', id: 'l1', x: 846, y: 440 },
-    { t: 'lamp', id: 'l2', x: 1250, y: 322 },
-    { t: 'lamp', id: 'l3', x: 1466, y: 350 },
+    { t: 'lamp', id: 'l2', x: 1250, y: 402 },
+    { t: 'lamp', id: 'l3', x: 1466, y: 440 },
     { t: 'cog', id: 'cog', x: 140, y: 620 },
   ],
   goal: { t: 'reach', zone: { x: 1880, y: 498, w: 220, h: 200 } },

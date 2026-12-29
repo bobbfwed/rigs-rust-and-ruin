@@ -10,6 +10,6 @@ export function* play(me) {
   yield* over(me, 685, 1060);
   yield* me.until((v) => v.me.onGround && v.me.x > 2170, 20);
   yield* me.hop(100);
-  yield* me.until((v) => v.me.x > 2760, 25);
+  yield* me.until((v) => v.me.x > 2890, 25);
   me.release();
 }

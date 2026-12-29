@@ -42,21 +42,22 @@ export const mission: MissionDef = {
   foes: [
     {
       name: 'Duck',
-      // It sits on its keel, with a tail, and the gun on its neck. So heavy that nobody just drives into it and shoves it down: that would be a win
-      // for holding one key.
+      // It sits on its keel, with a tail, the gun on its neck, and a roof of plate against what comes down from far away. So heavy that nobody just
+      // drives into it and shoves it down: that would be a win for holding one key.
       rig: {
         ballast: 4000,
         beams: [
           [-2, 2, -5, 2, 'steel'], [-2, 0, -5, 2, 'steel'], [2, 2, 5, 2, 'steel'], [2, 0, 5, 2, 'steel'],
           [-2, -2, -4, -5, 'steel'], [0, -2, -4, -5, 'steel'],
-          [0, -2, 5, -4, 'timber'], [2, -2, 5, -4, 'timber'], [2, 0, 5, -4, 'timber'],
+          [2, -2, 5, -4, 'steel'], [2, 0, 5, -4, 'steel'],
+          [0, -2, 1, -6, 'steel'], [2, -2, 1, -6, 'steel'], [-4, -5, 1, -6, 'plate'], [1, -6, 5, -4, 'plate'],
         ],
         parts: [[-4, -5, 'cannon', 170]],
       },
       x: 2320,
       y: 560,
-      mind: { t: 'turret', range: 1800, slack: 3, every: 4 },
-      hits: 2,
+      mind: { t: 'turret', range: 1800, slack: 2, every: 4 },
+      hits: 3,
     },
   ],
   things: [

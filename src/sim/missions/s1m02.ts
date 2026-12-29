@@ -52,7 +52,7 @@ export const mission: MissionDef = {
   goal: { t: 'reach', zone: { x: 2340, y: 400, w: 220, h: 200 } },
   cogs: [
     { t: 'fetch', ids: ['low'] },
-    { t: 'time', secs: 17 },
+    { t: 'time', secs: 15 },
     { t: 'fetch', ids: ['high'] },
   ],
 };

@@ -75,7 +75,7 @@ export const mission: MissionDef = {
   things: [
     { t: 'cog', id: 'cog1', x: 640, y: 600 },
     { t: 'cog', id: 'cog2', x: 1760, y: 600 },
-    { t: 'cog', id: 'cog3', x: 1200, y: 590 },
+    { t: 'cog', id: 'cog3', x: 1200, y: 625 },
   ],
   goal: { t: 'survive', secs: 40 },
   cogs: [
