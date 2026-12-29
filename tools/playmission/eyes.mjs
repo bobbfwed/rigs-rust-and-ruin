@@ -104,6 +104,7 @@ export function makeEyes(S, c, pilot, delay, shots) {
       zone: z && { ...at(z.x, z.y), w: to(z.w, FINE), h: to(z.h, FINE) },
       edge: s.ruin && { kind: s.ruin.kind, left: to(s.ruin.left, FINE), right: to(s.ruin.right, FINE), floor: to(s.ruin.floor, FINE) },
       ground: (x, y = me.y - 40) => ground(x, y),
+      clear: (x0, y0, x1, y1) => { if (![x0, y0, x1, y1].every(Number.isFinite)) throw new Error('clear(x0, y0, x1, y1): four numbers are needed.'); return terrain.rayGround(w.terrain, x0, y0, x1, y1) < 0; },
       rig: (name) => rigs.find((q) => q.name === name) ?? null, thing: (name) => things.find((q) => q.name === name) ?? null, gone: (name) => gone.has(name),
     };
     cachedAt = s.tick;

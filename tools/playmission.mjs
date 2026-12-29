@@ -22,8 +22,10 @@ const args = process.argv.slice(2), [command, id, file] = args.filter((a) => !a.
 const flag = (name, or = null) => { const a = args.find((s) => s === `--${name}` || s.startsWith(`--${name}=`)); return a === undefined ? or : a.includes('=') ? a.slice(a.indexOf('=') + 1) : true; };
 const skill = String(flag('skill', 'average'));
 const TESTS = join(ROOT, '.claude', 'playtests'), SOLUTIONS = join(ROOT, 'tools', 'missions');
+/** What `solve` found: it names the solutions, so it lies where no player looks. */
+const solvedOf = (mission) => join(TESTS, '_solve', `${mission}.json`);
 /** Work that takes longer than this, in ms, never ends: one try, and what else there is. */
-const ENDLESS = { play: 15000, build: 15000, other: 60000 };
+const ENDLESS = { play: 40000, build: 40000, other: 120000 };
 
 class Stop extends Error {}
 const stop = (text) => { throw new Stop(text); };
@@ -121,7 +123,9 @@ async function tryIt(team) {
     p.tries.push(line);
     save(p.log, `${p.tries.map((t) => JSON.stringify(t)).join('\n')}\n`);
   }
-  print(`Film: ${save(`${base}.png`, r.picture)}`);
+  // (The film of the try itself stays as it was: the mission, or this tool, may have changed since.)
+  if (old && (old.won !== r.result.won || Math.abs(old.secs - r.result.ticks / 60) > 0.1)) print(`Not as it went then (${old.won ? 'won' : 'lost'} after ${old.secs} s): the mission or the hands have changed since.`);
+  print(`Film: ${save(`${base}${old ? '-again' : ''}.png`, r.picture)}`);
   const cogs = [0, 1, 2, 3].filter((i) => p.tries.some((t) => t.cogs[i])), first = p.tries.find((t) => t.won);
   print(`So far: ${p.tries.length} ${p.tries.length === 1 ? 'try' : 'tries'}, ${first ? `first won with try ${first.n}` : 'not won yet'}; cogs ${cogs.length} of 4`);
   if (!first && failsOf(p.tries) >= 3) print(`There is a hint now: node tools/playmission.mjs look ${id} --hint --player=${p.name}`);
@@ -169,7 +173,7 @@ async function solve(team) {
   for (const r of rows) if (r.trivial && r.won / r.n >= BY_LUCK && !(ok === true || (Array.isArray(ok) && ok.includes(r.name)))) faults.push(`"${r.name}" wins without thinking (${share(r.won, r.n)})`);
   print(...(faults.length ? ['NOT GOOD:', ...faults.map((f) => `  ${f}`)] : ['ALL GOOD']));
   // (The table shows average hands with all solutions; other runs are only looked at.)
-  if (skill === 'average') save(join(TESTS, id, 'solve.json'), JSON.stringify({ stamp: stampOf(m), n, faults, rows: rows.map((r) => ({ ...r, list: undefined })) }));
+  if (skill === 'average') save(solvedOf(id), JSON.stringify({ stamp: stampOf(m), n, faults, rows: rows.map((r) => ({ ...r, list: undefined })) }));
   if (faults.length) process.exitCode = 1;
 }
 
@@ -206,7 +210,7 @@ async function skillNeeded(team) {
 async function table(team) {
   const rows = [['mission', 'title', 'solutions, won with average hands', 'cogs at best', 'rules', 'players: tries to the first win, cogs']];
   for (const m of await team.ask('missions')) {
-    const def = JSON.parse(m.def), dir = join(TESTS, m.id), f = join(dir, 'solve.json'), last = existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : null;
+    const def = JSON.parse(m.def), dir = join(TESTS, m.id), f = solvedOf(m.id), last = existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : null;
     const good = last?.rows.filter((r) => !r.trivial) ?? [], names = solutionsOf(m.id);
     const players = !existsSync(dir) ? [] : readdirSync(dir).filter((q) => q.endsWith('.jsonl')).map((q) => {
       const tries = readFileSync(join(dir, q), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)), first = tries.find((t) => t.won);
@@ -231,7 +235,7 @@ if (!run) { print(...readFileSync(new URL(import.meta.url), 'utf8').split('\n').
 let source = null, team = null;
 try {
   source = await bundle(flag('root') ? resolve(String(flag('root'))) : ROOT);
-  team = crew(source.file, ['solve', 'skill', 'hands'].includes(command) ? Number(flag('jobs', Math.max(1, cpus().length - 3))) : 1);
+  team = crew(source.file, ['solve', 'skill', 'hands'].includes(command) ? Number(flag('jobs', Math.max(1, Math.floor(cpus().length / 2)))) : 1);
   await run(team);
 } catch (e) {
   if (!(e instanceof Stop)) throw e;

@@ -44,14 +44,15 @@ export const mission: MissionDef = {
   secs: 60,
   foes: [],
   things: [
-    { t: 'cog', id: 'ditch', x: 687, y: 632 },
-    // In the arc of a good hop.
-    { t: 'cog', id: 'gap', x: 1225, y: 525 },
+    // Low in the first gap: a full hop goes over it, a shorter one takes it along, and keeps fuel for the second gap.
+    { t: 'cog', id: 'low', x: 1222, y: 600, r: 24 },
+    // Over the island between the gaps, for a hop straight up. It costs the fuel for the next gap.
+    { t: 'cog', id: 'high', x: 1450, y: 452 },
   ],
   goal: { t: 'reach', zone: { x: 2340, y: 400, w: 220, h: 200 } },
   cogs: [
-    { t: 'fetch', ids: ['ditch', 'gap'] },
+    { t: 'fetch', ids: ['low'] },
     { t: 'time', secs: 17 },
-    { t: 'money', most: 0 },
+    { t: 'fetch', ids: ['high'] },
   ],
 };

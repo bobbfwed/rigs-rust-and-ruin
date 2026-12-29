@@ -32,6 +32,18 @@ export function makeStory(S, c, pilot, names, shots) {
     return best;
   }
 
+  /** What the shots are meant for now, as the hands say it: a name, a place, or null when it is not known. */
+  let meant = null;
+  /** Where that is by now (or was last), seen from a point. */
+  function from(what, x, y) {
+    if (what === null) return null;
+    const at = (label, tx, ty) => ({ label, dx: x - tx, dy: y - ty, x: tx, y: ty, d: Math.hypot(tx - x, ty - y), meant: true });
+    if (typeof what === 'object') return at(`your mark at ${Math.round(what.x)}, ${Math.round(what.y)}`, what.x, what.y);
+    const i = names.things.indexOf(what), seat = names.rigs.indexOf(what);
+    if (i >= 0) return at(what, c.mission.things[i].x, c.mission.things[i].y);
+    return seat > 0 && shown(seat) ? at(what, w.jx[w.rigCore[c.rigOf[seat]]], w.jy[w.rigCore[c.rigOf[seat]]]) : null;
+  }
+
   function shells(events) {
     const now = new Set();
     for (let i = 0; i < w.ns; i++) {
@@ -45,7 +57,7 @@ export function makeStory(S, c, pilot, names, shots) {
         if (kind === 'bomblet') continue;
         const volley = kind === 'pellet' && [...flying.values()].find((q) => q !== s && q.kind === 'pellet' && q.by === s.by && q.from >= c.tick - 1);
         if (volley) { s.n = volley.n; s.extra = true; continue; }
-        if (own) { s.n = ++fired; s.aim = hits(); say(`you fire shot ${s.n} (${kind}, at ${s.aim})`); moment(30, `shot ${s.n}`); }
+        if (own) { s.n = ++fired; s.meant = meant; s.aim = hits(); say(`you fire shot ${s.n} (${kind}, at ${s.aim})`); moment(30, `shot ${s.n}`); }
         else if (s.by >= 0) { say(`${name(s.by)} fires`); moment(12, `${name(s.by)} fires`); }
       }
       s.x = w.shX[i]; s.y = w.shY[i];
@@ -57,7 +69,7 @@ export function makeStory(S, c, pilot, names, shots) {
       tracks.push({ own: s.own, from: s.from, to: c.tick, path: s.path });
       if (s.extra || s.kind === 'bomblet') continue;
       const boom = events.find((e) => (e[0] === EV.EXPLOSION || e[0] === EV.EMP) && Math.hypot(e[1] - s.x, e[2] - s.y) < 60);
-      const x = boom ? boom[1] : s.x, y = boom ? boom[2] : s.y, near = target(x, y);
+      const x = boom ? boom[1] : s.x, y = boom ? boom[2] : s.y, near = (s.own ? from(s.meant, x, y) : null) ?? target(x, y);
       const struck = events.find((e) => (e[0] === EV.HIT || e[0] === EV.CORE_HIT) && e[6] === s.by && e[3] !== s.by), lamp = events.find((e) => e[0] === EV.LAMP_OUT || e[0] === EV.LAMP_HIT);
       const out = x < -20 || y > def.map.h || x > def.map.w + 20;
       if (s.own) {
@@ -65,7 +77,7 @@ export function makeStory(S, c, pilot, names, shots) {
         shots.push({ n: s.n, x, y, hit, tick: c.tick, path: s.path });
         if (hit === 'ground' || hit === 'nothing') {
           const short = near && (near.dx * Math.sign(near.x - s.x0) < 0 ? 'short of' : 'beyond');
-          say(`shot ${s.n} ${out ? 'leaves the map' : `comes down at ${pos(x, y)}`}${near && near.d < 900 && !out ? `: ${Math.round(Math.abs(near.dx) / 10) * 10} ${short} ${near.label}${Math.abs(near.dy) > 60 ? ` and ${Math.round(Math.abs(near.dy) / 10) * 10} ${near.dy > 0 ? 'lower' : 'higher'}` : ''}` : ''}`);
+          say(`shot ${s.n} ${out ? 'leaves the map' : `comes down at ${pos(x, y)}`}${near && (near.meant || near.d < 900) && !out ? `: ${Math.abs(near.dx) < 5 ? 'right at' : `${Math.round(Math.abs(near.dx) / 10) * 10} ${short}`} ${near.label}${Math.abs(near.dy) > 60 ? ` and ${Math.round(Math.abs(near.dy) / 10) * 10} ${near.dy > 0 ? 'lower' : 'higher'}` : ''}` : ''}`);
           moment(near ? 40 + Math.max(0, 20 - near.d / 10) : 25, `shot ${s.n} lands`, { x, y });
         } else { say(`shot ${s.n} hits ${hit} at ${pos(x, y)}`); moment(65, `shot ${s.n} hits ${hit}`, { x, y }); }
       } else {
@@ -87,6 +99,20 @@ export function makeStory(S, c, pilot, names, shots) {
     else if (core) say(own ? core : `the Core of ${who} is hit: ${Math.max(0, Math.round(q.left * 100))}% left`, q.from);
   }
 
+  /** What is right in front of the rig: ground that is higher than its wheels roll over, another rig, or something loose. */
+  function inFront() {
+    const root = w.jBody[w.rigCore[me]], dir = pilot.side || 1, edge = dir > 0 ? w.bodyX1[root] : w.bodyX0[root], y0 = w.bodyY0[root], y1 = w.bodyY1[root], ys = [], out = new Set();
+    for (let y = y0; y < y1 - 16; y += 5) for (let d = -5; d <= 30; d += 5) if (S.terrain.solidAt(w.terrain, edge + dir * d, y)) { ys.push(y); break; }
+    if (ys.length) out.add(`ground from y ${Math.round(ys[0] / 10) * 10} to ${Math.round(ys.at(-1) / 10) * 10}`);
+    for (let j = 0; j < w.nj; j++) {
+      const d = (w.jx[j] - edge) * dir;
+      if ((w.jFlags[j] & phys.F_DEAD) !== 0 || w.jBody[j] === root || d < -40 || d > 35 || w.jy[j] < y0 - 5 || w.jy[j] > y1 + 8) continue;
+      const loose = (w.jFlags[j] & (phys.F_DEBRIS | phys.F_RUBBLE)) !== 0 || w.jRig[j] < 0;
+      out.add((w.jFlags[j] & phys.F_RUBBLE) !== 0 ? 'loose stones' : loose ? 'loose wreckage' : name(w.jRig[j]));
+    }
+    return out.size ? `In the way: ${[...out].join(', ')}` : 'Nothing stands in front of it: it hangs in a hole, or it is too steep';
+  }
+
   /** After every tick. */
   function tick() {
     const events = [];
@@ -101,7 +127,7 @@ export function makeStory(S, c, pilot, names, shots) {
         case EV.CORE_OUT: say(`the Core of ${name(a) === 'you' ? 'your rig' : name(a)} is out of its cradle`); moment(80, 'Core out'); break;
         case EV.CORE_LOST: say(a === me ? `YOUR CORE IS LOST (${['destroyed', 'fell out of the world', 'the ruin'][b] ?? 'destroyed'})` : `${name(a)} is destroyed`); moment(90, `${name(a)}: Core lost`, { x, y }); break;
         case EV.TANK: say(`a fuel tank of ${name(a)} blows up`); moment(75, 'a tank blows up', { x, y }); break;
-        case EV.GROUND_FALL: if (a > 300) { say(`ground breaks off and falls near ${pos(x, y)}`); moment(45, 'ground falls', { x, y }); } break;
+        case EV.GROUND_FALL: if (a > 100) { say(`ground breaks off and falls near ${pos(x, y)}`); moment(45, 'ground falls', { x, y }); } break;
         case EV.COG: say(`you pick up ${names.things[b]}`); moment(82, `${names.things[b]} taken`, { x, y }); break;
         case EV.LAMP_HIT: say(`${names.things[a]} is hit and still burns`); moment(60, `${names.things[a]} hit`, { x, y }); break;
         case EV.LAMP_OUT: say(`${names.things[a]} is shot`); moment(82, `${names.things[a]} shot`, { x, y }); break;
@@ -117,7 +143,7 @@ export function makeStory(S, c, pilot, names, shots) {
     // How the own rig gets on.
     const j = w.rigCore[me], x = w.jx[j], y = w.jy[j];
     if (w.rigAlive[me] !== 0 && pilot.mode === 'rig') {
-      if (pilot.stuck && !was.stuck) { say(`you are stuck at ${pos(x, y)}: the wheels turn, and nothing moves`); moment(65, 'stuck'); }
+      if (pilot.stuck && !was.stuck) { say(`you are stuck at ${pos(x, y)}: the wheels turn, and nothing moves. ${inFront()}`); moment(65, 'stuck'); }
       if (pilot.lying && !was.lying) { say(`the rig has tipped over at ${pos(x, y)}`); moment(75, 'tipped over'); }
       if (!pilot.lying && was.lying) say('it stands again');
       if (pilot.air && !was.air) { was.airFrom = c.tick; }
@@ -143,5 +169,5 @@ export function makeStory(S, c, pilot, names, shots) {
     if (a.t === 'surge') { say('you overcharge the Core'); moment(60, 'overcharge'); }
     if (a.t === 'level' && a.on) say('you press Level');
   };
-  return { tick, act, say, lines: () => lines.sort((a, b) => a.tick - b.tick), moments, tracks, flying };
+  return { tick, act, say, aimAt: (what) => { meant = what; }, lines: () => lines.sort((a, b) => a.tick - b.tick), moments, tracks, flying };
 }

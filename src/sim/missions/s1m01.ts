@@ -43,7 +43,7 @@ export const mission: MissionDef = {
   goal: { t: 'reach', zone: { x: 1600, y: 330, w: 220, h: 200 } },
   cogs: [
     { t: 'fetch', ids: ['cog'] },
-    { t: 'time', secs: 12 },
+    { t: 'time', secs: 11 },
     // Two wheels cost 80.
     { t: 'money', most: 90 },
   ],

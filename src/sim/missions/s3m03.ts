@@ -8,6 +8,7 @@ import type { MissionDef } from './types';
 export const mission: MissionDef = {
   id: 's3m03',
   title: 'Special Delivery',
+  brief: 'Both howitzers have to arrive.',
   hint: 'You are carrying two answers.',
   map: {
     w: 3300,

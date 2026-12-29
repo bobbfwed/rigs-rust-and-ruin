@@ -5,7 +5,8 @@ const sleep = (secs) => Math.max(0, Math.round(secs * 60));
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 const RAD = Math.PI / 180;
 
-export function makeMe(S, c, pilot, eyes, hands, skill, note, end) {
+/** `mark`: is told what the next shots are meant for: a name, a place, or null. */
+export function makeMe(S, c, pilot, eyes, hands, skill, note, end, mark = () => {}) {
   const { sim } = S;
   const G = sim.GRAVITY, delay = skill.delay / 1000;
   const see = eyes.see, seat = 0;
@@ -83,19 +84,27 @@ export function makeMe(S, c, pilot, eyes, hands, skill, note, end) {
   const THINKS = 0.1;
   const moment = () => (hands.random() < skill.lapse ? 0.25 + hands.random() * 0.4 : THINKS);
 
+  /** So high it lifts off before it leans. */
+  const LIFT = 70;
   function* flyTo(x, y, { secs = 20, near = 40, through = false } = {}) {
     release('left', 'right', 'brace');
     burns = hands.isDown('up'); leans = 0;
+    // From the ground to a place no higher: off the ground first, over there above it, and down only near the place.
+    const from = see().me, floor = see().ground(from.x, from.bottom - 25), low = from.onGround || (floor !== null && floor - from.bottom < 40);
+    const over = low && y > from.y - 25 ? from.y - LIFT : null;
+    let off = over === null;
     for (let n = sleep(secs), beat = 0; n > 0; n -= beat) {
       const at = guess(), { me } = at;
       if (!me.flies) { note('it does not fly'); release('up', 'leanl', 'leanr'); return false; }
       if (me.onGround && me.lying) { release('up', 'leanl', 'leanr'); return false; }
-      const dx = x - at.x, dy = y - at.y, far = Math.abs(dx);
+      const dx = x - at.x, far = Math.abs(dx);
+      if (over !== null) { if (at.y < over + 20) off = true; else if (me.onGround && far > near) off = false; }
+      const dy = (over !== null && (far > 80 || !off) ? over : y) - at.y;
       if (far < near && Math.abs(dy) < near && (through || (Math.abs(at.vx) < 50 && Math.abs(at.vy) < 70))) { release('leanl', 'leanr'); return true; }
       const most = through ? 230 : Math.min(260, Math.sqrt(120 * Math.max(0, far - 10)), far * 1.3);
       let vx = Math.sign(dx) * most;
       // Off the ground first, and not into the side of what it is to land on.
-      if (me.onGround) vx = 0;
+      if (me.onGround || !off) vx = 0;
       else if (dy < -30) vx = clamp(vx, -Math.max(35, (far / -dy) * 130), Math.max(35, (far / -dy) * 130));
       const vy = dy < 0 ? -Math.min(190, Math.sqrt(300 * -dy), -dy * 1.5) : Math.min(150, Math.sqrt(0.9 * lifts() * dy), dy * 1.3);
       steer(at, vx, vy, 22);
@@ -147,6 +156,39 @@ export function makeMe(S, c, pilot, eyes, hands, skill, note, end) {
     if (typeof target === 'object' && target !== null) return { x: target.x, y: target.y, vx: target.vx ?? 0, vy: target.vy ?? 0 };
     return v.rig(target) ?? v.thing(target);
   };
+  const nameOf = (target) => (typeof target === 'string' ? target : `the place ${Math.round(target.x)}, ${Math.round(target.y)}`);
+  /** Why something does not go as it was meant to, each reason once. */
+  const told = new Set();
+  const why = (text, key = text) => { if (!told.has(key)) { told.add(key); note(text); } };
+  /**
+   * No bow carries to it at the angle that was asked for, or at any: then the nearest angle at which one does, or else full power, as somebody
+   * would who pulls the trigger all the same.
+   */
+  function anyway(gun, target, spot, far, angle) {
+    const right = spot.x >= gun.x, tx = gun.x + (spot.x - gun.x) * far, from = angle ?? 45, asked = right ? from : 180 - from;
+    for (let off = 0; off <= 85; off++) for (const up of off ? [from + off, from - off] : [from]) {
+      const a = right ? up : 180 - up;
+      if (up < -85 || up > 85 || !turns(gun, a)) continue;
+      const s = bow(gun, a, tx, spot.y);
+      if (!s) continue;
+      if (off > 0 && angle !== null) why(`at ${angle} degrees no shell gets to ${nameOf(target)}: you aim at ${up}`, `${angle} ${nameOf(target)}`);
+      return { a, ...s, tx: spot.x };
+    }
+    why(`${nameOf(target)} is out of reach from here: you fire at full power`);
+    const straight = Math.atan2(gun.y - spot.y, spot.x - gun.x) / RAD, want = angle !== null || Math.abs(spot.x - gun.x) > 600 ? asked : straight;
+    return { a: sim.inArc(Math.round(want), sim.swungOver(gun.part.facing, gun.tilt, Math.round(want)), gun.row.arc), power: 100, secs: 1, free: true, tx: spot.x };
+  }
+  /**
+   * A wall or a block in plain view: the flattest angles above the straight line to it. Not for a floor or a bridge, which is only a thin line from
+   * the side: a shell has to come down on that. (With foes and lamps the hand is used to a bow.)
+   */
+  function flat(gun, spot) {
+    const dx = spot.x - gun.x, dy = spot.y - gun.y, far = Math.hypot(dx, dy), short = Math.max(0, far - 45) / Math.max(1, far);
+    if (S.terrain.rayGround(c.world.terrain, gun.x, gun.y, gun.x + dx * short, gun.y + dy * short) >= 0) return [];
+    if (![-10, 0, 10, 20, 30].some((d) => S.terrain.solidAt(c.world.terrain, spot.x + d * Math.sign(dx), spot.y - 20))) return [];
+    const line = Math.ceil(Math.atan2(-dy, Math.abs(dx)) / RAD);
+    return Array.from({ length: 15 }, (_, i) => line + 1 + i).filter((up) => up <= 85);
+  }
   const keyOf = (target) => (typeof target === 'string' ? target : `${target.x},${target.y}`);
   const muzzle = () => {
     // (The gun at which the arrow stands; the others are close to it.)
@@ -185,12 +227,13 @@ export function makeMe(S, c, pilot, eyes, hands, skill, note, end) {
   /** Works out the aim at something and swings there. `lob`: high over what is in between. `angle`: the player's own choice above the horizon, degrees. */
   function* aimAt(target, { lob = false, angle = null } = {}) {
     const v = see(), spot = spotOf(v, target), gun = muzzle();
-    if (!spot || !gun) return false;
+    if (!gun) { why('there is no gun to aim'); return false; }
+    if (!spot) { if (!v.gone(target)) why(`there is no "${target}" to be seen`); return false; }
     const key = keyOf(target);
     let b = beliefs.get(key);
     if (!b) beliefs.set(key, b = { far: 1 + hands.gauss() * skill.guess, leads: clamp(1 + hands.gauss() * skill.guess * 3, 0.4, 1.6), from: v.shots.length, sent: null });
     learn(v, b, spot);
-    const dir = spot.x >= gun.x ? 1 : -1, shape = angle !== null ? [angle] : lob ? [66, 70, 62, 74, 58, 78] : [42, 36, 48, 30, 54, 24, 60, 18, 66, 12, 72, 6, 77, 0, -8, -18, -30, -45, -60];
+    const dir = spot.x >= gun.x ? 1 : -1, shape = angle !== null ? [angle] : lob ? [66, 70, 62, 74, 58, 78] : [...(typeof target === 'object' ? flat(gun, spot) : []), 42, 36, 48, 30, 54, 24, 60, 18, 66, 12, 72, 6, 77, 0, -8, -18, -30, -45, -60];
     let best = null, least = null;
     for (const up of shape) {
       const a = dir > 0 ? up : 180 - up;
@@ -203,8 +246,11 @@ export function makeMe(S, c, pilot, eyes, hands, skill, note, end) {
       least ??= it;
     }
     if (!best && gun.shell.drop < 0.1) { const a = Math.atan2(gun.y - spot.y, spot.x - gun.x) / RAD; if (turns(gun, a)) best = { a, power: 100, secs: 0.3, free: true, tx: spot.x }; }
-    const it = best ?? least;
-    if (!it) return false;
+    let it = best ?? least;
+    // (At a place, or at an angle of one's own, one fires in any case.)
+    if (!it && (angle !== null || typeof target === 'object')) it = anyway(gun, target, spot, b.far, angle);
+    if (!it) { why(`${nameOf(target)} is out of reach from here: you do not fire`); return false; }
+    mark(target);
     // What has just hit is left as it is, and a hand's breadth is not worth a move.
     if (!(b.good && b.sent && Math.abs(gun.x - b.sent.x) < 15 && Math.abs(gun.y - b.sent.y) < 15 && Math.abs(spot.x - b.sent.sx) < 15 && Math.abs(spot.y - b.sent.sy) < 15)) {
       aim(it.a, it.power);
@@ -244,6 +290,7 @@ export function makeMe(S, c, pilot, eyes, hands, skill, note, end) {
       // (While it loads there is time to aim, and once more just before the shot: things move.)
       if (!(yield* aimAt(target, how))) { if (gone()) return true; yield* wait(0.4); continue; }
       if (see().me.ready < 1) { yield* until((v) => v.me.ready >= 1 || over() || gone(), secs); if (gone()) return true; yield* aimAt(target, how); }
+      if (see().me.ready < 1) note('the time for this shot is over before the gun is loaded');
       const seen = see().shots.length;
       yield* tap('fire', 0.12);
       yield* until((v) => v.shots.length > seen || over() || gone(), 6);
@@ -265,9 +312,22 @@ export function makeMe(S, c, pilot, eyes, hands, skill, note, end) {
   }
 
   const button = (act) => hands.button(act);
-  return Object.freeze({
-    see, wait, until, hold, release, tap, together, note: (text) => note(`(${String(text).slice(0, 160)})`),
-    hop, driveTo, flyTo, hover, land, aim, aimAt, shootAt, arrow: () => hands.arrow,
+  /** What takes no time gives back nothing to wait for: so a `yield*` before it does no harm. */
+  const NOTHING = Object.freeze([]);
+  const atOnce = (all) => Object.fromEntries(Object.entries(all).map(([name, fn]) => [name, (...args) => { fn(...args); return NOTHING; }]));
+  /** What takes time only begins with `yield*`. Whoever forgets that is told (`check`, after every step of the try). */
+  const waiting = new Set();
+  const inTime = (all) => Object.fromEntries(Object.entries(all).map(([name, fn]) => [name, (...args) => {
+    const task = fn(...args), next = task.next.bind(task), entry = { name, at: c.tick };
+    waiting.add(entry);
+    task.next = (x) => { waiting.delete(entry); return next(x); };
+    return task;
+  }]));
+  const check = () => { for (const q of waiting) if (c.tick > q.at) { waiting.delete(q); why(`me.${q.name}(...) does nothing: it takes time, so write  yield* me.${q.name}(...)`); } };
+
+  const me = Object.freeze({
+    see, arrow: () => hands.arrow,
+    ...inTime({ wait, until, tap, together, hop, driveTo, flyTo, hover, land, aimAt, shootAt }),
     /** The dots that the game shows from the muzzle on: the first 0.6 seconds of the flight, fading. */
     dots: () => {
       const gun = muzzle();
@@ -276,6 +336,8 @@ export function makeMe(S, c, pilot, eyes, hands, skill, note, end) {
       for (let t = 0.1; t < S.AIM_SECONDS - 0.05 && v * t < 500; t += 0.1) out.push({ x: Math.round((q.x + Math.cos(a) * v * t) / 10) * 10, y: Math.round((q.y - Math.sin(a) * v * t + (G * gun.shell.drop * t * t) / 2) / 10) * 10 });
       return out;
     },
+    ...atOnce({
+    hold, release, note: (text) => note(`(${String(text).slice(0, 160)})`), aim: (angle, power) => { mark(null); aim(angle, power); },
     /** The buttons. */
     level: () => button(() => pilot.level()),
     auto: (on) => button(() => pilot.setAuto(on !== false)),
@@ -285,5 +347,7 @@ export function makeMe(S, c, pilot, eyes, hands, skill, note, end) {
     eject: () => { for (let i = 0; i < 2; i++) button(() => { const n = c.ruin.next, x = c.world.jx[c.world.rigCore[c.rigOf[seat]]]; pilot.twice('eject', Math.round(90 - clamp(((n.left + n.right) / 2 - x) / 30, -22, 22))); }); },
     overcharge: () => { for (let i = 0; i < 2; i++) button(() => pilot.twice('surge', Math.round(pilot.aim.angle))); },
     giveUp: end,
+    }),
   });
+  return { me, check };
 }

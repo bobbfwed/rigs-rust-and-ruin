@@ -50,8 +50,8 @@ export const mission: MissionDef = {
       },
       x: 1610,
       y: 1100,
-      mind: { t: 'turret', range: 900, slack: 8, every: 6 },
-      hits: 3,
+      mind: { t: 'turret', range: 900, slack: 8, every: 5 },
+      hits: 2,
     },
   ],
   things: [

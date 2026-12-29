@@ -1,27 +1,30 @@
-// The first foe: it cannot move, sees no further than 1100 units and aims badly, so there is time to learn the bow of a shell. What it teaches
-// is that from below one shoots over the edge of its rise, and that standing still in front of a gun is a choice. Whoever would rather
-// drive up to it finds a scattergun in the shop, and a slope that the first rig climbs.
+// The first foe, and it shoots back in earnest: it aims at where somebody is, so whoever keeps moving is missed, and whoever stands still in the open is not.
+// It cannot move, and it has chosen a bad seat: a tongue of earth over a chasm. So a shell that falls short does its work as well, and there are
+// three ways to end it: hit it, cut off what it sits on, or drive up the slope to it.
 
 import { ANCHOR, DIRT, GIRDER, ROCK } from '../constants';
-import { boulder, girder, piece, slab } from '../pieces';
+import { girder, piece, shape, slab } from '../pieces';
 import type { MissionDef } from './types';
 
 export const mission: MissionDef = {
   id: 's1m05',
   title: 'Sitting Duck',
-  hint: 'It never moves. So the second shell only has to be better than the first.',
+  hint: 'It never moves. You can. And look at what it sits on.',
   map: {
     w: 2700,
     h: 1100,
     pieces: [
-      // Flat land, a hollow to hide in, and a rise with a level top.
-      piece(DIRT, [0, 800, 500, 800, 640, 850, 800, 850, 940, 800, 1420, 792, 1480, 780, 1680, 650, 1730, 640, 2330, 640, 2520, 760, 2700, 770], [0, 1100, 2700, 1100], 5, 80),
+      // Flat land, a hollow to hide in, a hump, and the slope up to the rock.
+      piece(DIRT, [0, 800, 480, 800, 610, 852, 730, 852, 880, 800, 1010, 800, 1090, 764, 1130, 764, 1220, 800, 1350, 796, 1420, 780, 1590, 664, 1640, 646, 1700, 640], [0, 1100, 1660, 1100], 4, 70),
       piece(ROCK, [0, 690, 26, 700, 60, 810], [0, 1000, 60, 1000], 4),
-      boulder(1130, 806, 22),
-      // The gallows behind it, for the second lamp.
-      slab(GIRDER, 2240, 2256, 430, 250),
-      girder(2110, 430, 2270, 430),
-      slab(ANCHOR, 0, 2700, 1080, 20),
+      // The seat of the Duck, held at one end only.
+      shape(DIRT, [1660, 640, 2010, 640, 2016, 652, 1940, 674, 1860, 676, 1790, 664, 1730, 666, 1700, 690, 1660, 700], 0, 0, 10),
+      // The far bank, with the post for the lamps.
+      piece(DIRT, [2240, 650, 2420, 640, 2700, 640], [2290, 1100, 2700, 1100], 4, 70),
+      slab(GIRDER, 2330, 2346, 420, 250),
+      girder(2130, 420, 2360, 420),
+      slab(ANCHOR, 0, 1640, 1080, 20),
+      slab(ANCHOR, 2300, 2700, 1080, 20),
     ],
   },
   seed: 12,
@@ -32,39 +35,39 @@ export const mission: MissionDef = {
   money: 300,
   mats: ['timber', 'steel', 'plate'],
   parts: ['wheel', 'cannon', 'scatter'],
-  // A Core as tough as in a match would not mind this gun at all.
-  hits: 12,
-  secs: 75,
+  // A few shells of its gun: enough to try things, not enough to stand there.
+  hits: 2,
+  secs: 60,
   foes: [
     {
       name: 'Duck',
-      // A breast, a back and a tail around the Core, and on its neck the gun. What comes from the front goes off at that body: it takes some shells, and none
-      // ends it all by luck. So heavy that nobody shoves it off its rise and out of the world.
+      // It sits on its keel, with a tail, and the gun on its neck. So heavy that nobody just drives into it and shoves it down: that would be a win
+      // for holding one key.
       rig: {
-        ballast: 500,
+        ballast: 4000,
         beams: [
-          [-2, 2, -4, 4, 'steel'], [-2, 0, -4, 4, 'steel'], [2, 2, 4, 4, 'steel'], [2, 0, 4, 4, 'steel'],
-          [-2, 0, -6, -1, 'steel'], [-2, 2, -6, -1, 'steel'],
-          [-2, -2, -5, -6, 'plate'], [0, -2, -5, -6, 'steel'], [-6, -1, -5, -6, 'plate'],
-          [0, -2, 1, -5, 'steel'], [2, -2, 1, -5, 'steel'], [1, -5, -5, -6, 'plate'],
-          [2, -2, 7, -4, 'steel'], [2, 0, 7, -4, 'steel'], [1, -5, 7, -4, 'steel'],
+          [-2, 2, -5, 2, 'steel'], [-2, 0, -5, 2, 'steel'], [2, 2, 5, 2, 'steel'], [2, 0, 5, 2, 'steel'],
+          [-2, -2, -4, -5, 'steel'], [0, -2, -4, -5, 'steel'],
+          [0, -2, 5, -4, 'timber'], [2, -2, 5, -4, 'timber'], [2, 0, 5, -4, 'timber'],
         ],
-        parts: [[-5, -6, 'cannon', 170]],
+        parts: [[-4, -5, 'cannon', 170]],
       },
-      x: 1930,
+      x: 1900,
       y: 560,
-      mind: { t: 'turret', range: 1100, slack: 6, every: 5 },
+      mind: { t: 'turret', range: 1700, slack: 3, every: 4 },
       hits: 1,
     },
   ],
   things: [
-    { t: 'lamp', id: 'front', x: 1745, y: 590 },
-    { t: 'lamp', id: 'back', x: 2125, y: 462 },
+    { t: 'lamp', id: 'post', x: 2145, y: 452 },
+    { t: 'lamp', id: 'bank', x: 2275, y: 612 },
+    // Right in front of its gun, for whoever drives up there.
+    { t: 'cog', id: 'cog', x: 1690, y: 590 },
   ],
   goal: { t: 'destroy' },
   cogs: [
-    { t: 'shoot', ids: ['front', 'back'] },
-    { t: 'time', secs: 20 },
-    { t: 'money', most: 0 },
+    { t: 'shoot', ids: ['post', 'bank'] },
+    { t: 'time', secs: 15 },
+    { t: 'fetch', ids: ['cog'] },
   ],
 };

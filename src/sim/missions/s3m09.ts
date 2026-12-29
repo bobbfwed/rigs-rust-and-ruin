@@ -3,6 +3,7 @@
 
 import { ANCHOR, DIRT, GIRDER, ROCK } from '../constants';
 import { piece, shape, slab } from '../pieces';
+import type { MapPiece } from '../terrain';
 import type { FoeDef, MissionDef, RigSpec } from './types';
 
 /** On a wide foot, so that it does not go over the edge at the first knock. */
@@ -11,8 +12,8 @@ const lodger: FoeDef = { name: 'Lodger', rig: post('scatter'), x: 560, y: 960, m
 const upstairs: FoeDef = { name: 'Upstairs', rig: post('cannon'), x: 520, y: 500, mind: { t: 'turret', range: 800, slack: 7, every: 4 }, hits: 1 };
 
 /** A shelf that grows out of the wall and thins toward the gap. */
-const left = (y: number, x1: number) => [shape(ROCK, [-60, y, x1, y, x1 + 6, y + 14, x1 - 160, y + 46, 120, y + 74, -60, y + 110], 5, 0, 16), slab(ANCHOR, 40, x1 - 120, y + 20, 12)];
-const right = (y: number, x0: number) => [shape(ROCK, [x0, y, 1860, y, 1860, y + 110, 1680, y + 74, x0 + 160, y + 46, x0 - 6, y + 14], 5, 0, 16), slab(ANCHOR, x0 + 120, 1760, y + 20, 12)];
+const left = (y: number, x1: number): MapPiece[] => [shape(ROCK, [-60, y, x1, y, x1 + 6, y + 14, x1 - 160, y + 46, 120, y + 74, -60, y + 110], 5, 0, 16), slab(ANCHOR, 40, x1 - 120, y + 20, 12)];
+const right = (y: number, x0: number): MapPiece[] => [shape(ROCK, [x0, y, 1860, y, 1860, y + 110, 1680, y + 74, x0 + 160, y + 46, x0 - 6, y + 14], 5, 0, 16), slab(ANCHOR, x0 + 120, 1760, y + 20, 12)];
 
 export const mission: MissionDef = {
   id: 's3m09',
@@ -28,7 +29,7 @@ export const mission: MissionDef = {
       slab(GIRDER, 1700, 1712, 1364, 130),
       slab(ANCHOR, 0, 1800, 1680, 20),
     ],
-    ruin: { kind: 'flood', from: { left: 0, right: 1800, floor: 1700 }, to: { left: 0, right: 1800, floor: 400 }, secs: 68, round: 8 },
+    ruin: { kind: 'flood', from: { left: 0, right: 1800, floor: 1700 }, to: { left: 0, right: 1800, floor: 400 }, secs: 72, round: 8 },
   },
   seed: 39,
   wind: 0,
@@ -40,17 +41,17 @@ export const mission: MissionDef = {
   parts: ['thruster', 'tank', 'wheel', 'cannon', 'scatter'],
   gears: ['gyro', 'jets'],
   hits: 8,
-  secs: 70,
+  secs: 75,
   foes: [lodger, upstairs],
   things: [
     { t: 'mine', id: 'm1', x: 750, y: 1160, power: 2 },
     { t: 'mine', id: 'm2', x: 760, y: 880, power: 2 },
-    { t: 'mine', id: 'm3', x: 960, y: 620, power: 2 },
-    { t: 'can', id: 'f1', x: 1300, y: 1215, fuel: 120 },
-    { t: 'can', id: 'f2', x: 1300, y: 755, fuel: 120 },
-    { t: 'cog', id: 'c1', x: 250, y: 1190 },
-    { t: 'cog', id: 'c2', x: 1640, y: 730 },
+    { t: 'mine', id: 'm3', x: 1030, y: 560, power: 2 },
+    { t: 'can', id: 'f1', x: 1300, y: 1215, fuel: 200 },
+    { t: 'can', id: 'f2', x: 1300, y: 755, fuel: 200 },
+    { t: 'cog', id: 'c1', x: 360, y: 1200 },
+    { t: 'cog', id: 'c2', x: 1540, y: 720 },
   ],
   goal: { t: 'reach', zone: { x: 1220, y: 140, w: 420, h: 190 } },
-  cogs: [{ t: 'money', most: 180 }, { t: 'fetch', ids: ['c1', 'c2'] }, { t: 'time', secs: 20 }],
+  cogs: [{ t: 'money', most: 180 }, { t: 'fetch', ids: ['c1', 'c2'] }, { t: 'time', secs: 17 }],
 };

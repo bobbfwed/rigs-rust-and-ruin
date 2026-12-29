@@ -28,7 +28,7 @@ export function cogSign(k, got = 0) {
 
 export function lookText(S, state, def) {
   const { sim, terrain } = S, out = [], names = namesOf(def), t = sim.groundOf(state), me = state.rigs[0];
-  out.push(`${def.title}   (${def.id})`, '', `Goal:         ${goalSigns(def)}`, `Challenges:   ${def.cogs.map((k) => cogSign(k)).join('   |   ')}`, `Battle clock: ${clock(def.secs)}`, '', `Money: ${def.money}`);
+  out.push(`${def.title}   (${def.id})`, ...(def.brief ? [def.brief] : []), '', `Goal:         ${goalSigns(def)}`, `Challenges:   ${def.cogs.map((k) => cogSign(k)).join('   |   ')}`, `Battle clock: ${clock(def.secs)}`, '', `Money: ${def.money}`);
   out.push('Shop, materials (price of each step of the grid; full strength up to a length; longest):');
   for (const id of def.mats) { const m = sim.MATERIALS[sim.materialIndex(id)]; out.push(`  ${id.padEnd(9)} ${(m.price * 10).toFixed(0).padStart(3)} a step, full strength to ${m.sound / 10} steps, longest ${m.reach / 10}; carries ${m.pull} pulled, ${m.squeeze} squeezed; weighs ${(m.mass * 10).toFixed(1)} a step`); }
   out.push('Shop, parts:');

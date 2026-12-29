@@ -19,7 +19,8 @@ export async function readTry(text, random) {
   const exports = {}, said = [];
   const context = createContext({ exports, module: { exports }, console: { log: (...a) => said.push(a.map(String).join(' ')) } });
   runInContext('(r) => { Math.random = r; }', context)(random);
-  runInContext(code, context, { timeout: 1000 });
+  // (In real time, and the machine may be busy.)
+  runInContext(code, context, { timeout: 10000 });
   const out = context.module.exports;
   for (const name of ['build', 'play']) if (out[name] !== undefined && typeof out[name] !== 'function') throw new Error(`"${name}" has to be a function.`);
   if (!out.play && !out.build) throw new Error('The file exports neither build(b) nor play(me).');
@@ -78,7 +79,7 @@ export function playTry(S, state, ops, play, { skill = 'average', seed = 1, film
   const eyes = makeEyes(S, c, pilot, how.delay, shots);
   eyes.push();
   let ended = false, error = null, errorAt = -1, given = false;
-  const me = makeMe(S, c, pilot, eyes, hands, how, note, () => { given = true; });
+  const { me, check } = makeMe(S, c, pilot, eyes, hands, how, note, () => { given = true; }, (target) => story.aimAt(target));
   let task = null;
   const fail = (e) => { error = `${e?.message ?? e}`; errorAt = c.tick; story.say(`the hands let go of everything, because the program stopped: ${error}`); hands.letGo(); ended = true; };
   try { task = play(me); if (!task || typeof task.next !== 'function') { ended = true; if (task !== undefined) throw new Error('play has to be a generator: export function* play(me) { ... }'); } } catch (e) { fail(e); }
@@ -89,7 +90,7 @@ export function playTry(S, state, ops, play, { skill = 'average', seed = 1, film
   if (film) keep();
   let count = 0;
   while (!c.done && !given) {
-    if (!ended) { try { if (task.next().done) ended = true; } catch (e) { fail(e); } }
+    if (!ended) { try { if (task.next().done) ended = true; } catch (e) { fail(e); } check(); }
     hands.tick();
     pilot.look(c, 0);
     for (const [seat, mind] of minds) for (const act of mind.think(c)) sim.giveLive(c, { tick: c.tick, seat, act });
