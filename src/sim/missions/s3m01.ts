@@ -40,7 +40,7 @@ export const mission: MissionDef = {
       piece(DIRT, [0, 1080, 460, 1080, 640, FLOOR, 1500, FLOOR, 1530, 1290], [0, 1300, 1530, 1300], 6, 90),
       piece(DIRT, [1990, 1290, 2040, 700, 2100, 680, 2900, 680], [1990, 1300, 2900, 1300], 6, 90),
       ...wall(760, 820, 990),
-      ...wall(1240, 580, 750),
+      ...wall(1240, 570, 760),
       // The patch of dirt in the second wall.
       slab(AIR, 1210, 1270, 810, 180),
       slab(DIRT, 1222, 1258, 810, 180),
@@ -68,13 +68,14 @@ export const mission: MissionDef = {
   foes: [],
   things: [
     ...mines('a', 760, 820, 990),
-    ...mines('b', 1240, 580, 750),
+    ...mines('b', 1240, 570, 760),
     { t: 'mine', id: 'c-top', x: 1700, y: 370 },
     { t: 'mine', id: 'c-low', x: 1700, y: 514 },
     // Off the straight way: one high up between the walls, one deep behind the needle.
     { t: 'cog', id: 'c1', x: 1000, y: 470 },
     { t: 'cog', id: 'c2', x: 1860, y: 830 },
     { t: 'can', id: 'can', x: 1420, y: 1070, fuel: 120 },
+    { t: 'can', id: 'can2', x: 1930, y: 760, fuel: 120 },
   ],
   goal: { t: 'reach', zone: { x: 2480, y: 480, w: 300, h: 200 } },
   cogs: [{ t: 'fetch', ids: ['c1', 'c2'] }, { t: 'money', most: 170 }, { t: 'time', secs: 35 }],

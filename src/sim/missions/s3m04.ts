@@ -8,21 +8,22 @@ import type { MissionDef } from './types';
 export const mission: MissionDef = {
   id: 's3m04',
   title: 'Look Out Below',
-  hint: 'It only looks up.',
+  hint: 'It only looks up. So come down to it.',
   map: {
     w: 2700,
     h: 1400,
     pieces: [
       piece(DIRT, [0, 660, 160, 672, 300, 692, 1480, 690, 1740, 690, 2100, 696, 2300, 640, 2500, 600, 2700, 590], [0, 1400, 2700, 1400], 4, 90),
       // The well: a neck with stones around its mouth, a chamber below, and a floor that nothing digs through.
-      slab(ROCK, 1430, 1840, 690, 500, 2),
+      slab(ROCK, 1370, 1840, 690, 500, 2),
       slab(AIR, 1535, 1685, 0, 900),
-      shape(AIR, [1535, 830, 1685, 830, 1788, 910, 1788, 1150, 1480, 1150, 1480, 900], 3, 0, 24),
-      slab(GIRDER, 1505, 1535, 676, 26),
-      slab(GIRDER, 1685, 1715, 676, 26),
+      shape(AIR, [1535, 830, 1685, 830, 1788, 910, 1788, 1150, 1420, 1150, 1420, 910], 3, 0, 24),
+      // (Level with the ground: nothing may hold a wheel there.)
+      slab(GIRDER, 1505, 1535, 690, 16),
+      slab(GIRDER, 1685, 1715, 690, 16),
       slab(ANCHOR, 1505, 1523, 702, 110), slab(ANCHOR, 1697, 1715, 702, 110),
-      slab(ANCHOR, 1450, 1468, 880, 290), slab(ANCHOR, 1800, 1818, 900, 270),
-      slab(ANCHOR, 1450, 1818, 1156, 20),
+      slab(ANCHOR, 1390, 1408, 900, 270), slab(ANCHOR, 1800, 1818, 900, 270),
+      slab(ANCHOR, 1390, 1818, 1156, 20),
       slab(ANCHOR, 0, 2700, 1380, 20),
     ],
   },
@@ -60,5 +61,5 @@ export const mission: MissionDef = {
     { t: 'cog', id: 'c1', x: 1750, y: 1115 },
   ],
   goal: { t: 'destroy' },
-  cogs: [{ t: 'shoot', ids: ['l1', 'l2'] }, { t: 'money', most: 100 }, { t: 'fetch', ids: ['c1'] }],
+  cogs: [{ t: 'shoot', ids: ['l1', 'l2'] }, { t: 'money', most: 160 }, { t: 'fetch', ids: ['c1'] }],
 };

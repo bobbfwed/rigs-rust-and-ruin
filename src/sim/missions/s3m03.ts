@@ -47,7 +47,7 @@ export const mission: MissionDef = {
   parts: ['wheel', 'bigwheel', 'track', 'thruster', 'tank'],
   gears: ['jets'],
   tunes: true,
-  hits: 3,
+  hits: 9,
   refuel: 3,
   secs: 100,
   foes: [
@@ -61,7 +61,7 @@ export const mission: MissionDef = {
       },
       x: 1800,
       y: 400,
-      mind: { t: 'turret', range: 850, slack: 4, every: 4.5 },
+      mind: { t: 'turret', range: 1300, slack: 4, every: 4.5 },
       hits: 7,
     },
   ],
@@ -69,6 +69,9 @@ export const mission: MissionDef = {
     // Beside the pass on both sides, higher than anything on wheels gets there.
     { t: 'cog', id: 'c1', x: 1570, y: 480 },
     { t: 'cog', id: 'c2', x: 2030, y: 480 },
+    // What is heavy flies thirstily.
+    { t: 'can', id: 'can1', x: 1390, y: 815, fuel: 120 },
+    { t: 'can', id: 'can2', x: 2230, y: 705, fuel: 120 },
   ],
   goal: { t: 'reach', zone: { x: 2750, y: 540, w: 280, h: 200 }, bring: { part: 'howitzer', n: 2 } },
   cogs: [{ t: 'time', secs: 30 }, { t: 'fetch', ids: ['c1', 'c2'] }, { t: 'money', most: 0 }],

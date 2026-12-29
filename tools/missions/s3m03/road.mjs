@@ -1,4 +1,4 @@
-// Four big wheels under steel legs; Customs shot from where it does not see that far, and over the pass.
+// Four big wheels under steel legs; Customs shot from far off, and over the pass.
 export const build = (b) => { b.mirror((m) => { m.beam(2, 2, 3, 5, 'steel'); m.beam(5, 3, 3, 5, 'steel'); m.beam(5, 3, 7, 5, 'steel'); m.beam(3, 5, 7, 5, 'steel'); m.part(3, 5, 'bigwheel'); m.part(7, 5, 'bigwheel'); }); };
 export function* play(me) {
   yield* me.driveTo(900);

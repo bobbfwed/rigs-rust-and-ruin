@@ -14,12 +14,12 @@ export const mission: MissionDef = {
     w: 2500,
     h: 1100,
     pieces: [
-      piece(DIRT, [0, 790, 200, 796, 340, 800, 380, 950, 454, 950, 456, 800, 2500, 800], [0, 1100, 2500, 1100], 4, 70),
+      piece(DIRT, [0, 800, 340, 800, 380, 950, 454, 950, 456, 800, 2500, 800], [0, 1100, 2500, 1100], 4, 70),
       // The road, a slab of rock over the drain.
       piece(ROCK, [446, 800, 2500, 800], [446, 900, 2500, 900], 2),
       // The cliff, from the top of the map down.
       piece(ROCK, [1570, 0, 2500, 0], [1570, 800, 2500, 800], 10),
-      slab(ANCHOR, 480, 1060, 846, 16), slab(ANCHOR, 1060, 1150, 812, 10), slab(ANCHOR, 1370, 1384, 846, 16), slab(ANCHOR, 1396, 1440, 816, 10), slab(ANCHOR, 1460, 1880, 846, 16), slab(ANCHOR, 1040, 1200, 954, 12), slab(ANCHOR, 1370, 1480, 954, 12),
+      slab(ANCHOR, 480, 1060, 846, 16), slab(ANCHOR, 1060, 1150, 812, 10), slab(ANCHOR, 1396, 1440, 816, 10), slab(ANCHOR, 1460, 1880, 846, 16), slab(ANCHOR, 1040, 1200, 954, 12), slab(ANCHOR, 1370, 1480, 954, 12),
       slab(ANCHOR, 1640, 1960, 640, 14),
       slab(ANCHOR, 1860, 2460, 60, 300),
       // The lair, with its doorstep.
@@ -31,7 +31,7 @@ export const mission: MissionDef = {
       // The drain, from the pit to the floor of the hall, and the gap in its roof.
       shape(AIR, [440, 872, 1870, 872, 2060, 798, 2290, 798, 1890, 950, 440, 950], 2, 0, 10),
       shape(AIR, [1190, 790, 1384, 790, 1376, 880, 1070, 880, 1150, 838], 3, 0, 10),
-      // (What fell in lies below it, and slows down whoever crosses the light.)
+      // (What fell in lies below the gap, and slows down whoever crosses the light.)
       shape(ROCK, [1180, 956, 1220, 928, 1256, 908, 1300, 906, 1340, 926, 1390, 956], 2, 0, 14),
       shape(ANCHOR, [1188, 959, 1224, 933, 1258, 913, 1299, 911, 1337, 930, 1382, 959], 0, 0, 14),
       // What hangs in the drain on a thin neck, just behind the light: cut there, it falls as a whole, and nothing of it stays. It can be hit from the dark.
@@ -40,6 +40,8 @@ export const mission: MissionDef = {
       shape(DIRT, [1411, 832, 1411, 880, 1396, 886, 1390, 908, 1404, 922, 1432, 922, 1446, 908, 1440, 886, 1425, 880, 1425, 832], 1, 0, 6),
       // The barricade on the road stands on a thin foot, for the same reason.
       shape(DIRT, [1001, 804, 1001, 772, 984, 764, 988, 704, 1002, 690, 1020, 694, 1034, 722, 1032, 766, 1017, 772, 1017, 804], 1, 0, 8),
+      // The crag with the Bone.
+      shape(ROCK, [700, 336, 740, 326, 800, 326, 836, 336, 820, 370, 770, 410, 726, 374], 3, 0, 14), slab(ANCHOR, 716, 820, 332, 10), slab(ANCHOR, 750, 790, 344, 30),
       slab(ANCHOR, 0, 2500, 1080, 20),
     ],
   },
@@ -56,7 +58,7 @@ export const mission: MissionDef = {
   money: 500,
   mats: ['timber', 'steel', 'plate', 'reactive'],
   parts: ['wheel', 'bigwheel', 'cannon', 'scatter', 'mortar', 'emp', 'thruster', 'tank'],
-  hits: 4,
+  hits: 3,
   secs: 90,
   foes: [
     {
@@ -74,18 +76,30 @@ export const mission: MissionDef = {
           // Its hide.
           [-2, -2, -4, 1, 'plate'], [-4, 1, -2, 2, 'plate'],
         ],
-        parts: [[-8, 0, 'cannon', 210], [-7, -5, 'cluster', 195], [-4, -8, 'mortar', 150]],
+        parts: [[-4, -8, 'mortar', 150], [-8, 0, 'cannon', 210], [-7, -5, 'cluster', 195]],
       },
       x: 1650,
       y: 540,
       mind: { t: 'turret', range: 1000, slack: 1, every: 0.1 },
       hits: 12,
     },
+    {
+      // What it gnaws at as long as nobody comes nearer: three shells, a pause, three shells. So its rhythm is to be seen before one is in its light.
+      name: 'Bone',
+      friend: true,
+      rig: { ballast: 600, beams: [[2, 2, 4, 3, 'steel'], [2, 0, 4, 3, 'steel'], [-2, 2, -4, 3, 'steel'], [-2, 0, -4, 3, 'steel']], parts: [] },
+      x: 768,
+      y: 290,
+      mind: { t: 'idle' },
+      hits: 400,
+    },
   ],
   things: [
-    // In the middle of the light: for whoever hops there, over the gap or up from the drain.
-    { t: 'cog', id: 'c1', x: 1285, y: 782 },
+    // In the middle of the light, a hand's breadth higher than a rig that just fits the drain: for a hop, or something on top.
+    { t: 'cog', id: 'c1', x: 1282, y: 824 },
+    // At the very back of the lair: past three heads and a tail.
+    { t: 'lamp', id: 'l1', x: 1772, y: 562 },
   ],
   goal: { t: 'reach', zone: { x: 2150, y: 560, w: 250, h: 260 } },
-  cogs: [{ t: 'fetch', ids: ['c1'] }, { t: 'money', most: 0 }, { t: 'time', secs: 30 }],
+  cogs: [{ t: 'fetch', ids: ['c1'] }, { t: 'shoot', ids: ['l1'] }, { t: 'time', secs: 24 }],
 };

@@ -1,4 +1,4 @@
-// Over the pit, where it does not see that far yet: the barricade, then the sleep, and the road at one go.
+// Over the pit, while it is busy with its Bone: the barricade, then the sleep, and the road at one go.
 export const build = (b) => { b.beam(-2, -2, -4, -4); b.beam(-2, 0, -4, -4); b.part(-4, -4, 'emp', 40); };
 export function* play(me) {
   me.hold('right'); yield* me.until((v) => v.me.x > 130, 6); yield* me.hop(100);

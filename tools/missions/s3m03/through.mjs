@@ -1,4 +1,4 @@
-// The cargo opens the old tunnel, from so far away that Customs does not see it; then in without a stop, up the ramp and out.
+// The cargo opens the old tunnel from far off, where it takes Customs long to hit; then in without a stop, up the ramp and out.
 export function* play(me) {
   yield* me.driveTo(900);
   yield* me.shootAt({ x: 1520, y: 800 }, { shots: 1, angle: 20 });

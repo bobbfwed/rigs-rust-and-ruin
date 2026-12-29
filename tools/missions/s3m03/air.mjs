@@ -1,4 +1,4 @@
-// Three thrusters and three tanks carry all of it over the mountain, past both cogs. Customs goes first, from where it does not see that far.
+// Three thrusters and three tanks carry all of it over the mountain, past both cogs. Customs goes first.
 export const build = (b) => { b.part(-2, 2, 'thruster'); b.part(2, 2, 'thruster'); b.part(0, 2, 'thruster'); b.part(0, -2, 'tank'); b.part(-2, -2, 'tank'); b.part(2, -2, 'tank'); };
 export function* play(me) {
   yield* me.driveTo(900);
