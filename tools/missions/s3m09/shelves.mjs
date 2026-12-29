@@ -1,29 +1,29 @@
-// The bare cradle with one thruster and two tanks, and no hurry: down on the first shelf and on the third, resting on both until the needle is up.
+// The bare cradle with one thruster and two tanks, and no hurry: down on both shelves, resting there until the needle is up.
 export const build = (b) => {
   b.unpart(0, -5);
   b.mirror((m) => { m.unpart(4, 3); m.cut(4, -1, 4, 3); m.cut(4, -1, 2, -4); m.cut(2, -4, 0, -5); m.cut(2, 2, 4, 3); m.cut(2, 0, 4, 3); m.cut(2, 0, 4, -1); m.cut(2, -2, 4, -1); m.cut(2, -2, 2, -4); m.cut(0, -2, 2, -4); });
   b.cut(0, -2, 0, -5);
   b.part(0, 2, 'thruster'); b.mirror((m) => m.part(2, -2, 'tank'));
 };
-function* rest(me, water) { me.release(); yield* me.until((v) => v.me.fuel >= v.me.fuelMost - 15 || v.edge.floor < water, 14); }
+const REST = 0.7;
+/** The shelves from below: their height, and on which side of the gap they lie. */
+const SHELVES = [[1140, 1], [780, -1], [420, 1]], GAP = 880, OUT = 250;
 export function* play(me) {
-  yield* me.flyTo(900, 1320, { near: 60 });
-  yield* me.flyTo(920, 1150, { near: 60 });
-  yield* me.flyTo(1200, 1150, { near: 70 });
-  yield* me.land({ x: 1200 });
-  yield* rest(me, 1330);
-  yield* me.flyTo(1180, 1140, { near: 60 });
-  yield* me.flyTo(920, 1100, { near: 60 });
-  yield* me.flyTo(910, 690, { near: 70 });
-  yield* me.flyTo(1200, 690, { near: 70 });
-  yield* me.land({ x: 1200 });
-  yield* rest(me, 870);
-  yield* me.flyTo(1180, 680, { near: 60 });
-  yield* me.flyTo(920, 670, { near: 70 });
-  yield* me.flyTo(1010, 650, { near: 60 });
-  yield* me.flyTo(1010, 490, { through: true, near: 50 });
-  yield* me.flyTo(880, 410, { near: 60 });
-  yield* me.flyTo(880, 220, { near: 60 });
-  yield* me.flyTo(1300, 210, { near: 60 });
-  yield* me.land({ x: 1360 });
+  while (me.see().me.flies) {
+    const v = me.see(), { x, y, onGround, fuel, fuelMost, airSeconds } = v.me;
+    const i = SHELVES.findIndex(([top, side]) => y > top - 100 && !(y < top && (x - GAP) * side > 20));
+    if (i < 0 && x > 1130) { yield* me.land({ x: 1250 }); return; }
+    if (i < 0) { yield* me.flyTo(1220, 260, { secs: 2, near: 60, through: true }); yield* me.wait(0.05); continue; }
+    const [top, side] = SHELVES[i], past = GAP - side * OUT;
+    // (Bumped into a shelf from below: let go, and drop away from it.)
+    if (onGround && (v.ground(x, y) ?? 9999) > y + 70) { me.release(); yield* me.wait(0.4); }
+    // Hardly any fuel left: down while there is some, and not only when there is none.
+    else if (!onGround && airSeconds < 2.5 && Math.abs(x - GAP) > 60) yield* me.land();
+    // Down on a shelf, for whatever reason: until the needle is up again, or the water is near.
+    else if (onGround && fuel < fuelMost * REST && v.edge.floor > y + 150) { me.release(); yield* me.until((q) => !q.me.onGround || q.me.fuel >= q.me.fuelMost * 0.95 || q.edge.floor < y + 130, 14); }
+    // Halfway between two shelves over to the free side, and there up past the next one.
+    else if ((past - x) * side < -80) yield* me.flyTo(past, top + 180, { secs: 4, near: 70, through: true });
+    else yield* me.flyTo(past, top - 170, { secs: 4, near: 60, through: true });
+    yield* me.wait(0.05);
+  }
 }

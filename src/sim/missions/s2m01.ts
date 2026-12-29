@@ -1,6 +1,6 @@
-// The gap is twice as wide as any hop, but the far side lies far below, and whoever jumps from high up comes down far away. The road ends
-// at the brink in broken girders, and a cog hangs in the air where a good leap goes: that has to say it all. Falling short hurts nobody, and
-// the chasm is no trap either: whoever has the wheels for it climbs out on the far side.
+// The road was cut off close behind the last hill: from where one stands the leap falls short, whatever the hop. The run-up is up there, behind the player:
+// down that slope a rig gets three times as fast as its wheels, and then the leap carries far beyond the edge. The other ways cost money and patience:
+// down into the chasm, which hurts nobody, and up its far wall, which is too steep for the rig as it is.
 
 import { ANCHOR, DIRT, GIRDER, ROCK } from '../constants';
 import { boulder, girder, piece, shape, slab } from '../pieces';
@@ -14,23 +14,23 @@ export const mission: MissionDef = {
     w: 3400,
     h: 1450,
     pieces: [
-      // High road, chasm, low road. The far wall rises 58 degrees: too steep for the wheels one comes with, not for better ones. Its upper edge is round,
-      // so that whoever lands on it rolls on instead of hanging there.
-      piece(DIRT, [0, 400, 640, 400, 900, 412, 1140, 440, 1156, 600, 1150, 1246, 1390, 1240, 1424, 1214, 1644, 856, 1672, 816, 1704, 788, 1744, 770, 1800, 760, 2300, 756, 2700, 720, 3400, 720], [0, 1450, 3400, 1450], 6, 110),
+      // Hill, brink, chasm, low road. The hill is just steep enough (48 degrees) that wheels slide down it instead of braking, and not too steep for the first rig to
+      // back up. The far wall (62 degrees) asks for better wheels. Its upper edge is round, so that whoever lands on it rolls on instead of hanging there.
+      piece(DIRT, [0, -40, 50, -20, 84, 60, 130, 86, 200, 90, 645, 90, 695, 102, 745, 128, 1000, 408, 1051, 438, 1140, 440, 1156, 600, 1150, 1246, 1535, 1240, 1569, 1214, 1759, 856, 1787, 816, 1819, 788, 1859, 770, 1915, 760, 2300, 756, 2700, 720, 3400, 720], [0, 1450, 3400, 1450], 6, 110),
       // The brink is rock, so that it is the same after every try.
-      shape(ROCK, [960, 422, 1160, 440, 1170, 470, 1130, 520, 1000, 500], 5, 0, 14),
+      shape(ROCK, [1020, 436, 1160, 440, 1170, 470, 1130, 520, 1000, 500], 0, 0, 14),
       // What is left of the bridge: its first yards, and a piece that lies behind the flag.
       girder(1040, 430, 1180, 440, 0, 12),
       shape(GIRDER, [2780, 706, 2796, 700, 2960, 672, 2964, 684, 2800, 724, 2780, 724], 0, 0, 4),
       boulder(2960, 716, 40),
       slab(ANCHOR, 0, 3400, 1430, 20),
-      slab(ANCHOR, 60, 260, 600, 20),
+      slab(ANCHOR, 200, 500, 260, 20),
     ],
   },
   seed: 201,
   wind: 0,
   light: 3,
-  start: { x: 200, y: 340 },
+  start: { x: 1090, y: 390 },
   rig: 'starter',
   money: 300,
   mats: ['timber', 'steel'],

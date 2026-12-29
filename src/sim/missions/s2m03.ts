@@ -1,6 +1,7 @@
 // The first foe that moves. It drives to and fro on its plateau and out on a tongue of dirt over an abyss, always the same way at the same
-// speed: one can aim ahead of it, go up and meet it, or see to it that the tongue breaks off while it is out there. If that goes off too early,
-// its way is only shorter.
+// speed: one can aim ahead of it, or see to it that the tongue breaks off while it is out there. If that goes off too early, its way is only shorter.
+// Its Core takes more than one gun can give it in the time there is, even if every second shell finds it: with the first rig one has to look around,
+// or go and get more guns, and the money is not enough for the best of them twice.
 
 import { AIR, ANCHOR, DIRT, ROCK } from '../constants';
 import { boulder, piece, shape, slab } from '../pieces';
@@ -32,11 +33,11 @@ export const mission: MissionDef = {
   light: 4,
   start: { x: 600, y: 790 },
   rig: 'starter',
-  money: 400,
+  money: 300,
   mats: ['timber', 'steel', 'plate'],
   parts: ['wheel', 'bigwheel', 'cannon', 'scatter', 'mortar', 'tank'],
-  hits: 12,
-  secs: 90,
+  hits: 6,
+  secs: 75,
   foes: [
     {
       name: 'Sentry',
@@ -48,8 +49,8 @@ export const mission: MissionDef = {
       },
       x: 1700,
       y: 560,
-      mind: { t: 'patrol', x0: 1620, x1: 2370, range: 1500, slack: 9, every: 6 },
-      hits: 2,
+      mind: { t: 'patrol', x0: 1620, x1: 2370, range: 1500, slack: 7, every: 4 },
+      hits: 4,
     },
   ],
   things: [

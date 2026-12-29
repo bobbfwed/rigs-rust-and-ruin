@@ -1,5 +1,6 @@
-// A shaft that fills with water, and no road out of it: this is flown. Light and quick in one go, or heavier from shelf to shelf, with a rest as long as the
-// water allows. Two guns look across the gap in the middle, and mines hang where it is widest.
+// A shaft that fills with water, and no road out of it: this is flown. Light and quick in one go, or from shelf to shelf, with a rest as long as the water
+// allows. What makes it hard is to be worked out, not the hands: there is room for a wide bow around every shelf, whoever drops mostly lands on the next one, not
+// at the bottom, nobody is shot at where one rests on the first shelf, and the mines hang where only a detour leads.
 
 import { ANCHOR, DIRT, GIRDER, ROCK } from '../constants';
 import { piece, shape, slab } from '../pieces';
@@ -8,8 +9,9 @@ import type { FoeDef, MissionDef, RigSpec } from './types';
 
 /** On a wide foot, so that it does not go over the edge at the first knock. */
 const post = (gun: 'scatter' | 'cannon'): RigSpec => ({ mirror: true, ballast: 80, beams: [[2, 2, 4, 3, 'steel'], [2, 0, 4, 3, 'steel'], [2, -2, 0, -4, 'timber']], parts: [[0, -4, gun, 90]] });
-const lodger: FoeDef = { name: 'Lodger', rig: post('scatter'), x: 560, y: 960, mind: { t: 'turret', range: 450, slack: 8, every: 2.5 }, hits: 1 };
-const upstairs: FoeDef = { name: 'Upstairs', rig: post('cannon'), x: 520, y: 500, mind: { t: 'turret', range: 800, slack: 7, every: 4 }, hits: 1 };
+// Right at the end of the second shelf, which looks like the place for the next rest.
+const lodger: FoeDef = { name: 'Lodger', rig: post('scatter'), x: 660, y: 720, mind: { t: 'turret', range: 460, slack: 5, every: 2 }, hits: 1 };
+const upstairs: FoeDef = { name: 'Upstairs', rig: post('cannon'), x: 1640, y: 360, mind: { t: 'turret', range: 700, slack: 7, every: 4 }, hits: 1 };
 
 /** A shelf that grows out of the wall and thins toward the gap. */
 const left = (y: number, x1: number): MapPiece[] => [shape(ROCK, [-60, y, x1, y, x1 + 6, y + 14, x1 - 160, y + 46, 120, y + 74, -60, y + 110], 5, 0, 16), slab(ANCHOR, 40, x1 - 120, y + 20, 12)];
@@ -24,13 +26,16 @@ export const mission: MissionDef = {
     h: 1700,
     pieces: [
       piece(DIRT, [0, 1490, 300, 1500, 1300, 1500, 1800, 1480], [0, 1700, 1800, 1700], 5, 40),
-      // The fourth reaches into the middle: whoever comes straight up has to go around it, and then the other way around the top one.
-      ...right(1250, 1020), ...left(1020, 680), ...right(790, 1020), ...left(560, 925), ...right(330, 940),
+      // Three, by turns from either side, and each reaches a little over the next: whoever drops mostly falls onto it, and not into the water.
+      ...right(1140, 800), ...left(780, 960), ...right(420, 800),
+      // The walls of the shaft, so that nobody drifts out of the world.
+      slab(ROCK, -60, 26, 0, 1700), slab(ROCK, 1774, 1860, 0, 1700), slab(ANCHOR, 0, 12, 0, 1700), slab(ANCHOR, 1788, 1800, 0, 1700),
       // What people climbed here once.
       slab(GIRDER, 1700, 1712, 1364, 130),
       slab(ANCHOR, 0, 1800, 1680, 20),
     ],
-    ruin: { kind: 'flood', from: { left: 0, right: 1800, floor: 1900 }, to: { left: 0, right: 1800, floor: 400 }, secs: 84, round: 8 },
+    // It stands just below the floor at first, for all to see, and waits a moment.
+    ruin: { kind: 'flood', from: { left: 0, right: 1800, floor: 1600 }, to: { left: 0, right: 1800, floor: 400 }, wait: 18, secs: 88, round: 8 },
   },
   seed: 39,
   wind: 0,
@@ -41,21 +46,19 @@ export const mission: MissionDef = {
   mats: ['timber', 'steel', 'plate'],
   parts: ['thruster', 'tank', 'wheel', 'cannon', 'scatter'],
   gears: ['gyro', 'jets'],
-  hits: 8,
+  hits: 7,
   refuel: 3,
-  secs: 85,
+  secs: 106,
   foes: [lodger, upstairs],
   things: [
-    { t: 'mine', id: 'm1', x: 480, y: 1105, power: 2 },
-    { t: 'mine', id: 'm2', x: 760, y: 880, power: 2 },
-    { t: 'mine', id: 'm3', x: 1190, y: 530, power: 2 },
-    { t: 'can', id: 'f1', x: 1300, y: 1215, fuel: 200 },
-    { t: 'can', id: 'f2', x: 1300, y: 755, fuel: 200 },
-    // At the edge of the second shelf, for whoever passes close to the Lodger.
-    { t: 'can', id: 'f3', x: 655, y: 985, fuel: 200 },
-    { t: 'cog', id: 'c1', x: 360, y: 1200 },
-    { t: 'cog', id: 'c2', x: 1540, y: 720 },
+    { t: 'mine', id: 'm1', x: 470, y: 930, power: 2 },
+    { t: 'mine', id: 'm2', x: 1680, y: 620, power: 2 },
+    { t: 'mine', id: 'm3', x: 250, y: 520, power: 2 },
+    { t: 'can', id: 'f1', x: 1200, y: 1105, fuel: 200 },
+    { t: 'can', id: 'f2', x: 300, y: 745, fuel: 200 },
+    { t: 'cog', id: 'c1', x: 260, y: 960 },
+    { t: 'cog', id: 'c2', x: 1580, y: 1080 },
   ],
-  goal: { t: 'reach', zone: { x: 1220, y: 140, w: 420, h: 190 } },
-  cogs: [{ t: 'money', most: 250 }, { t: 'fetch', ids: ['c1', 'c2'] }, { t: 'time', secs: 22 }],
+  goal: { t: 'reach', zone: { x: 1080, y: 220, w: 460, h: 200 } },
+  cogs: [{ t: 'money', most: 100 }, { t: 'fetch', ids: ['c1', 'c2'] }, { t: 'time', secs: 24 }],
 };

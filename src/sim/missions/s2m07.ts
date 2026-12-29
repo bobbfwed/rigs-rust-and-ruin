@@ -1,34 +1,36 @@
-// A flier with nothing but the tank every rig has: no leg is too long for it, but no two of them go into one. Resting on a pillar fills it in a few
-// seconds, the cans do it at once. There is no shop: with a tank more it crosses the lake without a stop, with a second thruster it is only harder to fly.
+// A flier with nothing but the tank every rig has, and a lake that no full tank crosses. On the way there are a high pillar near the shore, a low rock in the middle that
+// goes under before long, and a can high up. Whoever rests on everything comes to the rock too late, and whoever flies straight on runs dry within sight of the flag.
+// The water stays below the high pillar, so there is always one place to think. There is no shop: with a tank more it crosses the lake without a stop.
 
 import { ANCHOR, DIRT, ROCK } from '../constants';
 import { piece, shape, slab } from '../pieces';
 import type { MapPiece } from '../terrain';
 import type { MissionDef } from './types';
 
-/** A pillar of rock from the bed of the lake, wider at the foot, with a level top from x0 to x1. */
+/**
+ * A pillar of rock from the bed of the lake with a level top from x0 to x1. Its shoulders slope so gently that wheels climb them: whoever comes in a little low or
+ * short rolls up instead of falling off.
+ */
 const pillar = (x0: number, x1: number, y: number): MapPiece[] => [
-  shape(ROCK, [x0 - 6, y + 26, x0 + 26, y, x1 - 26, y, x1 + 6, y + 26, x1 + 12, y + 90, x1 - 6, y + 200, x1 + 40, 1340, x0 - 40, 1340, x0 + 8, y + 220, x0 - 10, y + 100], 6, 0, 16),
-  slab(ANCHOR, x0 + 50, x1 - 50, y + 60, 14),
+  shape(ROCK, [x0 - 96, y + 84, x0, y, x1, y, x1 + 96, y + 84, x1 + 84, y + 140, x1 + 10, y + 230, x1 + 50, 1340, x0 - 50, 1340, x0 - 10, y + 230, x0 - 84, y + 140], 5, 0, 16),
+  slab(ANCHOR, x0 + 40, x1 - 40, y + 60, 14),
 ];
 
 export const mission: MissionDef = {
   id: 's2m07',
   title: 'Running on Fumes',
-  brief: 'Rest on a pillar to refuel. Cans fill you up at once.',
-  hint: 'The needle comes back if you sit still. The cans are quicker.',
+  brief: 'Resting on the ground refuels you. A can does it at once.',
+  hint: 'One tank is not enough. Be at the low rock early, or fetch the high can late.',
   map: {
-    w: 3840,
+    w: 3400,
     h: 1400,
     pieces: [
-      piece(DIRT, [0, 880, 260, 900, 500, 900, 520, 960, 560, 1330, 3230, 1330, 3250, 960, 3270, 900, 3560, 900, 3840, 860], [0, 1400, 3840, 1400], 8, 60),
-      ...pillar(780, 1110, 900),
-      ...pillar(1385, 1720, 825),
-      ...pillar(2020, 2330, 930),
-      ...pillar(2640, 2940, 850),
-      slab(ANCHOR, 0, 3840, 1380, 20),
+      piece(DIRT, [0, 880, 260, 900, 480, 900, 520, 940, 540, 1000, 580, 1330, 2790, 1330, 2816, 1040, 2824, 952, 2940, 860, 3200, 860, 3400, 820], [0, 1400, 3400, 1400], 8, 60),
+      ...pillar(780, 1020, 880),
+      ...pillar(1440, 1760, 1010),
+      slab(ANCHOR, 0, 3400, 1380, 20),
     ],
-    ruin: { kind: 'flood', from: { left: 0, right: 3840, floor: 1150 }, to: { left: 0, right: 3840, floor: 1150 } },
+    ruin: { kind: 'flood', from: { left: 0, right: 3400, floor: 1160 }, to: { left: 0, right: 3400, floor: 900 }, wait: 0, secs: 32 },
   },
   seed: 27,
   wind: 0,
@@ -45,19 +47,16 @@ export const mission: MissionDef = {
   mats: [],
   parts: [],
   refuel: 3,
-  secs: 100,
+  secs: 80,
   foes: [],
   things: [
-    { t: 'can', id: 'k1', x: 990, y: 865, fuel: 100 },
-    { t: 'can', id: 'k2', x: 1905, y: 720, fuel: 120 },
-    { t: 'can', id: 'k3', x: 2820, y: 815, fuel: 100 },
-    { t: 'can', id: 'k4', x: 2400, y: 600, fuel: 160 },
-    { t: 'cog', id: 'high', x: 2520, y: 500 },
-    { t: 'cog', id: 'low', x: 2450, y: 975 },
+    { t: 'can', id: 'can', x: 1860, y: 630, fuel: 160 },
+    { t: 'cog', id: 'high', x: 2000, y: 500 },
+    { t: 'cog', id: 'low', x: 1890, y: 940 },
   ],
-  goal: { t: 'reach', zone: { x: 3430, y: 740, w: 250, h: 160 } },
+  goal: { t: 'reach', zone: { x: 3050, y: 700, w: 250, h: 160 } },
   cogs: [
-    { t: 'time', secs: 65 },
+    { t: 'time', secs: 40 },
     { t: 'fetch', ids: ['high'] },
     { t: 'fetch', ids: ['low'] },
   ],

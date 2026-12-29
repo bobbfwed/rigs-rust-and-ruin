@@ -1,16 +1,15 @@
-// Back into the basin for the cog before the water is in there, and then the jetty.
-export const build = (b) => { b.tune('engine'); b.part(-2, -4, 'tank'); };
+// As light, but back into the basin for the cog first, before the water is in there.
+export const build = (b) => {
+  for (const s of [-1, 1]) { b.cut(4 * s, -1, 4 * s, 3); b.cut(2 * s, -4, 4 * s, -1); b.cut(0, -5, 2 * s, -4); }
+  b.unpart(0, -5); b.cut(0, -5, 0, -2);
+  b.tune('engine');
+};
 export function* play(me) {
   yield* me.driveTo(200, { secs: 7, near: 30, hops: false });
   me.hold('right');
-  yield* me.until((v) => v.me.x > 3190, 34);
+  yield* me.until((v) => v.me.x > 3150, 34);
   yield* me.hop(100);
-  yield* me.until((v) => v.me.x > 3710, 4);
-  me.release('right');
-  yield* me.driveTo(3705, { secs: 4, hops: false, near: 25 });
-  yield* me.until((v) => v.me.fuel >= 100, 9);
-  me.hold('right');
-  yield* me.until((v) => v.me.x > 3820, 5);
+  yield* me.until((v) => v.me.x > 3800, 6);
   yield* me.hop(100);
   yield* me.until((v) => v.me.x > 4550, 20);
   me.release();

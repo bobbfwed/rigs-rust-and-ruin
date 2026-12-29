@@ -1,5 +1,6 @@
 // The first escort: a friend that drives on whatever happens and cannot be told anything, over mines and past two nests that care for nobody else.
-// They see no further than 540 units, and the friend takes so little that it hardly ever gets past both of them.
+// Shooting at the nests from as far as the friend stays behind takes one gun longer than the storm allows, and a few more guns of the same kind only
+// make it a gamble. What helps is to notice that nobody shoots at the player.
 
 import { ANCHOR, DIRT, ROCK } from '../constants';
 import { boulder, piece, shape, slab } from '../pieces';
@@ -19,7 +20,7 @@ export const mission: MissionDef = {
   id: 's2m08',
   title: 'Right Behind You',
   brief: 'Bring Pilgrim to the flag. It drives by itself. Stay ahead.',
-  hint: 'It walks into everything. Go first.',
+  hint: 'It walks into everything, and the Eyes never look at you. Go first.',
   map: {
     w: 3720,
     h: 1000,
@@ -35,8 +36,8 @@ export const mission: MissionDef = {
       slab(ANCHOR, 3640, 3720, 540, 170),
       slab(ANCHOR, 0, 3720, 980, 20),
     ],
-    // Not fast, but it comes: whoever stands and waits pays for it.
-    ruin: { kind: 'storm', from: { left: -1200, right: 3720, floor: 1000 }, to: { left: 2600, right: 3720, floor: 1000 }, secs: 90 },
+    // Whoever stands and waits pays for it: it is where the friend waits for the first nest after 45 seconds, and at the first nest after a minute.
+    ruin: { kind: 'storm', from: { left: -1000, right: 3720, floor: 1000 }, to: { left: 3000, right: 3720, floor: 1000 }, secs: 90 },
   },
   seed: 28,
   wind: 0,
@@ -56,8 +57,8 @@ export const mission: MissionDef = {
       rig: { mirror: true, ballast: 200, tread: 3, beams: [[2, 2, 4, 3, 'steel'], [2, 0, 4, 3, 'steel']], parts: [[4, 3, 'track']] },
       x: 420, y: 640, mind: { t: 'traveller', x: 3450, wait: 3, keeps: 220 }, hits: 1,
     },
-    { name: 'Left Eye', rig: eye, x: 1700, y: 470, mind: { t: 'turret', range: 540, slack: 1, every: 1.3 }, hits: 1, aims: 'ward' },
-    { name: 'Right Eye', rig: eye, x: 2600, y: 470, mind: { t: 'turret', range: 540, slack: 1, every: 1.3 }, hits: 1, aims: 'ward' },
+    { name: 'Left Eye', rig: eye, x: 1700, y: 470, mind: { t: 'turret', range: 540, slack: 1, every: 1.3 }, hits: 2, aims: 'ward' },
+    { name: 'Right Eye', rig: eye, x: 2600, y: 470, mind: { t: 'turret', range: 540, slack: 1, every: 1.3 }, hits: 2, aims: 'ward' },
   ],
   things: [
     { t: 'mine', id: 'm1', x: 1000, y: 688, power: 3 },
@@ -69,7 +70,7 @@ export const mission: MissionDef = {
   ],
   goal: { t: 'escort', zone: { x: 3330, y: 564, w: 240, h: 130 } },
   cogs: [
-    { t: 'time', secs: 65 },
+    { t: 'time', secs: 70 },
     { t: 'fetch', ids: ['cog'] },
     { t: 'shoot', ids: ['swing', 'roof'] },
   ],
