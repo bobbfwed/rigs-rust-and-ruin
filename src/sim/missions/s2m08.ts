@@ -1,0 +1,71 @@
+// The first escort: a friend that drives on whatever happens and cannot be told anything, over mines and past two nests that care for nobody else.
+// They see no further than 440 units, and the friend takes so little that it hardly ever gets past both of them.
+
+import { ANCHOR, DIRT, ROCK } from '../constants';
+import { boulder, piece, shape, slab } from '../pieces';
+import type { MapPiece } from '../terrain';
+import type { MissionDef, RigSpec } from './types';
+
+/** A nest with a gun hanging over each side of its perch, so that it can fire straight down. */
+const eye: RigSpec = {
+  mirror: true, ballast: 300,
+  beams: [[2, 0, 7, 0, 'steel'], [2, -2, 7, 0, 'steel']],
+  parts: [[7, 0, 'scatter', 300]],
+};
+/** A perch of rock in the air, hardly wider than what stands on it. */
+const perch = (x: number, y: number): MapPiece[] => [shape(ROCK, [x - 44, y, x + 44, y, x + 34, y + 34, x + 8, y + 62, x - 14, y + 56, x - 38, y + 30], 3, 0, 14), slab(ANCHOR, x - 20, x + 20, y + 16, 12)];
+
+export const mission: MissionDef = {
+  id: 's2m08',
+  title: 'Right Behind You',
+  brief: 'Bring Pilgrim to the flag. It drives by itself.',
+  hint: 'It walks into everything. Go first.',
+  map: {
+    w: 3600,
+    h: 1000,
+    pieces: [
+      piece(DIRT, [0, 690, 300, 700, 900, 700, 1180, 690, 1500, 704, 2100, 696, 2700, 704, 3100, 690, 3600, 690], [0, 1000, 3600, 1000], 6, 90),
+      boulder(1250, 690, 40),
+      ...perch(1700, 500),
+      ...perch(2600, 500),
+      slab(ANCHOR, 3300, 3600, 540, 24),
+      slab(ANCHOR, 0, 3600, 980, 20),
+    ],
+  },
+  seed: 28,
+  wind: 0,
+  light: 4,
+  start: { x: 650, y: 640 },
+  rig: 'starter',
+  money: 350,
+  mats: ['timber', 'steel', 'plate'],
+  parts: ['wheel', 'bigwheel', 'cannon', 'scatter', 'mortar'],
+  tunes: true,
+  hits: 10,
+  secs: 80,
+  foes: [
+    {
+      name: 'Pilgrim', friend: true, ward: true,
+      rig: { mirror: true, beams: [[2, 2, 4, 3, 'steel'], [2, 0, 4, 3, 'steel']], parts: [[4, 3, 'track']] },
+      x: 420, y: 640, mind: { t: 'traveller', x: 3450, wait: 3 }, hits: 1,
+    },
+    { name: 'Left Eye', rig: eye, x: 1700, y: 470, mind: { t: 'turret', range: 440, slack: 1.5, every: 1.3 }, hits: 1, aims: 'ward' },
+    { name: 'Right Eye', rig: eye, x: 2600, y: 470, mind: { t: 'turret', range: 440, slack: 1.5, every: 1.3 }, hits: 1, aims: 'ward' },
+  ],
+  things: [
+    { t: 'mine', id: 'm1', x: 1000, y: 688, power: 3 },
+    { t: 'mine', id: 'm2', x: 1450, y: 688, power: 3 },
+    { t: 'mine', id: 'm3', x: 1900, y: 688, power: 3 },
+    { t: 'mine', id: 'm4', x: 2350, y: 688, power: 3 },
+    { t: 'cog', id: 'cog', x: 2150, y: 545 },
+    { t: 'lamp', id: 'l1', x: 1650, y: 400 },
+    { t: 'lamp', id: 'l2', x: 2650, y: 400 },
+    { t: 'lamp', id: 'l3', x: 2000, y: 450, path: { x: 2300, y: 450, secs: 3 } },
+  ],
+  goal: { t: 'escort', zone: { x: 3330, y: 564, w: 240, h: 130 } },
+  cogs: [
+    { t: 'time', secs: 55 },
+    { t: 'fetch', ids: ['cog'] },
+    { t: 'shoot', ids: ['l1', 'l2', 'l3'] },
+  ],
+};

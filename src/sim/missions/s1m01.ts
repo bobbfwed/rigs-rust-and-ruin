@@ -1,42 +1,49 @@
 // The first mission. All there is to find out: a Core creeps, wheels drive, and one builds before one drives. Nobody shoots.
-// A bare Core cannot make it: at the crawl of its cradle (36 units a second), and also hopping whenever its fuel allows (28 seconds), it is still on
-// its way when the time is up.
+// The ramp stands so close to the start that the bare cradle is stuck on it after some five seconds: it creeps up to it, and climbs nothing steeper
+// than 20 degrees, hopping or not. Every pair of wheels climbs 45.
 
-import { ANCHOR, DIRT } from '../constants';
-import { piece, slab } from '../pieces';
+import { ANCHOR, DIRT, GIRDER } from '../constants';
+import { boulder, girder, piece, slab } from '../pieces';
 import type { MissionDef } from './types';
 
 export const mission: MissionDef = {
   id: 's1m01',
   title: 'Baby Steps',
-  hint: 'Wheels go on the bottom.',
+  hint: 'It has feet. Feet are not wheels.',
   map: {
-    w: 2400,
-    h: 1000,
+    w: 2000,
+    h: 800,
     pieces: [
-      // Low waves from one end to the other. No slope is steeper than 14 degrees.
-      piece(DIRT, [0, 640, 420, 640, 640, 610, 820, 650, 1040, 620, 1240, 668, 1450, 622, 1650, 640, 1800, 604, 2400, 604], [0, 1000, 2400, 1000], 8, 90),
-      slab(ANCHOR, 0, 2400, 980, 20),
+      // The yard, a ramp of 30 degrees, and a road in low waves (never steeper than 12 degrees) to the flag.
+      piece(DIRT, [0, 600, 540, 600, 680, 520, 860, 520, 980, 540, 1120, 512, 1240, 512, 1380, 536, 1500, 510, 2000, 510], [0, 800, 2000, 800], 5, 80),
+      // The crane of the scrapyard: a tower that also shuts the yard on the left, its arm, and what is left of the hook.
+      slab(GIRDER, 130, 156, 330, 290),
+      girder(60, 330, 490, 330),
+      girder(156, 420, 250, 336),
+      slab(GIRDER, 446, 454, 340, 110),
+      // Somebody's old weights at the end of the road.
+      boulder(1930, 506, 34),
+      slab(ANCHOR, 0, 2000, 780, 20),
     ],
   },
   seed: 11,
   wind: 0,
   light: 1,
-  start: { x: 300, y: 560 },
+  start: { x: 370, y: 560 },
   rig: 'bare',
-  money: 300,
+  money: 150,
   mats: ['timber', 'steel'],
   parts: ['wheel'],
-  secs: 24,
+  secs: 30,
   foes: [],
   things: [
-    // Over the road, a little higher than a small rig reaches: for whoever hops, or builds a mast.
-    { t: 'cog', id: 'cog', x: 1040, y: 505 },
+    // It hangs from the crane, in the same picture as the first rig, and higher than that reaches: for whoever builds upward, or hops.
+    { t: 'cog', id: 'cog', x: 450, y: 498 },
   ],
-  goal: { t: 'reach', zone: { x: 1960, y: 400, w: 220, h: 220 } },
+  goal: { t: 'reach', zone: { x: 1600, y: 330, w: 220, h: 200 } },
   cogs: [
     { t: 'fetch', ids: ['cog'] },
-    { t: 'time', secs: 16 },
+    { t: 'time', secs: 12 },
     // Two wheels cost 80.
     { t: 'money', most: 90 },
   ],

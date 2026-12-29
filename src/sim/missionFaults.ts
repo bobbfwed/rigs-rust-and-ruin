@@ -8,6 +8,7 @@ import { flightOf } from './fuel';
 import { groundOf } from './ground';
 import { PLAYER, createMission, lampX, lampY, rigOfSpec } from './mission';
 import { addMission } from './missions/index';
+import { BRIEF_MOST } from './missions/types';
 import type { FirstRig, MissionDef, ThingDef } from './missions/types';
 import { restLoads, rigTilt } from './physics';
 import { shapeOf } from './place';
@@ -35,6 +36,7 @@ export function missionFaults(def: MissionDef): string[] {
   const { map, goal, start } = def;
 
   for (const [name, text] of [['id', def.id], ['title', def.title], ['hint', def.hint]] as const) if (text.trim() === '') say(`The ${name} is empty.`);
+  if (def.brief !== undefined && (def.brief.trim() === '' || def.brief.length > BRIEF_MOST)) say(`The brief has to have 1 to ${BRIEF_MOST} characters.`);
   if (!(def.secs >= 5 && def.secs <= SECS_MOST)) say(`secs is ${def.secs}: it has to be from 5 to ${SECS_MOST}.`);
   if (!Number.isInteger(def.money) || def.money < 0) say(`money is ${def.money}: it has to be a whole number.`);
   if (!Number.isInteger(def.seed) || def.seed < 0 || def.seed > 4294967295) say(`seed is ${def.seed}: it has to be a whole number of 32 bits.`);

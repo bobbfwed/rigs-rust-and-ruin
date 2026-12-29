@@ -13,7 +13,7 @@ Thirty missions for one player, in three sections of ten. `src/sim/missions/type
 - **Order:** within a section the next two missions that have not been won are open, and all that have been won. Section 2 opens with 25 cogs
   from section 1, section 3 with 25 from section 2.
 - **The title is the direction.** The screen shows the title, the goal and the three challenges as small pictures with numbers (a flag, a clock with
-  0:25, a coin with 300, a cog 0/2, a lamp 0/3), and the world itself. No text explains what to do. After three tries that failed
+  0:25, a coin with 300, a cog 0/2, a lamp 0/3), and the world itself. Where that is not enough (a new kind of goal), one line of at most 60 characters says what to do, never how (`brief`). After three tries that failed
   a button offers the hint of the mission.
 - The Core has to arrive in its cradle, unless a mission says otherwise. (A loose Core rolls and climbs so well that it would win for nothing.)
 

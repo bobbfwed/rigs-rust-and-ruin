@@ -4,10 +4,33 @@
 import type { MapDef } from '../terrain';
 import type { MatchState } from '../types';
 import { mission as s1m01 } from './s1m01';
+import { mission as s1m02 } from './s1m02';
+import { mission as s1m03 } from './s1m03';
+import { mission as s1m04 } from './s1m04';
 import { mission as s1m05 } from './s1m05';
+import { mission as s1m06 } from './s1m06';
+import { mission as s1m07 } from './s1m07';
+import { mission as s1m08 } from './s1m08';
+import { mission as s1m09 } from './s1m09';
+import { mission as s1m10 } from './s1m10';
+import { mission as s2m01 } from './s2m01';
+import { mission as s2m02 } from './s2m02';
+import { mission as s2m03 } from './s2m03';
+import { mission as s2m04 } from './s2m04';
+import { mission as s2m05 } from './s2m05';
+import { mission as s2m06 } from './s2m06';
+import { mission as s2m07 } from './s2m07';
+import { mission as s2m08 } from './s2m08';
+import { mission as s2m09 } from './s2m09';
+import { mission as s2m10 } from './s2m10';
+import { mission as s3m06 } from './s3m06';
 import type { MissionDef } from './types';
 
-export const MISSIONS: readonly MissionDef[] = [s1m01, s1m05];
+export const MISSIONS: readonly MissionDef[] = [s1m01, s1m02, s1m03, s1m04, s1m05, s1m06, s1m07, s1m08, s1m09, s1m10,
+  s2m01, s2m02, s2m03, s2m04, s2m05,
+  s2m06, s2m07, s2m08, s2m09, s2m10,
+  s3m06,
+];
 
 const byId = new Map<string, MissionDef>(MISSIONS.map((m) => [m.id, m]));
 const maps = new Map<string, MapDef>();

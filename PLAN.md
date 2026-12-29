@@ -57,6 +57,7 @@ order. Read it first and update it first.
 | 2026-12-28 | **Every mission starts fresh** with its own money, parts and rig. The player can save designs and load them wherever money and parts allow it. |
 | 2026-12-28 | **Four cogs for each mission:** one for winning, three for challenges (fetching, shooting, time, money). They add up over several tries. Section 2 needs 25 of the 40 cogs of section 1, section 3 needs 25 of section 2. The next two unfinished missions are always open. |
 | 2026-12-28 | **A mission explains next to nothing:** a suggestive title is the direction ("Leap of Faith", "Cerberus", "The Best Defense is Defense"). The first missions can be won at the first try; later ones may take 3 or 4 before one knows how. |
+| 2026-12-28 | Where a kind of mission needs it, one brief line of instruction stands under the title: what to do, never how. |
 | 2026-12-28 | Missions are tested by players who do not know the solution and have human hands (slow reactions, unsteady aim, two directions and one fire button): two for each mission, and two new ones after changes. |
 | 2026-12-28 | Progress is kept in the browser and can be saved to a file and loaded from it. |
 | 2026-12-28 | **The aiming ring on a phone fires, too,** when it is pulled right to its rim, everywhere in the game. A switch on the screen turns that on and off during play. |

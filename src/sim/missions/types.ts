@@ -123,6 +123,11 @@ export interface MissionDef {
   id: string;
   /** The only direction the player gets. */
   title: string;
+  /**
+   * One short instruction under the title, at most BRIEF_MOST characters. Only where title, signs and picture do not say what is wanted (a new kind of goal,
+   * say): what to do, never how.
+   */
+  brief?: string;
   /** One dry line that points the right way. Only on request, after some tries that failed. */
   hint: string;
   map: {
@@ -164,6 +169,9 @@ export interface MissionDef {
   /** The first cog is for winning; these are the second to the fourth. */
   cogs: readonly [Challenge, Challenge, Challenge];
 }
+
+/** The longest `MissionDef.brief`: it has to fit on one line of a phone. */
+export const BRIEF_MOST = 60;
 
 /** What came of one try. */
 export interface MissionResult {
