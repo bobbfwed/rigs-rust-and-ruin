@@ -1,5 +1,5 @@
 // An old gallery full of mines, and in the middle of it a stretch that is too low for the rig as it stands. All mines can be seen from the
-// start. Rock reaches the top of the world, so there is no way over it; what hangs from the roof hangs where a hop is highest.
+// start: few, and each of them hurts. Rock reaches the top of the world, so there is no way over it.
 
 import { AIR, ANCHOR, DIRT, ROCK } from '../constants';
 import { piece, slab } from '../pieces';
@@ -18,8 +18,8 @@ const ROOF = [
   [380, 160], [420, HIGH], [900, HIGH], [1282, HIGH], [1306, LOW], [1894, LOW], [1918, HIGH], [2300, HIGH], [2680, HIGH], [2720, 160],
 ].flatMap(([x, up]) => [x!, floor(x!) - up!]);
 
-const mine = (id: string, x: number) => ({ t: 'mine', id, x, y: floor(x) - 4 }) as const;
-const hanging = (id: string, x: number) => ({ t: 'mine', id, x, y: floor(x) - 92 }) as const;
+const mine = (id: string, x: number) => ({ t: 'mine', id, x, y: floor(x) - 4, power: 1.5 }) as const;
+const hanging = (id: string, x: number) => ({ t: 'mine', id, x, y: floor(x) - 82, power: 1.5 }) as const;
 
 export const mission: MissionDef = {
   id: 's2m05',
@@ -30,6 +30,8 @@ export const mission: MissionDef = {
     h: 1000,
     pieces: [
       piece(DIRT, FLOOR, [0, 1000, 3000, 1000], 0, 60),
+      // The gallery stands in rock. In dirt every mine left a hole that held the wheels, and that was all one died of.
+      piece(ROCK, FLOOR.slice(2, -2), FLOOR.slice(2, -2).map((v, i) => (i % 2 ? v + 50 : v)), 0),
       piece(ROCK, [380, 0, 2720, 0], ROOF, 0),
       // Two old air shafts, up to the daylight.
       piece(AIR, [925, 0, 1025, 0], [925, floor(925) - 100, 1025, floor(1025) - 100], 0),
@@ -47,20 +49,20 @@ export const mission: MissionDef = {
   money: 300,
   mats: ['timber', 'steel', 'plate'],
   parts: ['wheel', 'bigwheel', 'cannon', 'scatter'],
-  hits: 8,
-  secs: 90,
+  hits: 4,
+  secs: 75,
   foes: [],
   things: [
-    mine('m1', 600), mine('m2', 850), hanging('h1', 975), mine('m3', 1100),
-    mine('m4', 1450), mine('m5', 1700),
-    mine('m6', 2050), hanging('h2', 2200), mine('m7', 2350), hanging('h3', 2500),
+    mine('m1', 640), hanging('h1', 975), mine('m2', 1130),
+    mine('m3', 1450), mine('m4', 1730),
+    mine('m5', 2200), hanging('h2', 2500),
     // In the shafts, each behind a mine that hangs in its mouth: a hop from right below gets there.
-    { t: 'cog', id: 'near', x: 975, y: floor(975) - 150 },
-    { t: 'cog', id: 'far', x: 2500, y: floor(2500) - 150 },
+    { t: 'cog', id: 'near', x: 975, y: floor(975) - 128 },
+    { t: 'cog', id: 'far', x: 2500, y: floor(2500) - 128 },
   ],
   goal: { t: 'reach', zone: { x: 2760, y: 490, w: 200, h: 200 } },
   cogs: [
-    { t: 'money', most: 100 },
+    { t: 'money', most: 60 },
     { t: 'fetch', ids: ['near', 'far'] },
     { t: 'time', secs: 25 },
   ],

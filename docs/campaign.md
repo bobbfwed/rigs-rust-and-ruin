@@ -51,10 +51,12 @@ Thirty missions for one player, in three sections of ten. `src/sim/missions/type
 - A Core that is out of its cradle cannot win `reach` without `loose`: such a try is lost (`core`) three seconds after it came out. With all other goals it plays on.
 - The goal `escort` is won by the Cores of the wards, not by the player's. `Combat.mission.inZone` counts for it as it does for `reach`, and the zone is `def.goal.zone` for both.
 - Foes and friends shoot at the nearest rig of the other side. `FoeDef.aims` keeps a foe to the player or to the wards.
+- A friend with the mind `traveller` drives up to a player in its way and pushes. With `keeps` it stops that far behind them instead, and goes on when they do.
 - `Rig.ballast` (from `RigSpec.ballast`) is dead mass spread over the eight joints of the cradle. It counts in everything that asks what a rig weighs, no `BuildOp` changes it, and matches do not have it.
 - A foe's `hits` and the player's become a factor on what a Core takes in this battle, per rig, by the same curve as always.
 - Events for picture and sound go through `EV` like all others: `COG`, `LAMP_HIT`, `LAMP_OUT`, `MINE`, `CAN`, `WON`, `FAILED` (in `physics.ts`).
 - What flies burns fuel more than twice as fast as it comes back. A flier rests on the ground most of the time, unless its foe is `tireless`.
+- `MissionDef.refuel` brings the player's fuel back so many times as fast, but only while the rig stands on the ground (`SeatRun.refuel`, always 1 in a match and for everybody else).
 
 ### The session
 A mission is a solo match on the in-memory link, like "Play solo": the foes are bot seats, and the host's page asks `mindFor` once per tick as it asks

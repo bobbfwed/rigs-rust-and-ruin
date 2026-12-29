@@ -40,8 +40,11 @@ export type Mind =
   | { t: 'flier'; stops: readonly (readonly [number, number])[]; range: number; slack: number; every: number }
   /** Drives toward the player once it notices them, and shoots. */
   | { t: 'chaser'; range: number; slack: number; every: number }
-  /** Drives to a place and stays there (a friend to be protected on its way, say). `wait`: seconds before it sets off. */
-  | { t: 'traveller'; x: number; wait: number }
+  /**
+   * Drives to a place and stays there (a friend to be protected on its way, say). `wait`: seconds before it sets off. `keeps`: it stops while the
+   * player is on the way in front of it and nearer than so many units, so that there is room to back up (left out: it drives up to them and pushes).
+   */
+  | { t: 'traveller'; x: number; wait: number; keeps?: number }
   /** A computer player of the normal game. */
   | { t: 'bot'; level: 'easy' | 'medium' | 'hard' };
 
@@ -161,6 +164,11 @@ export interface MissionDef {
   tunes?: true;
   /** About how many direct cannon shells the player's bare Core takes. Missing: as in a normal live battle. */
   hits?: number;
+  /**
+   * So many times as fast as usual does the player's fuel come back while the rig stands on the ground: a whole number, 1 if left out. In flying missions
+   * about 3, or most of a try is waiting. (In the air, and in the first second after a burn, nothing changes.)
+   */
+  refuel?: number;
   /** The battle is over after so many seconds (lost, unless the goal is to survive). */
   secs: number;
   foes: readonly FoeDef[];

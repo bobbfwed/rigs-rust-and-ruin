@@ -70,6 +70,8 @@ export interface SeatRun {
   dry: boolean;
   /** It uses up no fuel (some foes of missions). */
   readonly tireless: boolean;
+  /** So many times as fast as usual does fuel come back while it stands on the ground (`MissionDef.refuel`): 1, but for the player of some missions. */
+  readonly refuel: number;
   /** Joints of the thrusters and of the tanks it was built with. */
   readonly thrusters: readonly number[];
   readonly drums: readonly number[];
@@ -282,7 +284,7 @@ export function startCombat(state: MatchState, plans: readonly (Plan | null)[], 
     let lastEnd = 0;
     for (const o of orders[seat]!) lastEnd = Math.max(lastEnd, o.at + ('len' in o ? o.len : 0) + (o.t === 'hop' ? 30 : o.t === 'burn' ? 30 : o.t === 'level' ? GYRO_TICKS : 0));
     c.runs.push({
-      seat, orders: orders[seat]!, next: 0, driveUntil: 0, driveDir: 0, braceUntil: 0, tiltUntil: 0, tiltTo: 0, burnUntil: 0, fuel: 0, spent: 0, rests: 0, tanks: 0, dry: false, tireless: seat !== PLAYER && missionOf(before)?.foes[seat - 1]?.tireless === true, thrusters: jointsOf(world, r, rig, 'thruster'), drums: jointsOf(world, r, rig, 'tank'), lit: -Infinity, landing: false, landAt: null, sought: false, kept: null, footing: 0, furthest: 0, lastEnd,
+      seat, orders: orders[seat]!, next: 0, driveUntil: 0, driveDir: 0, braceUntil: 0, tiltUntil: 0, tiltTo: 0, burnUntil: 0, fuel: 0, spent: 0, rests: 0, tanks: 0, dry: false, tireless: seat !== PLAYER && missionOf(before)?.foes[seat - 1]?.tireless === true, refuel: (seat === PLAYER && missionOf(before)?.refuel) || 1, thrusters: jointsOf(world, r, rig, 'thruster'), drums: jointsOf(world, r, rig, 'tank'), lit: -Infinity, landing: false, landAt: null, sought: false, kept: null, footing: 0, furthest: 0, lastEnd,
       readyAt: new Map(), surged: false, dir: 0, brace: false, lean: null, burn: false, level: false, levelUntil: 0, levelAt: -Infinity, levelWish: -1, auto: autos[seat]!, spun: false, hopped: 0, hopAt: -HOP_RELOAD, drove: 0, droveTo: 0, taken: false, steer: 0, jumpAt: -CORE_JUMP_RELOAD, wish: null, pilot: newPilot(),
     });
     for (const p of rig.parts) {
@@ -389,7 +391,7 @@ function refuel(c: Combat): void {
       }
     }
     if (w.rigWork[r] !== 0) use(c, run, GEARS[GEAR_JETS]!.fuel, false);
-    else if (c.tick >= run.rests) run.fuel = Math.min(room(run), run.fuel + FUEL_REGEN);
+    else if (c.tick >= run.rests) run.fuel = Math.min(room(run), run.fuel + FUEL_REGEN * (c.tick - run.footing <= FOOTING_TICKS ? run.refuel : 1));
     if (run.fuel >= FUEL_RELIGHT * PARTS_OF_FUEL) run.dry = false;
   }
 }

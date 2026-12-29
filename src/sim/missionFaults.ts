@@ -21,6 +21,8 @@ import type { BuildOp, MatchState } from './types';
 const SECS_MOST = 115;
 /** More than this no rig of the game weighs, by far. */
 const BALLAST_MOST = 5000;
+/** Faster than this fuel would be back before anybody has seen that it was gone. */
+const REFUEL_MOST = 10;
 /** A rig that had to be moved further than this from its point stands somewhere else than its author meant. */
 const MOVED = 80;
 /** A traveller stops up to so far before or behind the place it is sent to. */
@@ -42,6 +44,7 @@ export function missionFaults(def: MissionDef): string[] {
   if (!Number.isInteger(def.seed) || def.seed < 0 || def.seed > 4294967295) say(`seed is ${def.seed}: it has to be a whole number of 32 bits.`);
   if (!(Math.abs(def.wind) <= WIND_MAX)) say(`wind is ${def.wind}: the strongest in the game is ${WIND_MAX}.`);
   if (def.hits !== undefined && !(def.hits >= 1)) say(`hits is ${def.hits}: it has to be 1 or more.`);
+  if (def.refuel !== undefined && !(Number.isInteger(def.refuel) && def.refuel >= 1 && def.refuel <= REFUEL_MOST)) say(`refuel is ${def.refuel}: it has to be a whole number from 1 to ${REFUEL_MOST}.`);
   if (def.foes.length + 1 > MAX_SEATS) say(`${def.foes.length} foes and friends: there is room for ${MAX_SEATS - 1}.`);
   const sized = map.w >= 200 && map.w <= 14000 && map.h >= 200 && map.h <= 4000;
   if (!sized) say(`The map is ${map.w} x ${map.h}: it has to be from 200 x 200 to 14000 x 4000.`);

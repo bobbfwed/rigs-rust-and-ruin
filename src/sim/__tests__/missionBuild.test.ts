@@ -158,6 +158,8 @@ describe('mistakes in a mission', () => {
       [/aims at wards, and there are none/, { foes: [{ ...foe, aims: 'ward' }] }],
       [/aims means nothing for a friend/, { foes: [{ ...foe, friend: true, aims: 'player' }] }],
       [/ballast is -5/, { rig: { beams: [], parts: [], ballast: -5 } }],
+      [/refuel is 2.5/, { refuel: 2.5 }],
+      [/refuel is 0/, { refuel: 0 }],
       [/8 foes and friends/, { foes: Array.from({ length: 8 }, (_, i) => ({ ...foe, x: 500 + 150 * i })) }],
       [/begins outside the safe area/, { map: { ...draft().map, ruin: { kind: 'storm', from: { left: 500, right: 2000, floor: 1000 }, to: { left: 500, right: 2000, floor: 1000 } } } }],
     ];

@@ -14,8 +14,9 @@ export const mission: MissionDef = {
     w: 3400,
     h: 1450,
     pieces: [
-      // High road, chasm, low road. The far wall rises 59 degrees: too steep for the wheels one comes with, not for better ones.
-      piece(DIRT, [0, 400, 640, 400, 900, 412, 1140, 440, 1156, 600, 1150, 1246, 1370, 1240, 1660, 770, 1740, 760, 2300, 756, 2700, 720, 3400, 720], [0, 1450, 3400, 1450], 6, 110),
+      // High road, chasm, low road. The far wall rises 58 degrees: too steep for the wheels one comes with, not for better ones. Its upper edge is round,
+      // so that whoever lands on it rolls on instead of hanging there.
+      piece(DIRT, [0, 400, 640, 400, 900, 412, 1140, 440, 1156, 600, 1150, 1246, 1350, 1240, 1384, 1214, 1604, 856, 1632, 816, 1664, 788, 1704, 770, 1760, 760, 2300, 756, 2700, 720, 3400, 720], [0, 1450, 3400, 1450], 6, 110),
       // The brink is rock, so that it is the same after every try.
       shape(ROCK, [960, 422, 1160, 440, 1170, 470, 1130, 520, 1000, 500], 5, 0, 14),
       // What is left of the bridge: its first yards, and a piece that lies behind the flag.

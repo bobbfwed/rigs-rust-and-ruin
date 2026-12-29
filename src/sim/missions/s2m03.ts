@@ -18,8 +18,8 @@ export const mission: MissionDef = {
       piece(DIRT, [0, 840, 400, 850, 800, 866, 1150, 850, 1350, 850, 1494, 600, 2060, 600, 2084, 700, 2100, 1200], [0, 1200, 2100, 1200], 6, 90),
       piece(DIRT, [2590, 1200, 2610, 800, 2640, 640, 2760, 560, 3100, 540], [2590, 1200, 3100, 1200], 10, 90),
       shape(ROCK, [1500, 602, 2056, 602, 2070, 660, 1980, 690, 1600, 680, 1530, 650], 0, 0, 10),
-      // The tongue: dirt, and nothing under it.
-      piece(DIRT, [2040, 600, 2400, 600, 2430, 606], [2040, 630, 2100, 628, 2400, 620, 2430, 614]),
+      // The tongue: a heavy lump of dirt on a thin neck, and nothing under it. One has to see that it wants to break off.
+      piece(DIRT, [2040, 600, 2070, 600, 2098, 604, 2126, 600, 2400, 600, 2430, 608], [2040, 660, 2068, 650, 2084, 626, 2112, 626, 2130, 664, 2230, 676, 2340, 654, 2430, 616], 3),
       boulder(300, 852, 40),
       slab(ANCHOR, 0, 2080, 1180, 20),
       slab(ANCHOR, 2600, 3100, 1180, 20),
@@ -46,14 +46,14 @@ export const mission: MissionDef = {
       },
       x: 1700,
       y: 560,
-      mind: { t: 'patrol', x0: 1620, x1: 2370, range: 900, slack: 7, every: 4 },
+      mind: { t: 'patrol', x0: 1620, x1: 2370, range: 1500, slack: 9, every: 6 },
       hits: 2,
     },
   ],
   things: [
     { t: 'lamp', id: 'low', x: 1560, y: 440, r: 22, path: { x: 1960, y: 440, secs: 5 } },
     { t: 'lamp', id: 'lift', x: 2240, y: 430, r: 22, path: { x: 2240, y: 230, secs: 4 } },
-    { t: 'lamp', id: 'slope', x: 2480, y: 470, r: 22, path: { x: 2740, y: 380, secs: 5 } },
+    { t: 'lamp', id: 'slope', x: 1420, y: 660, r: 22, path: { x: 1420, y: 360, secs: 4 } },
   ],
   goal: { t: 'destroy' },
   cogs: [

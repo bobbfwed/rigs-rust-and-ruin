@@ -167,6 +167,25 @@ describe('things', () => {
   });
 });
 
+describe('fuel in a mission', () => {
+  it('comes back faster where the mission says so, on the ground only, and only for the player', () => {
+    /** Everybody hops once, as high as it goes. How much fuel comes back: in the air (it takes a second to begin), and in half a second on the ground after it. */
+    const back = (refuel?: number): { air: number; ground: number; foe: number } => {
+      const at: number[] = [], foe: number[] = [], high: number[] = [];
+      const other = { name: 'Other', rig: CART, x: 900, y: 500, mind: { t: 'idle' }, hits: 5 } as const;
+      const hop: LiveAct = { t: 'hop', angle: 90, power: 100 };
+      attempt(draft({ rig: CART, ...(refuel === undefined ? {} : { refuel }), foes: [other], secs: 6 }), (b) => (b.tick === 0 ? [hop] : []), [],
+        (b) => { at[b.tick] = fuelNow(b, 0); foe[b.tick] = fuelNow(b, 1); high[b.tick] = coreY(b); }, (b) => { if (b.tick === 0) giveLive(b, { tick: 0, seat: 1, act: hop }); });
+      expect(high[66]).toBeLessThan(FLOOR - 45);
+      return { air: at[66]! - at[61]!, ground: at[210]! - at[180]!, foe: foe[210]! - foe[180]! };
+    };
+    const near = (got: ReturnType<typeof back>, ground: number): void => { expect(got.air).toBeCloseTo((8 * 5) / 60, 6); expect(got.ground).toBeCloseTo(ground, 6); expect(got.foe).toBeCloseTo(4, 6); };
+    near(back(), 4);
+    near(back(1), 4);
+    near(back(3), 12);
+  });
+});
+
 describe('winning', () => {
   it('reach: half a second in the zone, then a moment more to see it', () => {
     const { each, got } = log([EV.WON, EV.FAILED]);

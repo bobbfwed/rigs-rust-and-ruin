@@ -1,5 +1,6 @@
 // The first thrusters somebody buys, and the first way that goes sideways. The gulf has a floor, and a rig that comes down there lies soft, gets
-// its fuel back and can fly up again: a mistake costs time, not the try. The rock half way is the place to rest.
+// its fuel back and can fly up again: a mistake costs time, not the try. Wheels alone get back up on the near side, but no hop gets from there to the
+// rock (380 away). That rock, half way, is the place to rest.
 
 import { ANCHOR, DIRT, ROCK } from '../constants';
 import { boulder, piece, shape, slab } from '../pieces';
@@ -13,7 +14,7 @@ export const mission: MissionDef = {
     w: 3000,
     h: 1300,
     pieces: [
-      piece(DIRT, [0, 680, 500, 700, 880, 700, 904, 770, 912, 1066, 1330, 1080, 1716, 1064, 1722, 740, 1746, 660, 2300, 656, 2560, 640, 3000, 590], [0, 1300, 3000, 1300], 8, 110),
+      piece(DIRT, [0, 680, 480, 700, 790, 700, 838, 712, 884, 746, 1150, 1016, 1200, 1056, 1260, 1070, 1330, 1080, 1716, 1064, 1722, 800, 1732, 742, 1752, 700, 1784, 672, 1830, 658, 2300, 656, 2560, 640, 3000, 590], [0, 1300, 3000, 1300], 8, 110),
       // The rock half way: a head as wide as three rigs on a thin neck.
       shape(ROCK, [1240, 1100, 1268, 960, 1190, 820, 1172, 756, 1196, 732, 1330, 726, 1446, 732, 1468, 758, 1440, 820, 1380, 960, 1400, 1100], 8, 0, 22),
       boulder(2660, 632, 46),
@@ -30,6 +31,7 @@ export const mission: MissionDef = {
   mats: ['timber', 'steel'],
   parts: ['thruster', 'tank', 'wheel'],
   secs: 100,
+  refuel: 3,
   foes: [],
   things: [
     { t: 'cog', id: 'high', x: 1320, y: 420 },
