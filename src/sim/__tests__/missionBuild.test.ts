@@ -158,6 +158,7 @@ describe('mistakes in a mission', () => {
       [/aims at wards, and there are none/, { foes: [{ ...foe, aims: 'ward' }] }],
       [/aims means nothing for a friend/, { foes: [{ ...foe, friend: true, aims: 'player' }] }],
       [/ballast is -5/, { rig: { beams: [], parts: [], ballast: -5 } }],
+      [/shoots has to be above 0/, { foes: [{ ...foe, rig: CART, mind: { t: 'chaser', range: 900, slack: 5, every: 3, shoots: 1200 } }] }],
       [/refuel is 2.5/, { refuel: 2.5 }],
       [/refuel is 0/, { refuel: 0 }],
       [/8 foes and friends/, { foes: Array.from({ length: 8 }, (_, i) => ({ ...foe, x: 500 + 150 * i })) }],

@@ -56,6 +56,7 @@ Thirty missions for one player, in three sections of ten. `src/sim/missions/type
 - A foe's `hits` and the player's become a factor on what a Core takes in this battle, per rig, by the same curve as always.
 - Events for picture and sound go through `EV` like all others: `COG`, `LAMP_HIT`, `LAMP_OUT`, `MINE`, `CAN`, `WON`, `FAILED` (in `physics.ts`).
 - What flies burns fuel more than twice as fast as it comes back. A flier rests on the ground most of the time, unless its foe is `tireless`.
+- A chaser notices from as far as its `range`, but with `shoots` it fires only from closer: whoever fires is seen from far off in the dark.
 - `MissionDef.refuel` brings the player's fuel back so many times as fast, but only while the rig stands on the ground (`SeatRun.refuel`, always 1 in a match and for everybody else).
 
 ### The session

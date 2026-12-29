@@ -1,5 +1,5 @@
-// The bridge ends too early, and the truck is too heavy to jump the rest. What is long enough reaches the other side before it tips; what has grip takes
-// the ravine; what has enough thrusters needs no bridge. The cargo cannot be left behind, so nobody gets around the question.
+// The bridge ends too early, and the truck is too heavy to jump the rest. It has a short boom in front already, and what is long enough reaches the other
+// side before it tips; what has grip takes the ravine. There are no thrusters here: with two of them one hop was the whole mission, and nobody built anything.
 
 import { ANCHOR, DIRT, GIRDER, ROCK } from '../constants';
 import { boulder, girder, piece, slab } from '../pieces';
@@ -8,18 +8,18 @@ import type { MissionDef } from './types';
 export const mission: MissionDef = {
   id: 's3m07',
   title: 'The Bridge Is Out',
-  hint: 'Be longer than the hole. Or be elsewhere.',
+  hint: 'Be longer than the hole. Or go through it.',
   map: {
     w: 3200,
-    h: 1400,
+    h: 1500,
     pieces: [
-      // The near bank, the ravine (50 degrees on this side, 56 on the other), and the far bank, a little higher.
-      piece(DIRT, [0, 610, 300, 600, 1100, 600, 1435, 1000, 1702, 1000, 1985, 586, 2300, 582, 2640, 584, 2790, 496, 3010, 492, 3200, 510], [0, 1400, 3200, 1400], 0, 14),
+      // The near bank, the ravine with sides of 50 degrees, and the far bank, a little higher.
+      piece(DIRT, [0, 610, 300, 600, 880, 600, 1300, 1100, 1553, 1100, 1985, 586, 2300, 582, 2640, 584, 2790, 496, 3010, 492, 3200, 510], [0, 1500, 3200, 1500], 0, 14),
       // What is left of the bridge and of its piers.
-      girder(1060, 600, 1665, 600), slab(GIRDER, 1196, 1208, 612, 130), slab(GIRDER, 1456, 1468, 612, 90),
+      girder(840, 600, 1640, 600), slab(GIRDER, 996, 1008, 612, 150), slab(GIRDER, 1236, 1248, 612, 110), slab(GIRDER, 1476, 1488, 612, 70),
       boulder(120, 606, 30),
-      slab(ANCHOR, 300, 1000, 720, 24), slab(ANCHOR, 2150, 2900, 720, 24), slab(ANCHOR, 0, 3200, 1380, 20),
-      slab(ROCK, 1440, 1696, 1006, 40),
+      slab(ANCHOR, 200, 780, 720, 24), slab(ANCHOR, 2150, 2900, 720, 24), slab(ANCHOR, 0, 3200, 1480, 20),
+      slab(ROCK, 1306, 1546, 1106, 40),
     ],
   },
   seed: 37,
@@ -27,19 +27,21 @@ export const mission: MissionDef = {
   light: 6,
   start: { x: 420, y: 540 },
   rig: {
-    mirror: true,
     ballast: 220,
     beams: [
-      [2, 2, 5, 4, 'steel'], [2, 0, 5, 4, 'steel'], [2, 0, 5, -1, 'steel'], [2, -2, 5, -1, 'steel'], [5, -1, 5, 4, 'steel'],
-      [2, -2, 0, -4, 'steel'],
+      [2, 2, 5, 4, 'steel'], [2, 0, 5, 4, 'steel'], [2, 0, 5, -1, 'steel'], [2, -2, 5, -1, 'steel'], [5, -1, 5, 4, 'steel'], [2, -2, 0, -4, 'steel'],
+      [-2, 2, -5, 4, 'steel'], [-2, 0, -5, 4, 'steel'], [-2, 0, -5, -1, 'steel'], [-2, -2, -5, -1, 'steel'], [-5, -1, -5, 4, 'steel'], [-2, -2, 0, -4, 'steel'],
+      // The boom.
+      [5, 4, 12, 4, 'steel'], [5, -1, 9, -2, 'steel'], [9, -2, 5, 4, 'timber'], [9, -2, 12, 4, 'timber'],
     ],
-    parts: [[5, 4, 'wheel'], [0, -4, 'cannon', 40]],
+    parts: [[5, 4, 'wheel'], [-5, 4, 'wheel'], [0, -4, 'cannon', 40]],
   },
   keep: true,
   money: 900,
   mats: ['timber', 'steel', 'cable', 'plate'],
-  parts: ['wheel', 'bigwheel', 'track', 'thruster', 'tank', 'cannon'],
+  parts: ['wheel', 'bigwheel', 'track', 'tank', 'cannon'],
   hits: 10,
+  refuel: 3,
   secs: 90,
   foes: [
     {
@@ -49,11 +51,8 @@ export const mission: MissionDef = {
     },
   ],
   things: [
-    { t: 'mine', id: 'm1', x: 1840, y: 350, power: 2 },
-    // Where one slides down who only drives off the end.
-    { t: 'mine', id: 'm2', x: 1766, y: 890, power: 2 },
-    { t: 'cog', id: 'c1', x: 1300, y: 750 },
+    { t: 'cog', id: 'c1', x: 1150, y: 820 },
   ],
   goal: { t: 'reach', zone: { x: 2330, y: 390, w: 260, h: 210 } },
-  cogs: [{ t: 'time', secs: 25 }, { t: 'money', most: 200 }, { t: 'fetch', ids: ['c1'] }],
+  cogs: [{ t: 'time', secs: 18 }, { t: 'money', most: 200 }, { t: 'fetch', ids: ['c1'] }],
 };

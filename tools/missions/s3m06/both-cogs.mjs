@@ -3,10 +3,10 @@ const near = (v) => [...v.rigs].sort((a, b) => Math.hypot(a.x - v.me.x, a.y - v.
 export const build = (b) => { b.mirror((m) => m.part(2, -4, 'mortar')); };
 export function* play(me) {
   yield* me.shootAt('mine2', { shots: 1, secs: 5 });
-  yield* me.driveTo(2680, { secs: 6 });
+  yield* me.driveTo(2700, { secs: 6 });
   me.hold('left');
   yield* me.until((v) => v.me.x < 2330 && !v.thing('mine1'), 7);
-  yield* me.driveTo(2120, { secs: 5 });
+  yield* me.driveTo(2100, { secs: 5 });
   yield* me.driveTo(2380, { secs: 5 });
   for (;;) {
     const v = me.see(), r = near(v);

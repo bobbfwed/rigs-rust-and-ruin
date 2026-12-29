@@ -25,24 +25,26 @@ export const mission: MissionDef = {
   seed: 38,
   wind: 0,
   light: 5,
-  start: { x: 1150, y: 940 },
+  start: { x: 1100, y: 940 },
   rig: 'starter',
   money: 600,
   mats: ['timber', 'steel', 'plate'],
   parts: ['wheel', 'bigwheel', 'cannon', 'scatter', 'mortar', 'cluster', 'flak', 'thruster', 'tank'],
   gears: ['gyro', 'jets'],
-  hits: 2,
+  hits: 3,
   secs: 75,
   foes: [
     {
       name: 'Buzzard',
       rig: {
         mirror: true,
-        beams: [[2, 0, 5, 0, 'steel'], [2, -2, 5, 0, 'steel'], [2, 2, 5, 0, 'timber'], [-2, -2, 0, -4, 'timber']],
-        parts: [[5, 0, 'thruster'], [2, -2, 'tank'], [0, -4, 'tank'], [2, 2, 'scatter', 300], [0, 2, 'cannon', 270]],
+        beams: [[2, 0, 5, 0, 'steel'], [2, -2, 5, 0, 'steel'], [2, 2, 5, 0, 'steel'], [2, -2, 3, -5, 'timber'], [0, -2, 3, -5, 'timber'], [2, 2, 5, 3, 'steel'], [5, 0, 5, 3, 'steel']],
+        // Four thrusters: one good hit is not to end its flight. And the side guns also bear when it has come down.
+        parts: [[5, 0, 'thruster'], [2, 0, 'thruster'], [3, -5, 'tank'], [5, 3, 'cannon', 350], [0, 2, 'scatter', 270]],
       },
-      x: 2150, y: 940,
-      mind: { t: 'flier', stops: [[2100, 600], [1500, 740], [800, 740], [1200, 480]], range: 900, slack: 5, every: 2 },
+      // On the roof, out of reach of a first volley.
+      x: 2560, y: 800,
+      mind: { t: 'flier', stops: [[2250, 480], [1500, 740], [800, 740], [1200, 470], [1700, 560], [900, 600], [1350, 760], [2200, 500]], range: 950, slack: 6, every: 2.5 },
       hits: 3,
       tireless: true,
     },
@@ -50,8 +52,8 @@ export const mission: MissionDef = {
   things: [
     // Practice: they move as evenly as it does, and more slowly.
     { t: 'lamp', id: 'l1', x: 420, y: 330, r: 20, path: { x: 820, y: 330, secs: 6 } },
-    { t: 'lamp', id: 'l2', x: 1850, y: 700, r: 20, path: { x: 2350, y: 540, secs: 8 } },
+    { t: 'lamp', id: 'l2', x: 1050, y: 230, r: 20, path: { x: 1500, y: 230, secs: 7 } },
   ],
   goal: { t: 'destroy' },
-  cogs: [{ t: 'shoot', ids: ['l1', 'l2'] }, { t: 'money', most: 120 }, { t: 'time', secs: 20 }],
+  cogs: [{ t: 'shoot', ids: ['l1', 'l2'] }, { t: 'money', most: 120 }, { t: 'time', secs: 24 }],
 };

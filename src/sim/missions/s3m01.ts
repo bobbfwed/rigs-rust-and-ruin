@@ -48,7 +48,8 @@ export const mission: MissionDef = {
       shape(GIRDER, [1660, -60, 1740, -60, 1744, 300, 1734, 346, 1712, 358, 1688, 358, 1666, 346, 1656, 300], 0, 0, 24),
       shape(GIRDER, [1666, 536, 1688, 524, 1712, 524, 1734, 536, 1744, 580, 1738, 900, 1706, 1290, 1694, 1290, 1662, 900, 1656, 580], 0, 0, 20),
       slab(ANCHOR, 1690, 1710, 0, 330), slab(ANCHOR, 1692, 1708, 560, 720),
-      slab(ANCHOR, 0, 2900, 1280, 20),
+      // (No ground in the chasm: who falls in is out at once.)
+      slab(ANCHOR, 0, 1530, 1280, 20), slab(ANCHOR, 1990, 2900, 1280, 20),
     ],
   },
   seed: 31,
@@ -61,7 +62,9 @@ export const mission: MissionDef = {
   parts: ['thruster', 'tank', 'wheel', 'cannon', 'scatter'],
   gears: ['jets'],
   hits: 6,
-  secs: 80,
+  // It is flown in stages, and waiting for fuel is no fun.
+  refuel: 2,
+  secs: 100,
   foes: [],
   things: [
     ...mines('a', 760, 820, 990),
@@ -74,5 +77,5 @@ export const mission: MissionDef = {
     { t: 'can', id: 'can', x: 1420, y: 1070, fuel: 120 },
   ],
   goal: { t: 'reach', zone: { x: 2480, y: 480, w: 300, h: 200 } },
-  cogs: [{ t: 'fetch', ids: ['c1', 'c2'] }, { t: 'money', most: 170 }, { t: 'time', secs: 28 }],
+  cogs: [{ t: 'fetch', ids: ['c1', 'c2'] }, { t: 'money', most: 170 }, { t: 'time', secs: 35 }],
 };

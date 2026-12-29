@@ -1,20 +1,25 @@
-// The rig without its plate, with two thrusters and two tanks: from shelf to shelf, with a rest and a can on each.
-export const build = (b) => b.mirror((m) => { m.cut(4, -1, 4, 3); m.cut(4, -1, 2, -4); m.cut(2, -4, 0, -5); m.part(2, 0, 'thruster'); m.part(2, -2, 'tank'); });
+// The bare cradle with one thruster and two tanks, and no hurry: down on the first shelf and on the third, resting on both until the needle is up.
+export const build = (b) => {
+  b.unpart(0, -5);
+  b.mirror((m) => { m.unpart(4, 3); m.cut(4, -1, 4, 3); m.cut(4, -1, 2, -4); m.cut(2, -4, 0, -5); m.cut(2, 2, 4, 3); m.cut(2, 0, 4, 3); m.cut(2, 0, 4, -1); m.cut(2, -2, 4, -1); m.cut(2, -2, 2, -4); m.cut(0, -2, 2, -4); });
+  b.cut(0, -2, 0, -5);
+  b.part(0, 2, 'thruster'); b.mirror((m) => m.part(2, -2, 'tank'));
+};
+function* rest(me, water) { me.release(); yield* me.until((v) => v.me.fuel >= v.me.fuelMost - 15 || v.edge.floor < water, 14); }
 export function* play(me) {
-  yield* me.driveTo(910, { secs: 6 });
-  yield* me.flyTo(920, 1140, { near: 60 });
-  yield* me.land({ x: 1150 });
-  yield* me.driveTo(1300, { secs: 4 });
-  yield* me.until((v) => v.t > 16, 12);
-  // Off the shelf: out over the gap first, and straight up there.
-  yield* me.driveTo(1090, { secs: 4 });
-  yield* me.flyTo(960, 1090, { near: 60 });
-  yield* me.flyTo(930, 680, { near: 70 });
-  yield* me.land({ x: 1160 });
-  yield* me.driveTo(1420, { secs: 5 });
-  yield* me.until((v) => v.me.fuel > 380 || v.edge.floor < 900, 14);
-  yield* me.driveTo(1120, { secs: 4 });
-  yield* me.flyTo(930, 690, { near: 70 });
+  yield* me.flyTo(900, 1320, { near: 60 });
+  yield* me.flyTo(920, 1150, { near: 60 });
+  yield* me.flyTo(1200, 1150, { near: 70 });
+  yield* me.land({ x: 1200 });
+  yield* rest(me, 1330);
+  yield* me.flyTo(1180, 1140, { near: 60 });
+  yield* me.flyTo(920, 1100, { near: 60 });
+  yield* me.flyTo(910, 690, { near: 70 });
+  yield* me.flyTo(1200, 690, { near: 70 });
+  yield* me.land({ x: 1200 });
+  yield* rest(me, 870);
+  yield* me.flyTo(1180, 680, { near: 60 });
+  yield* me.flyTo(920, 670, { near: 70 });
   yield* me.flyTo(890, 420, { near: 70 });
   yield* me.flyTo(930, 210, { near: 60 });
   yield* me.flyTo(1300, 210, { near: 60 });

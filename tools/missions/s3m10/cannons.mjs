@@ -1,4 +1,4 @@
-// Three cannons for everything: the Porter, then volley after volley at the legs of the deck.
+// Three cannons, from the crest of the first hill, where each comes into the other's reach: one leg of the deck, and then the other.
 export const build = (b) => b.mirror((m) => m.part(2, -4, 'cannon'));
 /** The leap, the gallery and its mines, and the stone in the lake. */
 function* journey(me) {
@@ -25,10 +25,25 @@ function* over(me, x) {
   me.release();
   yield* me.until((v) => v.me.onGround, 2);
 }
+/** From one bank to the next: a run, and a hop where a hole holds the wheels. */
+function* on(me, x, secs) {
+  const end = me.see().t + secs;
+  while (me.see().t < end && me.see().me.x < x - 25) {
+    yield* me.driveTo(x, { secs: 4 });
+    if (me.see().me.x < x - 25) { yield* me.tap('left', 0.5); me.hold('right'); yield* me.wait(0.5); yield* me.hop(100); yield* me.wait(0.8); me.release(); }
+  }
+}
+/** Shells that fall between the brink and the deck: the first leg, and once the Warden stands crooked, the second one through the gap that is left. */
+function* legs(me) {
+  const crooked = (v) => { const r = v.rig('Warden'); return !r || Math.abs(r.lean) > 12 || r.y > 815; };
+  for (let n = 0; n < 40 && me.see().left > 1 && me.see().rig('Warden'); n++) {
+    if (me.see().me.guns === 0) return;
+    yield* me.shootAt(crooked(me.see()) ? { x: 5216, y: 1040 } : { x: 4970, y: 930 }, { shots: 1, secs: 8 });
+    yield* me.wait(0.1);
+  }
+}
 export function* play(me) {
   yield* journey(me);
-  yield* me.shootAt('Porter', { shots: 4, secs: 18 });
-  yield* me.driveTo(3000, { secs: 9 });
-  yield* me.shootAt({ x: 4150, y: 940 }, { shots: 10, secs: 48 });
-  yield* me.shootAt('Warden', { shots: 20, secs: 60 });
+  yield* on(me, 3150, 9);
+  yield* legs(me);
 }
