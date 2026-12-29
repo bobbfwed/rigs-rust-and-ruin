@@ -6,7 +6,7 @@ import { piece, slab } from '../pieces';
 import type { MissionDef } from './types';
 
 /** The floor of the gallery: down into the hill and up again. The roof runs along above it. */
-const FLOOR = [0, 690, 380, 700, 900, 722, 1290, 760, 1910, 760, 2300, 732, 2720, 700, 3000, 690];
+const FLOOR = [0, 700, 380, 700, 900, 722, 1290, 760, 1910, 760, 2300, 732, 2720, 700, 3000, 690];
 const floor = (x: number): number => {
   let i = 2;
   while (i < FLOOR.length - 2 && x > FLOOR[i]!) i += 2;
@@ -30,7 +30,7 @@ export const mission: MissionDef = {
     h: 1000,
     pieces: [
       piece(DIRT, FLOOR, [0, 1000, 3000, 1000], 0, 60),
-      // The gallery stands in rock. In dirt every mine left a hole that held the wheels, and that was all one died of.
+      // The gallery stands in rock, so that mines and shells leave no holes that hold the wheels.
       piece(ROCK, FLOOR.slice(2, -2), FLOOR.slice(2, -2).map((v, i) => (i % 2 ? v + 50 : v)), 0),
       piece(ROCK, [380, 0, 2720, 0], ROOF, 0),
       // Two old air shafts, up to the daylight.
@@ -49,14 +49,15 @@ export const mission: MissionDef = {
   money: 300,
   mats: ['timber', 'steel', 'plate'],
   parts: ['wheel', 'bigwheel', 'cannon', 'scatter'],
-  hits: 4,
+  // So few that no rig gets through by simply holding a key: one mine is a warning, four are the end.
+  hits: 1,
   secs: 75,
   foes: [],
   things: [
-    mine('m1', 640), hanging('h1', 975), mine('m2', 1130),
-    mine('m3', 1450), mine('m4', 1730),
-    mine('m5', 2200), hanging('h2', 2500),
-    // In the shafts, each behind a mine that hangs in its mouth: a hop from right below gets there.
+    mine('m1', 640), hanging('h1', 915),
+    mine('m2', 1480), mine('m3', 1760),
+    mine('m4', 2180), hanging('h2', 2440),
+    // In the shafts, each beside a mine that hangs at its edge: a hop from right below gets there.
     { t: 'cog', id: 'near', x: 975, y: floor(975) - 128 },
     { t: 'cog', id: 'far', x: 2500, y: floor(2500) - 128 },
   ],
@@ -64,6 +65,6 @@ export const mission: MissionDef = {
   cogs: [
     { t: 'money', most: 60 },
     { t: 'fetch', ids: ['near', 'far'] },
-    { t: 'time', secs: 25 },
+    { t: 'time', secs: 28 },
   ],
 };

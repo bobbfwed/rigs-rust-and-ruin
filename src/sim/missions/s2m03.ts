@@ -2,7 +2,7 @@
 // speed: one can aim ahead of it, go up and meet it, or see to it that the tongue breaks off while it is out there. If that goes off too early,
 // its way is only shorter.
 
-import { ANCHOR, DIRT, ROCK } from '../constants';
+import { AIR, ANCHOR, DIRT, ROCK } from '../constants';
 import { boulder, piece, shape, slab } from '../pieces';
 import type { MissionDef } from './types';
 
@@ -20,6 +20,8 @@ export const mission: MissionDef = {
       shape(ROCK, [1500, 602, 2056, 602, 2070, 660, 1980, 690, 1600, 680, 1530, 650], 0, 0, 10),
       // The tongue: a heavy lump of dirt on a thin neck, and nothing under it. One has to see that it wants to break off.
       piece(DIRT, [2040, 600, 2070, 600, 2098, 604, 2126, 600, 2400, 600, 2430, 608], [2040, 660, 2068, 650, 2084, 626, 2112, 626, 2130, 664, 2230, 676, 2340, 654, 2430, 616], 3),
+      // The place where the rig stands is level.
+      piece(AIR, [510, 820, 690, 820], [510, 858, 690, 858]), piece(DIRT, [510, 858, 690, 858], [510, 880, 690, 880]),
       boulder(300, 852, 40),
       slab(ANCHOR, 0, 2080, 1180, 20),
       slab(ANCHOR, 2600, 3100, 1180, 20),
@@ -34,7 +36,7 @@ export const mission: MissionDef = {
   mats: ['timber', 'steel', 'plate'],
   parts: ['wheel', 'bigwheel', 'cannon', 'scatter', 'mortar', 'tank'],
   hits: 12,
-  secs: 80,
+  secs: 90,
   foes: [
     {
       name: 'Sentry',
@@ -52,7 +54,7 @@ export const mission: MissionDef = {
   ],
   things: [
     { t: 'lamp', id: 'low', x: 1560, y: 440, r: 22, path: { x: 1960, y: 440, secs: 5 } },
-    { t: 'lamp', id: 'lift', x: 2240, y: 430, r: 22, path: { x: 2240, y: 230, secs: 4 } },
+    { t: 'lamp', id: 'lift', x: 2030, y: 460, r: 24, path: { x: 2030, y: 320, secs: 5 } },
     { t: 'lamp', id: 'slope', x: 1420, y: 660, r: 22, path: { x: 1420, y: 360, secs: 4 } },
   ],
   goal: { t: 'destroy' },

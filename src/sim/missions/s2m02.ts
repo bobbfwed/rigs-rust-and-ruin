@@ -23,9 +23,9 @@ export const mission: MissionDef = {
       // The ledges: right, left, right.
       shape(ROCK, [1300, 1216, 1350, 1206, 2000, 1206, 2000, 1300, 1700, 1280, 1500, 1254, 1310, 1236], 4, 0, 14),
       shape(ROCK, [0, 926, 620, 926, 668, 936, 650, 956, 400, 976, 200, 1014, 0, 1050], 4, 0, 14),
-      shape(ROCK, [1190, 656, 1240, 646, 2000, 646, 2000, 750, 1700, 720, 1400, 694, 1200, 676], 4, 0, 14),
+      shape(ROCK, [1290, 656, 1340, 646, 2000, 646, 2000, 750, 1700, 720, 1480, 694, 1300, 676], 4, 0, 14),
       // The beam of the old lift over the last ledge.
-      girder(1340, 400, 1940, 400, 0, 14),
+      girder(1420, 400, 1940, 400, 0, 14),
       slab(ANCHOR, 0, 2000, 1580, 20),
       slab(ANCHOR, 1800, 1980, 1236, 14),
       slab(ANCHOR, 20, 160, 960, 14),
@@ -42,9 +42,10 @@ export const mission: MissionDef = {
     parts: [[0, -2, 'thruster'], [2, 0, 'tank']],
   },
   keep: true,
-  money: 150,
-  mats: ['timber', 'steel'],
-  parts: ['wheel', 'tank'],
+  // Nothing to buy: this is about one button.
+  money: 0,
+  mats: [],
+  parts: [],
   secs: 110,
   refuel: 3,
   foes: [],
@@ -53,10 +54,10 @@ export const mission: MissionDef = {
     { t: 'cog', id: 'mid', x: 520, y: 850 },
     { t: 'cog', id: 'nook', x: 390, y: 1028 },
   ],
-  goal: { t: 'reach', zone: { x: 1330, y: 450, w: 380, h: 200 } },
+  goal: { t: 'reach', zone: { x: 1390, y: 450, w: 340, h: 200 } },
   cogs: [
     { t: 'fetch', ids: ['low', 'mid'] },
-    { t: 'time', secs: 9 },
+    { t: 'time', secs: 10 },
     // Under the ledge on the left: over it one falls, below it one hits one's head.
     { t: 'fetch', ids: ['nook'] },
   ],

@@ -16,7 +16,7 @@ export const mission: MissionDef = {
     pieces: [
       // High road, chasm, low road. The far wall rises 58 degrees: too steep for the wheels one comes with, not for better ones. Its upper edge is round,
       // so that whoever lands on it rolls on instead of hanging there.
-      piece(DIRT, [0, 400, 640, 400, 900, 412, 1140, 440, 1156, 600, 1150, 1246, 1350, 1240, 1384, 1214, 1604, 856, 1632, 816, 1664, 788, 1704, 770, 1760, 760, 2300, 756, 2700, 720, 3400, 720], [0, 1450, 3400, 1450], 6, 110),
+      piece(DIRT, [0, 400, 640, 400, 900, 412, 1140, 440, 1156, 600, 1150, 1246, 1390, 1240, 1424, 1214, 1644, 856, 1672, 816, 1704, 788, 1744, 770, 1800, 760, 2300, 756, 2700, 720, 3400, 720], [0, 1450, 3400, 1450], 6, 110),
       // The brink is rock, so that it is the same after every try.
       shape(ROCK, [960, 422, 1160, 440, 1170, 470, 1130, 520, 1000, 500], 5, 0, 14),
       // What is left of the bridge: its first yards, and a piece that lies behind the flag.
@@ -45,7 +45,7 @@ export const mission: MissionDef = {
   goal: { t: 'reach', zone: { x: 2420, y: 540, w: 260, h: 220 } },
   cogs: [
     { t: 'money', most: 0 },
-    { t: 'time', secs: 13 },
+    { t: 'time', secs: 14 },
     // One hangs over the chasm, the other lies at the bottom of it: whoever wants both has to climb.
     { t: 'fetch', ids: ['high', 'deep'] },
   ],

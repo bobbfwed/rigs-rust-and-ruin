@@ -12,7 +12,7 @@ export function* play(me) {
     yield* me.hop(100);
     yield* me.until((v) => v.me.onGround && v.me.x > x, 3);
   };
-  yield* over(640); me.hold('right'); yield* me.until((v) => v.me.x > 1890, 25); yield* over(2200);
+  yield* over(640); me.hold('right'); yield* me.until((v) => v.me.x > 1890, 25); yield* over(2180);
   me.hold('right');
   yield* me.until((v) => v.me.x > 2850, 25);
   me.release();
