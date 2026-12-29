@@ -60,16 +60,22 @@ export function snapshot(S, c, pilot, last = null) {
 }
 
 /**
+ * So many ticks later than on the next one an act counts on the running page: what the browser and the way through the session take
+ * (measured with tools/playpage.mjs, 2026-12-29: 35 to 50 ms with keys and mouse, 70 to 85 ms with fingers).
+ */
+export const LAG = { mouse: 3, touch: 5 };
+
+/**
  * Plays. `play`: the generator function of the try. `seed`: of the hands. `film`: also keep pictures. `spy(what, ...)`: is told of every key, act
  * and tick, for the check of the hands. Returns what came of it.
  */
-export function playTry(S, state, ops, play, { skill = 'average', seed = 1, film = false, spy = null } = {}) {
+export function playTry(S, state, ops, play, { skill = 'average', seed = 1, film = false, spy = null, lag = LAG.mouse } = {}) {
   const { sim } = S, def = sim.missionById(state.mission), how = SKILLS[skill];
   if (!how) throw new Error(`There is no skill "${skill}": ${Object.keys(SKILLS).join(', ')}.`);
   const c = sim.startCombat(state, state.rigs.map((_, i) => (i === 0 ? { build: ops, orders: [] } : null)));
   const now = () => (c.tick * 1000) / 60, shots = [], names = namesOf(def);
   let story = null;
-  const pilot = new S.Pilot((act) => { story?.act(act); spy?.('act', c.tick, act); sim.giveLive(c, { tick: c.tick + 1, seat: 0, act }); }, now);
+  const pilot = new S.Pilot((act) => { story?.act(act); spy?.('act', c.tick, act); sim.giveLive(c, { tick: c.tick + 1 + lag, seat: 0, act }); }, now);
   if (spy) { const hold = pilot.hold.bind(pilot); pilot.hold = (what, on, by) => { spy('key', now(), what, on); hold(what, on, by); }; }
   pilot.begin(c, 0);
   pilot.look(c, 0);

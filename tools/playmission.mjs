@@ -8,7 +8,7 @@
 //   node tools/playmission.mjs skill [mission or s1, s2 ...] [--n=20]       every stored solution with casual, average and good hands: how much skill a mission asks for
 //   node tools/playmission.mjs table                                      one line for each mission
 //   node tools/playmission.mjs hands [--skill=average]                    measures whether the limits of the hands hold, and how well they fly
-// All: [--skill=casual|average|good] [--root=folder] (the game's sources from somewhere else) [--trace] (where an error came from)
+// All: [--skill=casual|average|good] [--touch] (fingers on a phone: what they do counts later than keys and mouse) [--root=folder] (the game's sources from somewhere else) [--trace] (where an error came from)
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { cpus } from 'node:os';
@@ -20,7 +20,7 @@ import { TRIVIAL } from './playmission/trivial.mjs';
 
 const args = process.argv.slice(2), [command, id, file] = args.filter((a) => !a.startsWith('--'));
 const flag = (name, or = null) => { const a = args.find((s) => s === `--${name}` || s.startsWith(`--${name}=`)); return a === undefined ? or : a.includes('=') ? a.slice(a.indexOf('=') + 1) : true; };
-const skill = String(flag('skill', 'average'));
+const skill = String(flag('skill', 'average')), by = flag('touch') ? 'touch' : 'mouse';
 const TESTS = join(ROOT, '.claude', 'playtests'), SOLUTIONS = join(ROOT, 'tools', 'missions');
 /** What `solve` found: it names the solutions, so it lies where no player looks. */
 const solvedOf = (mission) => join(TESTS, '_solve', `${mission}.json`);
@@ -109,7 +109,7 @@ async function tryIt(team) {
   const old = again === null ? null : p.tries.find((t) => t.n === again) ?? stop(`${p.name} has no try ${again} at ${id}.`);
   if (old && file) stop('--again shows a try as it was: without a file. To try something else, leave --again out.');
   const n = old ? old.n : p.tries.length + 1, base = join(p.folder, `try-${two(n)}`), text = old ? readFileSync(`${base}.mjs`, 'utf8') : readFile(file), hands = old ? old.skill : skill;
-  const r = await team.ask('play', { id, text, seed: (numberOf(p.name) + n * 7919) % 2147483647, skill: hands, title: `${id} try ${n} of ${p.name}` });
+  const r = await team.ask('play', { id, text, seed: (numberOf(p.name) + n * 7919) % 2147483647, skill: hands, by: old ? old.by ?? by : by, title: `${id} try ${n} of ${p.name}` });
   if (r.refused.length) { print(...refusedLines(r)); process.exitCode = 1; return; }
   print(`${r.def.title} (${id}), try ${n} of ${p.name}${old ? ', once more' : ''}; hands: ${hands}`, ...buildLines(r), 'What happened:');
   // A program that breaks off is a slip of the pen, and no try. What was to be seen until then is told, and no more.
@@ -120,7 +120,7 @@ async function tryIt(team) {
   print(...card(r.def, r));
   if (!old) {
     save(`${base}.mjs`, text);
-    const line = { n, at: new Date().toISOString(), skill: hands, spent: r.spent, won: r.result.won, why: r.result.why ?? (r.result.won ? null : 'given up'), secs: Math.round(r.result.ticks / 6) / 10, cogs: r.result.cogs, file: `${p.name}/try-${two(n)}.mjs` };
+    const line = { n, at: new Date().toISOString(), skill: hands, by, spent: r.spent, won: r.result.won, why: r.result.why ?? (r.result.won ? null : 'given up'), secs: Math.round(r.result.ticks / 6) / 10, cogs: r.result.cogs, file: `${p.name}/try-${two(n)}.mjs` };
     p.tries.push(line);
     save(p.log, `${p.tries.map((t) => JSON.stringify(t)).join('\n')}\n`);
   }
@@ -151,12 +151,12 @@ async function solve(team) {
   const all = [...solutionsOf(id), ...Object.keys(TRIVIAL).map((name) => ({ name, trivial: name }))].filter((s) => !only || s.name === only);
   const rows = await Promise.all(all.map(async (s) => {
     const parts = [];
-    for (let k = 0; k < n; k += 4) parts.push(team.ask('many', { id, text: s.text, trivial: s.trivial, skill, seeds: Array.from({ length: Math.min(4, n - k) }, (_, i) => k + i + 1) }));
+    for (let k = 0; k < n; k += 4) parts.push(team.ask('many', { id, text: s.text, trivial: s.trivial, skill, by, seeds: Array.from({ length: Math.min(4, n - k) }, (_, i) => k + i + 1) }));
     const list = (await Promise.all(parts)).flat(), won = list.filter((r) => r.result?.won), whys = {};
     for (const r of list) if (!r.result?.won) { const w = lostBy(r); whys[w] = (whys[w] ?? 0) + 1; }
     return { name: s.name, trivial: s.trivial !== undefined, n: list.length, won: won.length, cogs: [1, 2, 3].map((i) => won.filter((r) => r.result.cogs[i]).length), secs: middle(won.map((r) => r.result.ticks / 60)), spent: list.find((r) => r.result)?.result.spent ?? null, whys: Object.entries(whys).sort((a, b) => b[1] - a[1]), list };
   }));
-  print(`${def.title} (${id}): ${goalSigns(def)}; hands: ${skill}, ${n} times each`);
+  print(`${def.title} (${id}): ${goalSigns(def)}; hands: ${skill}, with ${by}, ${n} times each`);
   const wide = Math.max(18, ...rows.map((r) => r.name.length + 2));
   const line = (r) => `  ${r.name.padEnd(wide)}${share(r.won, r.n).padStart(5)}${r.cogs.map((c) => share(c, r.n).padStart(16)).join('')}${(r.secs === null ? '-' : `${r.secs.toFixed(1)} s`).padStart(10)}${String(r.spent ?? '-').padStart(7)}  ${r.whys.slice(0, 2).map(([w, k]) => `${w} (${k})`).join(', ')}`;
   print(`  ${'solution'.padEnd(wide)}  won${def.cogs.map((k) => cogSign(k, 0, def).padStart(16)).join('')}    median  spent  lost because`);
@@ -174,7 +174,7 @@ async function solve(team) {
   for (const r of rows) if (r.trivial && r.won / r.n >= BY_LUCK && !(ok === true || (Array.isArray(ok) && ok.includes(r.name)))) faults.push(`"${r.name}" wins without thinking (${share(r.won, r.n)})`);
   print(...(faults.length ? ['NOT GOOD:', ...faults.map((f) => `  ${f}`)] : ['ALL GOOD']));
   // (The table shows average hands with all solutions; other runs are only looked at.)
-  if (skill === 'average') save(solvedOf(id), JSON.stringify({ stamp: stampOf(m), n, faults, rows: rows.map((r) => ({ ...r, list: undefined })) }));
+  if (skill === 'average' && by === 'mouse') save(solvedOf(id), JSON.stringify({ stamp: stampOf(m), n, faults, rows: rows.map((r) => ({ ...r, list: undefined })) }));
   if (faults.length) process.exitCode = 1;
 }
 
@@ -190,7 +190,7 @@ async function skillNeeded(team) {
     const best = {}, cogs = {}, each = {};
     await Promise.all(LEVELS.flatMap((level) => solutionsOf(m.id).map(async (s) => {
       const parts = [];
-      for (let k = 0; k < n; k += 4) parts.push(team.ask('many', { id: m.id, text: s.text, skill: level, seeds: Array.from({ length: Math.min(4, n - k) }, (_, i) => k + i + 1) }));
+      for (let k = 0; k < n; k += 4) parts.push(team.ask('many', { id: m.id, text: s.text, skill: level, by, seeds: Array.from({ length: Math.min(4, n - k) }, (_, i) => k + i + 1) }));
       const won = (await Promise.all(parts)).flat().filter((r) => r.result?.won);
       (each[s.name] ??= {})[level] = won.length / n;
       best[level] = Math.max(best[level] ?? 0, won.length / n);

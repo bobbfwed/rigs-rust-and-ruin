@@ -6,7 +6,7 @@ import { filmPicture, rigPicture, worldPicture } from './draw.mjs';
 import { load } from './load.mjs';
 import { lookText } from './look.mjs';
 import { TRIVIAL } from './trivial.mjs';
-import { buildTry, playTry, readTry, snapshot, weigh } from './try.mjs';
+import { LAG, buildTry, playTry, readTry, snapshot, weigh } from './try.mjs';
 
 const S = await load(workerData.file);
 
@@ -31,20 +31,20 @@ const jobs = {
     const { def, state } = at(id), t = await readTry(text, dice(1)), r = buildTry(S, state, t.build), w = weigh(S, state, r.ops, r.rig);
     return { refused: r.refused, spent: r.spent, money: r.money, lines: w.lines, picture: rigPicture(S, still(state, r.ops), r.rig, def, w.load, `${def.title}: ${r.spent} of ${r.money} spent`) };
   },
-  async play({ id, text, seed, skill, title }) {
+  async play({ id, text, seed, skill, by, title }) {
     const { def, state } = at(id), t = await readTry(text, dice(seed)), r = buildTry(S, state, t.build);
     const out = { refused: r.refused, spent: r.spent, money: r.money, weighed: weigh(S, state, r.ops, r.rig).lines, def };
     if (r.refused.length) return out;
-    const o = playTry(S, state, r.ops, t.play, { seed, skill, film: true });
+    const o = playTry(S, state, r.ops, t.play, { seed, skill, lag: LAG[by], film: true });
     return { ...out, ...o, film: null, said: t.said, picture: filmPicture(S, o.film, def, title) };
   },
   /** The same try with many hands, without pictures. */
-  async many({ id, text, trivial, seeds, skill }) {
+  async many({ id, text, trivial, seeds, skill, by }) {
     const out = [];
     for (const seed of seeds) {
       const { state } = at(id), t = trivial ? { build: () => {}, play: TRIVIAL[trivial] } : await readTry(text, dice(seed)), r = buildTry(S, state, t.build);
       if (r.refused.length) { out.push({ seed, refused: r.refused[0] }); continue; }
-      const o = playTry(S, state, r.ops, t.play, { seed, skill });
+      const o = playTry(S, state, r.ops, t.play, { seed, skill, lag: LAG[by] });
       out.push({ seed, result: o.result, error: o.error, given: o.given, stuck: o.stuck, lying: o.lying });
     }
     return out;

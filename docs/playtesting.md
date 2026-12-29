@@ -17,6 +17,7 @@ node tools/playmission.mjs look <mission> --hint --player=<you>     the hint, af
 ```
 Look at the pictures: they say more than the story. Every try begins from exactly the same world; only your hands are never twice the same, so a plan that
 works by a hair works sometimes. `--skill=casual|average|good` changes the hands (average, if you say nothing).
+What they do counts as late as on the real page: 50 ms after a key or the mouse, and with `--touch`, as on a phone, 85 ms after a finger.
 
 ## The mission
 The goal and the three challenges are only given as signs:
