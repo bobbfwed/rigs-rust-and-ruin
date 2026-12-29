@@ -64,9 +64,9 @@ async function play() {
     return (/^\d+ more cogs? from Scrapyard$/.test(gate) && locked && await t.ev('__app.screen') === 'campaign') || gate;
   });
   await t.check('the first mission opens on the screen for building', async () => { await t.press('[data-mission="s1m01"]'); return await t.screen('game') && await t.building(); });
-  await t.check('at the first visit the picture goes to the flag and back by itself', async () => {
-    const far = await t.until('__game.pic.r.camera.x>__game.ed.rig.x+600', 6000), back = await t.until('Math.abs(__game.pic.r.camera.x-__game.ed.rig.x)<200&&!__game.side.looking', 8000);
-    return (far && back) || [far, back];
+  await t.check('at the first visit the whole map is shown, rig and flag at once, and then the rig', async () => {
+    const both = await t.until('(()=>{const c=__game.pic.r.camera,z=__game.mission.goal.zone,r=__game.ed.rig;return c.held&&c.led===0&&[r.x,z.x,z.x+z.w].every(x=>c.toScreenX(x)>c.padL&&c.toScreenX(x)<c.w-c.padR)})()', 6000), back = await t.until('Math.abs(__game.pic.r.camera.x-__game.ed.rig.x)<200&&!__game.side.looking', 9000);
+    return (both && back) || [both, back];
   });
   await t.rest(); await t.pic('build');
   await t.check('nothing of a match: no players, chat, round or limit; the shop has what the mission sells', async () => {

@@ -1,5 +1,5 @@
 // What the game screen (game/screen.ts) shows differently in a mission of the campaign: the top bar with what is asked for,
-// the menu with the designs, the card after a try, and the look at the goal when somebody comes here for the first time.
+// the menu with the designs, the card after a try, and the look at the whole map when somebody comes here for the first time.
 
 import type { AppController } from '../../app/controller';
 import type { Tried } from '../../app/missionDesk';
@@ -19,14 +19,17 @@ import { DesignPanel } from './designs';
 import { metalsOf } from '../../render/metals';
 import { BALLAST_SEEN } from '../../render/devices';
 import { goalBar } from './goalBar';
-import { aimOfMission, building, noShop, pillsOf } from './goals';
+import { aimOfMission, building, heightsOf, noShop, pillsOf } from './goals';
 import type { Standing } from './goals';
 import { Stranded } from './stranded';
 import { tryCard } from './tryCard';
 import './campaign.css';
 
-/** The first look at the goal: how long the rig is shown before it, and then the goal, in seconds. */
-const LOOK = { rig: 0.7, goal: 2.1 };
+/**
+ * The first look at a mission, in seconds: how long the whole map stands still, how long at most if the ground for the way to the rig
+ * is not drawn by then, and how long the way takes. `step`: the most that one picture may count, so that a late one costs nothing of it.
+ */
+const LOOK = { map: 2.5, most: 4.2, way: 1.8, step: 0.05 };
 
 export interface SideHost {
   readonly ctrl: AppController;
@@ -58,7 +61,7 @@ export class MissionSide {
   private readonly designs = new DesignPanel();
   /** Of the try whose card is open: its number, and whether the hint has been asked for. */
   private hinted = false;
-  private looks: { from: number; at: 'rig' | 'goal' } | null = null;
+  private looks: { from: number; last: number; stood: number; went: number } | null = null;
   private lookedAt = '';
 
   constructor(private readonly host: SideHost) {}
@@ -203,12 +206,13 @@ export class MissionSide {
     this.host.closePanel();
   }
 
-  // --- the first look at the goal ---
+  // --- the first look at the map ---
 
   private showGoal(def: MissionDef, ed: Editor): void {
     const b = aimOfMission(def);
     if (!b) return;
     this.looks = null;
+    this.host.camera().release();
     ed.clear();
     ed.panned();
     this.aimAt(b);
@@ -216,25 +220,34 @@ export class MissionSide {
   }
   private aimAt(b: { x0: number; y0: number; x1: number; y1: number }): void { this.host.camera().fitBox(b.x0, b.y0 - 60, b.x1, b.y1 + 40, 90, this.host.small() ? 1 : 1.5); }
 
-  /** Somebody comes here for the very first time: the picture goes to the goal and back. Any touch ends it. */
+  /** Somebody comes here for the very first time: the picture shows the whole map, and then goes to the rig. Any touch ends it. */
   greet(def: MissionDef, now: number): void {
     const p = this.host.ctrl.book.mission(def.id);
     if (this.lookedAt === def.id || p.tries > 0 || (p.build?.length ?? 0) > 0) return;
     this.lookedAt = def.id;
     // (Somebody who wants little motion, for whom nothing shakes either, has the button for it.)
-    if (aimOfMission(def) && this.host.camera().shakeScale > 0) this.looks = { from: now, at: 'rig' };
+    if (!aimOfMission(def) || !(this.host.camera().shakeScale > 0)) return;
+    const y = heightsOf(def);
+    this.host.camera().overview(y.y0, y.y1);
+    this.looks = { from: now, last: now, stood: 0, went: 0 };
   }
   get looking(): boolean { return this.looks !== null; }
   /** Every frame while building. */
-  look(def: MissionDef, ed: Editor, now: number): void {
+  look(_def: MissionDef, ed: Editor, now: number): void {
     const l = this.looks;
     if (!l) return;
-    const t = (now - l.from) / 1000;
-    if (l.at === 'rig' && t >= LOOK.rig) { l.at = 'goal'; this.host.camera().speed = 3.4; this.aimAt(aimOfMission(def)!); } else if (t >= LOOK.rig + LOOK.goal) this.endLook(ed);
+    const cam = this.host.camera(), dt = Math.min(LOOK.step, (now - l.last) / 1000);
+    l.last = now;
+    // It only sets off once everything for the way is drawn: made on the way, the ground let the picture stumble.
+    if (l.went === 0) { l.stood += dt; if (l.stood < LOOK.map || (!cam.ready && (now - l.from) / 1000 < LOOK.most)) { cam.lead(0); return; } }
+    l.went += dt;
+    cam.lead(l.went / LOOK.way);
+    if (l.went >= LOOK.way) this.endLook(ed);
   }
   endLook(ed: Editor | null): void {
     if (!this.looks) return;
     this.looks = null;
+    this.host.camera().release();
     this.host.camera().speed = 7;
     if (ed && !ed.owned) ed.showRig();
     this.host.changed();

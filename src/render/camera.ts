@@ -3,6 +3,9 @@
 
 import { clamp } from './util';
 
+/** The largest zoom of the view of a whole map (`overview`): a small map shall not look like a close-up. */
+const WHOLE_K = 1.2;
+
 export class Camera {
   /** World point in the middle of the picture, and CSS pixels per world unit. */
   x = 0;
@@ -130,8 +133,86 @@ export class Camera {
     this.limitTarget();
   }
 
-  /** Jumps to the target without gliding. */
+  // --- the whole map first, and then slowly to the target ---
+
+  /** The picture shows the whole map and does not glide by itself. Whoever began it moves it with `lead`, or lets it go with `release`. */
+  held = false;
+  /** How far it has been led: 0 while it still stands. */
+  led = 0;
+  /** Set by the renderer: the ground for the whole way is drawn, so nothing has to be made while the picture moves. */
+  ready = false;
+  private overY0 = 0;
+  private overY1 = 0;
+  private ox = 0;
+  private oy = 0;
+  private ok = 1;
+  /** The next `snap` belongs to the target; and whether somebody still leads. */
+  private opening = false;
+  private lively = false;
+
+  /** Shows the whole width of the map, and of its height what lies between y0 and y1. The target may be set afterwards. */
+  overview(y0: number, y1: number): void {
+    if (!(this.bx1 - this.bx0 < Infinity)) return;
+    this.overY0 = y0;
+    this.overY1 = y1;
+    this.held = this.opening = this.lively = true;
+    this.led = 0;
+    this.ready = false;
+    this.stand();
+  }
+
+  /** Where the overview is: worked out anew for every picture, for the panels may still change. */
+  private stand(): void {
+    const wide = Math.max(20, this.w - this.padL - this.padR), high = Math.max(20, this.h - this.padT - this.padB);
+    const k = Math.min(WHOLE_K, wide / (this.bx1 - this.bx0), high / Math.max(1, this.overY1 - this.overY0));
+    this.ok = k;
+    this.ox = (this.bx0 + this.bx1) / 2 - (this.padL - this.padR) / 2 / k;
+    // Below the map there is nothing to see: that much at most as a panel covers.
+    this.oy = Math.min((this.overY0 + this.overY1) / 2 - (this.padT - this.padB) / 2 / k, this.by1 + this.padB / k - this.h / 2 / k);
+    this.x = this.ox;
+    this.y = this.oy;
+    this.k = k;
+    this.place();
+  }
+
+  /** Moves a held picture: `u` is the time that has passed, 0 to 1 of all of it. It starts and stops softly. To be called for every picture. */
+  lead(u: number): void {
+    if (!this.held) return;
+    this.lively = true;
+    this.led = clamp(u, 0, 1);
+    if (this.led === 0) { this.stand(); return; }
+    if (this.led === 1) { this.x = this.tx; this.y = this.ty; this.k = this.tk; this.place(); return; }
+    const s = this.led * this.led * this.led * (this.led * (this.led * 6 - 15) + 10);
+    this.k = this.ok * Math.exp(Math.log(this.tk / this.ok) * s);
+    const w = this.wayBack(this.k, 1 - s);
+    this.x = this.tx + (this.ox - this.tx) * w;
+    this.y = this.ty + (this.oy - this.ty) * w;
+    this.place();
+  }
+
+  /** How much of the way still lies ahead at zoom k: so that it is a zoom about one point, which the eye follows easily. */
+  private wayBack(k: number, else_: number): number {
+    const d = 1 / this.ok - 1 / this.tk;
+    return Math.abs(d) * this.tk < 0.05 ? else_ : (1 / k - 1 / this.tk) / d;
+  }
+
+  /** The part of the world in the picture when a led picture comes past zoom k. */
+  passing(k: number, out: { x0: number; y0: number; x1: number; y1: number }): void {
+    const w = this.wayBack(k, 0), x = this.tx + (this.ox - this.tx) * w, y = this.ty + (this.oy - this.ty) * w;
+    out.x0 = x - this.w / 2 / k; out.x1 = x + this.w / 2 / k;
+    out.y0 = y - this.h / 2 / k; out.y1 = y + this.h / 2 / k;
+  }
+
+  /** From here on it glides to its target by itself, as always. */
+  release(): void {
+    this.held = this.opening = false;
+    this.led = 0;
+  }
+
+  /** Jumps to the target without gliding. (An overview that has just begun stays: the jump is part of setting its target.) */
   snap(): void {
+    if (this.held && this.opening) { this.opening = false; this.stand(); return; }
+    this.release();
     this.x = this.tx;
     this.y = this.ty;
     this.k = this.tk;
@@ -149,6 +230,10 @@ export class Camera {
 
   update(dt: number): void {
     this.clock += dt;
+    // (Nobody leads it any more: another part of the page has taken over.)
+    if (this.held && !this.lively) this.release();
+    this.lively = false;
+    if (this.held) { this.shake = 0; this.place(); return; }
     const f = 1 - Math.exp(-this.speed * dt);
     // The zoom glides in proportion, or zooming in would race at the end.
     this.k *= Math.exp(Math.log(this.tk / this.k) * f);

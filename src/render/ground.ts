@@ -8,6 +8,7 @@
 // Sharp and blurred ground must never stand side by side: the picture changes from one size of pixel to another only
 // when all tiles in view are ready, and then everywhere at once, blending over. Tiles are made first for the place the
 // camera is on its way to, so they are mostly ready when it gets there.
+// Where the picture is led along a known way (`Camera.overview`), all tiles for it are made while it still stands, and none while it moves.
 // The back wall of holes and caves has its own tiles, at one pixel per unit, only where there is any.
 
 import { ANCHOR, GIRDER, ROCK } from '../sim/constants';
@@ -32,6 +33,8 @@ const PIECES = 2;
 const DONE = PIECES * PIECES;
 /** Milliseconds of a frame after which no further piece is begun; more while something in view is missing, and where pictures come seldom, for then nothing moves. */
 const BOX = 4, BOX_GAPS = 7, BOX_MOST = 16;
+/** The same while the picture stands still on purpose, to get the ground ready for its way. */
+const BOX_STILL = 10;
 /** Seconds in which one size of pixel blends into the other. */
 const BLEND = 0.2;
 /** A size of pixel stays in use while no more than this share of its tiles in view is missing. */
@@ -280,12 +283,12 @@ export class Ground {
     return t && t.done === DONE ? t : undefined;
   }
 
-  /** Makes the coarse set for the whole map. Takes some tens of milliseconds: call it before the battle. */
-  makeCoarse(): void {
+  /** Makes the coarse set for the whole map. Takes some tens of milliseconds: call it before the battle. `left`, `right`: so many tiles more at its sides. */
+  makeCoarse(left = 0, right = 0): void {
     const u = TILE_PX / SCALES[0]!;
     const w = Math.ceil((this.t.w * CELL) / u);
     const h = Math.ceil((this.t.h * CELL) / u);
-    for (let ty = 0; ty < h; ty++) for (let tx = 0; tx < w; tx++) if (!this.tiles.has(this.key(0, tx, ty))) {
+    for (let ty = 0; ty < h; ty++) for (let tx = -left; tx < w + right; tx++) if (!this.tiles.has(this.key(0, tx, ty))) {
       const t = this.newTile(0, tx, ty);
       t.any = this.render(t, tx * u, ty * u, (tx + 1) * u, (ty + 1) * u);
       t.done = DONE;
@@ -424,9 +427,11 @@ export class Ground {
     const w = Math.ceil(x1 / CELL) + 2 - cx0;
     const h = Math.ceil(y1 / CELL) + 2 - cy0;
     let any = false;
-    for (let y = Math.max(0, cy0); y < Math.min(t.h, cy0 + h) && !any; y++) {
+    // (Past the edges of the map the ground goes on as it is there: at least the outermost cells count.)
+    const xa = Math.max(0, Math.min(t.w - 1, cx0)), xb = Math.max(1, Math.min(t.w, cx0 + w)), ya = Math.max(0, Math.min(t.h - 1, cy0)), yb = Math.max(1, Math.min(t.h, cy0 + h));
+    for (let y = ya; y < yb && !any; y++) {
       const row = y * t.w;
-      for (let x = Math.max(0, cx0); x < Math.min(t.w, cx0 + w); x++) if (t.mat[row + x] === mat) { any = true; break; }
+      for (let x = xa; x < xb; x++) if (t.mat[row + x] === mat) { any = true; break; }
     }
     if (!any) return;
     const cg = this.cg;
@@ -587,6 +592,8 @@ export class Ground {
   }
   private readonly found: Survey = { missing: 0, all: 0, next: null, tx: 0, ty: 0 };
   private sky(level: number, tx: number, ty: number): boolean {
+    // (Far above the map there is never any; just above it a blade of grass may stand.)
+    if (ty < -1) return true;
     const n = SCALES[level]! / SCALES[0]!;
     const b = this.tiles.get(this.key(0, Math.floor(tx / n), Math.floor(ty / n)));
     return b !== undefined && !b.any;
@@ -597,7 +604,7 @@ export class Ground {
     for (;;) {
       const o = this.survey(level, r);
       if (o.missing === 0) return true;
-      if (this.pieces > 0 && performance.now() >= until) return false;
+      if (this.led === 2 || (this.pieces > 0 && performance.now() >= until)) return false;
       const t = o.next ?? this.newTile(level, o.tx, o.ty);
       t.used = this.frame;
       this.piece(t);
@@ -627,6 +634,24 @@ export class Ground {
     r.y0 = goal.y0 - h * RING; r.y1 = goal.y1 + h * RING;
     if (performance.now() < until && this.gaps(level, goal) === 0 && this.survey(level, r).all <= most) this.make(level, r, until);
   }
+  /** The picture is led along a known way: 1 while it still stands at its beginning, 2 while it moves; 0 if it is not. */
+  led = 0;
+  /** Views on that way, the first `stops` of them: each where a finer size of pixel begins to be wanted. */
+  readonly way: readonly Look[] = [{ x0: 0, y0: 0, x1: 0, y1: 0, k: 1 }, { x0: 0, y0: 0, x1: 0, y1: 0, k: 1 }];
+  stops = 0;
+  /** Everything for the way is made. */
+  ready = false;
+  /** Gets the ground ready for the way, the beginning and the end first. While the picture moves nothing is made, only what is there kept. */
+  private along(want: number, there: number, view: Look, goal: Look, until: number): void {
+    const u = TILE_PX / SCALES[0]!, W = Math.ceil((this.t.w * CELL) / u) * u;
+    // (Beside a panel the picture shows a little of what lies past the edge of the map.)
+    if (this.led === 1 && this.shownLevel === 0) this.makeCoarse(Math.max(0, Math.ceil(-view.x0 / u)), Math.max(0, Math.ceil((view.x1 - W) / u)));
+    let all = this.make(want, view, until);
+    all = this.make(there, goal, until) && all;
+    for (let i = 0; i < this.stops; i++) all = this.make(levelFor(this.way[i]!.k), this.way[i]!, until) && all;
+    if (this.led === 1) this.wallsAhead(goal, until);
+    this.ready = all;
+  }
   /** Pieces made in this frame: one there always is, or a very slow device would never get anywhere. */
   private pieces = 0;
 
@@ -644,13 +669,14 @@ export class Ground {
 
     // Tiles: where the camera is going first, for that is where it stays; then what is in view on the way.
     const lacks = this.shownLevel !== want || this.gaps(want, view) > 0;
-    const until = t0 + Math.min(BOX_MOST, Math.max(lacks ? BOX_GAPS : BOX, (t0 - this.lastCall) * 0.22));
+    const until = t0 + (this.led === 1 ? BOX_STILL : Math.min(BOX_MOST, Math.max(lacks ? BOX_GAPS : BOX, (t0 - this.lastCall) * 0.22)));
     this.lastCall = t0;
     this.pieces = 0;
     this.view = view;
     // A long way is over in a moment: only its end counts.
     const long = Math.abs(goal.x0 - view.x0) > (view.x1 - view.x0) * 0.5 || Math.abs(goal.y0 - view.y0) > view.y1 - view.y0;
-    if (this.shownLevel === want && !long) {
+    if (this.led > 0) this.along(want, there, view, goal, until);
+    else if (this.shownLevel === want && !long) {
       // Under way at this scale: what comes into view next, before what lies at the end of the way.
       const ahead = this.ahead, far = TILE_PX / SCALES[want]! * 0.75;
       const dx = Math.max(-far, Math.min(far, (goal.x0 + goal.x1 - view.x0 - view.x1) * 0.3));
@@ -661,12 +687,12 @@ export class Ground {
       if (this.make(want, want === there ? ahead : view, until)) this.make(there, goal, until);
     } else if (this.make(there, goal, until)) this.make(want, view, until);
 
-    this.wallsAhead(goal, until);
-    if (soon && performance.now() < until && this.gaps(there, goal) === 0) {
+    if (this.led === 0) this.wallsAhead(goal, until);
+    if (soon && this.led < 2 && performance.now() < until && this.gaps(there, goal) === 0) {
       const l = this.wanted(soon.k);
       if (this.make(l, soon, until)) this.wallsAhead(soon, until);
     }
-    this.around(there, view, goal, until, soon ? this.keep * 0.45 : this.keep * 0.8);
+    if (this.led === 0) this.around(there, view, goal, until, soon ? this.keep * 0.45 : this.keep * 0.8);
 
     if (this.blend < 1) this.blend = Math.min(1, this.blend + dt / BLEND);
     this.choose(want, there, view);

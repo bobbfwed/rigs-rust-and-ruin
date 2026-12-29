@@ -78,7 +78,7 @@ The session stops every battle after two minutes, so `secs` is 115 at most. The 
 ### The page
 - `AppController`: `openCampaign`, `playMission(id)`, `retryMission`, `goBack` (the Back of a phone: battle, building, list, menu), `tried` (the last try, for the card),
   `book` (the campaign as this mission counts in it). `screen` is `campaign` while the list is shown.
-- The game screen asks `missionSide.ts` for everything that is different in a mission: top bar, menu, card, the first look at the goal. What a mission asks for as signs and numbers is
+- The game screen asks `missionSide.ts` for everything that is different in a mission: top bar, menu, card, the first look at the whole map (`Camera.overview`: it stands still until the ground for the way to the rig is drawn, then moves). What a mission asks for as signs and numbers is
   worked out in `goals.ts`, without the page.
 - The plan of a mission goes on from try to try (`PlanModel.remember`), so undo reaches back over a battle. After a reload every step that was kept can be undone by itself.
 - The steps of all tries would add up until the rules take no more. `shorten` (`src/campaign/shorten.ts`) leaves out what came to nothing, when a try begins and when a plan gets long. It only

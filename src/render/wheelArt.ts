@@ -38,7 +38,8 @@ export class WheelSheet {
   private readonly q: number;
   private readonly at: number[] = [];
 
-  constructor(q: number, step: number) {
+  /** `plain`: see `RigSheet`. */
+  constructor(q: number, step: number, plain = false) {
     this.q = q;
     let x = 0;
     for (let k = 0; k < KINDS; k++) {
@@ -47,7 +48,7 @@ export class WheelSheet {
     }
     const high = 2 * Math.max(...WHEEL_SIZE) + 3;
     this.canvas = makeCanvas(x * q, high * q);
-    const g = context(this.canvas);
+    const g = context(this.canvas, { willReadFrequently: plain });
     for (let k = 0; k < KINDS; k++) {
       const h = this.half(k);
       g.save();

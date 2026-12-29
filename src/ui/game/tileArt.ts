@@ -20,11 +20,12 @@ export function tilePicture(kind: MaterialId | PartId, w: number, h: number): st
   const key = `${kind}:${w}x${h}`;
   const old = made.get(key);
   if (old) return old;
-  sheet ??= new RigSheet(2);
+  sheet ??= new RigSheet(2, true);
   const c = document.createElement('canvas');
   const q = Math.max(2, Math.min(3, window.devicePixelRatio || 1));
   c.width = w * q; c.height = h * q;
-  const g = c.getContext('2d')!;
+  // (In ordinary memory, like the sheet: it is read out again at once.)
+  const g = c.getContext('2d', { willReadFrequently: true })!;
   if (isMaterial(kind)) {
     // The beam seen lengthwise, thick enough to tell the materials apart.
     const s = Math.min(3, h / 7) * q;

@@ -29,7 +29,7 @@ import { Camera } from './camera';
 import { Effects } from './effects';
 import { Embers } from './embers';
 import { Eyes } from './eyes';
-import { Ground } from './ground';
+import { Ground, SCALES, levelFor } from './ground';
 import type { Look } from './ground';
 import { Lights } from './lights';
 import { Markers } from './markers';
@@ -415,7 +415,9 @@ export class Renderer {
     goal.y1 = goal.y0 + c.h / c.tk;
     const view = this.view;
     view.k = f.K; view.x0 = f.left; view.x1 = f.right; view.y0 = f.top; view.y1 = f.bottom;
+    this.leadGround(ground);
     const level = ground.prepare(view, goal, dt, this.coming ? this.soon : null);
+    this.camera.ready = ground.ready;
     ground.drawWalls(g, f.left, f.top, f.right, f.bottom, f.left, f.top, f.K);
     if (battle) this.effects.drawBehind(g, f);
     g.setTransform(1, 0, 0, 1, 0, 0);
@@ -424,6 +426,20 @@ export class Renderer {
     if (battle) {
       g.setTransform(f.K, 0, 0, f.K, -f.left * f.K, -f.top * f.K);
       this.embers.draw(g, this.sprites);
+    }
+  }
+
+  /** While the picture is led from the overview to the rig: which ground it will come past. */
+  private leadGround(ground: Ground): void {
+    const c = this.camera, { ratio } = this.frame;
+    ground.led = c.held ? (c.led > 0 ? 2 : 1) : 0;
+    // (On the way they stay as they were.)
+    if (ground.led !== 1) return;
+    ground.stops = 0;
+    for (let l = levelFor(this.view.k) + 1; l < levelFor(this.goal.k) && ground.stops < ground.way.length; l++) {
+      const stop = ground.way[ground.stops++]!;
+      stop.k = (SCALES[l - 1]! / 0.8) * 1.001;
+      c.passing(stop.k / ratio, stop);
     }
   }
 
@@ -525,6 +541,8 @@ export class Renderer {
     this.g.globalAlpha = 1;
     this.g.globalCompositeOperation = 'source-over';
     this.lastDraw = performance.now() - t0;
+    // (How long it takes to get the ground ready says nothing about how fast it can be drawn.)
+    if (this.camera.held && !this.camera.ready) this.quality.rest(6);
     if (this.quality.sample(dt * 1000, this.lastDraw, this.gate.cap > 0 ? 1000 / this.gate.cap : 1000 / 60)) this.applyRatio();
     if (this.options.saver && this.quality.level > 1) {
       this.quality.level = 1;

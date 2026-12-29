@@ -99,7 +99,11 @@ export class RigSheet {
   private readonly box: (readonly [number, number, number, number])[] = [];
   private readonly rolling: (WheelSheet | null)[] = new Array<null>(TREADS).fill(null);
 
-  constructor(level: number) {
+  /**
+   * `plain`: kept in ordinary memory, for small pictures that end up in the page. From a sheet on the graphics chip each of those
+   * has to be fetched back, and everything waits for that: 0.1 to 0.2 seconds per picture in Firefox.
+   */
+  constructor(level: number, private readonly plain = false) {
     const q = (this.q = DETAIL[level]!);
     // --- strips ---
     let y = 0;
@@ -109,7 +113,7 @@ export class RigSheet {
     }
     this.rowY[ROWS] = y;
     this.strips = makeCanvas(STRIP * q, y * q);
-    const g = context(this.strips);
+    const g = context(this.strips, { willReadFrequently: plain });
     for (let r = 0; r < ROWS; r++) {
       const h = this.rowHeight(r);
       g.save();
@@ -147,7 +151,7 @@ export class RigSheet {
       shelf = Math.max(shelf, b[3]);
     }
     this.pictures = makeCanvas(W * q, (py + shelf) * q);
-    const p = context(this.pictures);
+    const p = context(this.pictures, { willReadFrequently: plain });
     for (let i = 0; i < PICTURES; i++) {
       const b = this.box[i]!;
       p.save();
@@ -163,7 +167,7 @@ export class RigSheet {
   /** The wheels and rollers with so many steps of tread (0 to 3). Made when first asked for. */
   wheels(step: number): WheelSheet {
     const n = step > 0 ? Math.min(step, TREADS - 1) : 0;
-    return (this.rolling[n] ??= new WheelSheet(this.q, n));
+    return (this.rolling[n] ??= new WheelSheet(this.q, n, this.plain));
   }
 
   private rowHeight(r: number): number {

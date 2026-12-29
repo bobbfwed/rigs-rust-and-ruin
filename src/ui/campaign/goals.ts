@@ -122,6 +122,12 @@ export function pillsOf(def: MissionDef, s: Standing, cogs: number): Pill[] {
   return [goalPill(def, s, (cogs & 1) !== 0), ...([0, 1, 2] as const).map(n => challengePill(def, n, s, (cogs & (2 << n)) !== 0))];
 }
 
+/** From how high to how low something is to be seen in a mission: the rig, what it is after and what lies about. For the look at the whole map. */
+export function heightsOf(def: MissionDef): { y0: number; y1: number } {
+  const b = aimOfMission(def), y = [def.start.y, ...def.things.map(t => t.y), ...(b ? [b.y0, b.y1] : [])];
+  return { y0: Math.min(...y) - 130, y1: Math.max(...y) + 110 };
+}
+
 /** What a player should see at the first look: a box around it. Null: nothing that lies elsewhere. */
 export function aimOfMission(def: MissionDef): { x0: number; y0: number; x1: number; y1: number } | null {
   const g = def.goal;
