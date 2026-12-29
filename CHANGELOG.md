@@ -2,6 +2,12 @@
 
 What changed in each release, for players. Newest first.
 
+## 0.2.00 - not published yet
+
+**A campaign for one player.**
+
+- On a phone the aiming ring fires, too: pull it right to its rim. It fires with the power at which your thumb last rested, so you can go on correcting the aim. The button "Rim fires" above the ring switches that off and on, also in the middle of a battle.
+
 ## 0.1.09 - 26 December 2026
 
 **Every hit counts, and rigs get up by themselves.**

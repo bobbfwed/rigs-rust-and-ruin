@@ -1,0 +1,37 @@
+// The three sections of the campaign. A mission belongs to the section its id begins with ('s2m04': the second), and its
+// place among them is its place in the list of missions. The list is always handed in as ids, so nothing here needs the missions.
+
+/** Cogs a mission has: for winning, and for three challenges. */
+export const COGS_EACH = 4;
+/** The size a section is meant to have, and the cogs of it that open the next one. */
+const FULL_SECTION = 10;
+const GATE = 25;
+
+export const SECTION_TITLES = ['Scrapyard', 'Open Country', 'The Ruin'] as const;
+
+export interface Section {
+  /** 0, 1 or 2. */
+  index: number;
+  title: string;
+  /** Its missions, in order. */
+  ids: readonly string[];
+  /** Cogs from the section before that open it. */
+  needs: number;
+}
+
+/** 0, 1 or 2; -1 for an id that is of no section. */
+export function sectionIndex(id: string): number {
+  const m = /^s([1-9]\d*)(?!\d)/.exec(id);
+  const n = m ? Number(m[1]) : 0;
+  return n >= 1 && n <= SECTION_TITLES.length ? n - 1 : -1;
+}
+
+/** What the section after one with so many missions needs: 25 of the 40 cogs of ten missions, and the same share of fewer. */
+export function gateFor(missions: number): number {
+  return Math.ceil((missions * GATE) / FULL_SECTION);
+}
+
+export function sectionsOf(ids: readonly string[]): Section[] {
+  const own = SECTION_TITLES.map((_, i) => ids.filter(id => sectionIndex(id) === i));
+  return SECTION_TITLES.map((title, i) => ({ index: i, title, ids: own[i]!, needs: i === 0 ? 0 : gateFor(own[i - 1]!.length) }));
+}

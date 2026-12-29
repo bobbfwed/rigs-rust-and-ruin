@@ -11,19 +11,17 @@ import { art } from './pictures';
 import type { Art } from './pictures';
 import { HOP_LEAST, gauges, hasGun, kindOf, nextShot, takesRepeat } from './pilot';
 import type { Gauges, Hold, Pilot } from './pilot';
+import { RING_R, RingThumb, ringRadius } from './ring';
 import { STICK_R, Thumb } from './stick';
 import { tilePicture } from './tileArt';
 import { isGuard, isWeapon, lanesOf } from './timelineMath';
 import { CoreHits, corePoints } from './coreText';
 
 /** What the panel asks of the screen. */
-export interface PilotHost { eject(): void; surge(): void; /** The Auto button. */ auto(): void; changed(): void; seat(): number; battle(): Combat | null; touch: boolean; back(): void; /** The ruin is near: which way to go, in a few words. */ danger(): { text: string; dir: -1 | 0 | 1 } | null; /** How it all works, the first time. */ lesson(): string | null }
+export interface PilotHost { eject(): void; surge(): void; /** The Auto button. */ auto(): void; /** Whether the aiming ring fires at its rim, and the switch for it. */ rim(): boolean; setRim(on: boolean): void; changed(): void; seat(): number; battle(): Combat | null; touch: boolean; back(): void; /** The ruin is near: which way to go, in a few words. */ danger(): { text: string; dir: -1 | 0 | 1 } | null; /** How it all works, the first time. */ lesson(): string | null }
 
 /** The picture on the button of a gun. */
 export const gunPicture = (kind: PartId): string => tilePicture(kind, 30, 20);
-
-/** Radius of the aiming pad; near its middle the power is least. */
-const PAD = 62;
 
 /** The middle of the stick at rest, from the left and lower edge of its field. */
 const REST = 66;
@@ -36,7 +34,11 @@ export class PilotPanel {
   private readonly right = h('div', { class: 'pilot-right' });
   private readonly act = h('div', { class: 'pilot-act' });
   private readonly row = h('div', { class: 'pilot-row' });
-  private readonly pad = h('div', { class: 'pilot-pad', attrs: { 'data-do': 'aim-pad', role: 'slider', 'aria-label': 'Aim' } }, h('i'), h('b'));
+  /** The aiming ring (ring.ts): a circle at the power with which its rim fires, a dot in the middle, the knob. */
+  private readonly pad = h('div', { class: 'pilot-pad', attrs: { 'data-do': 'aim-pad', role: 'slider', 'aria-label': 'Aim' } }, h('u', { hidden: true }), h('i'), h('b'));
+  /** The switch over the ring: whether its rim fires. */
+  private readonly rim = h('button', { class: 'pbtn pilot-rim', attrs: { 'data-do': 'rim', 'aria-label': 'The rim of the aiming ring fires' } }, art('rim'), h('small'));
+  private ring: RingThumb | null = null;
   private readonly fingers = new Map<number, { up: (e: PointerEvent | null) => void; move?: (e: PointerEvent) => void }>();
   /** What the buttons that are only pressed do, by their name. */
   private readonly runs = new Map<string, () => void>();
@@ -45,7 +47,8 @@ export class PilotPanel {
   private readonly off: (() => void)[] = [];
 
   constructor(private readonly p: Pilot, private readonly host: PilotHost) {
-    this.right.append(this.act, this.pad);
+    this.right.append(this.act, this.pad, this.rim);
+    this.runs.set('rim', () => this.host.setRim(!this.host.rim()));
     this.el.append(this.stick, this.left, this.row, this.right);
     this.el.addEventListener('pointerdown', e => this.down(e));
     // (On the window: a button may be gone, or the finger beside it, when it is let go.)
@@ -115,13 +118,20 @@ export class PilotPanel {
       at(e);
       this.fingers.set(e.pointerId, { up: () => { thumb.up(); this.showStick(); }, move: (q) => { at(q); this.host.changed(); } });
     } else if (b === this.pad) {
+      const r = this.pad.getBoundingClientRect(), mid = { x: r.left + r.width / 2, y: r.top + r.height / 2 }, ring = new RingThumb(this.p, by, () => this.host.rim());
+      let size = `${window.innerWidth}x${window.innerHeight}`, last = { x: e.clientX, y: e.clientY };
       const at = (q: PointerEvent): void => {
-        const r = this.pad.getBoundingClientRect(), dx = q.clientX - (r.left + r.width / 2), dy = q.clientY - (r.top + r.height / 2), d = Math.hypot(dx, dy);
-        if (d > 7) this.p.aim = { angle: ((Math.atan2(-dy, dx) * 180) / Math.PI + 360) % 360, power: Math.max(10, Math.min(100, ((d - 10) / (PAD - 10)) * 100)) };
+        // (Full screen comes or goes: the page has moved under the thumb, not the thumb over the ring. It must not fire by that.)
+        const now = `${window.innerWidth}x${window.innerHeight}`;
+        if (now !== size) { size = now; mid.x += q.clientX - last.x; mid.y += q.clientY - last.y; }
+        last = { x: q.clientX, y: q.clientY };
+        ring.move(q.clientX - mid.x, q.clientY - mid.y, performance.now());
         this.host.changed();
       };
+      this.ring?.up();
+      this.ring = ring;
       at(e);
-      this.fingers.set(e.pointerId, { up: () => undefined, move: at });
+      this.fingers.set(e.pointerId, { up: () => { ring.up(); if (this.ring === ring) this.ring = null; }, move: at });
     }
     this.host.changed();
   }
@@ -130,6 +140,7 @@ export class PilotPanel {
   /** Every frame of a battle; the buttons are made anew only when something about them has changed. */
   render(small: boolean): void {
     const p = this.p, c = this.host.battle(), seat = this.host.seat(), on = c !== null && p.mode !== 'none';
+    if (p.mode === 'rig') this.ring?.look(performance.now());
     this.el.hidden = !on;
     if (!on) { this.key = ''; if (c === null) this.hits.reset(); return; }
     const g = gauges(c, seat), rig = c.rigs[seat]!;
@@ -139,7 +150,7 @@ export class PilotPanel {
     const near = this.host.danger(), lesson = p.mode === 'rig' ? this.host.lesson() : null;
     const key = [near ? `${near.text}${near.dir}` : '', p.mode, small, [...p.held].join(), p.levelOn, p.lying || p.stuck, Math.round(g.level * 20), g.levelling, p.auto, g.righting, lesson, p.guards, p.guns.join(), p.armed('eject'), p.armed('surge'), Math.round(g.jump * 20), Math.round(g.hop * 20), Math.round(g.guard / 30), g.fuel, g.dry, g.most, p.flies, p.air, p.coming, load.join(), shot ? Math.ceil(shot.ticks / 6) : none, p.allGuns, this.hits.count, corePoints(g.core)].join('|');
     const aims = p.mode === 'rig' && this.host.touch;
-    this.pad.hidden = !aims;
+    this.pad.hidden = this.rim.hidden = !aims;
     this.stick.hidden = !this.host.touch || (p.mode !== 'rig' && p.mode !== 'core');
     if (aims) this.showPad();
     this.stick.classList.toggle('flies', p.flies);
@@ -252,7 +263,17 @@ export class PilotPanel {
   }
 
   private showPad(): void {
-    const a = (this.p.aim.angle * Math.PI) / 180, d = 10 + ((PAD - 10) * this.p.aim.power) / 100;
-    (this.pad.lastElementChild as HTMLElement).style.transform = `translate(${(Math.cos(a) * d).toFixed(1)}px,${(-Math.sin(a) * d).toFixed(1)}px)`;
+    const { ring, pad, rim } = this, on = this.host.rim(), a = (this.p.aim.angle * Math.PI) / 180;
+    // Under the thumb while it is there (no further than the rim), else at the aim.
+    const d = ring ? Math.min(RING_R - 6, Math.hypot(ring.x, ring.y)) : ringRadius(this.p.aim.power), mark = pad.firstElementChild as HTMLElement, at = ring?.mark ?? null;
+    (pad.lastElementChild as HTMLElement).style.transform = `translate(${(Math.cos(a) * d).toFixed(1)}px,${(-Math.sin(a) * d).toFixed(1)}px)`;
+    mark.hidden = at === null;
+    if (at !== null) mark.style.inset = `${(RING_R - ringRadius(at)).toFixed(1)}px`;
+    pad.classList.toggle('armed', on);
+    pad.classList.toggle('fires', ring?.fires === true);
+    if (rim.getAttribute('aria-pressed') === String(on)) return;
+    rim.setAttribute('aria-pressed', String(on));
+    rim.classList.toggle('down', on);
+    rim.lastElementChild!.textContent = on ? 'Rim fires' : 'Rim off';
   }
 }

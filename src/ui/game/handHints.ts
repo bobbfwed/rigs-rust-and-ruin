@@ -16,7 +16,7 @@ const fits = (s: HandStep, flies: boolean): boolean => (s === 'fly' ? flies : s 
 
 export const HAND_TEXT: Record<'touch' | 'keys', Record<HandStep, string>> = {
   keys: { drive: 'Drive with A and D.', fire: 'The mouse aims: further from the rig, more power. Hold Space or the button: every gun fires again as it loads.', hop: 'Hold W and let go: a hop. Held longer, it goes further.', fly: 'Hold W: thrust. In the air Q and E lean the rig, and it flies that way.' },
-  touch: { drive: 'Left thumb: pull the stick to drive.', fire: 'Right ring: aim. Hold Fire: every gun fires again as it loads.', hop: 'Hold Hop, let go: longer held, further.', fly: 'Stick up: thrust. Sideways in the air: it leans and flies that way.' },
+  touch: { drive: 'Left thumb: pull the stick to drive.', fire: 'Right ring: aim. Hold Fire, or pull the ring to its rim.', hop: 'Hold Hop, let go: longer held, further.', fly: 'Stick up: thrust. Sideways in the air: it leans and flies that way.' },
 };
 
 export class HandHints {

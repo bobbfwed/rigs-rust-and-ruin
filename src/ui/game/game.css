@@ -476,6 +476,15 @@ body[data-screen="game"] .toast { bottom: auto; top: calc(58px + env(safe-area-i
 .pilot-pad { position: relative; pointer-events: auto; touch-action: none; width: 132px; height: 132px; border-radius: 50%; background: radial-gradient(circle, rgba(20,34,60,.72) 0 14%, rgba(12,20,40,.6) 15%); box-shadow: inset 0 0 0 2px rgba(255,200,130,.45); }
 .pilot-pad i { position: absolute; inset: 61px; border-radius: 50%; background: rgba(255,226,180,.6); pointer-events: none; }
 .pilot-pad b { position: absolute; left: 50%; top: 50%; width: 36px; height: 36px; margin: -18px 0 0 -18px; border-radius: 50%; background: radial-gradient(circle, #ffd9a0, #c47a34); box-shadow: 0 0 14px rgba(255,170,90,.6); pointer-events: none; }
+/* The rim fires when the ring is pulled out to it: a band while that is switched on, alight while it fires. The circle inside: the power it fires with. */
+.pilot-pad.armed { box-shadow: inset 0 0 0 2px rgba(255,214,160,.85), inset 0 0 0 9px rgba(255,140,60,.38); }
+.pilot-pad.fires { box-shadow: inset 0 0 0 3px #fff3dc, inset 0 0 0 10px #ff8a3c, 0 0 24px 5px rgba(255,154,74,.75); }
+.pilot-pad u { position: absolute; border: 2px dashed rgba(255,226,180,.85); border-radius: 50%; pointer-events: none; }
+.pilot-pad u[hidden] { display: none; }
+.pilot-right { position: relative; }
+.pilot-rim { position: absolute; right: 24px; bottom: 142px; width: 84px; min-height: 46px; }
+.pilot-rim[hidden] { display: none; }
+.pilot-rim:not(.down) { color: var(--text-2); }
 /* The driving stick: its field is larger than what is seen of it, and the stick comes to the thumb. */
 .pilot-stick { position: absolute; left: calc(-10px - var(--sl)); bottom: calc(-10px - var(--sb)); width: calc(150px + var(--sl)); height: 214px; pointer-events: auto; touch-action: none; }
 .pilot-stick[hidden] { display: none; }

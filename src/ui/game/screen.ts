@@ -27,6 +27,7 @@ import { FilmStage, filmWords } from './film';
 import { flightWords, strengthOf, strengthText } from './building';
 import { fitPanel, fitTiles } from './fitPanel';
 import { loadAuto, saveAuto } from './autoPref';
+import { loadRing, saveRing } from './ringPref';
 import { CoreHits, corePoints } from './coreText';
 import type { FitHost, FitId } from './fitPanel';
 import { HARD, comesDown, drawFlight, drawLanding, fallsHard, flightArt, shortOf } from './flightSigns';
@@ -123,6 +124,8 @@ export class GameScreen {
   /** The player's hands during the battle: the Core, or in live rounds everything. */
   readonly pilot: Pilot;
   private readonly panelOf: PilotPanel;
+  /** Pulled to its rim the aiming ring fires as well. */
+  private rim = loadRing(deviceStore());
   /** A line of the running battle: who was knocked out, what was found. */
   private readonly feed = h('div', { class: 'feed', attrs: { 'aria-live': 'polite', 'data-panel': 'feed' }, hidden: true });
   private readonly top = h('div', { class: 'hud-top' });
@@ -210,6 +213,7 @@ export class GameScreen {
     this.pilot.auto = loadAuto(deviceStore());
     this.panelOf = new PilotPanel(this.pilot, {
       auto: (): void => this.setAuto(!this.pilot.auto),
+      rim: (): boolean => this.rim, setRim: (on): void => { this.rim = on; saveRing(deviceStore(), on); },
       touch: this.touch, seat: (): number => this.ctrl.mySeat ?? -1, battle: (): Combat | null => (this.battleRuns() ? this.battle : null), changed: (): void => { this.lastTouch = performance.now(); },
       eject: (): void => this.eject(), surge: (): void => { this.pilot.twice('surge', Math.round(this.pilot.aim.angle)); }, danger: (): ReturnType<GameScreen['fleeing']> => this.fleeing(), lesson: (): string | null => this.lesson, back: (): void => { this.unfocus(); if (this.cam.follow !== 'me') { this.cam.follow = 'me'; this.dirty = true; } },
     });

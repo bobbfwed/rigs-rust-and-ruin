@@ -1,6 +1,6 @@
 // The new ways of the hands, on the running page with real mouse or touch input: the playhead of the timeline, a picture
 // that stays where the player put it, Eject and steering the Core, live rounds, flying, teams.
-//   node tools/hands.mjs [mouse|touch] [http://localhost:5173/] [--gpu] [--picture=<folder>] [--size=844x390] [--only=plan|loose|live|firing|teams|many|lobby|shop|fly|newcomer] [--slow] (a phone four times slower)
+//   node tools/hands.mjs [mouse|touch] [http://localhost:5173/] [--gpu] [--picture=<folder>] [--size=844x390] [--only=plan|loose|live|ring|firing|teams|many|lobby|shop|fly|newcomer] [--slow] (a phone four times slower)
 import { enterName, fingers, openPage, sleep, startSolo } from './page.mjs';
 
 const args = process.argv.slice(2), touch = args.includes('touch'), folder = args.find((a) => a.startsWith('--picture='))?.slice(10);
@@ -50,7 +50,7 @@ async function lobby() {
   const s = await t.ev('(()=>{const b=[...document.querySelectorAll("button")].find(b=>b.textContent.trim()==="Start").getBoundingClientRect();return [b.x+b.width/2,b.y+b.height/2]})()'); await t.tap(...s); await t.until('!!window.__game?.ed', 20000); await sleep(900);
   await t.check('while building, the round says that it is live', () => t.ev('/live/.test(document.querySelector("[data-kind=live]")?.textContent??"")&&!!__app.room.match.live'));
   await battle(t); await t.until('!!document.querySelector(".lesson")', 4000);
-  await t.check('no button of the hands lies over another or outside the window', async () => { const bad = await t.ev('(()=>{const l=[...document.querySelectorAll(".pilot-left .pbtn,.pilot-act .pbtn,.pilot-pad:not([hidden]),.pilot-stick:not([hidden]) span,.pilot-tools,.lesson,.bars")].map(e=>[e.dataset.hold||e.dataset.do||e.className,e.getBoundingClientRect()]).filter(q=>q[1].width),bad=[];l.forEach(([n,a],i)=>{if(a.left<0||a.top<0||a.right>innerWidth||a.bottom>innerHeight)bad.push(n+" outside");l.slice(i+1).forEach(([m,b])=>{if(a.left<b.right-1&&b.left<a.right-1&&a.top<b.bottom-1&&b.top<a.bottom-1)bad.push(n+" on "+m)})});return bad})()'); await t.pic('first'); return bad.length === 0 || bad; });
+  await t.check('no button of the hands lies over another or outside the window', async () => { const bad = await t.ev('(()=>{const l=[...document.querySelectorAll(".pilot-left .pbtn,.pilot-act .pbtn,.pilot-rim,.pilot-pad:not([hidden]),.pilot-stick:not([hidden]) span,.pilot-tools,.lesson,.bars")].map(e=>[e.dataset.hold||e.dataset.do||e.className,e.getBoundingClientRect()]).filter(q=>q[1].width),bad=[];l.forEach(([n,a],i)=>{if(a.left<0||a.top<0||a.right>innerWidth||a.bottom>innerHeight)bad.push(n+" outside");l.slice(i+1).forEach(([m,b])=>{if(a.left<b.right-1&&b.left<a.right-1&&a.top<b.bottom-1&&b.top<a.bottom-1)bad.push(n+" on "+m)})});return bad})()'); await t.pic('first'); return bad.length === 0 || bad; });
   await t.check('the hints of the first live battle: each goes once it is done', async () => {
     const say = () => t.ev('document.querySelector(".lesson")?.textContent??""'), a = await say(); await t.ev('__game.pilot.hold("right",true)'); await sleep(900); await t.ev('__game.pilot.hold("right",false)'); await sleep(200); const b = await say(); await t.ev('__game.pilot.hold("fire",true)'); await sleep(700); await t.ev('__game.pilot.hold("fire",false)'); await sleep(200); const c = await say(); await t.ev('__game.pilot.hold("jump",true)'); await sleep(300); await t.ev('__game.pilot.hold("jump",false)'); await sleep(200); const d = await say();
     return (/drive/i.test(a) && /aim/i.test(b) && /hop/i.test(c) && d === '') || [a, b, c, d];
@@ -247,6 +247,44 @@ async function live() {
   if (touch) await t.check('every button of the hands is at least 44 px', async () => { const bad = await t.ev('[...document.querySelectorAll(".pbtn")].filter(b=>{const r=b.getBoundingClientRect();return r.width>0&&(r.width<43.5||r.height<43.5)}).map(b=>b.textContent)'); return bad.length === 0 || bad; });
   await t.check('eject works here too', async () => { if (touch) { await t.press('[data-do="eject"]'); await t.press('[data-do="eject"]'); } else { await t.key('x'); await t.key('x'); } return t.until('__game.pilot.mode==="core"', 4000); });
   await t.check('no page errors in a live round', async () => t.errors.length === 0 || t.errors.slice(0, 3));
+}
+
+/** On a phone: the aiming ring fires at its rim, and the switch for that. */
+async function ring() {
+  if (!touch) return;
+  const t = await page({ live: true }); await battle(t); await watchShots(t);
+  const f = fingers(t), mid = await t.ev('(()=>{const r=document.querySelector(".pilot-pad").getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()'), at = (deg, d) => [mid[0] + Math.cos((deg * Math.PI) / 180) * d, mid[1] - Math.sin((deg * Math.PI) / 180) * d];
+  const now = () => t.ev('(()=>{const p=__game.pilot,q=document.querySelector(".pilot-pad");return {held:[...p.held].sort().join(),angle:Math.round(p.aim.angle),power:Math.round(p.aim.power),lit:q.classList.contains("fires"),armed:q.classList.contains("armed"),mark:!q.querySelector("u").hidden,sw:document.querySelector("[data-do=rim]").getAttribute("aria-pressed"),kept:localStorage.getItem("rrr.ring")}})()');
+  const hit = async (id) => { const s = await t.at('[data-do="rim"]'); await f.down(id, ...s); await sleep(60); await f.up(id); await sleep(120); }, turn = async (id, from, to) => { for (let i = 1; i <= 12; i++) await f.slide(id, ...at(from + ((to - from) * i) / 12, 68), 3); };
+  await t.check('the switch for the rim is there, on, large enough, and covers nothing', async () => { const r = await t.ev('(()=>{const s=document.querySelector("[data-do=rim]"),a=s.getBoundingClientRect(),bad=[...document.querySelectorAll(".game-live button,.pilot-pad,.pilot-stick span,.bars,.pilot-tools,.pill,.people,.mini")].filter(e=>e!==s&&e.offsetWidth).filter(e=>{const b=e.getBoundingClientRect();return a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top}).map(e=>e.className);return {w:a.width,h:a.height,bad,inside:a.right<=innerWidth&&a.top>=0}})()'), s = await now(); return (r.w >= 44 && r.h >= 44 && r.bad.length === 0 && r.inside && s.sw === 'true' && s.armed) || { r, s }; });
+  await t.pic('ring-on');
+  await t.check('a thumb that lands and flicks across the ring fires nothing', async () => {
+    // (Made inside the page: sent from here every step of the finger waits for a picture, and that is no flick any more. Only a quick one counts.)
+    let a = null; for (let i = 0; i < 12; i++) {
+      await shotsOf(t); const ms = await t.ev(`(async()=>{const q=document.querySelector('.pilot-pad'),go=(type,[x,y])=>q.dispatchEvent(new PointerEvent(type,{pointerId:77,pointerType:'touch',clientX:x,clientY:y,bubbles:true,cancelable:true})),S=ms=>new Promise(r=>setTimeout(r,ms));go('pointerdown',${JSON.stringify(mid)});await S(20);go('pointermove',${JSON.stringify(at(60, 45))});await S(16);const from=performance.now();go('pointermove',${JSON.stringify(at(60, 74))});await S(50);go('pointermove',${JSON.stringify(at(60, 40))});return Math.round(performance.now()-from)})()`);
+      await sleep(300); a = { ...await now(), ms, n: (await shotsOf(t)).length }; await t.ev('window.dispatchEvent(new PointerEvent("pointerup",{pointerId:77}))'); if (ms < 100) break;
+    }
+    return (a.ms < 100 && a.held === '' && a.n === 0) || a;
+  });
+  await t.check('resting on the way and then pulled to the rim: it fires with that power', async () => {
+    await shotsOf(t); await f.down(1, ...mid); await f.slide(1, ...at(50, 34), 8); await f.tremble(400, 1.5); const a = await now(); await t.pic('ring-rest'); await f.slide(1, ...at(50, 70), 6); await f.tremble(1500, 1.5); const b = await now(); await t.pic('ring-fires'); const n = (await shotsOf(t)).length;
+    return (a.held === '' && a.mark && b.held === 'fire' && b.lit && Math.abs(a.power - b.power) < 12 && b.power < 75 && n > 0) || { a, b, n };
+  });
+  await t.check('turned along the rim it goes on firing, and the aim follows', async () => { const a = await now(); await turn(1, 50, 110); const b = await now(); await f.tremble(3500, 1.5); const n = (await shotsOf(t)).length; return (b.held === 'fire' && Math.abs(b.angle - 110) < 6 && b.power === a.power && n > 0) || { a, b, n }; });
+  await t.check('let back it stops; straight out it fires at full power; lifted it stops', async () => {
+    await f.slide(1, ...at(110, 48), 5); await sleep(60); const a = await now(); await f.slide(1, ...at(110, 4), 5); await f.slide(1, ...at(70, 70), 5); await sleep(250); const b = await now(); await f.up(1); const c = await now(); await sleep(200); await shotsOf(t); await sleep(3500); const n = (await shotsOf(t)).length;
+    return (a.held === '' && b.held === 'fire' && b.power === 100 && c.held === '' && !c.lit && n === 0) || { a, b, c, n };
+  });
+  await t.check('the switch in the middle of it, without letting go of the driving thumb nor of the ring', async () => {
+    const s = await t.stick(), e = await t.stick(-1); await f.down(2, ...s); await f.slide(2, ...e, 5); await f.down(1, ...mid); await f.slide(1, ...at(70, 70), 5); await sleep(250); const a = await now(); await hit(3); const b = await now(); await sleep(400); await t.pic('ring-off'); await hit(3); await sleep(200); const c = await now(); await f.up(1); const d = await now(); await hit(3); const g = await now(); await f.up(2);
+    return (a.held === 'fire,left' && b.held === 'left' && b.sw === 'false' && b.kept === 'off' && !b.armed && c.held === 'fire,left' && c.kept === 'on' && d.held === 'left' && g.held === 'left' && g.sw === 'false') || { a, b, c, d, g };
+  });
+  await t.check('switched off, the rim only aims, and Fire still fires, with both thumbs also at once', async () => {
+    await shotsOf(t); await f.down(1, ...mid); await f.slide(1, ...at(60, 72), 5); await sleep(600); const a = await now(), n = (await shotsOf(t)).length; await f.down(2, ...await t.at('[data-hold="fire"]')); await f.tremble(3500, 1.5); const b = await now(), m = (await shotsOf(t)).length; await f.up(1); const c = await now(); await f.up(2); const d = await now();
+    return (a.held === '' && a.power === 100 && n === 0 && b.held === 'fire' && m > 0 && c.held === 'fire' && d.held === '') || { a, n, b, m, c, d };
+  });
+  await t.check('the choice is still there after the page has been loaded anew', async () => { await t.send('Page.reload'); await sleep(1500); await startSolo(t, { planMs: 0, playerCount: 4, live: true }); await battle(t); await sleep(200); const a = await now(); await t.pic('ring-off-rest'); return (a.sw === 'false' && !a.armed) || a; });
+  await t.check('no page errors with the ring', async () => t.errors.length === 0 || t.errors.slice(0, 3));
 }
 
 /** Shots of the own rig since the battle began, by gun: when each was fired, in ticks. */
@@ -544,7 +582,7 @@ async function teams() {
 // Two at a time: a live battle goes on in real time, and a machine with too many browsers would miss it.
 const only = args.find((a) => a.startsWith('--only='))?.slice(7);
 // (The phone has one page: there they come one after the other.)
-const parts = [[plan, loose], [live, teams], [firing], [many, lobby], [shop, fly], [newcomer]];
+const parts = [[plan, loose], [live, teams], [firing], [many, lobby], [shop, fly], [newcomer, ring]];
 for (const pair of (args.includes('--phone') ? parts.flat().map((f) => [f]) : parts).map((l) => l.filter((f) => !only || f.name === only))) await Promise.all(pair.map(async (f, i) => { await sleep(i * 700); try { await f(); } catch (e) { failed++; console.log(`FAIL  ${f.name} stopped: ${e.message}`); if (folder && pages.at(-1)) await pages.at(-1).picture(`${folder}/hands-stop-${who}-${f.name}.png`).catch(() => undefined); } }));
 for (const p of pages) await p.close();
 console.log(`${touch ? 'touch' : 'mouse'}: ${passed} passed, ${failed} failed`);

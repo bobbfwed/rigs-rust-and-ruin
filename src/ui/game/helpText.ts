@@ -19,7 +19,7 @@ const BUILD: Lines = [
 ];
 const LIVE: Lines = [
   ['Aim', 'The arrow at the gun is the direction, its scale the power. Only the first bit of the flight is shown: watch where a shot goes, and correct. The mouse has full power about a hand from the gun, or at the edge of the window.'],
-  ['Fire', 'Goes on for as long as it is held: each gun fires again as soon as it is loaded, and the ring around the button fills until the next shot. All guns fire together unless you choose one; choose it again for all of its kind, and All for every gun. A gun that cannot turn that far aims as near as it can.'],
+  ['Fire', 'Goes on for as long as it is held: each gun fires again as soon as it is loaded, and the ring around the button fills until the next shot. All guns fire together unless you choose one; choose it again for all of its kind, and All for every gun. A gun that cannot turn that far aims as near as it can. On a phone the aiming ring fires too when you pull it out to its rim, with the power at which your thumb last rested; the button over it switches that off.'],
   ['Hop', 'Hold it and let go: the longer, the further. Together with left or right it goes that way. Uses fuel, which comes back after a moment; driving needs none.'],
   ['Fly', 'With enough thrusters W burns them for as long as you hold it. In the air Q and E lean the rig, and it flies that way. On a phone: stick up, and sideways. Ease off early: fuel runs out, and you fall.'],
   ['Brace', 'Digs in while it is held: far less recoil and push.'],

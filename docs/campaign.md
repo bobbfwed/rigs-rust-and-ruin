@@ -1,0 +1,64 @@
+# The campaign: how it works
+
+Thirty missions for one player, in three sections of ten. `src/sim/missions/types.ts` holds the data of a mission,
+`docs/architecture.md` the rest of the game. Decisions of the owner are in `PLAN.md`.
+
+## Rules of the campaign
+- A mission is **one live battle**, tried as often as the player likes. Every try begins from exactly the same world; only the rig is
+  what the player has built. After a try the build screen comes back with that rig, and everything can be changed or undone.
+- Every mission has **its own money, shop and first rig**. Nothing is carried from one to the next except what the player has learned.
+  Money left over is worth nothing. A **design** can be saved and loaded in any mission whose money and shop allow it.
+- **Four cogs** for each mission: one for winning, three for challenges (time, money, things to fetch, things to shoot). Challenges only count
+  in a try that wins, and they add up over tries, so different rigs can earn different cogs.
+- **Order:** within a section the next two missions that have not been won are open, and all that have been won. Section 2 opens with 25 cogs
+  from section 1, section 3 with 25 from section 2.
+- **The title is the direction.** The screen shows the title, the goal and the three challenges as small pictures with numbers (a flag, a clock with
+  0:25, a coin with 300, a cog 0/2, a lamp 0/3), and the world itself. No text explains what to do. After three tries that failed
+  a button offers the hint of the mission.
+- The Core has to arrive in its cradle, unless a mission says otherwise. (A loose Core rolls and climbs so well that it would win for nothing.)
+
+## In the code
+| Where | What |
+|---|---|
+| `src/sim/missions/types.ts` | The data of a mission. |
+| `src/sim/missions/s1m01.ts` ... | One mission each: `export const mission: MissionDef`. `index.ts` lists them in order: `MISSIONS`, `missionById(id)`. `addMission(def)` makes a draft known that is not in the list. |
+| `src/sim/pieces.ts` | What the ground is put together from: `piece`, `slab`, `shape`, `isle`, `girder`, `boulder` ... |
+| `src/sim/mission.ts` | The rules: `createMission(id): MatchState`, the things in the world, winning and losing, `missionResult(combat)`. |
+| `src/sim/missionFaults.ts` | `missionFaults(def): string[]` finds the mistakes in a mission. A test runs it over all of them. |
+| `src/bots/minds.ts` | How foes and friends behave. `mindFor(state, seat): LivePilot`. |
+| `src/campaign/` | Progress, sections, designs, the file to keep. Pure: no DOM; storage is handed in. |
+| `src/ui/campaign/` | The list of missions, the card after a try. The battle and the building are the normal game screen (`src/ui/game/`). |
+| `tools/playmission.mjs` | Plays a mission without the page, with the hands of a human: for the people (and programs) who test. |
+
+### The simulation
+- `MatchState.mission?: string` makes a match a mission. Without it nothing in the simulation may behave differently: a match has to give the same hash
+  as before the campaign existed.
+- `createMission(id)` gives a state in the planning phase of round 1: live, seat 0 the player (team 0), then the foes in the order of the list (team 1; friends team 0).
+  `MatchState.round` counts the tries. Nothing else depends on it: the seeds, the shop, the number of beams allowed (200) and the light come from the mission.
+  Code of the rules and the bots that needs a round asks `roundOf(state)`, which is always 1 in a mission.
+- `finishCombat` gives the same state again with `round` one higher and `last: MissionResult`. A mission is never `over`: the player leaves it.
+- `startCombat` makes `Combat.mission`, the running part: which things are still there and where (`MissionRun`). It is for drawing, too.
+- `startCombat` takes the player's plan only; the others stand as the mission has them, and the player's rig makes room for them.
+- `applyBuild` starts from the first rig of the mission each time, so a plan holds all changes since then. What was given brings nothing when it is taken off;
+  with `keep` its parts cannot be, nor the beams that alone hold them. `spent` is the money of the mission less what is left.
+- The build screen passes `buildRules(state)` wherever it used to pass the bare round (`Draft`, `canBeam`, `beamLimit`), and asks `forSale(rules, id)` what
+  the shop has: null, or the reason why not (`ROUND` in a match, `SHOP` in a mission). Other refusals that only missions know: `KEPT`, `SEAT`.
+- Maps of missions are found by `mapById` (id `m-` and the mission's id), but they are not in `GAME_MAPS`.
+- **Order within a tick:** first cogs and cans are taken and mines go off, by where everything was after the last tick; then the physics, in which shells hit lamps;
+  then it is decided. What loses (the Core, a ward, the cargo) goes before what wins, and that before the clock. The battle ends 1.5 seconds later. What is picked up
+  or shot in that time still counts for the challenges, but a mission that is won stays won.
+- A Core that is out of its cradle cannot win a mission that wants it seated, but the try goes on until the time is up: the page may offer to try again.
+- A foe's `hits` and the player's become a factor on what a Core takes in this battle, per rig, by the same curve as always.
+- Events for picture and sound go through `EV` like all others: `COG`, `LAMP_HIT`, `LAMP_OUT`, `MINE`, `CAN`, `WON`, `FAILED` (in `physics.ts`).
+- What flies burns fuel more than twice as fast as it comes back. A flier rests on the ground most of the time, unless its foe is `tireless`.
+
+### The session
+A mission is a solo match on the in-memory link, like "Play solo": the foes are bot seats, and the host's page asks `mindFor` once per tick as it asks
+the live bots of a match (`gameRules.liveBot` gives the mind of a seat by itself, and `gameRules.botPlan` an empty plan). There is no planning limit.
+The session stops every battle after two minutes, so `secs` is 115 at most. The summary of the round is the card of the mission.
+`rrr.solo` never holds a mission.
+
+### Saved on the device
+`rrr.campaign`: for each mission the cogs (all tries together), the best time, the least money, the number of tries, and the last build.
+`rrr.designs`: saved designs. The file for keeping holds both. Loading a file never takes anything away: of every mission the better of both counts.
+Anything read is checked field by field, because a file can come from anywhere; what is not understood is left out.

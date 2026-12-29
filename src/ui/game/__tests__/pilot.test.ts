@@ -4,6 +4,7 @@ import { combatDone, coreState, createMatch, giveLive, jointKey, startCombat, st
 import type { Combat, LiveAct } from '../../../sim/index';
 import { F_DEBRIS, jointOf, rigTilt } from '../../../sim/physics';
 import type { PartId } from '../../../sim/index';
+import { RingThumb } from '../ring';
 import { ARM_MS, Pilot, gauges, gunNow, nextShot, takesRepeat } from '../pilot';
 
 let clock = 0, sent: LiveAct[] = [], c: Combat, p: Pilot;
@@ -123,6 +124,21 @@ describe('a whole rig in a live round', () => {
     // The page has lost the keyboard: a key let go later changes nothing.
     p.hold('right', true, 'KeyD'); p.release(); p.hold('right', true, 'finger1'); p.hold('right', false, 'KeyD');
     expect(p.side).toBe(1);
+  });
+  it('the ring and the Fire button hold the same: letting go of one does not let go of the other', () => {
+    const ring = new RingThumb(p, 'finger2', () => true), out = (): void => { ring.move(0, -70, clock); clock += 200; ring.look(clock); };
+    out();
+    expect([p.held.has('fire'), p.aim]).toEqual([true, { angle: 90, power: 100 }]);
+    p.hold('fire', true, 'finger1');
+    ring.up();
+    expect(p.held.has('fire')).toBe(true);
+    out();
+    p.hold('fire', false, 'finger1');
+    const serial = c.world.shSerial;
+    run(60);
+    expect([p.held.has('fire'), c.world.shSerial > serial]).toEqual([true, true]);
+    ring.up();
+    expect(p.held.has('fire')).toBe(false);
   });
   it('the same battle begun again goes on with what is held, and says it again; a new battle does not', () => {
     p.hold('right', true); p.level(); p.guards = true;

@@ -11,6 +11,8 @@ const ART = {
   auto: `${line('M8 20l4-8 4 8zM4 20h16')}${line('M4.5 12a7.5 7.5 0 0 1 14.2-3.4M19.5 3.8v5h-5')}`,
   trace: `${line('M3 19c3-12 11-15 17-6', 1.8)}${line('M17 17l5 5M22 17l-5 5', 2)}`,
   fire: `<circle cx="9" cy="14" r="5" fill="currentColor"/>${line('m14 9 5-5M16 13h5M10 7V3')}`,
+  // The aiming ring, and the knob that has reached its rim.
+  rim: `<circle cx="10.5" cy="13.5" r="8" fill="none" stroke="currentColor" stroke-width="2"/>${line('M10.5 13.5 13 11', 2.2)}<circle cx="16.6" cy="7.4" r="3.6" fill="currentColor"/>${line('M20.600 3.400 22 2M16.600 1.800V.8M22.200 7.400h1', 1.8)}`,
   guard: line('M4 17a8 8 0 0 1 16 0M8 17a4 4 0 0 1 8 0'), overcharge: full('M13 3 6 13h5l-1 8 8-11h-6z'),
   eject: `${full('M12 4 5 13h14z')}${line('M5 18h14')}`,
   down: line('M6 9.5l6 6 6-6', 2.6),

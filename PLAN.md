@@ -53,6 +53,13 @@ order. Read it first and update it first.
 | 2026-12-26 | **All weapons fire by default,** and holding Fire goes on firing them all as they load. |
 | 2026-12-26 | **Rigs right themselves** beyond about 45 degrees. On by default, with a button to switch it off. |
 | 2026-12-26 | **The relay for online play is Metered** (free, no payment method on file), the same in all of the owner's games; the older ones are the spare. A service that can cost money is not wanted. |
+| 2026-12-28 | **Campaign for one player:** 30 missions in 3 sections of 10, each distinct and harder than those before; new skills, flying above all, come in gradually. Most missions have several solutions. All of it is played live, by hand. |
+| 2026-12-28 | **Every mission starts fresh** with its own money, parts and rig. The player can save designs and load them wherever money and parts allow it. |
+| 2026-12-28 | **Four cogs for each mission:** one for winning, three for challenges (fetching, shooting, time, money). They add up over several tries. Section 2 needs 25 of the 40 cogs of section 1, section 3 needs 25 of section 2. The next two unfinished missions are always open. |
+| 2026-12-28 | **A mission explains next to nothing:** a suggestive title is the direction ("Leap of Faith", "Cerberus", "The Best Defense is Defense"). The first missions can be won at the first try; later ones may take 3 or 4 before one knows how. |
+| 2026-12-28 | Missions are tested by players who do not know the solution and have human hands (slow reactions, unsteady aim, two directions and one fire button): two for each mission, and two new ones after changes. |
+| 2026-12-28 | Progress is kept in the browser and can be saved to a file and loaded from it. |
+| 2026-12-28 | **The aiming ring on a phone fires, too,** when it is pulled right to its rim, everywhere in the game. A switch on the screen turns that on and off during play. |
 | 2026-12-22 | First push as soon as there is something to see, so the owner can set up Pages. Later pushes wait for the owner. |
 
 ## 2. The game
@@ -331,8 +338,6 @@ Draw at the end: more Core left, then more rig left, then more damage dealt.
    legs), each with a drawback. After some play: is one of them always the best, or never worth its price?
 3. **How long may large rigs fly?** Small ones can stay up for a whole battle with 8 tanks, large ones for 10 to 15 seconds with the same money per weight.
    Recommendation: leave it so.
-4. **Does the aiming ring fire, too?** On a phone the same thumb aims and fires, so nobody can correct the aim while Fire is held. Recommendation: pulled right to its rim, the
-   ring fires as well. The owner decides.
-5. **Less data online.** The host says "you may run up to tick N" about twice as often as meant (`flushLive`). Only at the pulse would save about a third (an estimate), but leaves slow links
+4. **Less data online.** The host says "you may run up to tick N" about twice as often as meant (`flushLive`). Only at the pulse would save about a third (an estimate), but leaves slow links
    less reserve: try it on a slow link first. The free relay carries probably 500 MB a month for all games.
-6. **Live rounds:** 40 seconds and weaker shells were set by bot matches. "Good so far" (owner, 2026-12-23); more play to come.
+5. **Live rounds:** 40 seconds and weaker shells were set by bot matches. "Good so far" (owner, 2026-12-23); more play to come.
