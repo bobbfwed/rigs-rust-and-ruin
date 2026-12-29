@@ -7,6 +7,7 @@ import {
   PARTS, PARTS_MAX, REACH_DOWN, REACH_SIDE, REACH_UP, REFUND, SPLIT_OFF, TUNE_MOST, TUNE_PRICES, dearness, materialIndex, partIndex,
 } from './constants';
 import type { GearRow } from './constants';
+import { missionOf } from './missions/index';
 import { cradleKeys } from './physics';
 import { GRID, jointKey, jointX, jointY } from './types';
 import type { Beam, BuildOp, GearId, JointKey, MatchState, MaterialId, Part, PartId, Refusal, Result, Rig, TuneId } from './types';
@@ -65,8 +66,41 @@ export function beamPrice(mat: MaterialId, a: JointKey, b: JointKey): number {
 export function partPrice(kind: PartId): number {
   return PARTS[partIndex(kind)]!.price;
 }
-export function beamLimit(round: number): number {
-  return Math.min(BEAMS_MAX, BEAMS_START + BEAMS_STEP * (Math.max(1, round) - 1));
+
+/** What decides, beside the rig and its money, what may be built. In a match that is the round and nothing else. */
+export interface BuildRules {
+  /** The round of the match; parts are for sale from a round on. In a mission it does not matter. */
+  readonly round: number;
+  /** Beams a rig may have. */
+  readonly beams: number;
+  /** In a mission: all that is for sale. `gears`, `tunes`: missing if there are none. */
+  readonly shop?: { readonly mats: readonly MaterialId[]; readonly parts: readonly PartId[]; readonly gears?: readonly GearId[]; readonly tunes?: true };
+  /** In a mission: the parts that the rig came with have to stay on. */
+  readonly keep?: true;
+}
+/** The rules of building in a state. Whatever takes the bare number of a round instead (`Draft`, `canBeam` ...) takes these, too, and for a mission it needs them. */
+export function buildRules(state: MatchState): BuildRules {
+  const def = missionOf(state);
+  if (!def) return rulesOf(state.round);
+  const { mats, parts, gears, tunes, keep } = def;
+  return { round: state.round, beams: BEAMS_MAX, shop: { mats, parts, ...(gears ? { gears } : {}), ...(tunes ? { tunes } : {}) }, ...(keep ? { keep } : {}) };
+}
+function rulesOf(rules: number | BuildRules): BuildRules {
+  return typeof rules === 'number' ? { round: rules, beams: Math.min(BEAMS_MAX, BEAMS_START + BEAMS_STEP * (Math.max(1, rules) - 1)) } : rules;
+}
+export function beamLimit(rules: number | BuildRules): number {
+  return rulesOf(rules).beams;
+}
+/** Null if this is for sale, or why it is not. (A round decides only about parts; the gyro costs nothing and is there wherever there are other devices.) */
+export function forSale(rules: number | BuildRules, id: MaterialId | PartId | GearId | TuneId): Refusal | null {
+  const { shop, round } = rulesOf(rules);
+  if (shop) {
+    const { mats, parts, gears, tunes } = shop;
+    const there = isMaterial(id) ? mats.includes(id) : isPart(id) ? parts.includes(id) : isGear(id) ? gears !== undefined && (id === 'gyro' || gears.includes(id)) : tunes === true;
+    return there ? null : refuse('SHOP', `Not for sale in this mission: ${isMaterial(id) || isPart(id) ? NAMES[id] : isGear(id) ? GEAR_NAMES[id] : TUNE_NAMES[id]}.`);
+  }
+  const from = isPart(id) ? PARTS[partIndex(id)]!.from : 1;
+  return from > round ? refuse('ROUND', `The ${partName(id as PartId)} is for sale from round ${from}.`) : null;
 }
 const mendPrice = (price: number, wear: number): number => Math.max(1, Math.ceil(price * wear * MEND_SHARE));
 const usedValue = (price: number, wear: number): number => Math.floor(price * (1 - wear) * REFUND);
@@ -193,7 +227,7 @@ export function copyRig(rig: Rig): Rig {
 /** A rig being changed in one planning phase. The rig given in is not touched. */
 export class Draft {
   readonly rig: Rig;
-  readonly round: number;
+  readonly rules: BuildRules;
   /** What was paid for things bought in this plan: taking them off again undoes the cost. */
   private readonly newBeams = new Map<number, number>();
   private readonly newParts = new Map<number, number>();
@@ -202,9 +236,10 @@ export class Draft {
   private readonly index = new Map<number, Beam>();
   private coreMended = false;
 
-  constructor(rig: Rig, round: number) {
+  /** `rules`: the round of a match, or `buildRules(state)`, which holds for missions, too. */
+  constructor(rig: Rig, rules: number | BuildRules) {
     this.rig = copyRig(rig);
-    this.round = round;
+    this.rules = rulesOf(rules);
     for (const b of this.rig.beams) this.count(b, 1);
   }
 
@@ -244,13 +279,15 @@ export class Draft {
     // no joints yet it may be meant so: the computer players build slender triangles that way.)
     if (!old && ends < 2 && this.rig.beams.some((o) => (ends === 0 || o.line !== undefined) && liesOn(o, a) && liesOn(o, b))) return refuse('ALONG', 'Both ends would be on the same beam.');
     if (ends === 0) return refuse('LOOSE', 'A beam has to start from the rig.');
+    const none = old?.mat === mat ? null : forSale(this.rules, mat);
+    if (none) return none;
     const price = beamPrice(mat, a, b);
     let cost = price;
     if (old) {
       if (old.mat === mat) return refuse('SAME', old.wear > 0 ? 'That beam is already there. It can be mended.' : 'That beam is already there.');
       cost -= this.refundBeam(old);
     } else {
-      if (this.rig.beams.length >= beamLimit(this.round)) return refuse('BEAMS', `A rig may have ${beamLimit(this.round)} beams in this round.`);
+      if (this.rig.beams.length >= this.rules.beams) return refuse('BEAMS', `A rig may have ${this.rules.beams} beams${this.rules.shop ? '' : ' in this round'}.`);
       for (const [c, d] of CRADLE_PAIRS) if (overlaps(a, b, c, d)) return refuse('ALONG', 'That would lie exactly along the cradle.');
       for (const o of this.rig.beams) if (overlaps(a, b, o.a, o.b)) return refuse('ALONG', 'That would lie exactly along another beam.');
     }
@@ -263,7 +300,7 @@ export class Draft {
     if (!beam) return refuse('NO_BEAM', 'There is no beam there.');
     if (at === CORE_KEY) return refuse('CORE', 'Beams cannot be bolted onto the Core itself, only onto its cradle.');
     if (!insideReach(at) || besideBeam(beam, at) < 0) return refuse('OFF', 'That point is not on the beam.');
-    if (this.rig.beams.length >= beamLimit(this.round)) return refuse('BEAMS', `A rig may have ${beamLimit(this.round)} beams in this round, and a joint makes two out of one.`);
+    if (this.rig.beams.length >= this.rules.beams) return refuse('BEAMS', `A rig may have ${this.rules.beams} beams${this.rules.shop ? '' : ' in this round'}, and a joint makes two out of one.`);
     // Bent a little, a half could come to lie along something else.
     for (const [p, q] of [[beam.a, at], [at, beam.b]] as const) {
       for (const [c, d] of CRADLE_PAIRS) if (overlaps(p, q, c, d)) return refuse('ALONG', 'A half would lie exactly along the cradle.');
@@ -274,10 +311,15 @@ export class Draft {
 
   private refundBeam(b: Beam): number {
     const paid = this.newBeams.get(beamId(b.a, b.b));
-    return paid ?? usedValue(beamPrice(b.mat, b.a, b.b), b.wear);
+    // (In a mission all that was not bought in this plan was given.)
+    return paid ?? (this.rules.shop ? 0 :  usedValue(beamPrice(b.mat, b.a, b.b), b.wear));
   }
   private refundPart(p: Part): number {
-    return this.newParts.get(p.at) ?? usedValue(partPrice(p.kind), p.wear);
+    return this.newParts.get(p.at) ?? (this.rules.shop ? 0 : usedValue(partPrice(p.kind), p.wear));
+  }
+  /** Whether this part came with the rig of a mission that wants it to stay on. */
+  kept(p: Part): boolean {
+    return this.rules.keep === true && !this.newParts.has(p.at);
   }
 
   private dropPart(p: Part): void {
@@ -320,6 +362,11 @@ export class Draft {
           const cradle = CRADLE_PAIRS.some(([c, d]) => (c === op.a && d === op.b) || (c === op.b && d === op.a));
           return cradle ? refuse('CRADLE', 'The cradle holds the Core and cannot be taken apart.') : refuse('NO_BEAM', 'There is no beam there.');
         }
+        if (this.rules.keep) {
+          const still = connectedJoints(rig.beams.filter((b) => b !== beam));
+          const part = rig.parts.find((p) => this.kept(p) && !still.has(p.at));
+          if (part) return refuse('KEPT', `That beam carries the ${NAMES[part.kind]}, which has to stay on in this mission.`);
+        }
         this.dropBeam(beam);
         // Whatever hung on it alone goes too, by the same prices.
         const held = connectedJoints(rig.beams);
@@ -353,6 +400,7 @@ export class Draft {
       case 'part': {
         const facing = ((Math.round(op.facing) % 360) + 360) % 360;
         const row = PARTS[partIndex(op.kind)]!;
+        const none = forSale(this.rules, op.kind);
         const old = this.partAt(op.at);
         // The same part again: it is turned round, for nothing.
         if (old && old.kind === op.kind) {
@@ -362,7 +410,7 @@ export class Draft {
         }
         if (old) return refuse('TAKEN', `There is a ${NAMES[old.kind]} on that joint.`);
         if (op.at === CORE_KEY || !this.has(op.at)) return refuse('NO_JOINT', 'A part needs a joint of the rig to sit on.');
-        if (row.from > this.round) return refuse('ROUND', `The ${NAMES[op.kind]} is for sale from round ${row.from}.`);
+        if (none) return none;
         if (rig.parts.length >= PARTS_MAX) return refuse('PARTS', `A rig may have ${PARTS_MAX} parts.`);
         const short = this.money(row.price);
         if (short) return short;
@@ -374,6 +422,7 @@ export class Draft {
       case 'unpart': {
         const part = this.partAt(op.at);
         if (!part) return refuse('NO_PART', 'There is no part on that joint.');
+        if (this.kept(part)) return refuse('KEPT', `The ${NAMES[part.kind]} has to stay on in this mission.`);
         this.dropPart(part);
         return null;
       }
@@ -403,6 +452,8 @@ export class Draft {
       }
       case 'tune': {
         if (tuned(rig, op.what) >= TUNE_MOST) return refuse('BEST', `The ${TUNE_NAMES[op.what]} cannot get any better.`);
+        const none = forSale(this.rules, op.what);
+        if (none) return none;
         const cost = tuneCost(rig, op.what);
         const short = this.money(cost);
         if (short) return short;
@@ -414,6 +465,8 @@ export class Draft {
         const row = GEARS.find((g) => g.id === op.to);
         if (!row) return refuse('NO_GEAR', 'There is no such device.');
         if (gearOf(rig).id === row.id) return refuse('SAME', `The rig has the ${GEAR_NAMES[row.id]} already.`);
+        const none = forSale(this.rules, row.id);
+        if (none) return none;
         const short = this.money(row.price);
         if (short) return short;
         rig.credits -= row.price;
@@ -431,7 +484,8 @@ export function applyBuild(state: MatchState, seat: number, ops: readonly BuildO
   if (!rig) return refuse('NO_RIG', 'There is no such rig.');
   if (!rig.alive || state.over) return refuse('OUT', 'This rig is out of the match.');
   if (ops.length > BUILD_OPS_MAX) return refuse('PLAN_TOO_LONG', 'This plan has too many steps.');
-  const draft = new Draft(rig, state.round);
+  if (state.mission !== undefined && seat !== 0 && ops.length > 0) return refuse('SEAT', 'In a mission only the player builds.');
+  const draft = new Draft(rig, buildRules(state));
   for (const op of ops) {
     const no = draft.try(op);
     if (no) return no;
@@ -440,8 +494,8 @@ export function applyBuild(state: MatchState, seat: number, ops: readonly BuildO
 }
 
 /** Cost of one beam, or why it cannot be built. `rig` is the rig with the plan's changes so far. */
-export function canBeam(rig: Rig, round: number, a: JointKey, b: JointKey, mat: MaterialId): { ok: true; cost: number } | Refusal {
-  return new Draft(rig, round).judgeBeam(Math.min(a, b), Math.max(a, b), mat);
+export function canBeam(rig: Rig, rules: number | BuildRules, a: JointKey, b: JointKey, mat: MaterialId): { ok: true; cost: number } | Refusal {
+  return new Draft(rig, rules).judgeBeam(Math.min(a, b), Math.max(a, b), mat);
 }
 
 /** The steps that mend everything worn more than `least`, cheapest first, as far as the money goes. */

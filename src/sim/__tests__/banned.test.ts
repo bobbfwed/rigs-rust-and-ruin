@@ -27,10 +27,11 @@ function stripComments(code: string): string {
 
 describe('the simulation folder', () => {
   const dir = join(dirname(fileURLToPath(import.meta.url)), '..');
-  const files = readdirSync(dir).filter((f) => f.endsWith('.ts'));
+  // (The missions are only data, but data that is worked out must come out the same everywhere as well.)
+  const files = [...readdirSync(dir), ...readdirSync(join(dir, 'missions')).map((f) => `missions/${f}`)].filter((f) => f.endsWith('.ts'));
 
   it('has the files this test expects to scan', () => {
-    for (const f of ['physics.ts', 'terrain.ts', 'fixed.ts', 'constants.ts', 'maps.ts']) expect(files).toContain(f);
+    for (const f of ['physics.ts', 'terrain.ts', 'fixed.ts', 'constants.ts', 'maps.ts', 'mission.ts', 'missions/index.ts']) expect(files).toContain(f);
   });
 
   it('uses none of the functions that differ between browsers', () => {

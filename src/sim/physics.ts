@@ -18,6 +18,8 @@
 //   breakAway(world, x, x2, n)                 all ground from a side of the map (x) to x2 falls
 //   wearOutside(world, left, right, floor, beamPoints, corePoints)   the ruin at work outside an area
 //   addDome(world, rig, joint) -> dome         a shield; switched and turned through dOn and dFace
+//   addTarget(world, name, x, y, r, hits, by)  something for shells to hit that is no rig (lamps and mines of missions); moveTarget moves it
+//   mineBlast(world, x, y, power)              the blast and hole of a mine, as strong as so many cannon shells
 //   rigTilt(world, rig)                        how far the cradle has turned, in whole degrees
 //   leanTo(world, rig, to), holdLevel(world, rig, on)   gyro and side jets: to an angle, or level with the ground, kept until changed
 //   autoUpright(world, rig, may, jets)         auto-upright, asked before every tick: it begins and ends by itself (rigAuto)
@@ -49,6 +51,7 @@
 //                 jets are at it), rigLevelDir (-1, 0, 1: which way it turns), rigBurn (1: thrusters burn; jThrust 0..1: how strongly each),
 //                 rigAuto (auto-upright: 0 off, 1 on, 2 righting the rig now),
 //                 and rigB0 + CRADLE_BEAMS = index of rig.beams[0]
+//                 rigSoft (what hits take of its Core is so many times the usual; 1 in a match)
 //   domes (nd):   dOn, dRig, dJoint (its middle), dFace (degrees), dLeft (points it can still swallow);
 //                 radius DOME_R, DOME_HALF degrees to each side of dFace
 //   events of the last tick (and of anything done since the tick before it): nev entries of
@@ -89,7 +92,7 @@ import {
   MAT_CRADLE, MAT_REACTIVE, MAX_SPEED, PARTS, PART_THRUSTER, REACTIVE_SPENT, SAMPLE_SPACING, SHELLS,
   SLEEP_SPEED, SLEEP_TICKS, STRAIN_AT_BREAK, SUBSTEPS, THRUSTER_PUSH, WEAR_WEAKENS,
   ENGINE_PULL, ENGINE_SPEED, GEARS, GEAR_GYRO, GEAR_JETS, GEAR_LEGS, JETS_RATE, JETS_STRENGTH, JETS_TIP, JETS_TIP_AIR, LEGS_TICKS, PARTS_MAX, PART_TANK, PART_TRACK, TREAD_GRIP, TREAD_PULL,
-  TANKS_PER_TICK, TANK_BLAST, TANK_CATCHES, TANK_CORE_MOST, THRUST_DOWN, THRUST_MASS, THRUST_UP, TILT_RATE, TILT_STRENGTH, gearIndex, materialIndex, partIndex, pullLeft, squeezeLeft,
+  TANKS_PER_TICK, TANK_BLAST, TANK_CATCHES, TANK_CORE_MOST, THRUST_DOWN, THRUST_MASS, THRUST_UP, TILT_RATE, TILT_STRENGTH, gearIndex, materialIndex, partIndex, pullLeft, shellIndex, squeezeLeft,
 } from './constants';
 import { atan2Deg, cosDeg, hash3, hashArray, hashHex, hashInt, makeHasher, makeRng, rngInt, sinDeg } from './fixed';
 import type { Rng } from './fixed';
@@ -136,10 +139,19 @@ export const CRADLE_BEAMS = 16;
  *   CRATE       rig, worth; a crate picked up
  *   SURGE       rig, angle; an overcharged Core fires its beam (a shell of kind 'surge')
  *   TANK        rig, how full it was (0 to 1), radius, by which rig (-1: none); a fuel tank goes up (no EXPLOSION comes with it)
+ * Only in missions; "thing" is the index in MissionDef.things and in Combat.mission.things:
+ *   COG         rig, thing; a cog picked up
+ *   LAMP_HIT    thing, hits it can still take (above 0), by which rig
+ *   LAMP_OUT    thing, by which rig; a lamp shot to pieces
+ *   MINE        thing, as strong as how many cannon shells; it goes off (an EXPLOSION, and mostly a CARVE, come with it)
+ *   CAN         rig, thing, how much fuel went in; a can picked up
+ *   WON         rig of the player; x, y: its Core
+ *   FAILED      rig of the player, why (0 the Core is lost, 1 time, 2 a ward is lost, 3 the cargo is lost); x, y: the Core, or that of the ward
  */
 export const EV = {
   HIT: 1, EXPLOSION: 2, SNAP: 3, CARVE: 4, LANDING: 5, CORE_HIT: 6, CORE_OUT: 7, CORE_LOST: 8, PART_LOST: 9,
   GROUND_FALL: 10, EMP: 11, SPLIT: 12, SHIELD: 13, FLAK: 14, SURGE: 15, CRATE: 16, TANK: 17,
+  COG: 18, LAMP_HIT: 19, LAMP_OUT: 20, MINE: 21, CAN: 22, WON: 23, FAILED: 24,
 } as const;
 export const EV_STRIDE = 8;
 const EV_MAX = 512;
@@ -151,6 +163,7 @@ export const BY_CRASH = SHELLS.length;
 /** ... and by fuel tanks that went up. */
 export const BY_TANK = SHELLS.length + 1;
 const MAX_DOMES = 64;
+const CANNON = shellIndex('cannon');
 /** Bit of bFlags: a beam between two tracks, which carries one belt from the one to the other. */
 const B_BELT = 8;
 /** ... one that ends at a wheel or a track, and how much it damps: this many times what its spring does to a stretch of the same size within a small step. */
@@ -297,6 +310,8 @@ export interface World {
   rigHp: Float64Array;
   /** What it had of its Core when it was added: what it has lost since makes the next hit weaker. See CORE_HARDENS. */
   rigFrom: Float64Array;
+  /** What shells, blasts and knocks take of its Core is so many times the usual: for the Cores of missions, which are tougher or softer. */
+  rigSoft: Float64Array;
   rigOut: Uint8Array;
   rigAlive: Uint8Array;
   rigDrive: Int8Array;
@@ -416,6 +431,16 @@ export interface World {
   shState: Uint8Array;
   shId: Int32Array;
   shSerial: number;
+  /** The target it has hit last (index + 1): what flies on through one does not hit it again. */
+  shMet: Int16Array;
+
+  // Targets that are no rigs (`addTarget`): where they are now and at the previous tick, how large, how many hits they can still take, whose
+  // shells count (rig; -1: everybody's), and by which number the events call them.
+  nTg: number;
+  tgX: Float64Array; tgY: Float64Array; tgPX: Float64Array; tgPY: Float64Array; tgR: Float64Array;
+  tgLeft: Int32Array;
+  tgBy: Int16Array;
+  tgName: Int16Array;
 
   events: Float64Array;
   nev: number;
@@ -527,7 +552,7 @@ export function createWorld(setup: WorldSetup): World {
     rigSeat: new Int16Array(MAX_RIGS),
     rigJ0: new Int32Array(MAX_RIGS), rigJ1: new Int32Array(MAX_RIGS), rigB0: new Int32Array(MAX_RIGS), rigB1: new Int32Array(MAX_RIGS),
     rigCore: new Int32Array(MAX_RIGS), rigHp: new Float64Array(MAX_RIGS),
-    rigFrom: new Float64Array(MAX_RIGS), rigOut: new Uint8Array(MAX_RIGS), rigAlive: new Uint8Array(MAX_RIGS),
+    rigFrom: new Float64Array(MAX_RIGS), rigSoft: new Float64Array(MAX_RIGS).fill(1), rigOut: new Uint8Array(MAX_RIGS), rigAlive: new Uint8Array(MAX_RIGS),
     rigDrive: new Int8Array(MAX_RIGS), rigThrottle: new Float64Array(MAX_RIGS), rigAx: new Float64Array(MAX_RIGS).fill(1), rigAy: new Float64Array(MAX_RIGS), rigBrace: new Uint8Array(MAX_RIGS),
     rigHop: new Int32Array(MAX_RIGS), rigHopX: new Float64Array(MAX_RIGS), rigHopY: new Float64Array(MAX_RIGS),
     rigHopAngle: new Int16Array(MAX_RIGS), rigHopPower: new Float64Array(MAX_RIGS), rigHopSpin: new Float64Array(MAX_RIGS), rigTilting: new Int8Array(MAX_RIGS), rigLean: new Uint8Array(MAX_RIGS), rigLeanTo: new Int16Array(MAX_RIGS),
@@ -553,7 +578,9 @@ export function createWorld(setup: WorldSetup): World {
     shX: new Float64Array(MAX_SHELLS), shY: new Float64Array(MAX_SHELLS), shPX: new Float64Array(MAX_SHELLS), shPY: new Float64Array(MAX_SHELLS),
     shVX: new Float64Array(MAX_SHELLS), shVY: new Float64Array(MAX_SHELLS),
     shLife: new Int32Array(MAX_SHELLS), shFuse: new Int32Array(MAX_SHELLS), shPierce: new Int8Array(MAX_SHELLS),
-    shPow: new Float64Array(MAX_SHELLS), shState: new Uint8Array(MAX_SHELLS), shId: new Int32Array(MAX_SHELLS), shSerial: 0,
+    shPow: new Float64Array(MAX_SHELLS), shState: new Uint8Array(MAX_SHELLS), shId: new Int32Array(MAX_SHELLS), shSerial: 0, shMet: new Int16Array(MAX_SHELLS),
+    nTg: 0, tgX: new Float64Array(0), tgY: new Float64Array(0), tgPX: new Float64Array(0), tgPY: new Float64Array(0), tgR: new Float64Array(0),
+    tgLeft: new Int32Array(0), tgBy: new Int16Array(0), tgName: new Int16Array(0),
     events: new Float64Array(EV_MAX * EV_STRIDE), nev: 0, evDone: false,
     newCarves: [],
     topoDirty: false,
@@ -722,6 +749,7 @@ export function addRig(w: World, rig: Rig): number {
   w.rigCore[r] = core;
   w.rigHp[r] = rig.core;
   w.rigFrom[r] = rig.core;
+  w.rigSoft[r] = 1;
   w.rigOut[r] = 0;
   w.rigAlive[r] = rig.alive && rig.core > 0 ? 1 : 0;
   w.rigDrive[r] = 0; w.rigThrottle[r] = 0; w.rigBrace[r] = 0; w.rigHop[r] = 0; w.rigTilting[r] = 0; w.rigLean[r] = 0; w.rigLeanTo[r] = 0; w.rigLevelT[r] = 0; w.rigLevelDir[r] = 0; w.rigLevel[r] = 0; w.rigLevelAt[r] = 0; w.rigLevelDown[r] = 0; w.rigLevelStill[r] = 0; w.rigSlope[r] = 0; w.rigSlopeCut[r] = 0; w.rigBurn[r] = 0; w.rigThrust[r] = 0; w.rigAloft[r] = 0; w.rigDry[r] = 0; w.rigWork[r] = 0; w.rigFull[r] = 1; w.rigBurnt[r] = 0; w.rigWings[r] = rig.parts.some((p) => p.kind === 'thruster') ? 1 : 0; w.rigMet[r] = -1; w.rigCling[r] = 0; w.rigAir[r] = 0; w.rigSpun[r] = 0; w.rigHelp[r] = 0; w.rigAuto[r] = 0; w.rigAutoT[r] = 0; w.rigAutoStill[r] = 0; w.rigAutoFalls[r] = 0; w.rigAutoRest[r] = 0; w.rigAutoLeft[r] = 0; w.rigAutoJets[r] = 0; w.rigFuel[r] = 0; w.rigSteered[r] = 0; w.rigRoll[r] = 0; w.rigTeam[r] = -1; w.rigDealt[r] = 0; w.rigLand[r] = 0;
@@ -1028,6 +1056,7 @@ export function launch(w: World, kind: number, x: number, y: number, vx: number,
   w.shLife[i] = row.life; w.shFuse[i] = fuse; w.shPierce[i] = row.pierce; w.shPow[i] = 1;
   w.shState[i] = owner < 0 ? 1 : 0;
   w.shId[i] = w.shSerial++;
+  w.shMet[i] = 0;
   return i;
 }
 
@@ -1449,7 +1478,7 @@ function damageCore(w: World, rig: number, damage: number, attacker: number, x: 
   if (w.rigAlive[rig] === 0 || damage <= 0) return;
   damage *= w.atWork < SHELLS.length ? w.coreHarm * (SHELLS[w.atWork]!.core ?? 1) : w.atWork === BY_CRASH ? w.harm * CORE_KNOCKS : w.harm;
   const lost = w.rigFrom[rig]! - w.rigHp[rig]!;
-  let share = (Math.min(CORE_HIT_MOST, damage / CORE_TOUGH) * CORE_HARDENS) / (CORE_HARDENS + lost);
+  let share = (Math.min(CORE_HIT_MOST, damage / CORE_TOUGH) * CORE_HARDENS) / (CORE_HARDENS + lost) * w.rigSoft[rig]!;
   if (w.atWork === BY_TANK) {
     share = Math.min(share, TANK_CORE_MOST - w.rigBurnt[rig]!);
     if (share > 0) w.rigBurnt[rig] = w.rigBurnt[rig]! + share;
@@ -2341,9 +2370,45 @@ function explosion(w: World, x: number, y: number, radius: number, damage: numbe
   }
 }
 
-/** What a shell does where it goes off: blast, hole, pulse. */
-function detonate(w: World, kind: number, x: number, y: number, owner: number): void {
+/** Something at a place that shells can hit, without being a rig. `hits` of them it takes; `by`: only shells of this rig count (-1: all). Returns its index. */
+export function addTarget(w: World, name: number, x: number, y: number, r: number, hits: number, by: number): number {
+  const k = w.nTg++;
+  w.tgX = grown(w.tgX, w.nTg); w.tgY = grown(w.tgY, w.nTg); w.tgPX = grown(w.tgPX, w.nTg); w.tgPY = grown(w.tgPY, w.nTg); w.tgR = grown(w.tgR, w.nTg);
+  w.tgLeft = grown(w.tgLeft, w.nTg); w.tgBy = grown(w.tgBy, w.nTg); w.tgName = grown(w.tgName, w.nTg);
+  w.tgX[k] = x; w.tgY[k] = y; w.tgPX[k] = x; w.tgPY[k] = y; w.tgR[k] = r; w.tgLeft[k] = hits; w.tgBy[k] = by; w.tgName[k] = name;
+  return k;
+}
+/** Where a target will be at the end of the coming tick. */
+export function moveTarget(w: World, k: number, x: number, y: number): void {
+  w.tgPX[k] = w.tgX[k]!; w.tgPY[k] = w.tgY[k]!;
+  w.tgX[k] = x; w.tgY[k] = y;
+}
+
+/** A shell takes one of the hits of a target. What that means for a mine is up to the rules (mission.ts). */
+function hitTarget(w: World, k: number, owner: number): void {
+  const left = w.tgLeft[k]! - 1;
+  w.tgLeft[k] = left;
+  if (w.tgBy[k]! < 0) return;
+  if (left > 0) emit(w, EV.LAMP_HIT, w.tgX[k]!, w.tgY[k]!, w.tgName[k]!, left, owner, 0, 0);
+  else emit(w, EV.LAMP_OUT, w.tgX[k]!, w.tgY[k]!, w.tgName[k]!, owner, 0, 0, 0);
+}
+
+/** A blast hits all targets that it reaches, but for the one that its shell has struck itself. */
+function reachTargets(w: World, x: number, y: number, radius: number, owner: number, except: number): void {
+  if (radius <= 0) return;
+  for (let k = 0; k < w.nTg; k++) {
+    if (k === except || w.tgLeft[k]! <= 0 || (w.tgBy[k]! >= 0 && w.tgBy[k] !== owner)) continue;
+    const dx = w.tgX[k]! - x;
+    const dy = w.tgY[k]! - y;
+    const far = radius + w.tgR[k]!;
+    if (dx * dx + dy * dy <= far * far) hitTarget(w, k, owner);
+  }
+}
+
+/** What a shell does where it goes off: blast, hole, pulse. `except`: the target it has struck there. */
+function detonate(w: World, kind: number, x: number, y: number, owner: number, except = -1): void {
   const row = SHELLS[kind]!;
+  reachTargets(w, x, y, row.blastR, owner, except);
   if (row.emp) emit(w, EV.EMP, x, y, row.blastR, owner, 0, 0, 0);
   else explosion(w, x, y, row.blastR, row.blastHit, row.blastPush, owner, kind);
   if (row.carve === 'blast' || row.carve === 'scoop') carve(w, row.carve, x, y, row.carveR, x, y);
@@ -2368,6 +2433,8 @@ function tankPass(w: World): void {
     const r = empty.r + (full.r - empty.r) * f;
     emit(w, EV.TANK, x, y, w.jRig[j]!, f, r, by, 0);
     explosion(w, x, y, r, empty.hit + (full.hit - empty.hit) * f, empty.push + (full.push - empty.push) * f, by, -1);
+    // (No shell: that counts for mines, not for lamps.)
+    reachTargets(w, x, y, r, -1, -1);
     carve(w, 'blast', x, y, Math.round(empty.carve + (full.carve - empty.carve) * f), x, y);
   }
   w.atWork = BY_CRASH;
@@ -2378,6 +2445,19 @@ export function explodeAt(w: World, x: number, y: number, kind: number, owner: n
   if (w.topoDirty) rebuildBodies(w);
   w.atWork = kind;
   detonate(w, kind, x, y, owner);
+  if (w.topoDirty) rebuildBodies(w);
+}
+
+/** A mine goes off, as strong as so many cannon shells that strike there; nobody has fired them. */
+export function mineBlast(w: World, x: number, y: number, power: number): void {
+  if (w.topoDirty) rebuildBodies(w);
+  const row = SHELLS[CANNON]!;
+  // (Twice the power covers twice the area.)
+  const wide = Math.sqrt(power);
+  w.atWork = CANNON;
+  reachTargets(w, x, y, row.blastR * wide, -1, -1);
+  explosion(w, x, y, row.blastR * wide, (row.hit + row.blastHit) * power, row.blastPush * power, -1, CANNON);
+  carve(w, 'blast', x, y, Math.max(1, Math.round(row.carveR * wide)), x, y);
   if (w.topoDirty) rebuildBodies(w);
 }
 
@@ -2468,6 +2548,14 @@ function meet(w: World, i: number, x0: number, y0: number, x1: number, y1: numbe
     if (w.dOn[d] === 0 || w.dRig[d] === owner || SHELLS[w.shKind[i]!]!.emp) continue;
     const u = enterDome(w, d, x0, y0, x1, y1);
     if (u >= 0 && u < metAt) { metAt = u; metWhat = 5; metIndex = d; }
+  }
+  for (let k = 0; k < w.nTg; k++) {
+    if (w.tgLeft[k]! <= 0 || w.shMet[i] === k + 1 || (w.tgBy[k]! >= 0 && w.tgBy[k] !== owner)) continue;
+    // (Also the path as a target saw it that moved meanwhile.)
+    const tx = w.tgX[k]!;
+    const ty = w.tgY[k]!;
+    const u = segCircle(x0 + tx - w.tgPX[k]!, y0 + ty - w.tgPY[k]!, x1, y1, tx, ty, w.tgR[k]!);
+    if (u >= 0 && u < metAt) { metAt = u; metWhat = 6; metIndex = k; }
   }
   return metWhat !== 0;
 }
@@ -2565,6 +2653,20 @@ function shellPass(w: World): void {
         // The dome swallows it whole.
         drainDome(w, metIndex, row.hit * w.shPow[i]! + row.blastHit * Math.max(1, row.split), hx, hy);
         alive = false;
+      } else if (metWhat === 6) {
+        const k = metIndex;
+        w.shMet[i] = k + 1;
+        hitTarget(w, k, owner);
+        // What does not explode flies on through it, as through a beam.
+        if (row.blastR === 0 && w.shPierce[i]! > 0) {
+          w.shPierce[i] = w.shPierce[i]! - 1;
+          w.shPow[i] = w.shPow[i]! * 0.75;
+          x0 = hx;
+          y0 = hy;
+        } else {
+          detonate(w, kind, hx, hy, owner, k);
+          alive = false;
+        }
       } else {
         const j = metIndex;
         const rig = w.jRig[j]!;
@@ -3293,6 +3395,11 @@ export function shootDown(w: World, shell: number, rig: number, x: number, y: nu
 /** Tells drawing and sound that a rig has picked up a crate. */
 export function noteCrate(w: World, rig: number, x: number, y: number, worth: number): void {
   emit(w, EV.CRATE, x, y, rig, worth, 0, 0, 0);
+}
+
+/** Tells drawing and sound what has happened in a mission (the kinds of EV that only occur there). */
+export function noteMission(w: World, kind: number, x: number, y: number, a: number, b = 0, c = 0): void {
+  emit(w, kind, x, y, a, b, c, 0, 0);
 }
 
 /** Tells drawing and sound that an overcharged Core fires. */

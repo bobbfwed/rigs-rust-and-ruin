@@ -77,6 +77,8 @@ export interface Sky { reach: Reach; ways: AirReach }
 
 export class Wings {
   readonly body: Body;
+  /** The furthest it leans. */
+  readonly lean: number;
   private readonly half: number;
   private readonly tall: number;
   private readonly low: number;
@@ -88,6 +90,7 @@ export class Wings {
   constructor(shape: Shape, private readonly r: number, private readonly style: Style, jets: boolean) {
     // The gyro alone turns it back only slowly.
     if (!jets) this.style = { ...style, lean: Math.min(style.lean, GYRO_LEAN) };
+    this.lean = this.style.lean;
     this.body = bodyOf(shape);
     this.half = Math.max(shape.right, -shape.left);
     this.tall = shape.bottom - shape.top;
@@ -95,7 +98,7 @@ export class Wings {
   }
 
   /** The rig as the autopilot sees it, by its middle. */
-  private craft(c: Combat, burning: boolean): Craft {
+  craft(c: Combat, burning: boolean): Craft {
     const w = c.world;
     const j = w.rigCore[this.r]!;
     const t = -rigTilt(w, this.r);
@@ -296,7 +299,7 @@ export class Wings {
   }
 
   /** Fuel it takes to come down from here, braking late, with some to spare. */
-  private reserve(c: Combat, me: Craft): number {
+  reserve(c: Combat, me: Craft): number {
     const f = floorsOf(groundOf(c.before));
     const foot = me.y - this.body.my + this.low;
     const col = Math.max(0, Math.min(f.cols - 1, Math.floor(me.x / COL)));

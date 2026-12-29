@@ -19,6 +19,8 @@
 | `stepCombat(combat): void` | One tick. Leaves what happened in `combat.world.events` for drawing and sound (`EV` in `physics.ts` lists the kinds). |
 | `combatDone(combat): boolean` | |
 | `combatTicks(state): number` | How long the battle of a round lasts: 20 s planned, 40 s live. |
+| `createMission(id): MatchState`, `missionResult(combat)`, `MISSIONS`, `missionOf(state)`, `missionFaults(def)` | The campaign: [campaign.md](campaign.md). A state with `mission` goes through the same functions as a match; `Combat.mission` is its running part. |
+| `buildRules(state)`, `forSale(rules, id)` | What may be built in this state: by the round of a match, or by the shop of a mission. `Draft`, `canBeam` and `beamLimit` take these rules or the bare round of a match. |
 | `giveLive(combat, input)` | A live act (see below). Counts from the start of its tick, or of the next one if that has passed. |
 | `readLive(raw): LiveAct \| null` | A live act from outside, rebuilt from known fields. |
 | `coreState(combat, seat)`, `jumpReady`, `loaded`, `guardLeft`, `levelReady`, `levelling`, `autoOn`, `flies` | For the buttons of a running battle: is the Core in its cradle, what is ready, whether the rig is being set level right now, whether auto-upright is switched on, and whether its thrusters lift it (then they burn instead of a hop). |

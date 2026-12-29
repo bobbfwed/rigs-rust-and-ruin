@@ -6,6 +6,7 @@
 
 import { GLOW_SIGHT, HEARD_FAR, HEARD_NEAR, SEE_ALL_ROUND, SIGHT, SIGHT_HEIGHT } from './constants';
 import type { Combat } from './combat';
+import { missionOf } from './missions/index';
 import { allied } from './teams';
 import { GRID, jointY } from './types';
 import type { Heard, Known, MatchState, Rig } from './types';
@@ -23,6 +24,7 @@ export function near(ax: number, ay: number, bx: number, by: number, range: numb
 
 /** Whether everybody sees everybody. */
 function seesAll(state: MatchState): boolean {
+  if (state.mission !== undefined) return !missionOf(state)!.dark;
   return state.over || state.round >= SEE_ALL_ROUND;
 }
 

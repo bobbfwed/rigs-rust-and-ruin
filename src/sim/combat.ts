@@ -9,6 +9,9 @@ import { applyBuild, copyRig } from './build';
 import { cosDeg, hash3, sinDeg } from './fixed';
 import { copyGround, groundOf } from './ground';
 import { mapById } from './maps';
+import { PLAYER, RUIN_ROUND, afterStep, beforeStep, missionOver, missionTicks, startMission } from './mission';
+import type { MissionRun } from './mission';
+import { missionOf, roundOf } from './missions/index';
 import {
   EV, EV_STRIDE, F_DEAD, F_DEBRIS, F_RUBBLE, addDome, addRig, autoUpright, breakAway, burn, createWorld, eject, fire, grounded, holdLevel, hop, jointOf, knowsUp, launch, levelOnce,
   noteCrate, noteSurge, rigMass, rigTilt, setControls, setDown, rollCore, shootDown, spendCore, step, leanTo, wearOutside,
@@ -65,6 +68,8 @@ export interface SeatRun {
   rests: number;
   tanks: number;
   dry: boolean;
+  /** It uses up no fuel (some foes of missions). */
+  readonly tireless: boolean;
   /** Joints of the thrusters and of the tanks it was built with. */
   readonly thrusters: readonly number[];
   readonly drums: readonly number[];
@@ -155,6 +160,8 @@ export interface Combat {
   /** Live acts in the order in which they count, and how many of them have been carried out. */
   readonly live: LiveInput[];
   acted: number;
+  /** In a try at a mission: its things, how far the goal has got, and whether it is won or lost. Null in a match, and in a rehearsal. */
+  readonly mission: MissionRun | null;
 }
 
 const SURGE = shellIndex('surge');
@@ -173,6 +180,8 @@ const STEERED_TICKS = 180;
 
 /** How long the battle of a round lasts. */
 export function combatTicks(state: MatchState): number {
+  const def = missionOf(state);
+  if (def) return missionTicks(def);
   return state.live ? LIVE_TICKS : COMBAT_TICKS;
 }
 
@@ -205,13 +214,13 @@ export interface CombatOptions {
 export function startCombat(state: MatchState, plans: readonly (Plan | null)[], options: CombatOptions = {}): Combat {
   const before = JSON.parse(JSON.stringify(state)) as MatchState;
   const n = before.rigs.length;
-  const world = createWorld({ terrain: copyGround(groundOf(before)), seed: hash3(before.seed, before.round, 5), wind: before.wind });
+  const world = createWorld({ terrain: copyGround(groundOf(before)), seed: hash3(before.seed, roundOf(before), 5), wind: before.wind });
   if (before.live) { world.harm = LIVE_HARM; world.coreHarm = CORE_SHELLS_LIVE; }
   const known = before.rigs.map((_, v) => before.rigs.map((_r, s) => before.known?.[v]?.[s] ?? null));
   const c: Combat = {
     before, world, known, heard: before.rigs.map(() => before.rigs.map(() => null)),
     range: before.rigs.map(() => 0), glowUntil: before.rigs.map(() => 0),
-    crates: (before.crates ?? []).map((k) => ({ ...k })), found: before.rigs.map(() => 0), live: [], acted: 0,
+    crates: (before.crates ?? []).map((k) => ({ ...k })), found: before.rigs.map(() => 0), live: [], acted: 0, mission: null,
     rigs: before.rigs.map(() => null), rigOf: before.rigs.map(() => -1), lostAt: before.rigs.map(() => -1),
     guards: [], runs: [],
     ruin: { ...before.ruin, next: { ...before.ruin.next } },
@@ -229,9 +238,17 @@ export function startCombat(state: MatchState, plans: readonly (Plan | null)[], 
   const waiting = new Map<number, Placed>();
   if (!c.solo) for (const r of before.rigs) if (r.alive) waiting.set(r.seat, { x: r.x, y: r.y, shape: shapeOf(r) });
   for (let i = 0; i < n; i++) {
-    const seat = (i + before.round) % n;
+    // (In a mission the others stand where they were put, and the player makes room for them.)
+    const seat = before.mission === undefined ? (i + before.round) % n : i;
     const old = before.rigs[seat]!;
     if (!old.alive || (c.solo && seat !== options.only)) continue;
+    if (before.mission !== undefined && seat !== PLAYER) {
+      waiting.delete(seat);
+      placed.push({ x: old.x, y: old.y, shape: shapeOf(old) });
+      c.rigs[seat] = copyRig(old);
+      c.range[seat] = sightRange(old);
+      continue;
+    }
     const plan = plans[seat];
     const checked = plan ? checkPlan(before, seat, plan) : null;
     let rig = copyRig(old);
@@ -265,7 +282,7 @@ export function startCombat(state: MatchState, plans: readonly (Plan | null)[], 
     let lastEnd = 0;
     for (const o of orders[seat]!) lastEnd = Math.max(lastEnd, o.at + ('len' in o ? o.len : 0) + (o.t === 'hop' ? 30 : o.t === 'burn' ? 30 : o.t === 'level' ? GYRO_TICKS : 0));
     c.runs.push({
-      seat, orders: orders[seat]!, next: 0, driveUntil: 0, driveDir: 0, braceUntil: 0, tiltUntil: 0, tiltTo: 0, burnUntil: 0, fuel: 0, spent: 0, rests: 0, tanks: 0, dry: false, thrusters: jointsOf(world, r, rig, 'thruster'), drums: jointsOf(world, r, rig, 'tank'), lit: -Infinity, landing: false, landAt: null, sought: false, kept: null, footing: 0, furthest: 0, lastEnd,
+      seat, orders: orders[seat]!, next: 0, driveUntil: 0, driveDir: 0, braceUntil: 0, tiltUntil: 0, tiltTo: 0, burnUntil: 0, fuel: 0, spent: 0, rests: 0, tanks: 0, dry: false, tireless: seat !== PLAYER && missionOf(before)?.foes[seat - 1]?.tireless === true, thrusters: jointsOf(world, r, rig, 'thruster'), drums: jointsOf(world, r, rig, 'tank'), lit: -Infinity, landing: false, landAt: null, sought: false, kept: null, footing: 0, furthest: 0, lastEnd,
       readyAt: new Map(), surged: false, dir: 0, brace: false, lean: null, burn: false, level: false, levelUntil: 0, levelAt: -Infinity, levelWish: -1, auto: autos[seat]!, spun: false, hopped: 0, hopAt: -HOP_RELOAD, drove: 0, droveTo: 0, taken: false, steer: 0, jumpAt: -CORE_JUMP_RELOAD, wish: null, pilot: newPilot(),
     });
     for (const p of rig.parts) {
@@ -278,7 +295,7 @@ export function startCombat(state: MatchState, plans: readonly (Plan | null)[], 
     run.tanks = run.drums.length;
     run.fuel = room(run);
   }
-  return { ...c, offUntil: new Int32Array(world.nj) };
+  return { ...c, offUntil: new Int32Array(world.nj), mission: c.solo ? null : startMission(before, world, c.rigOf) };
 }
 
 const jointsOf = (w: World, r: number, rig: Rig, kind: PartId): number[] => rig.parts.filter((p) => p.kind === kind).map((p) => jointOf(w, r, p.at));
@@ -348,6 +365,7 @@ export function flies(c: Combat, seat: number): boolean {
 
 /** Takes fuel (in sixtieths of a unit). `rest`: nothing comes back for a while after it. */
 function use(c: Combat, run: SeatRun, much: number, rest: boolean): void {
+  if (run.tireless) return;
   const got = Math.min(much, run.fuel);
   run.fuel -= got;
   run.spent += got;
@@ -374,6 +392,17 @@ function refuel(c: Combat): void {
     else if (c.tick >= run.rests) run.fuel = Math.min(room(run), run.fuel + FUEL_REGEN);
     if (run.fuel >= FUEL_RELIGHT * PARTS_OF_FUEL) run.dry = false;
   }
+}
+
+/** Puts fuel from outside into the tank of a rig, no more than fits, and says how much that was. In units. */
+function fill(c: Combat, seat: number, units: number): number {
+  const run = c.runs.find((q) => q.seat === seat);
+  if (!run) return 0;
+  const got = Math.min(Math.round(units * PARTS_OF_FUEL), room(run) - run.fuel);
+  if (got <= 0) return 0;
+  run.fuel += got;
+  if (run.fuel >= FUEL_RELIGHT * PARTS_OF_FUEL) run.dry = false;
+  return got / PARTS_OF_FUEL;
 }
 
 /** One go of the legs, if it can start now: from the ground, and only every so often. */
@@ -745,7 +774,9 @@ function guard(c: Combat): void {
 /** The edges close in: ground breaks off, and whatever is outside wears away. */
 function ruin(c: Combat): void {
   const { before, world: w } = c;
-  moveRuin(before.ruin, c.tick, c.ruin, combatTicks(before));
+  const def = missionOf(before);
+  const secs = def?.map.ruin?.secs;
+  moveRuin(before.ruin, c.tick, c.ruin, secs === undefined ? combatTicks(before) : Math.max(1, secs * TICK_RATE));
   // The two sides take turns, so no tick has to break both.
   if (c.ruin.kind === 'crumble') {
     if (c.tick % CRUMBLE_TICKS === 0) crumbleTo(c, c.ruin.left, c.brokenRight);
@@ -753,7 +784,8 @@ function ruin(c: Combat): void {
   }
   if (c.tick % WEAR_EVERY === 0) {
     const part = WEAR_EVERY / TICK_RATE;
-    wearOutside(w, c.ruin.left, c.ruin.right, c.ruin.floor, (RUIN_BEAM + RUIN_BEAM_STEP * (before.round - 1)) * part, (RUIN_CORE + RUIN_CORE_STEP * (before.round - 1)) * part);
+    const round = def ? def.map.ruin?.round ?? RUIN_ROUND : before.round;
+    wearOutside(w, c.ruin.left, c.ruin.right, c.ruin.floor, (RUIN_BEAM + RUIN_BEAM_STEP * (round - 1)) * part, (RUIN_CORE + RUIN_CORE_STEP * (round - 1)) * part);
   }
 }
 
@@ -852,6 +884,10 @@ function isOver(c: Combat): boolean {
     lastOrder = Math.max(lastOrder, run.lastEnd);
     if (w.rigX0[r]! < next.left || w.rigX1[r]! > next.right || w.rigY1[r]! > next.floor) caught = true;
   }
+  if (c.mission) {
+    afterStep(c, c.mission);
+    return missionOver(c, c.mission);
+  }
   if (sides.size <= (c.solo ? 0 : 1)) {
     if (c.wonAt < 0) c.wonAt = c.tick;
     if (c.tick >= c.wonAt + VICTORY_TICKS) return true;
@@ -874,6 +910,7 @@ export function stepCombat(c: Combat): void {
   giveOrders(c);
   guard(c);
   ruin(c);
+  if (c.mission) beforeStep(c, c.mission, fill);
   if (c.tick % WEAR_EVERY === 0) {
     pickUp(c);
     noteSightings(c);

@@ -4,7 +4,7 @@
 // done before, by the bot's plan (plan.ts). A Core that is torn out looks after itself (sim/live.ts).
 
 import {
-  GEAR_JETS, GEAR_LEGS, GRAVITY, HOP_FULL_MASS, HOP_RELOAD, HOP_SPEED, HOP_SPIN, HOP_SPIN_MASS, PARTS, SHELLS, allied, autoOn, combatTicks, coreState, flies, fuelMost, fuelNow, groundOf, guardLeft, inArc, levelReady, loaded, partIndex, seesNow, shellIndex, shellPath, swungOver, turnBetween, wholeAngle,
+  GEAR_JETS, GEAR_LEGS, GRAVITY, HOP_FULL_MASS, HOP_RELOAD, HOP_SPEED, HOP_SPIN, HOP_SPIN_MASS, PARTS, SHELLS, allied, autoOn, combatTicks, coreState, flies, fuelMost, fuelNow, groundOf, guardLeft, inArc, levelReady, loaded, partIndex, roundOf, seesNow, shellIndex, shellPath, swungOver, turnBetween, wholeAngle,
 } from '../sim/index';
 import { GRID, jointX, jointY } from '../sim/index';
 import type { Combat, LiveAct, Part } from '../sim/index';
@@ -160,7 +160,7 @@ export class LiveBot {
 
   private begin(c: Combat): void {
     this.c = c;
-    this.rng = makeRng(hash3(c.before.seed, c.before.round * 16 + this.seat, 1301));
+    this.rng = makeRng(hash3(c.before.seed, roundOf(c.before) * 16 + this.seat, 1301));
     this.plan = drawnFor(c.before, this.seat, drawingOf(c.before.seed, this.seat));
     this.wings = null; this.burning = false; this.leanTo = 0; this.turnedAt = 0; this.roadless = -1;
     const rig = c.rigs[this.seat];
@@ -652,7 +652,7 @@ export class LiveBot {
 }
 
 /** The power (hundredths) with which a shell fired at this angle comes past a point, or -1. */
-function powerFor(angle: number, dx: number, dy: number, ax: number, ay: number, speed: number, life: number, muzzle: number): number {
+export function powerFor(angle: number, dx: number, dy: number, ax: number, ay: number, speed: number, life: number, muzzle: number): number {
   const ux = cosDeg(angle), uy = -sinDeg(angle);
   const mx = dx - ux * muzzle, my = dy - uy * muzzle;
   const t2 = (2 * (mx * uy - my * ux)) / (ax * uy - ay * ux);
@@ -662,7 +662,8 @@ function powerFor(angle: number, dx: number, dy: number, ax: number, ay: number,
   return ((((mx - (ax * t2) / 2) * ux + (my - (ay * t2) / 2) * uy) / time) / speed) * 100;
 }
 
-function nearest(p: readonly number[], tx: number, ty: number): { miss: number; ticks: number } {
+/** How near a flight comes to a point, and after how many ticks. */
+export function nearest(p: readonly number[], tx: number, ty: number): { miss: number; ticks: number } {
   let miss = Infinity;
   let ticks = 0;
   for (let i = 2; i < p.length; i += 2) {

@@ -8,6 +8,8 @@ import type { BotLevel } from './botLevels';
 
 export interface GameRules<B = unknown> {
   createMatch(setup: MatchSetup): MatchState;
+  /** A mission of the campaign, by its id: seat 0 is the player, all others are bot seats whose `liveBot` behaves as the mission says. */
+  createMission?(id: string): MatchState;
   applyBuild(state: MatchState, seat: number, ops: readonly BuildOp[]): Result<Rig>;
   /** Judges a plan from outside and rebuilds it from known fields. `plan` may be anything. */
   checkPlan(state: MatchState, seat: number, plan: unknown): Result<Plan>;

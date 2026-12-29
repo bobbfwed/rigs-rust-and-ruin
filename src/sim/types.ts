@@ -3,6 +3,8 @@
 //
 // Axes: x to the right, y DOWN (the same as the canvas). Lengths are world units; time is ticks.
 
+import type { MissionResult } from './missions/types';
+
 /** Simulation ticks per second of combat. */
 export const TICK_RATE = 60;
 /** Distance between two neighbouring points of a rig's build grid, in world units. */
@@ -184,6 +186,13 @@ export interface MatchState {
   heard?: Heard[][];
   /** What still lies about. */
   crates?: Crate[];
+  /**
+   * The id of a mission of the campaign (missions/): this is no match but tries at that mission. `round` then only counts the tries; whatever
+   * the rules ask of a round comes from the mission (`roundOf`). Seat 0 is the player.
+   */
+  mission?: string;
+  /** Of a mission: what came of the last try. */
+  last?: MissionResult;
 }
 
 export interface MatchSetup {

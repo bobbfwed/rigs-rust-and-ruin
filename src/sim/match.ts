@@ -11,6 +11,7 @@ import { hash3, hashArray, hashHex, hashInt, makeHasher, makeRng, rngRange } fro
 import type { Hasher } from './fixed';
 import { groundOf, keepGround } from './ground';
 import { extraFor, mapById, startsFor } from './maps';
+import { missionResult } from './mission';
 import { LOST, rigOutcome } from './physics';
 import type { RigOutcome } from './physics';
 import { findPlace, shapeOf } from './place';
@@ -183,6 +184,7 @@ function compare(a: Rig, b: Rig): number {
 /** Clean-up after a battle, money, the next safe area, the winner: the planning phase of the next round. */
 export function finishCombat(c: Combat): MatchState {
   const { before, world: w } = c;
+  if (before.mission !== undefined) return finishTry(c);
   const map = mapById(before.map);
   const round = before.round;
   // Whatever the ruin still had to do in this round is done now, also if the battle was over early.
@@ -240,6 +242,15 @@ export function finishCombat(c: Combat): MatchState {
   next.known = knownAfter(next, c.known);
   next.heard = heardAfter(next, c);
   decide(next, c);
+  return next;
+}
+
+/** After a try at a mission everything is as it was before, but for the count of tries and what came of this one. */
+function finishTry(c: Combat): MatchState {
+  const next = JSON.parse(JSON.stringify(c.before)) as MatchState;
+  next.round = c.before.round + 1;
+  // (A rehearsal of the rig alone is no try.)
+  if (c.mission) next.last = missionResult(c);
   return next;
 }
 
@@ -400,6 +411,15 @@ export function hashState(s: MatchState): string {
   // (Only if there: a match without them has the hash it always had.)
   if (s.teams) { for (const t of s.teams) num(h, t); num(h, s.winnerTeam ?? -2); }
   if (s.live) num(h, 1);
+  if (s.mission !== undefined) {
+    text(h, s.mission);
+    const { last } = s;
+    if (last) {
+      text(h, last.why ?? '');
+      for (const x of [last.won ? 1 : 0, last.ticks, last.spent, ...last.cogs.map(Number), last.got.length]) num(h, x);
+      for (const id of last.got) text(h, id);
+    }
+  }
   num(h, s.carves.length);
   for (const c of s.carves) { text(h, c.shape); for (const x of [c.x, c.y, c.r, c.x2, c.y2, c.n]) num(h, x); }
   return hashHex(h);
