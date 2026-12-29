@@ -75,6 +75,8 @@ export interface LoadOptions {
   mates?: readonly boolean[];
   /** By seat: a friend whose Core must not be lost. */
   wards?: readonly boolean[];
+  /** By seat: a friend that only stands about and needs no help. It has a quiet sign, and none at the edge of the picture. */
+  bystanders?: readonly boolean[];
   /** By seat: which of the player colours it has. Left out: the colour with the seat's own number. */
   colors?: readonly number[];
   /** How far the night is: 0 the last ember of sunset, 1 deep night with only the moon. */
@@ -225,7 +227,7 @@ export class Renderer {
     this.rigs.warmUp();
     this.effects.attach(world, this.ground);
     this.things.load(o.mission?.def ?? null, o.mission?.run ?? null, this.ground);
-    this.markers.setPlayers(o.names ?? [], o.you ?? -1, o.mates ?? [], o.wards ?? []);
+    this.markers.setPlayers(o.names ?? [], o.you ?? -1, o.mates ?? [], o.wards ?? [], o.bystanders ?? []);
     this.placeMist();
     this.quality.rest();
   }
@@ -475,7 +477,7 @@ export class Renderer {
     if (ruin) this.ruin.draw(g, f, ruin, this.ground, this.sprites);
     g.setTransform(f.ratio, 0, 0, f.ratio, 0, 0);
     this.sky.drawVignette(g);
-    if (ruin && next !== null) this.ruin.drawNext(g, f, ruin, next, this.camera.padT);
+    if (ruin && next !== null) this.ruin.drawNext(g, f, ruin, next, this.camera.padT, this.camera.padL);
   }
 
   /** Mist gathers in the low places, some behind the ground and some in front of it. */

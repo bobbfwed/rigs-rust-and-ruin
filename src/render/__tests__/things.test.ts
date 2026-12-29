@@ -5,6 +5,7 @@ import { MISSIONS, addMission, createMission, groundOf, hashState, startCombat, 
 import type { MissionDef } from '../../sim/index';
 import { addRig, createWorld, hashWorld } from '../../sim/physics';
 import { Renderer } from '../index';
+import { Markers } from '../markers';
 import { gearPoints } from '../things';
 import { calls, fakeCanvas, installFakeDom } from './fakeCanvas';
 
@@ -17,6 +18,17 @@ const all: MissionDef = {
   ],
   goal: { t: 'reach', zone: { x: 380, y: 400, w: 220, h: 220 } },
 };
+
+it('a friend that only stands about has a sign where it is, and none at the edge', () => {
+  const signs = (bystander: boolean, x: number): number => {
+    const m = new Markers(), n = calls.drawImage, g = fakeCanvas().getContext('2d') as never;
+    m.setPlayers(['Bone'], -1, [], [], [bystander]);
+    const rigs = { shown: [1], boxX0: [x], boxX1: [x + 40], boxY0: [100], boxY1: [140] } as never, world = { nr: 1, rigAlive: [1], rigSeat: [0] } as never;
+    m.draw(g, world, rigs, { K: 1, left: 0, top: 0, right: 800, bottom: 400, ratio: 1 }, 1, true, { padL: 0, padT: 0, padR: 0, padB: 0 });
+    return calls.drawImage - n;
+  };
+  expect([signs(false, 300), signs(true, 300), signs(false, 1200), signs(true, 1200)]).toEqual([1, 1, 1, 0]);
+});
 
 describe('drawing a mission', () => {
   it('changes nothing in its battle, and goes on when things are taken', () => {

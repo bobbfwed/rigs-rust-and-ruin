@@ -13,7 +13,7 @@ import { addRig, createWorld } from '../../sim/physics';
 import type { World } from '../../sim/physics';
 
 /** The players as the picture shows them, by seat. `you`: -1 for somebody without a rig. */
-export interface Who { names: readonly string[]; colors: readonly number[]; you: number; mates: readonly boolean[]; /** Friends in a mission that must not be lost. */ wards?: readonly boolean[] }
+export interface Who { names: readonly string[]; colors: readonly number[]; you: number; mates: readonly boolean[]; /** Friends in a mission that must not be lost. */ wards?: readonly boolean[]; /** Friends in a mission that only stand about. */ bystanders?: readonly boolean[] }
 /** Round in which it is deep night; round 1 has the last ember of the sunset. */
 const DARKEST = 10;
 

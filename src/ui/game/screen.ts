@@ -278,6 +278,8 @@ export class GameScreen {
     listen(window, 'pointermove', (e) => { const p = e as PointerEvent; if (p.pointerType !== 'mouse') return; this.mouse = { x: p.clientX, y: p.clientY }; if (this.ed && !this.battleShown() && this.ed.hover(p.clientX, p.clientY, p.target === this.pic.canvas)) this.lastTouch = performance.now(); });
     listen(this.el, 'pointerdown', e => { this.shift = (e as PointerEvent).shiftKey; this.side.endLook(this.ed); });
     listen(this.el, 'wheel', () => this.side.endLook(this.ed));
+    // (The panel of a device covers what the timeline is about.)
+    listen(this.dock.el, 'pointerdown', () => { if (this.fitOpen) { this.fitOpen = null; this.dirty = true; } });
     listen(document, 'visibilitychange', () => { if (document.hidden) { this.send(true); this.letGo(); } });
   }
 
@@ -1014,9 +1016,11 @@ export class GameScreen {
     if (m?.mission !== undefined) return PLAYER_COLOR_IDS.indexOf(seat === 0 ? 'blue' : allied(m, 0, seat) ? 'green' : 'red');
     return Math.max(0, PLAYER_COLOR_IDS.indexOf(this.room.seats[seat]?.color ?? 'blue'));
   }
-  private who(): Who { return { names: this.room.seats.map(s => s.name), colors: this.room.seats.map((_, i) => this.colorOf(i)), you: this.ctrl.mySeat ?? -1, mates: this.room.seats.map((_, i) => this.mate(i)), wards: this.room.seats.map((_, i) => this.mission?.foes[i - 1]?.ward === true) }; }
+  private who(): Who { return { names: this.room.seats.map(s => s.name), colors: this.room.seats.map((_, i) => this.colorOf(i)), you: this.ctrl.mySeat ?? -1, mates: this.room.seats.map((_, i) => this.mate(i)), wards: this.room.seats.map((_, i) => this.mission?.foes[i - 1]?.ward === true), bystanders: this.room.seats.map((_, i) => this.bystander(i)) }; }
+  /** A friend in a mission that is not to be looked after: signs of a team-mate would ask for just that. */
+  private bystander(seat: number): boolean { const f = this.mission?.foes[seat - 1]; return f?.friend === true && f.ward !== true; }
   /** Of the own team, and not oneself. */
-  private mate(seat: number): boolean { const m = this.room.match, me = this.ctrl.mySeat; return !!m?.teams && me !== null && seat !== me && allied(m, me, seat); }
+  private mate(seat: number): boolean { const m = this.room.match, me = this.ctrl.mySeat; return !!m?.teams && me !== null && seat !== me && allied(m, me, seat) && !this.bystander(seat); }
 
   /** A battle opens on the own rig, or on the middle of the map for somebody who watches. */
   private look0(): void {
@@ -1034,7 +1038,7 @@ export class GameScreen {
   private drawMini(c: Combat | null): void {
     if (!this.mini.open || this.mini.el.hidden || !this.pic.world) return;
     const me = this.ctrl.mySeat ?? -1;
-    const spots: Spot[] = c ? spotsOf(c, me, s => this.colorOf(s)) : [];
+    const spots: Spot[] = c ? spotsOf(c, me, s => this.colorOf(s), s => this.mate(s)) : [];
     if (!c) {
       for (const k of this.found) spots.push({ x: k.x, y: k.y, color: this.colorOf(k.seat), me: false, now: k.now, mate: this.mate(k.seat) });
       if (this.ed) spots.push({ ...this.ed.placeOf(null), color: this.colorOf(me), me: true, now: true });

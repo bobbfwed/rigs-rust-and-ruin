@@ -63,12 +63,14 @@ export class Markers {
   private you = -1;
   private mates: readonly boolean[] = [];
   private wards: readonly boolean[] = [];
+  private bystanders: readonly boolean[] = [];
   private ratio = 1;
 
   /** Names by seat, and the seat of the player at this screen (-1: only watching). */
-  setPlayers(names: readonly string[], you: number, mates: readonly boolean[] = [], wards: readonly boolean[] = []): void {
+  setPlayers(names: readonly string[], you: number, mates: readonly boolean[] = [], wards: readonly boolean[] = [], bystanders: readonly boolean[] = []): void {
     this.mates = mates;
     this.wards = wards;
+    this.bystanders = bystanders;
     this.names = names;
     this.you = you;
     this.plates.fill(null);
@@ -145,6 +147,7 @@ export class Markers {
       const y = (rigs.boxY0[r]! - 12 - f.top) * f.K - 9 * q;
       const low = (rigs.boxY1[r]! - f.top) * f.K;
       const off = x < -20 * q || x > W + 20 * q || low < -10 * q || y > Hh + 10 * q;
+      if (off && this.bystanders[seat]) continue;
       const c = this.plate(seat, names && !off);
       const px = Math.max((pad.padL + 4) * q, Math.min(W - c.width - (pad.padR + 4) * q, x - c.width / 2));
       const py = Math.max((padTop + 4) * q, Math.min(Hh - c.height - (pad.padB + 4) * q, y - c.height));

@@ -16,12 +16,12 @@ export interface Mark { kind: 'cog' | 'lamp' | 'cog2' | 'lamp2' | 'mine' | 'can'
 export interface MiniView { /** In a mission. */ marks?: readonly Mark[]; world: World; cam: Camera; ruin: Ruin; spots: readonly Spot[]; crates: readonly Crate[]; /** Nobody is known: the middle is marked as the way to go. */ middle?: boolean; /** Noises from beyond sight, for marks at the sides. */ heard?: readonly Heard[]; pad: { l: number; t: number; r: number; b: number } }
 
 /** The rigs on the overview during a battle: where they are if they can be seen, else where they were last seen. */
-export function spotsOf(c: Combat, me: number, color: (seat: number) => number): Spot[] {
+export function spotsOf(c: Combat, me: number, color: (seat: number) => number, mate = (seat: number): boolean => seat !== me && allied(c.before, me, seat)): Spot[] {
   const w = c.world, spots: Spot[] = [];
   for (let i = 0; i < w.nr; i++) {
     if (w.rigAlive[i] === 0) continue;
     const seat = w.rigSeat[i]!, core = w.rigCore[i]!;
-    if (seesNow(c, me, seat)) { spots.push({ x: w.jx[core]!, y: w.jy[core]!, color: color(seat), me: seat === me, now: true, mate: seat !== me && allied(c.before, me, seat) }); continue; }
+    if (seesNow(c, me, seat)) { spots.push({ x: w.jx[core]!, y: w.jy[core]!, color: color(seat), me: seat === me, now: true, mate: mate(seat) }); continue; }
     const k = c.known[me]?.[seat];
     if (k) spots.push({ x: k.x, y: k.y, color: color(seat), me: false, now: false });
   }

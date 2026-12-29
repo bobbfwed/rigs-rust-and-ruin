@@ -29,6 +29,12 @@ The last Core standing wins, or the last team with a Core.
 **Alone:** a campaign of thirty missions. Each has its own money, parts and trouble, more than one
 way out of it, and four cogs to earn. The title is all the instruction there is, or nearly.
 
+![The campaign: thirty missions in three sections, and the cogs earned so far](docs/screens/campaign.png)
+
+![A mission: Pilgrim has to reach the flag, so the way is cleared for it, under the eyes of a gun on a floating rock](docs/screens/mission.png)
+
+![A mission on a phone: three seconds of fuel left, and the next can stands on the next pillar](docs/screens/mission-phone.png)
+
 ![A battle: eight rigs on several levels, with the storm closing in](docs/screens/battle.png)
 
 ![A live battle: the arrow at the cannon shows direction and power](docs/screens/live.png)

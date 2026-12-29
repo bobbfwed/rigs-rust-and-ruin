@@ -384,8 +384,8 @@ export class RuinPainter {
   // --- the next safe area ---------------------------------------------------------------------------------
 
   /** A dashed line with arrows toward where it will be safe. `label` is optional text beside it. */
-  /** `clear`: CSS pixels at the top that panels cover; the label stays below them. */
-  drawNext(g: Ctx, f: Frame, ruin: Ruin, label: string, clear = 0): void {
+  /** `clear`, `beside`: CSS pixels at the top and at the left that panels cover; the label stays clear of them, and of the signs at the edge. */
+  drawNext(g: Ctx, f: Frame, ruin: Ruin, label: string, clear = 0, beside = 0): void {
     const { K, left, top, right, bottom, ratio } = f;
     const n = ruin.next;
     const side = (x: number, dir: number): void => {
@@ -411,7 +411,7 @@ export class RuinPainter {
         g.lineTo(px + dir * (2 + slide), y + 5);
         g.fill();
       }
-      if (label) this.label(g, label, px + dir * 9, Math.max(h * 0.115, clear + 16), dir);
+      if (label) this.label(g, label, dir > 0 ? Math.max(beside + 34, px + 9) : px - 9, Math.max(h * 0.115, clear + 16), dir);
     };
     if (ruin.kind === 'flood') {
       if (n.floor < ruin.floor - 1 && n.floor > top && n.floor < bottom) {
@@ -434,7 +434,7 @@ export class RuinPainter {
           g.lineTo(x + 5, py - 3);
           g.fill();
         }
-        if (label) this.label(g, label, w * 0.23, py - 18, 1); // (beside the rig in the middle, not on its wheels)
+        if (label) this.label(g, label, beside > 40 ? beside + 80 : w * 0.5, py - 18, 1); // (while building the rig is in the middle; in a battle it is left of it, and the left thumb below)
       }
       return;
     }
