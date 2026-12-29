@@ -17,7 +17,7 @@ export function* play(me) {
   me.release('up');
   yield* me.until((v) => v.gone('cog1') || v.me.y > 700, 5);
   me.release();
-  yield* me.until((v) => v.me.y > 1150, 8);
+  yield* me.until((v) => v.me.y > 1050, 8);
   yield* me.wait(1);
   if (!me.see().gone('cog2')) yield* me.driveTo(1230, { secs: 8 });
   yield* me.until((v) => v.me.fuel > 150, 8);

@@ -1,8 +1,8 @@
-// The same run-up with a better engine: quicker up the hill and along the low road.
+// Two hundred units of the hill are enough, and with a better engine it is quick.
 export const build = (b) => b.tune('engine');
 export function* play(me) {
   me.hold('left');
-  yield* me.until((v) => v.me.x < 620, 15);
+  yield* me.until((v) => v.me.x < 860, 15);
   me.release();
   yield* me.wait(0.3);
   me.hold('right');

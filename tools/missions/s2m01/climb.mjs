@@ -2,7 +2,7 @@
 export const build = (b) => b.mirror((m) => { m.unpart(4, 3); m.part(4, 3, 'bigwheel'); });
 export function* play(me) {
   me.hold('right');
-  yield* me.until((v) => v.me.y > 1150, 8);
+  yield* me.until((v) => v.me.y > 1050, 8);
   yield* me.wait(1);
   yield* me.until((v) => v.me.fuel > 150, 6);
   for (let i = 0; i < 90 && me.see().me.x < 2300; i++) {

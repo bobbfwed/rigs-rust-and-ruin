@@ -1,4 +1,4 @@
-// Back up the hill behind the start, and down it at full speed: the hop may come anywhere near the brink.
+// Back up the hill behind the start, down it again, and a hop near the brink.
 export function* play(me) {
   me.hold('left');
   yield* me.until((v) => v.me.x < 620, 15);
