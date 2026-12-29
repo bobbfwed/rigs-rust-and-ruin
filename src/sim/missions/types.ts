@@ -143,10 +143,10 @@ export interface MissionDef {
     pieces: MapPiece[];
     /**
      * What closes in during the battle: from `from` at the first second to `to` after `secs` seconds (left out: at the last one), and there it
-     * stays. `round`: it wears rigs down as hard as in that round of a match (8 if left out: a Core outside lasts about 20 seconds, deep
+     * stays. `wait`: it only begins to move after so many seconds, and `secs` counts from then on. `round`: it wears rigs down as hard as in that round of a match (8 if left out: a Core outside lasts about 20 seconds, deep
      * under water 7; in round 1 four times as long).
      */
-    ruin?: { kind: 'storm' | 'flood'; from: { left: number; right: number; floor: number }; to: { left: number; right: number; floor: number }; secs?: number; round?: number };
+    ruin?: { kind: 'storm' | 'flood'; from: { left: number; right: number; floor: number }; to: { left: number; right: number; floor: number }; wait?: number; secs?: number; round?: number };
   };
   /** Of the ground's roughness and of everything else that is drawn by lot. */
   seed: number;

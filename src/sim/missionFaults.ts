@@ -45,6 +45,7 @@ export function missionFaults(def: MissionDef): string[] {
   if (!(Math.abs(def.wind) <= WIND_MAX)) say(`wind is ${def.wind}: the strongest in the game is ${WIND_MAX}.`);
   if (def.hits !== undefined && !(def.hits >= 1)) say(`hits is ${def.hits}: it has to be 1 or more.`);
   if (def.refuel !== undefined && !(Number.isInteger(def.refuel) && def.refuel >= 1 && def.refuel <= REFUEL_MOST)) say(`refuel is ${def.refuel}: it has to be a whole number from 1 to ${REFUEL_MOST}.`);
+  if (map.ruin?.wait !== undefined && !(map.ruin.wait >= 0 && map.ruin.wait + (map.ruin.secs ?? 0) <= def.secs)) say(`The ruin waits ${map.ruin.wait} seconds: it would still be moving when the mission is over.`);
   if (def.foes.length + 1 > MAX_SEATS) say(`${def.foes.length} foes and friends: there is room for ${MAX_SEATS - 1}.`);
   const sized = map.w >= 200 && map.w <= 14000 && map.h >= 200 && map.h <= 4000;
   if (!sized) say(`The map is ${map.w} x ${map.h}: it has to be from 200 x 200 to 14000 x 4000.`);

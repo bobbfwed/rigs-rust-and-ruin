@@ -25,7 +25,7 @@ export const mission: MissionDef = {
   seed: 38,
   wind: 0,
   light: 5,
-  start: { x: 1100, y: 940 },
+  start: { x: 1110, y: 940 },
   rig: 'starter',
   money: 600,
   mats: ['timber', 'steel', 'plate'],

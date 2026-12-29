@@ -387,6 +387,12 @@ describe('what counts', () => {
     expect(last.ticks).toBeGreaterThan(900);
     expect(last.ticks).toBeLessThan(1800);
     expect(c.world.rigLost[0]).toBe(3);
+    // One that waits stands still until then, and is as fast afterwards.
+    const late: number[] = [];
+    attempt(draft({ map: { ...storm, ruin: { ...storm.ruin, wait: 3 } }, secs: 60 }), undefined, [], (b) => { late[b.tick] = b.ruin.left; });
+    expect(late[180]).toBe(0);
+    expect(late[301]).toBe(400);
+    expect(late[440]).toBe(800);
     const mild = attempt(draft({ map: { ...storm, ruin: { ...storm.ruin, round: 1 } }, secs: 60 }));
     expect(mild.last.why).toBe('time');
     expect(1 - mild.c.world.rigHp[0]!).toBeLessThan((60 * 0.35) / CORE_TOUGH);

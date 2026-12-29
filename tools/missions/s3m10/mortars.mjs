@@ -1,18 +1,15 @@
 // Three mortars, and on over the first hill as far as the second bank, where the last cog hangs: big holes in the legs, one after the other.
 export const build = (b) => { b.unpart(0, -5); b.part(0, -5, 'mortar'); b.mirror((m) => m.part(2, -4, 'mortar')); };
-/** The leap, the gallery and its mines, and the stone in the lake. */
+/** The leap, the gallery and its mine, and the stone in the lake. */
 function* journey(me) {
   me.hold('right');
   yield* me.until((v) => v.me.x > 370, 10);
   yield* me.hop(100);
   yield* me.until((v) => v.me.x > 1060, 8);
-  yield* me.driveTo(1120, { secs: 4 });
+  yield* me.driveTo(1170, { secs: 4 });
   yield* me.shootAt('mine1', { shots: 4, secs: 14, angle: 6 });
-  yield* me.driveTo(1430, { secs: 6 });
-  yield* me.shootAt('mine2', { shots: 4, secs: 14, angle: 6 });
-  yield* me.driveTo(1700, { secs: 6 });
-  yield* over(me, 1945);
-  yield* over(me, 2482);
+  yield* over(me, 1735);
+  yield* over(me, 2272);
 }
 /** A run and a full hop from the brink at x. */
 function* over(me, x) {
@@ -38,12 +35,12 @@ function* legs(me) {
   const crooked = (v) => { const r = v.rig('Warden'); return !r || Math.abs(r.lean) > 12 || r.y > 815; };
   for (let n = 0; n < 40 && me.see().left > 1 && me.see().rig('Warden'); n++) {
     if (me.see().me.guns === 0) return;
-    yield* me.shootAt(crooked(me.see()) ? { x: 5216, y: 1040 } : { x: 4970, y: 930 }, { shots: 1, secs: 8 });
+    yield* me.shootAt(crooked(me.see()) ? { x: 5006, y: 1040 } : { x: 4760, y: 930 }, { shots: 1, secs: 8 });
     yield* me.wait(0.1);
   }
 }
 export function* play(me) {
   yield* journey(me);
-  yield* on(me, 3300, 12);
+  yield* on(me, 3090, 12);
   yield* legs(me);
 }

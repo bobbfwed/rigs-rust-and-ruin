@@ -198,6 +198,7 @@ describe('mistakes in a mission', () => {
       [/aims means nothing for a friend/, { foes: [{ ...foe, friend: true, aims: 'player' }] }],
       [/ballast is -5/, { rig: { beams: [], parts: [], ballast: -5 } }],
       [/shoots has to be above 0/, { foes: [{ ...foe, rig: CART, mind: { t: 'chaser', range: 900, slack: 5, every: 3, shoots: 1200 } }] }],
+      [/The ruin waits 50 seconds/, { secs: 60, map: { ...good().map!, ruin: { kind: 'flood', from: { left: 0, right: 2000, floor: 1000 }, to: { left: 0, right: 2000, floor: 900 }, wait: 50, secs: 20 } } }],
       [/refuel is 2.5/, { refuel: 2.5 }],
       [/refuel is 0/, { refuel: 0 }],
       [/8 foes and friends/, { foes: Array.from({ length: 8 }, (_, i) => ({ ...foe, x: 500 + 150 * i })) }],

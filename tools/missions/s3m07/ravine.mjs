@@ -1,5 +1,5 @@
-// One big wheel behind is grip enough: off the end of the bridge, and up the far side.
-export const build = (b) => { b.beam(-5, 4, -8, 4, 'steel'); b.beam(-5, -1, -8, 4, 'steel'); b.part(-8, 4, 'bigwheel'); };
+// One track behind is grip enough: off the end of the bridge, and up the far side.
+export const build = (b) => { b.beam(-5, 4, -8, 4, 'steel'); b.beam(-5, -1, -8, 4, 'steel'); b.part(-8, 4, 'track'); };
 function* climb(me, key, there, secs) {
   const end = me.see().t + secs;
   me.hold(key);

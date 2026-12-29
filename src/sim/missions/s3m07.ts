@@ -13,13 +13,14 @@ export const mission: MissionDef = {
     w: 3200,
     h: 1500,
     pieces: [
-      // The near bank, the ravine with sides of 50 degrees, and the far bank, with a worn edge that a wheel gets over.
-      piece(DIRT, [0, 610, 300, 600, 880, 600, 1300, 1100, 1550, 1100, 1950, 622, 1974, 598, 2300, 590, 2640, 584, 2790, 496, 3010, 492, 3200, 510], [0, 1500, 3200, 1500], 0, 14),
+      // The near bank, the ravine, and the far bank with a worn edge. Its walls are steep, but no trap: a track or big wheels climb them. Only the
+      // last bit is steeper, or a single wheel more would do for everything.
+      piece(DIRT, [0, 610, 300, 600, 880, 600, 1300, 1100, 1556, 1100, 1890, 712, 1950, 622, 1974, 598, 2300, 590, 2640, 584, 2790, 496, 3010, 492, 3200, 510], [0, 1500, 3200, 1500], 0, 14),
       // What is left of the bridge and of its piers.
-      girder(840, 600, 1654, 600), slab(GIRDER, 996, 1008, 612, 150), slab(GIRDER, 1236, 1248, 612, 110), slab(GIRDER, 1476, 1488, 612, 70),
+      girder(840, 600, 1682, 600), slab(GIRDER, 996, 1008, 612, 150), slab(GIRDER, 1236, 1248, 612, 110), slab(GIRDER, 1476, 1488, 612, 70),
       boulder(120, 606, 30),
       slab(ANCHOR, 200, 780, 720, 24), slab(ANCHOR, 2150, 2900, 720, 24), slab(ANCHOR, 0, 3200, 1480, 20),
-      slab(ROCK, 1306, 1546, 1106, 40),
+      slab(ROCK, 1306, 1550, 1106, 40),
     ],
   },
   seed: 37,
@@ -27,7 +28,7 @@ export const mission: MissionDef = {
   light: 6,
   start: { x: 420, y: 540 },
   rig: {
-    ballast: 220,
+    ballast: 280,
     beams: [
       [2, 2, 5, 4, 'steel'], [2, 0, 5, 4, 'steel'], [2, 0, 5, -1, 'steel'], [2, -2, 5, -1, 'steel'], [5, -1, 5, 4, 'steel'], [2, -2, 0, -4, 'steel'],
       [-2, 2, -5, 4, 'steel'], [-2, 0, -5, 4, 'steel'], [-2, 0, -5, -1, 'steel'], [-2, -2, -5, -1, 'steel'], [-5, -1, -5, 4, 'steel'], [-2, -2, 0, -4, 'steel'],
@@ -37,7 +38,7 @@ export const mission: MissionDef = {
     parts: [[5, 4, 'wheel'], [-5, 4, 'wheel'], [0, -4, 'cannon', 40]],
   },
   keep: true,
-  money: 900,
+  money: 1000,
   mats: ['timber', 'steel', 'cable', 'plate'],
   parts: ['wheel', 'bigwheel', 'track', 'tank', 'cannon'],
   hits: 10,
@@ -51,6 +52,8 @@ export const mission: MissionDef = {
     },
   ],
   things: [
+    // A trail through the ravine, for whoever takes the hole for the end: it is a way as well.
+    { t: 'can', id: 'f1', x: 1470, y: 1072, fuel: 120 }, { t: 'can', id: 'f2', x: 1748, y: 846, fuel: 120 },
     { t: 'cog', id: 'c1', x: 1150, y: 820 },
   ],
   goal: { t: 'reach', zone: { x: 2330, y: 390, w: 260, h: 210 } },

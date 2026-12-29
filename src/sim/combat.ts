@@ -779,7 +779,8 @@ function ruin(c: Combat): void {
   const { before, world: w } = c;
   const def = missionOf(before);
   const secs = def?.map.ruin?.secs;
-  moveRuin(before.ruin, c.tick, c.ruin, secs === undefined ? combatTicks(before) : Math.max(1, secs * TICK_RATE));
+  const wait = def?.map.ruin?.wait;
+  moveRuin(before.ruin, wait === undefined ? c.tick : Math.max(0, c.tick - wait * TICK_RATE), c.ruin, secs === undefined ? combatTicks(before) : Math.max(1, secs * TICK_RATE));
   // The two sides take turns, so no tick has to break both.
   if (c.ruin.kind === 'crumble') {
     if (c.tick % CRUMBLE_TICKS === 0) crumbleTo(c, c.ruin.left, c.brokenRight);
