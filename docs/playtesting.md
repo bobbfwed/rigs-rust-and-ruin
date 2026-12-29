@@ -169,4 +169,4 @@ nothing wins without thinking. Where that is meant to be, a file `rules.json` be
 is in `.claude/playtests/<mission>/`: a line for each try in `<player>.jsonl`, and their files and films. What `solve` found is in `.claude/playtests/_solve/`: it names the solutions, so blind players
 stay out of there. `solve`, `skill` and `hands` use half of the processor cores, or `--jobs=N`.
 
-`node tools/playpage.mjs <mission|s1|all> [mouse|touch] [address] [--pages=3]` plays the most reliable solution on the running page, with real keys, mouse or fingers, and checks what the page shows; the first lines of the file say more.
+`node tools/playpage.mjs <mission|s1|all> [mouse|touch] [address] [--pages=3]` plays the most reliable solution on the running page, with real keys, mouse or fingers, and checks what the page shows; with `--cogs` it goes for all three challenges of each mission. The first lines of the file say more.

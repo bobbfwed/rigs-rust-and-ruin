@@ -158,7 +158,8 @@ export function playNext(id, solution, { seed, touch, skill = 'average', less = 
     Object.assign(told, { begun: true, from: c.tick, t0: performance.now(), lines: () => story.lines().map((l) => `${(l.tick / 60).toFixed(1).padStart(6)}  ${l.text}`) });
     // What the page's own pilot tells the battle is overheard for the story: hops, Level, the beam.
     const app = window.__app, live = app.live;
-    app.live = (a) => { story.act(a); live.call(app, a); };
+    const asked = [];
+    app.live = (a) => { story.act(a); asked.push({ act: JSON.stringify(a), tick: c.tick }); live.call(app, a); };
     // (The try begins with Auto on, as the first one did: somebody who switched it off switches it on again.)
     if (!real.auto) does.setAuto(null, null, true);
 
@@ -206,6 +207,10 @@ export function playNext(id, solution, { seed, touch, skill = 'average', less = 
       if (c.done || game().battle !== c || game().summary) {
         app.live = live;
         const r = sim.missionResult(c);
+        // How many ticks later than it was said each act counted in the battle: that way through the page is not in `late`.
+        const counted = c.live.filter((q) => q.seat === 0).map((q) => ({ act: JSON.stringify(q.act), tick: q.tick })), lag = [];
+        for (const q of counted) { const i = asked.findIndex((o) => o.act === q.act && o.tick <= q.tick); if (i >= 0) { lag.push(q.tick - asked[i].tick); asked.splice(0, i + 1); } }
+        told.lag = lag;
         Object.assign(told, { over: true, ms: performance.now() - told.t0, result: { ...r, time: exact(r.ticks) }, never: waits.filter((q) => performance.now() - q.t > 500).map((q) => `${q.what} ${q.on ? 'down' : 'up'}`) });
         act({ end: true });
         return;

@@ -43,8 +43,11 @@ export function makeBuilding(t) {
     for (let i = 0; i < 40; i++) y += (to[1] + OVER * Math.min(1, Math.hypot(to[0] - from[0], y - from[1]) / OVER_AT) - y) * 0.5;
     return [to[0], y];
   }
+  /** Both ends of a beam in the free part of the picture: for a long one it has to be looked at from further away. */
+  async function frame(a) { for (let i = 0; i < 6 && ((await spot('end', a.slice(0, 2))).off || (await spot('end', a.slice(2, 4))).off); i++) await zoom(false); }
   /** Pulls a beam from one place to another. False if it would not have gone there: then nothing is built. */
   async function pull(a) {
+    await frame(a);
     const from = await find('joint', a.slice(0, 2)), want = await t.ev(`__inside.key(${a[2]},${a[3]})`);
     await t.down(...from.at);
     let ok = false;

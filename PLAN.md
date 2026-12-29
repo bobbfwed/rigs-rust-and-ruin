@@ -363,3 +363,7 @@ Thirty missions for one player; the rules and the code are in `docs/campaign.md`
 8. **The campaign does not get harder evenly.** Tries to the first win on the final missions, two to four blind players each (2026-12-29): section 1 1.6 on average, section 2 1.3, section 3 3.3.
    Recommendation: make missions 14, 17, 18 and 20 harder (2 to 3 tries), play Thread the Needle before Glass Cannon, and have the changed ones played blind again.
 9. **The guardian of the last mission is outside the picture in the second half of the fight,** if one shoots from behind the hill: the picture follows the own rig. Recommendation: show both while it lives.
+10. **The test tool is a little kinder than the page.** In `playmission.mjs` an action counts at the next tick; on the page it counts 35 to 50 ms later with a mouse and 70 to 85 ms later with touch (measured 2026-12-29).
+   With that delay the best solution for a challenge earns it in 71% (mouse) and 67% (touch) of 20 tries on average, not 78%. All 90 challenge cogs were earned on the page with the mouse, and 89 with touch: the clock of 0:22 in
+   Don't Look Down (s3m09) came only when the hands were made 50 ms quicker. The win in Glass Cannon (s3m05) falls from 90% to 35 to 45%.
+   Recommendation: let actions count 3 ticks later in the tool, measure all missions again, set that clock to about 0:25, and look at Glass Cannon.
