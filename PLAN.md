@@ -216,6 +216,18 @@ Overcharge (a one-off beam from the Core itself) is powerful and damages the Cor
 
 Draw at the end: more Core left, then more rig left, then more damage dealt.
 
+### 2.8 The campaign
+Thirty missions for one player; the rules and the code are in `docs/campaign.md`, how to play and test them without the page in `docs/playtesting.md`.
+- A mission is one live battle with a world, a shop and a goal of its own (reach, destroy, survive, bring, escort), tried as often as one likes.
+- **Skills in order:** section 1 building, hopping, climbing, shooting, defence; section 2 leaps, first flight, moving foes, mines, water, a friend, digging, fuel;
+  section 3 everything together. No thrusters in any shop of section 1.
+- **What was learned about missions** (three rounds of blind players, `node tools/playmission.mjs table`):
+  - Title, signs and picture were enough: nearly every goal was guessed right before the first try. One line of instruction only where the goal is of a new kind.
+  - Missions that were only fair became good when something in the world could give way: a pillar, a roof, a tongue of earth, a fence on a thin foot.
+  - What spoils one: standing still and firing the same shot, a wait for fuel (`refuel`), a sharp edge that hooks the wheels, crumbs of dirt that hold a rig, a way that ends in
+    waiting for the clock, a cog that needs one exact hop, and a foe that never matters.
+  - Moving a mission changes only the list `MISSIONS`, never an id: progress is saved under it.
+
 ## 3. How it is built
 `docs/architecture.md` has the contract; `src/sim/types.ts` the data.
 
@@ -248,6 +260,7 @@ Draw at the end: more Core left, then more rig left, then more damage dealt.
 | 9 | Sound, more maps, balance, install and offline play | |
 | 10 | **0.1.5:** live rounds, teams, rehearsal on the timeline, hops by dragging, a Core steered by hand | **Done 2026-12-23:** live rounds lead |
 | 11 | **0.1.6:** live by default with new controls, wheels, tracks and tuning, getting level, longer beams, joints anywhere, lifting | **Published 2026-12-24.** The owner no longer gets stuck in small holes and finds building fun |
+| 12 | **0.2.0:** a campaign of thirty missions, designs, progress in a file; the aiming ring fires | Missions played blind in three rounds, all checks pass. **Built 2026-12-29, not published: the owner tries it first** |
 
 2 and 4 do not depend on each other and run at the same time.
 
@@ -342,3 +355,7 @@ Draw at the end: more Core left, then more rig left, then more damage dealt.
 4. **Less data online.** The host says "you may run up to tick N" about twice as often as meant (`flushLive`). Only at the pulse would save about a third (an estimate), but leaves slow links
    less reserve: try it on a slow link first. The free relay carries probably 500 MB a month for all games.
 5. **Live rounds:** 40 seconds and weaker shells were set by bot matches. "Good so far" (owner, 2026-12-23); more play to come.
+6. **How good are the tool's hands?** The missions were tuned with hands that see late and aim unsteadily, but no person has been compared with them yet. If the owner needs clearly more or fewer
+   tries than the players in `.claude/playtests/`, the hands (`tools/playmission/hands.mjs`) should be set to that first, and the missions after them.
+7. **Wheels wedge at the rim of a gap, and crumbs of shot ground hang in the air** (pieces with less than about 22 units of air below them count as held). Both are old and in matches as well; missions
+   are built around them. Recommendation: look at both after 0.2.0, with the bot matches measured again.
