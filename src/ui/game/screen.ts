@@ -10,6 +10,7 @@ import type { BattleRunner } from '../../session/battleRun';
 import { shorten } from '../../campaign';
 import { CELL, CORE_MEND_MAX, MATERIALS, PARTS, SHELLS, allied, buildRules, combatTicks, coreMendCost, flies, forSale, incomeForecast, loaded, materialIndex, missionOf, partIndex, seesNow, shellIndex, shellPath, teamOf, whereabouts } from '../../sim/index';
 import type { BuildOp, Combat, MatchState, MaterialId, MissionDef, Order, PartId, Plan, Rig, Ruin } from '../../sim/index';
+import { noShop } from '../campaign/goals';
 import { MissionSide } from '../campaign/missionSide';
 import { chatSlot } from '../chat/chatDock';
 import { connectionBanner, messageStrip } from '../common';
@@ -26,7 +27,7 @@ import { Dock, KIND_NAME, LOW, howSign } from './dock';
 import { Editor, HIGH_MOST, HIGH_STEP, MATS, NOBODY, MAT_NAME, kindOf } from './editor';
 import type { Tool } from './editor';
 import { FilmStage, filmWords } from './film';
-import { flightWords, strengthOf, strengthText } from './building';
+import { flightWords, partTag, strengthOf, strengthText } from './building';
 import { fitPanel, fitTiles } from './fitPanel';
 import { loadAuto, saveAuto } from './autoPref';
 import { loadRing, saveRing } from './ringPref';
@@ -49,7 +50,7 @@ import { art } from './pictures';
 import type { Art } from './pictures';
 import { bodyOf, fly } from './hopAim';
 import { LimitWord, beyond, drawLiveAim, drawLoading, drawStretch, mouseAim } from './liveAim';
-import { Pilot, gauges, gunNow, kindOf as gunKind, takesRepeat } from './pilot';
+import { Pilot, gauges, gunNow, kindOf as gunKind, surgeReady, takesRepeat, targets } from './pilot';
 import type { Hold } from './pilot';
 import { PilotPanel, gunPicture } from './pilotPanel';
 import type { Tried } from '../../app/missionDesk';
@@ -61,6 +62,7 @@ import type { Box } from './labels';
 import { ShotLog, shotTitle } from './shotLog';
 import type { ShotReport } from './shotLog';
 import { HOW, flagSign } from './stops';
+import { stops } from './stopped';
 import { barsOf } from './way';
 import type { WayBar } from './way';
 import { UNSENT, handsOff, hasNews, pauseAfter, sendsNow } from './sending';
@@ -436,7 +438,7 @@ export class GameScreen {
       // (Whatever was in the hand before: only what this shop has.)
       const mat = old && def.mats.includes(old) ? old : def.mats[0];
       if (mat) this.ed.mat = mat;
-      this.ed.tool = mat ?? def.parts[0] ?? 'cut';
+      this.ed.tool = mat ?? def.parts[0] ?? (noShop(def) ? this.ed.mat : 'cut');
     }
     this.ed.mirror = this.mirrored;
     this.sceneKey = '';
@@ -647,11 +649,15 @@ export class GameScreen {
     // The log sees every tick, also those that are skipped.
     if (this.logOf !== c) { this.logOf = c; const s = this.ctrl.mySeat; this.log = s === null ? null : new ShotLog(c, s, i => this.room.seats[i]?.name ?? ''); }
     this.log?.take();
+    // (A shell that vanishes in the air needs a word: whose flak or shield it was.)
+    const why = this.log?.news ?? null;
+    if (why !== null) { this.log!.news = null; if (c === this.battle && performance.now() - this.stoppedAt > 5000) { this.stoppedAt = performance.now(); this.remark(`${why.charAt(0).toUpperCase()}${why.slice(1)}`, 3000); } }
     if (c !== this.battle) return;
     // (Reading the whole ground afresh afterwards would take so long that the next ticks are missed as well, and so on for ever.)
     if (this.runner!.behind > 30) { this.missed = true; if (this.pic.world === c.world) this.pic.r.unseen(c.world); return; }
     this.show(c);
   }
+  private stoppedAt = -1e9;
   private hurry = false;
   private waits = false;
   /** Ticks went by that the picture has not taken in. */
@@ -814,12 +820,15 @@ export class GameScreen {
   /** Every frame: from the chosen gun toward the mouse, also while the rig moves and the mouse does not; the further away, the more power. */
   private aimNow(c: Combat): void {
     const p = this.pilot, m = this.mouse;
-    if (!m || p.mode !== 'rig' || p.lead === undefined) return;
-    const g = gunNow(c, this.ctrl.mySeat ?? -1, p.lead, p.aim.angle), cam = this.pic.r.camera;
+    if (!m || p.mode !== 'rig') return;
+    // (Without a gun the Core's own beam is aimed, as long as it is to be had.)
+    const seat = this.ctrl.mySeat ?? -1, g = p.lead !== undefined ? gunNow(c, seat, p.lead, p.aim.angle) : surgeReady(c, seat) ? this.coreAt(c, seat) : null, cam = this.pic.r.camera;
     // (Without the shaking of the picture: that must not move the aim.)
     const a = g && mouseAim((g.x - cam.x) * cam.k + this.W / 2, (g.y - cam.y) * cam.k + this.H / 2, m.x, m.y, this.W, this.H);
     if (a) p.aim = a;
   }
+
+  private coreAt(c: Combat, seat: number): { x: number; y: number } { const j = c.world.rigCore[c.rigOf[seat]!]!; return { x: c.world.jx[j]!, y: c.world.jy[j]! }; }
 
   /** The keys that are down, and what each of them holds: what it was pressed for is what it lets go. */
   private readonly keysDown = new Map<string, Hold>();
@@ -860,6 +869,13 @@ export class GameScreen {
     }
     const q = first === undefined ? null : gunNow(c, seat, first, p.aim.angle), words = this.limitWord.say(performance.now(), q !== null && beyond(p.aim.angle, q.angle));
     if (q) drawLiveAim(g, { x: cam.toScreenX(q.x), y: cam.toScreenY(q.y), angle: q.angle, wanted: p.aim.angle, mid: q.mid, half: q.half, power: p.aim.power, ready: loaded(c, seat, first!), small: this.small(), words, W: this.W, H: this.H });
+    if (first === undefined && surgeReady(c, seat) && (p.armed('surge') || targets(c))) {
+      // No gun: the arrow is that of the Core's beam, which goes straight and far.
+      const at = this.coreAt(c, seat), x = cam.toScreenX(at.x), y = cam.toScreenY(at.y), a = (p.aim.angle * Math.PI) / 180, far = 900 * cam.k;
+      g.setLineDash([3, 11]); g.lineCap = 'round'; g.strokeStyle = 'rgba(255,232,196,.6)'; g.lineWidth = 2.4;
+      g.beginPath(); g.moveTo(x + Math.cos(a) * 130, y - Math.sin(a) * 130); g.lineTo(x + Math.cos(a) * far, y - Math.sin(a) * far); g.stroke(); g.setLineDash([]);
+      drawLiveAim(g, { x, y, angle: p.aim.angle, wanted: p.aim.angle, mid: p.aim.angle, half: 360, power: 100, ready: 1, small: this.small(), words: false, beam: p.armed('surge') ? 'Press again' : 'Overcharge', W: this.W, H: this.H });
+    }
     if (p.flies && (p.air || p.burning)) {
       const to = p.air ? comesDown(c, seat) : null;
       // (Right above the ground one sees it anyway.)
@@ -928,7 +944,8 @@ export class GameScreen {
     const w = c.world, hidden = this.pic.r.eyes.hidden;
     if (!this.ptr.drag?.pans) this.cam.update(w, c.rigOf[seat] ?? -1, typeof this.cam.follow === 'number' ? c.rigOf[this.cam.follow] ?? -1 : -1, i => hidden[i] === 0);
     if (c.mission) {
-      const { def } = c.mission;
+      const { def } = c.mission, p = this.pilot;
+      this.side.watch(c, p.side !== 0 || p.held.has('jump'));
       if (this.side.news(def, c)) this.dirty = true;
       this.pic.r.things.dim = def.goal.t === 'reach' && this.side.hopeless(def, c);
     }
@@ -1047,6 +1064,7 @@ export class GameScreen {
     const nameless = c.mission !== null && this.room.seats[me]?.name === 'You', name = (s: number): string => (nameless && s === me ? 'your rig' : this.room.seats[s]?.name ?? ''), say = (text: string): void => this.remark(text.charAt(0).toUpperCase() + text.slice(1));
     for (let n = 0; n < w.nev; n++) {
       const o = n * EV_STRIDE;
+      if (stops(w, n, c.rigOf[me] ?? -1)) this.pilot.stopped++;
       // (Won is heard at once, and once more with the card; the loss of the own Core has its own sound.)
       if (w.events[o] === EV.WON) sound.ui('ready');
       if (w.events[o] === EV.FAILED && w.events[o + 4] !== 0) sound.ui('out');
@@ -1252,7 +1270,7 @@ export class GameScreen {
     };
     const c = this.pic.r.camera;
     this.el.style.setProperty('--dockh', `${hh - (d ?? s ?? { top: hh }).top + 20}px`);
-    c.padL = this.pads.l; c.padR = this.pads.r; c.padT = small ? (this.flying && this.lesson && hh >= LOW ? 84 : 50) : this.pads.t; c.padB = this.pads.b + this.cardPad;
+    c.padL = this.pads.l; c.padR = this.pads.r; c.padT = small ? (this.flying && this.lesson && hh >= LOW ? 84 : this.mission && this.ed && !this.battleShown() ? (this.mission.brief ? 88 : 72) : 50) : this.pads.t; c.padB = this.pads.b + this.cardPad;
     if ((changed || (!small && !this.ptr.drag && Math.abs(this.pads.b - wasB) + Math.abs(this.pads.l - wasL) > 2)) && this.ed && !this.ed.owned && !this.battleShown()) { if (this.ed.view === 'aim') this.ed.showAim(); else if (this.ed.view === 'rig') this.ed.showRig(); }
   }
 
@@ -1286,10 +1304,11 @@ export class GameScreen {
     const put = (el: HTMLElement, ...c: Child[]): void => { const n = el.cloneNode(false) as HTMLElement; append(n, c); morph(el, n); };
 
     this.renderTop(room, ed, editing, me?.ready === true, put);
-    this.left.hidden = !ed;
-    this.right.hidden = !ed;
-    if (!ed) this.more.hidden = true;
-    if (ed) this.renderShop(ed, editing); else this.fitOpen = null;
+    // (A mission without a shop has no empty panels. Beams can be taken off there all the same: tapped, their card has the button.)
+    const shop = ed !== null && !(def && noShop(def));
+    this.left.hidden = this.right.hidden = !shop;
+    if (!shop) this.more.hidden = true;
+    if (ed && shop) this.renderShop(ed, editing); else this.fitOpen = null;
     put(this.fitHost, ed && this.fitOpen ? fitPanel(this.fitting(ed, editing)) : null);
     this.el.classList.toggle('live-build', ed?.live === true);
     const wasDock = this.dock.el.hidden, wasStrip = this.strip.hidden;
@@ -1457,7 +1476,7 @@ export class GameScreen {
     const devices = fitTiles(this.fitting(ed, editing)), fits = devices.length ? h('div', { class: 'tiles fits' }, devices) : null, sold = this.matsOf(ed);
     append(mats, [tight || !sold.length ? null : h('h2', null, 'Beams', h('small', { text: 'per metre' })),
       h('div', { class: 'tiles' }, sold.map(k => { const row = MATERIALS[materialIndex(k)]!; return tile(k, String(Math.round(row.price * 100) / 10), false, 1); })),
-      small ? null : [this.dense || !fits ? null : h('h2', null, 'Whole rig'), fits, this.dense ? null : h('h2', null, 'Parts'), h('div', { class: 'tiles parts' }, this.partTiles(tile, money, ed)), h('p', { class: 'tip' }, ed.tool === 'cut' ? [h('b', { text: 'Remove' }), 'Tap a beam or a part. What is new gives all its money back, the rest half.'] : [h('b', { text: isMaterial(ed.tool) ? MAT_NAME[ed.tool] : PART_NAME[ed.tool] }), TIP[ed.tool]])]]);
+      small ? null : [this.dense || !fits ? null : h('h2', null, 'Whole rig'), fits, this.dense ? null : h('h2', null, 'Parts'), h('div', { class: 'tiles parts' }, this.partTiles(tile, money, ed)), h('p', { class: 'tip' }, ed.tool === 'cut' ? [h('b', { text: 'Remove' }), this.mission ? 'Tap a beam or a part. What is new gives all its money back. A part that was given can be put on again for free.' : 'Tap a beam or a part. What is new gives all its money back, the rest half.'] : [h('b', { text: isMaterial(ed.tool) ? MAT_NAME[ed.tool] : PART_NAME[ed.tool] }), TIP[ed.tool]])]]);
     morph(this.left, mats);
     const parts = this.right.cloneNode(false) as HTMLElement;
     if (small) append(parts, [fits, h('div', { class: 'tiles parts' }, this.partTiles(tile, money, ed))]);
@@ -1474,9 +1493,9 @@ export class GameScreen {
   }
 
   private partTiles(tile: (kind: Tool, price: string, dear: boolean, from: number) => HTMLElement, money: number, ed: Editor): HTMLElement[] {
-    const mission = ed.state.mission !== undefined, rules = buildRules(ed.state);
+    const mission = ed.state.mission !== undefined;
     // (In a match what comes later is shown with its round; a mission has it or not.)
-    return [...SHOP.filter(k => !mission || forSale(rules, k) === null).map(k => { const row = PARTS[partIndex(k)]!; return tile(k, String(row.price), row.price > money, mission ? 1 : row.from); }), tile('cut', '', false, 1)];
+    return [...SHOP.flatMap(k => { const tag = partTag(ed.state, ed.seat, ed.model.rig, k); return tag ? [tile(k, tag.text, tag.cost > money, mission ? 1 : PARTS[partIndex(k)]!.from)] : []; }), tile('cut', '', false, 1)];
   }
 
   /** Pulled sideways a part comes along; pulled up or down the list scrolls. */

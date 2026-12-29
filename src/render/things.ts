@@ -7,6 +7,7 @@ import type { MissionRun } from '../sim/mission';
 import type { MissionDef, ThingDef, Zone } from '../sim/missions/types';
 import type { Ground } from './ground';
 import type { Lights } from './lights';
+import { metalsOf } from './metals';
 import { OUTLINE } from './palette';
 import type { Frame } from './rigs';
 import { G_COOL, G_EMBER, G_FIRE, G_HOT, G_SEAT, G_WHITE } from './sprites';
@@ -44,33 +45,40 @@ function trace(g: Ctx, p: readonly number[]): void {
   g.closePath();
 }
 
-let cogs: HTMLCanvasElement | null = null;
-/** Brass, lit by the moon from the upper right: the teeth catch the light as they come round. */
-function cogSheet(): HTMLCanvasElement {
-  if (cogs) return cogs;
+/** What the two sorts of cogs are made of: the face from the lit side to the dark one, its rim, the lit edge of the hole, teeth, and how deep they are cut. */
+const METALS = [
+  { face: ['#fff3c8', '#ffcf63', '#d98a2b', '#7c3f16'], rim: 'rgba(255,244,206,.75)', hole: '#f7c86a', teeth: TEETH, root: 43 },
+  { face: ['#ffd9c4', '#f0835a', '#a8432a', '#571a18'], rim: 'rgba(255,214,190,.8)', hole: '#f39a74', teeth: 6, root: 41 },
+] as const;
+const cogs: (HTMLCanvasElement | null)[] = [null, null];
+/** Brass, lit by the moon from the upper right: the teeth catch the light as they come round. The second sort is copper, with six broad teeth and a square hole. */
+function cogSheet(sort: 0 | 1): HTMLCanvasElement {
+  const old = cogs[sort], m = METALS[sort];
+  if (old) return old;
   const c = makeCanvas(COLS * CELL, Math.ceil(TURNS / COLS) * CELL), g = context(c);
   const face = g.createLinearGradient(30, -52, -34, 50);
-  face.addColorStop(0, '#fff3c8'); face.addColorStop(0.28, '#ffcf63'); face.addColorStop(0.62, '#d98a2b'); face.addColorStop(1, '#7c3f16');
+  [0, 0.28, 0.62, 1].forEach((at, i) => face.addColorStop(at, m.face[i]!));
   const back = g.createLinearGradient(30, -50, -30, 50);
-  back.addColorStop(0, '#8a5520'); back.addColorStop(1, '#f7c86a');
+  back.addColorStop(0, '#8a5520'); back.addColorStop(1, m.hole);
   for (let i = 0; i < TURNS; i++) {
     g.save();
     g.translate((i % COLS) * CELL + CELL / 2, Math.floor(i / COLS) * CELL + CELL / 2);
-    const p = gearPoints(TEETH, TIP, 43, (i / TURNS) * (TAU / TEETH));
+    const p = gearPoints(m.teeth, TIP, m.root, (i / TURNS) * (TAU / m.teeth));
     g.lineJoin = 'round';
     trace(g, p);
     g.lineWidth = 9; g.strokeStyle = OUTLINE; g.stroke();
     g.fillStyle = face; g.fill();
-    g.lineWidth = 2.4; g.strokeStyle = 'rgba(255,244,206,.75)'; g.stroke();
+    g.lineWidth = 2.4; g.strokeStyle = m.rim; g.stroke();
     // A groove, and the hole for the axle with its lit lower edge.
     g.beginPath(); g.arc(0, 0, 31, 0, TAU); g.lineWidth = 4; g.strokeStyle = 'rgba(92,46,14,.55)'; g.stroke();
-    g.beginPath(); g.arc(0, 0, 17, 0, TAU); g.fillStyle = OUTLINE; g.fill();
+    const hole = (r: number): void => { g.beginPath(); if (sort === 0) g.arc(0, 0, r, 0, TAU); else { g.save(); g.rotate((i / TURNS) * (TAU / m.teeth)); g.rect(-r, -r, 2 * r, 2 * r); g.restore(); } };
+    hole(17); g.fillStyle = OUTLINE; g.fill();
     g.lineWidth = 4; g.strokeStyle = back; g.stroke();
     g.globalCompositeOperation = 'destination-out';
-    g.beginPath(); g.arc(0, 0, 14.5, 0, TAU); g.fill();
+    hole(14.5); g.fill();
     g.restore();
   }
-  cogs = c;
+  cogs[sort] = c;
   return c;
 }
 
@@ -103,6 +111,8 @@ export class Things {
   private floor: Float32Array = new Float32Array(0);
   private shine: CanvasGradient | null = null;
   private clock = 0;
+  /** By thing: 1 for those of a second challenge of the same kind (metals.ts). */
+  private metal: Uint8Array = new Uint8Array(0);
   /** The Core is out of its cradle where it has to be in it: the flag cannot be won any more. */
   dim = false;
 
@@ -112,6 +122,7 @@ export class Things {
   load(def: MissionDef | null, run: MissionRun | null, ground: Ground | null): void {
     this.def = def;
     this.run = run;
+    this.metal = def ? metalsOf(def) : new Uint8Array(0);
     this.dim = false;
     this.shine = null;
     this.floor = zoneOf(def) ? groundUnder(zoneOf(def)!, ground) : new Float32Array(0);
@@ -229,7 +240,7 @@ export class Things {
   draw(g: Ctx, f: Frame, w: { readonly tick: number }, alpha: number): void {
     const { def, run } = this;
     if (!def) return;
-    const k = f.K / f.ratio, sheet = cogSheet();
+    const k = f.K / f.ratio;
     g.setTransform(f.K, 0, 0, f.K, -f.left * f.K, -f.top * f.K);
     for (let i = 0; i < def.things.length; i++) {
       const d = def.things[i]!, on = this.left(i, w.tick);
@@ -238,13 +249,14 @@ export class Things {
       if (x < f.left - 90 || x > f.right + 90 || y < f.top - 90 || y > f.bottom + 90) continue;
       if (d.t === 'cog') {
         const s = Math.max(1, 0.55 / k) * ((d.r ?? COG_R) / COG_R), bob = Math.sin(this.clock * 1.7 + i * 2.1) * 3, r = COG_SIZE * s;
-        this.glow(g, G_HOT, x, y + bob, r * 2.9, 0.5 + 0.14 * Math.sin(this.clock * 2.6 + i));
-        const turn = (this.clock / TURN_SECS) * TEETH + i * 0.4, n = Math.floor((turn - Math.floor(turn)) * TURNS), half = (r * CELL) / 2 / TIP;
+        const sort = this.metal[i] === 1 ? 1 : 0, { teeth } = METALS[sort], sheet = cogSheet(sort);
+        this.glow(g, sort === 1 ? G_FIRE : G_HOT, x, y + bob, r * 2.9, 0.5 + 0.14 * Math.sin(this.clock * 2.6 + i));
+        const turn = (this.clock / TURN_SECS) * teeth + i * 0.4, n = Math.floor((turn - Math.floor(turn)) * TURNS), half = (r * CELL) / 2 / TIP;
         g.drawImage(sheet, (n % COLS) * CELL, Math.floor(n / COLS) * CELL, CELL, CELL, x - half, y + bob - half, half * 2, half * 2);
         // A glint that runs over it now and then.
         const u = (this.clock * 0.35 + i * 0.23) % 1;
         if (u < 0.12) { const b = Math.sin((u / 0.12) * Math.PI); this.glow(g, G_WHITE, x + r * 0.45, y + bob - r * 0.5, r * 0.9 * b, 0.95 * b); }
-      } else if (d.t === 'lamp') this.lamp(g, x, y, (d.r ?? LAMP_R) * Math.max(1, 0.5 / k), on, run?.things[i]?.left ?? d.hits ?? 1, i);
+      } else if (d.t === 'lamp') this.lamp(g, x, y, (d.r ?? LAMP_R) * Math.max(1, 0.5 / k), on, run?.things[i]?.left ?? d.hits ?? 1, i, this.metal[i] === 1);
       else if (d.t === 'mine') this.mine(g, x, y, Math.max(1, 0.5 / k), this.blink(i), d.power ?? 1);
       else this.can(g, x, y + Math.sin(this.clock * 1.5 + i) * 2, Math.max(1, 0.5 / k));
     }
@@ -259,24 +271,26 @@ export class Things {
   }
 
   /** A glass bulb in a cage, with the marks of a target. Dark and broken once it is out. */
-  private lamp(g: Ctx, x: number, y: number, r: number, on: number, hits: number, i: number): void {
+  private lamp(g: Ctx, x: number, y: number, r: number, on: number, hits: number, i: number, square: boolean): void {
     const flick = 0.88 + 0.12 * Math.sin(this.clock * 9 + i * 1.7) * Math.sin(this.clock * 5.3 + i);
-    if (on > 0) this.glow(g, G_FIRE, x, y, r * 4.4, 0.72 * on * flick);
+    // (The second sort: a square lantern with a white light.)
+    if (on > 0) this.glow(g, square ? G_COOL : G_FIRE, x, y, r * 4.4, 0.72 * on * flick);
     const b = r * 0.74;
-    g.lineWidth = r * 0.34; g.strokeStyle = OUTLINE; g.beginPath(); g.arc(x, y, b, 0, TAU); g.stroke();
-    g.fillStyle = on > 0 ? '#ffb066' : 'rgba(30,38,58,.8)'; g.beginPath(); g.arc(x, y, b, 0, TAU); g.fill();
-    if (on > 0) { this.glow(g, G_HOT, x, y, b * 1.5, on * flick); this.glow(g, G_WHITE, x, y, b * 0.9, on); } else {
+    g.beginPath(); if (square) g.rect(x - b, y - b, 2 * b, 2 * b); else g.arc(x, y, b, 0, TAU);
+    g.lineWidth = r * 0.34; g.strokeStyle = OUTLINE; g.stroke();
+    g.fillStyle = on <= 0 ? 'rgba(30,38,58,.8)' : square ? '#b9dcf2' : '#ffb066'; g.fill();
+    if (on > 0) { this.glow(g, square ? G_COOL : G_HOT, x, y, b * 1.5, on * flick); this.glow(g, G_WHITE, x, y, b * 0.9, on); } else {
       g.strokeStyle = 'rgba(170,190,215,.55)'; g.lineWidth = r * 0.08;
       g.beginPath(); g.moveTo(x - b * 0.6, y - b * 0.5); g.lineTo(x - b * 0.05, y - b * 0.05); g.lineTo(x + b * 0.2, y - b * 0.7); g.moveTo(x - b * 0.05, y - b * 0.05); g.lineTo(x + b * 0.1, y + b * 0.75); g.stroke();
     }
     // The cage: a cap, a foot and two bars.
     g.strokeStyle = on > 0 ? '#5d4231' : '#333c50'; g.lineWidth = r * 0.13;
-    g.beginPath(); g.ellipse(x, y, b * 0.45, b, 0, 0, TAU); g.moveTo(x - b, y); g.lineTo(x + b, y); g.stroke();
+    g.beginPath(); if (square) { g.moveTo(x - b * 0.4, y - b); g.lineTo(x - b * 0.4, y + b); g.moveTo(x + b * 0.4, y - b); g.lineTo(x + b * 0.4, y + b); } else g.ellipse(x, y, b * 0.45, b, 0, 0, TAU); g.moveTo(x - b, y); g.lineTo(x + b, y); g.stroke();
     g.fillStyle = OUTLINE;
     roundRect(g, x - r * 0.42, y - b - r * 0.3, r * 0.84, r * 0.34, r * 0.1); g.fill();
     roundRect(g, x - r * 0.42, y + b - r * 0.04, r * 0.84, r * 0.34, r * 0.1); g.fill();
     if (on <= 0) return;
-    g.strokeStyle = '#ffd6aa'; g.globalAlpha = 0.85 * on; g.lineWidth = r * 0.12;
+    g.strokeStyle = square ? '#d9efff' : '#ffd6aa'; g.globalAlpha = 0.85 * on; g.lineWidth = r * 0.12;
     const q = r * 1.42, turn = this.clock * 0.5;
     for (let n = 0; n < 4; n++) { const a = turn + (n * TAU) / 4; g.beginPath(); g.arc(x, y, q, a - 0.38, a + 0.38); g.stroke(); }
     g.globalAlpha = 1;

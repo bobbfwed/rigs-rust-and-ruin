@@ -1,12 +1,19 @@
 // What a hand means while it builds: the joint, the point on a beam, or the free point it is nearest to, and the
 // steps of the plan that make a beam or a part there. What is allowed and what it costs stays with the rules.
 
-import { FLY_LEAST, GRAVITY, GYRO_AIR, JOINT_MASS, MATERIALS, PARTS, PARTS_MAX, THRUST_MASS, beamLength, cradleKeys, flightOf, fuelTank, gearOf, isWheel, liesOn, materialIndex, partIndex, pullLeft, splitOps, splitPoints, squeezeLeft, wholeAngle } from '../../sim/index';
+import { FLY_LEAST, GRAVITY, GYRO_AIR, JOINT_MASS, MATERIALS, PARTS, PARTS_MAX, THRUST_MASS, beamLength, buildRules, cradleKeys, flightOf, forSale, fuelTank, gearOf, inStock, isWheel, liesOn, materialIndex, partIndex, pullLeft, splitOps, splitPoints, squeezeLeft, wholeAngle } from '../../sim/index';
 import type { FlightOf } from '../../sim/index';
 import { GRID, jointKey, jointX, jointY } from '../../sim/types';
-import type { Beam, BuildOp, JointKey, MaterialId, PartId, Rig } from '../../sim/types';
+import type { Beam, BuildOp, JointKey, MatchState, MaterialId, PartId, Rig } from '../../sim/types';
 import { beamAt, jointsOf, worldX, worldY } from './hit';
 import type { Projector } from './hit';
+
+/** What stands on the tile of a part: its price; or that it costs nothing, because given ones of its kind were taken off (in a mission). Null: not to be had here. */
+export function partTag(state: MatchState, seat: number, rig: Rig, kind: PartId): { text: string; cost: number } | null {
+  const stock = inStock(state, seat, rig, kind), { price } = PARTS[partIndex(kind)]!;
+  if (stock > 0) return { text: stock > 1 ? `${stock} free` : 'free', cost: 0 };
+  return state.mission !== undefined && forSale(buildRules(state), kind) ? null : { text: String(price), cost: price };
+}
 
 /** A place to build at. `beam`: on a beam that has no joint there yet, so that one is made. */
 export interface Spot { k: JointKey; t: 'joint' | 'beam' | 'free' }

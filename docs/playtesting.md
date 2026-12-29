@@ -50,7 +50,7 @@ A rig is beams between points of a grid, around the **Core** at (0, 0). One step
 - **Wheels go at the bottom,** lower than everything else (the cradle ends at y 2), and at least two, some way apart. Without wheels a rig creeps at 36 units a second.
 - Timber is cheap and light, steel holds three to four times as much. Beams longer than their full strength buckle, and cost far more.
 - Weight matters on slopes and in the air. A light cart climbs much steeper than a heavy rig.
-- What you take off that was given brings no money. Money left over is worth nothing.
+- What you take off that was given brings no money, but the next part of the same kind is free then (one for one): a given cannon can be moved for nothing. Beams are paid for. Money left over is worth nothing.
 
 ```js
 export const build = (b) => {

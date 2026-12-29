@@ -161,13 +161,13 @@ const ROWS = {
     noise(x, rnd, { at: 0.03, seconds: 0.35, gain: 0.35, env: hit(0.09, 0.03), pass: 'high', cutoff: 3000 });
     return finish(x);
   }),
-  flak: row(-19, 2, 4, 2, (rnd) => {
+  flak: row(-17, 2, 4, 2, (rnd) => {
     const x = silence(0.5);
     for (let i = 0; i < 3; i++) { noise(x, rnd, { at: i * 0.058, seconds: 0.08, gain: 1, env: hit(0.011), pass: 'band', cutoff: 1900, q: 0.9 }); tone(x, { at: i * 0.058, seconds: 0.1, hz: glide(480, 190, 0.012), gain: 0.8, env: hit(0.02), bend: 0.5 }); }
     strike(x, rnd, 0.2, 900, SHEET, 0.03, 0.16);
     return finish(drive(x, 1.4));
   }),
-  airburst: row(-19, 2, 4, 2, (rnd) => {
+  airburst: row(-16, 2, 4, 2, (rnd) => {
     const x = silence(0.6);
     noise(x, rnd, { seconds: 0.5, gain: 1.4, env: hit(0.05), pass: 'band', cutoff: glide(1700, 420, 0.06), q: 0.7 });
     tone(x, { seconds: 0.25, hz: glide(320, 120, 0.02), gain: 0.7, env: hit(0.045), bend: 0.4 });
@@ -446,7 +446,7 @@ const ROWS = {
   }),
 
   // ---------------------------------------------------------------------------------- dome and Core
-  domeHit: row(-17, 2, 4, 2, (rnd) => {
+  domeHit: row(-14, 2, 4, 2, (rnd) => {
     const x = silence(1.0);
     shaken(x, { seconds: 0.95, hz: glide(610, 330, 0.09), ratio: 2.41, depth: glide(3.5, 0.3, 0.12), gain: 0.8, env: hit(0.2, 0.002) });
     strike(x, rnd, 0, 1130, [1, 1.51, 2.39], 0.16, 0.22);

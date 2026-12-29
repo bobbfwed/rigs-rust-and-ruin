@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { Draft, splitPoints, startingRig } from '../../sim/build';
-import { MATERIALS, PARTS } from '../../sim/constants';
+import { ANCHOR, DIRT, MATERIALS, PARTS } from '../../sim/constants';
 import { makeRng, rngFloat, rngRange } from '../../sim/fixed';
 import type { Rng } from '../../sim/fixed';
 import { jointKey as k, jointX, jointY } from '../../sim/types';
 import type { BuildOp, MaterialId, PartId, Rig } from '../../sim/types';
-import type { Design, DesignLimits } from '../designs';
+import { createMission } from '../../sim/mission';
+import { addMission } from '../../sim/missions/index';
+import type { MissionDef } from '../../sim/missions/types';
+import { piece, slab } from '../../sim/pieces';
+import type { Design, DesignLimits, DesignPart } from '../designs';
 import { DESIGNS_MAX, addDesign, cleanDesignName, designOf, designOps, mergeDesigns, readDesign, readDesigns, sameRig, withoutDesign } from '../designs';
 import { bareRig, beam, built, split, stateWith } from './helpers';
 
@@ -88,6 +92,20 @@ describe('a design with joints in the middle of beams', () => {
     const d = designOf(rig, 'Half');
     expect(sameRig(designOf(load(bareRig(800), d).rig, 'x'), d)).toBe(true);
   });
+});
+
+it('in a mission a design may put given parts elsewhere: they are free, and do not have to be for sale', () => {
+  const def: MissionDef = {
+    id: 's1m83', title: 'x', hint: '', map: { w: 1600, h: 800, pieces: [piece(DIRT, [0, 600, 1600, 600], [0, 800, 1600, 800], 0, 90), slab(ANCHOR, 0, 1600, 780, 20)] }, seed: 5, wind: 0, light: 1, start: { x: 300, y: 500 },
+    rig: { beams: [[0, -2, 0, -6, 'steel']], parts: [[0, -6, 'cannon', 90]] }, money: 300, mats: ['steel'], parts: ['wheel'], secs: 10, foes: [], things: [],
+    goal: { t: 'reach', zone: { x: 560, y: 400, w: 300, h: 200 } }, cogs: [{ t: 'money', most: 100 }, { t: 'time', secs: 9 }, { t: 'time', secs: 1 }],
+  };
+  addMission(def);
+  const s = createMission(def.id), gun = (x: number): DesignPart => ({ at: k(x, -2), kind: 'cannon', facing: 90 });
+  const one = designOps(s, 0, { name: 'x', beams: [], parts: [gun(2)] }, def);
+  expect(one).toMatchObject({ ok: true, cost: 0 });
+  expect(one.ok && built(s, one.ops).parts.map(p => [p.at, p.kind])).toEqual([[k(2, -2), 'cannon']]);
+  expect(designOps(s, 0, { name: 'x', beams: [], parts: [gun(2), gun(-2)] }, def)).toMatchObject({ ok: false, code: 'SHOP', lacks: ['cannon'] });
 });
 
 describe('a design that cannot be loaded', () => {

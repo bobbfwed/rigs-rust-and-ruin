@@ -40,6 +40,9 @@ const ART = {
   legs: `${line('M4 5h16', 3)}${line('M8 6 5 12.5 7.5 19M16 6l3 6.5L16.5 19', 2.2)}${line('M4.6 20h5.8M13.6 20h5.8', 2.4)}`,
   // The campaign: what a mission asks for.
   cog: '<path fill-rule="evenodd" d="M19.36 10.11L22.27 10.37L22.27 13.63L19.36 13.89L18.54 15.87L20.41 18.11L18.11 20.41L15.87 18.54L13.89 19.36L13.63 22.27L10.37 22.27L10.11 19.36L8.13 18.54L5.89 20.41L3.59 18.11L5.46 15.87L4.64 13.89L1.73 13.63L1.73 10.37L4.64 10.11L5.46 8.13L3.59 5.89L5.89 3.59L8.13 5.46L10.11 4.64L10.37 1.73L13.63 1.73L13.89 4.64L15.87 5.46L18.11 3.59L20.41 5.89L18.54 8.13ZM12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8z" fill="currentColor" stroke="currentColor" stroke-width="1" stroke-linejoin="round"/>',
+  // The same for the second of two such challenges: fewer, broader teeth and a square hole; a square lantern.
+  cog2: '<path fill-rule="evenodd" d="M9.28 5.12L9.04 1.82L14.96 1.82L14.72 5.12L16.60 6.20L19.34 4.35L22.29 9.47L19.32 10.92L19.32 13.08L22.29 14.53L19.34 19.65L16.60 17.80L14.72 18.88L14.96 22.18L9.04 22.18L9.28 18.88L7.40 17.80L4.66 19.65L1.71 14.53L4.68 13.08L4.68 10.92L1.71 9.47L4.66 4.35L7.40 6.20ZM8.900 8.900v6.200h6.200V8.900z" fill="currentColor" stroke="currentColor" stroke-width="1" stroke-linejoin="round"/>',
+  lamp2: `<rect x="6.800" y="7" width="10.400" height="10.400" fill="currentColor"/>${line('M9.500 3.500h5M9.500 21h5', 2.4)}${line('M3.200 7.500 4.600 8.700M20.800 7.500 19.400 8.700M2 13h2M20 13h2M3.800 19l1.400-1.200M20.200 19l-1.400-1.200', 1.8)}`,
   flag: `${line('M6 21.500V3', 2.2)}${full('M7 3.500c4-2 7 2 12 0v9c-5 2-8-2-12 0z')}`,
   target: `<circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/>${line('M12 1.800v5M12 17.200v5M1.800 12h5M17.200 12h5', 2.2)}`,
   shield: full('M12 2.500 20 5.500v6c0 5-3.500 8.500-8 10.500-4.500-2-8-5.500-8-10.500v-6z'),

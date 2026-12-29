@@ -43,11 +43,14 @@ describe('the steps of a build', () => {
     expect(short([at(10), at(20), at(90)])).toEqual([]);
     expect(short([part(-2, 2, 'cannon', 5), part(-2, 2, 'cannon', 50), part(-2, 2, 'cannon', 5)])).toEqual([part(-2, 2, 'cannon', 5)]);
   });
-  it('a given part that was taken off and bought again stays paid for', () => {
-    const rebuy = [unpart(0, -6), part(0, -6, 'cannon', 90)];
-    const paid = 3000 - built(state, rebuy).credits;
-    expect(paid).toBeGreaterThan(100);
-    expect(short([...rebuy, ...rebuy, ...rebuy])).toEqual(rebuy);
+  it('a given part that was moved to and fro costs nothing before and after', () => {
+    const move = [unpart(0, -6), part(2, -2, 'cannon', 90), unpart(2, -2), part(0, -6, 'cannon', 90)];
+    expect(built(state, move).credits).toBe(3000);
+    expect(short([...move, ...move, ...move])).toEqual([unpart(0, -6), part(0, -6, 'cannon', 90)]);
+    // Bought first, and the given one taken off later.
+    expect(built(state, short([part(2, -2, 'cannon', 90), unpart(0, -6), unpart(2, -2), part(2, 2, 'cannon', 90)])).credits).toBe(3000);
+  });
+  it('a given beam that was taken off and bought again stays paid for', () => {
     const beamAgain = [cut(2, 2, 5, 5), beam(2, 2, 5, 5, 'timber')];
     expect(short([...beamAgain, part(5, 5, 'wheel'), ...beamAgain, part(5, 5, 'wheel')])).toEqual([...beamAgain, part(5, 5, 'wheel')]);
     // The device is paid for every time.

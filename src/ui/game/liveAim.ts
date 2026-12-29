@@ -70,6 +70,8 @@ export interface LiveAim {
   small: boolean;
   /** Say in words that the gun turns no further. */
   words: boolean;
+  /** No gun but the Core's beam: it goes any way and always as hard, so this stands where else the power does. */
+  beam?: string;
   W: number; H: number;
 }
 
@@ -144,11 +146,11 @@ export function drawLiveAim(g: CanvasRenderingContext2D, a: LiveAim): void {
   g.globalAlpha = 1;
   g.strokeStyle = '#fff0d6'; g.lineWidth = 1.4; body(end); g.stroke();
   g.strokeStyle = 'rgba(5,8,18,.75)'; g.lineWidth = 1.4;
-  g.beginPath(); for (const q of [0.25, 0.5, 0.75]) { const x = from + long * q; g.moveTo(x, -wide(x)); g.lineTo(x, wide(x)); } g.stroke();
+  g.beginPath(); if (a.beam === undefined) for (const q of [0.25, 0.5, 0.75]) { const x = from + long * q; g.moveTo(x, -wide(x)); g.lineTo(x, wide(x)); } g.stroke();
   g.fillStyle = part >= 0.995 ? '#ff5f35' : '#fff0d6'; head(); g.fill();
   g.restore();
 
-  const size = a.small ? 15 : 17, words = `${Math.round(a.power)}%`, more = a.words ? 'turns no further' : '';
+  const size = a.small ? 15 : 17, words = a.beam ?? `${Math.round(a.power)}%`, more = a.words ? 'turns no further' : '';
   g.font = `700 ${size}px ${FONT}`;
   const w = g.measureText(words).width + 12;
   const plate = (cx: number, cy: number, pw: number, ph: number, text: string, ink: string): void => {

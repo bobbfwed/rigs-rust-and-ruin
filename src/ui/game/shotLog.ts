@@ -36,6 +36,8 @@ const STRAINS: readonly Strain[] = ['landing', 'knock', 'shot', 'ruin'];
 const count = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 export class ShotLog {
+  /** What has just stopped an own shell in the air, in words, until somebody takes it. */
+  news: string | null = null;
   private readonly me: number;
   private readonly shots: Shot[];
   /** Number of the next shell to be launched. */
@@ -229,11 +231,11 @@ export class ShotLog {
       if (a !== me && by === me) { const s = this.nearest(x, y); if (s) harm(s, a).beams++; }
       if (a === me) add(this.beams, cause === 4 ? 'ruin' : cause === 0 ? 'load' : cause === 3 ? 'crash' : by >= 0 && by !== me ? `s${w.rigSeat[by]!}` : by === me ? 'own' : 'shot', 1);
     } else if (kind === EV.PART_LOST && a !== me && doer() === me) { const s = this.nearest(x, y); if (s) harm(s, a).parts++; }
-    else if (kind === EV.SHIELD) { const s = this.nearest(x, y); if (s && s.harm.size === 0) s.stopped = w.dRig[a] === me ? 'stopped by your own dome' : `stopped by ${this.nameOf(w.dRig[a]!) ?? SOMEBODY}'s dome`.replace(`${SOMEBODY}'s dome`, 'a dome in the dark'); }
+    else if (kind === EV.SHIELD) { const s = this.nearest(x, y); if (s && s.harm.size === 0) this.news = s.stopped = w.dRig[a] === me ? 'stopped by your own dome' : `stopped by ${this.nameOf(w.dRig[a]!) ?? SOMEBODY}'s dome`.replace(`${SOMEBODY}'s dome`, 'a dome in the dark'); }
     else if (kind === EV.EMP && b === me) {
       const s = this.nearest(x, y);
       for (let r = 0; s && r < w.nr; r++) if (r !== me && w.rigAlive[r] !== 0 && x > w.rigX0[r]! - a && x < w.rigX1[r]! + a && y > w.rigY0[r]! - a && y < w.rigY1[r]! + a) { s.stopped = `switched off ${this.nameOf(r) ?? `${SOMEBODY}, ${this.away(s, x, y)}`}`; s.pulse = true; }
-    } else if (kind === EV.FLAK) { const s = this.nearest(x, y); if (s && a !== me) s.stopped = this.sees(a) ? `shot down by ${this.name(w.rigSeat[a]!)}'s flak` : 'shot down by flak in the dark'; }
+    } else if (kind === EV.FLAK) { const s = this.nearest(x, y); if (s && a !== me) this.news = s.stopped = this.sees(a) ? `shot down by ${this.name(w.rigSeat[a]!)}'s flak` : 'shot down by flak in the dark'; }
   }
 
   private sees(rig: number): boolean { return rig === this.me || seesNow(this.c, this.seat, this.c.world.rigSeat[rig]!); }

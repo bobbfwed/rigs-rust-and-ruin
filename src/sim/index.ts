@@ -31,7 +31,7 @@ export { seesNow, sightRange, whereabouts } from './sight';
 export type { Whereabouts } from './sight';
 
 // Building.
-export { applyBuild, beamLength, beamLimit, beamPrice, buildRules, canBeam, forSale, coreMendCost, Draft, GEAR_NAMES, TUNE_NAMES, gearOf, insideReach, liesOn, mendOps, partName, partPrice, rigWorth, splitOps, splitPoints, tuneCost, tuned } from './build';
+export { applyBuild, beamLength, beamLimit, beamPrice, buildRules, canBeam, forSale, inStock, coreMendCost, Draft, GEAR_NAMES, TUNE_NAMES, gearOf, insideReach, liesOn, mendOps, partName, partPrice, rigWorth, splitOps, splitPoints, tuneCost, tuned } from './build';
 export type { BuildRules } from './build';
 export { cradleKeys, restLoads } from './physics';
 export type { RestResult } from './physics';

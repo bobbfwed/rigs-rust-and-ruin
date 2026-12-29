@@ -4,7 +4,7 @@ import { MISSIONS, createMission, missionResult, startCombat, stepCombat } from 
 import type { MissionDef, MissionRun } from '../../../sim/index';
 import type { Tried } from '../../../app/missionDesk';
 import { gateWords, nextOf } from '../campaignView';
-import { aimOfMission, building, challengeWords, clock, exact, goalPill, goalWords, pillsOf } from '../goals';
+import { aimOfMission, building, challengeItem, challengeWords, clock, exact, goalPill, goalWords, noShop, pillsOf } from '../goals';
 import { cardWords } from '../tryCard';
 
 const base = MISSIONS.find(m => m.id === 's1m01')!;
@@ -20,6 +20,11 @@ describe('times', () => {
   });
 });
 
+it('a mission without a shop is one where nothing at all is for sale', () => {
+  const none = { ...base, mats: [], parts: [], gears: undefined, tunes: undefined } as unknown as MissionDef;
+  expect([none, { ...none, mats: ['timber'] }, { ...none, parts: ['wheel'] }, { ...none, tunes: true }, { ...none, gears: [] }].map(d => noShop(d as MissionDef))).toEqual([true, false, false, false, false]);
+});
+
 describe('what a mission asks for, in a few words', () => {
   it('for every goal', () => {
     expect(say({ t: 'reach', zone })).toBe('Get the rig to the flag.');
@@ -29,7 +34,9 @@ describe('what a mission asks for, in a few words', () => {
     expect(say({ t: 'destroy', lamps: ['l'] })).toBe('Shoot 1 lamp.');
     expect(say({ t: 'survive', secs: 40 })).toBe('Hold out for 0:40.');
     expect(say({ t: 'escort', zone }, [foe('Moppet', { friend: true, ward: true })])).toBe('See Moppet safely to the flag.');
-    expect(challengeWords({ t: 'shoot', ids: ['a', 'b'] })).toBe('Shoot 2 lamps and win.');
+    const cogs = [{ t: 'shoot', ids: ['a', 'b'] }, { t: 'fetch', ids: ['c', 'd'] }, { t: 'fetch', ids: ['e'] }] as const;
+    expect(([0, 1, 2] as const).map(n => challengeWords({ cogs }, n))).toEqual(['Shoot 2 lamps and win.', 'Pick up 2 brass cogs and win.', 'Pick up 1 copper cog and win.']);
+    expect(([0, 1, 2] as const).map(n => challengeItem({ cogs }, n).sign)).toEqual(['lamp', 'cog', 'cog2']);
   });
   it('every mission there is has a goal, three challenges and a place to look at', () => {
     for (const def of MISSIONS) {

@@ -12,7 +12,7 @@ import type { Pointers } from './pointer';
 
 export interface Spot { x: number; y: number; color: number; me: boolean; /** False: only a last known place. */ now: boolean; /** Of the own team. */ mate?: boolean }
 /** Something of a mission: what is to be picked up, shot or avoided, and the flag. */
-export interface Mark { kind: 'cog' | 'lamp' | 'mine' | 'can' | 'goal'; x: number; y: number }
+export interface Mark { kind: 'cog' | 'lamp' | 'cog2' | 'lamp2' | 'mine' | 'can' | 'goal'; x: number; y: number }
 export interface MiniView { /** In a mission. */ marks?: readonly Mark[]; world: World; cam: Camera; ruin: Ruin; spots: readonly Spot[]; crates: readonly Crate[]; /** Nobody is known: the middle is marked as the way to go. */ middle?: boolean; /** Noises from beyond sight, for marks at the sides. */ heard?: readonly Heard[]; pad: { l: number; t: number; r: number; b: number } }
 
 /** The rigs on the overview during a battle: where they are if they can be seen, else where they were last seen. */
@@ -33,7 +33,7 @@ export function toMap(px: number, py: number, w: number, hh: number, W: number, 
   return { x: Math.max(0, Math.min(1, px / w)) * W, y: Math.max(0, Math.min(1, py / hh)) * H };
 }
 
-const MARK: Record<Mark['kind'], string> = { cog: '#ffcf63', lamp: '#ff9a52', mine: '#ff5f4c', can: '#58cbe0', goal: '#a6f0a8' };
+const MARK: Record<Mark['kind'], string> = { cog: '#ffcf63', lamp: '#ff9a52', cog2: '#ff8f63', lamp2: '#cfe8ff', mine: '#ff5f4c', can: '#58cbe0', goal: '#a6f0a8' };
 function drawMark(g: CanvasRenderingContext2D, kind: Mark['kind'], x: number, y: number): void {
   g.fillStyle = MARK[kind];
   g.strokeStyle = 'rgba(6,9,20,.9)';
@@ -43,10 +43,11 @@ function drawMark(g: CanvasRenderingContext2D, kind: Mark['kind'], x: number, y:
     // A small flag, as in the world.
     g.moveTo(x - 1, y); g.lineTo(x - 1, y - 15); g.lineTo(x + 10, y - 11); g.lineTo(x + 1, y - 7); g.lineTo(x + 1, y); g.closePath();
   } else if (kind === 'mine') { g.moveTo(x, y - 4); g.lineTo(x + 4, y + 3); g.lineTo(x - 4, y + 3); g.closePath(); } else if (kind === 'can') g.rect(x - 2.5, y - 3.5, 5, 7);
+  else if (kind === 'cog2' || kind === 'lamp2') g.rect(x - 3.6, y - 3.6, 7.2, 7.2);
   else g.arc(x, y, kind === 'cog' ? 4 : 3.4, 0, Math.PI * 2);
   g.stroke();
   g.fill();
-  if (kind !== 'cog') return;
+  if (kind !== 'cog' && kind !== 'cog2') return;
   g.fillStyle = 'rgba(6,9,20,.9)';
   g.beginPath(); g.arc(x, y, 1.4, 0, Math.PI * 2); g.fill();
 }

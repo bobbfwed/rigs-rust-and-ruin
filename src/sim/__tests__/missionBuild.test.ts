@@ -1,7 +1,8 @@
 // Building for a mission: its shop, its money, what was given, and the finder of mistakes in the data.
 import { describe, expect, it } from 'vitest';
-import { BEAMS_MAX, Draft, MISSIONS, applyBuild, beamLimit, buildRules, canBeam, checkPlan, createMatch, createMission, forSale, jointKey as k, mendOps, missionFaults, partPrice, rigOfSpec } from '../index';
+import { BEAMS_MAX, Draft, MISSIONS, applyBuild, beamLimit, buildRules, canBeam, checkPlan, createMatch, createMission, forSale, inStock, jointKey as k, mendOps, missionFaults, partPrice, rigOfSpec } from '../index';
 import type { BuildOp, MissionDef, RigSpec } from '../index';
+import { makeRng, rngRange } from '../fixed';
 import { CART, FLOOR, POST, draft } from './missionHelpers';
 
 const beam = (ax: number, ay: number, bx: number, by: number, mat: 'timber' | 'steel' | 'plate' = 'timber'): BuildOp => ({ t: 'beam', a: k(ax, ay), b: k(bx, by), mat });
@@ -80,12 +81,50 @@ describe('what was given', () => {
     expect(left(free)).toBe(500);
     expect(left(free, { t: 'unpart', at: k(4, 3) })).toBe(500);
     expect(left(free, { t: 'cut', a: k(2, 2), b: k(4, 3) }, { t: 'cut', a: k(2, 0), b: k(4, 3) })).toBe(500);
-    expect(left(free, { t: 'unpart', at: k(4, 3) }, part(4, 3, 'wheel'))).toBe(500 - partPrice('wheel'));
-    expect(left(free, { t: 'unpart', at: k(4, 3) }, part(4, 3, 'wheel'), { t: 'unpart', at: k(4, 3) })).toBe(500);
     expect(left(free, beam(2, 2, 4, 3, 'timber'))).toBeLessThan(500);
     expect(left(free, beam(4, 3, 7, 3), { t: 'cut', a: k(4, 3), b: k(7, 3) })).toBe(500);
     // A joint in a given beam does not turn it into money either.
     expect(left(free, beam(-2, -2, -8, -2, 'steel'), { t: 'split', a: k(2, 2), b: k(4, 3), at: k(3, 2) }, { t: 'cut', a: k(2, 2), b: k(3, 2) }, { t: 'cut', a: k(-2, -2), b: k(-8, -2) })).toBe(500);
+  });
+
+  it('a part lies in stock when it is taken off: the next of its kind is free, one for one, and in whatever order', () => {
+    const off = (x: number, y: number): BuildOp => ({ t: 'unpart', at: k(x, y) }), wheel = partPrice('wheel');
+    expect(left(free, off(4, 3), part(4, 3, 'wheel'))).toBe(500);
+    // Moved, and moved again; only the second one is paid for, and it brings its price when it goes.
+    expect(left(free, off(0, -4), part(2, -2, 'cannon'), off(2, -2), part(-2, -2, 'cannon'))).toBe(500);
+    expect(left(free, off(4, 3), part(2, 2, 'wheel'), part(-2, 2, 'wheel'))).toBe(500 - wheel);
+    expect(left(free, off(4, 3), part(2, 2, 'wheel'), part(-2, 2, 'wheel'), off(2, 2))).toBe(500);
+    // The new one first, and the old one off afterwards.
+    expect(left(free, part(2, 2, 'wheel'))).toBe(500 - wheel);
+    expect(left(free, part(2, 2, 'wheel'), off(4, 3))).toBe(500);
+    // Never more than there was, and another kind is not free.
+    expect(left(free, off(4, 3), off(-4, 3), off(0, -4))).toBe(500);
+    expect(left(free, off(0, -4), part(0, -4, 'wheel'))).toBe(500 - wheel);
+    // With the beam that held it, it goes into stock as well.
+    expect(left(free, { t: 'cut', a: k(2, 2), b: k(4, 3) }, { t: 'cut', a: k(2, 0), b: k(4, 3) }, part(2, 2, 'wheel'))).toBe(500);
+    // Where nothing of the kind is for sale, what was given can still be moved, but no more of it.
+    const none = draft({ rig, money: 500, parts: [] });
+    expect(left(none, off(0, -4), part(2, -2, 'cannon'))).toBe(500);
+    expect(code(none, off(0, -4), part(2, -2, 'cannon'), part(-2, -2, 'cannon'))).toBe('SHOP');
+  });
+  it('the stock can be asked for, and a match knows none', () => {
+    const s = createMission(free.id), after = applyBuild(s, 0, [{ t: 'unpart', at: k(4, 3) }, { t: 'unpart', at: k(-4, 3) }, part(2, 2, 'cannon')]);
+    if (!after.ok) throw new Error(after.message);
+    expect((['wheel', 'cannon', 'track'] as const).map(q => inStock(s, 0, after.value, q))).toEqual([2, 0, 0]);
+    const m = createMatch({ map: 'terraces', seed: 1, seats: 2 }), at = m.rigs[0]!.parts.find(p => p.kind === 'wheel')!.at;
+    const bare = applyBuild(m, 0, [{ t: 'unpart', at }]), again = applyBuild(m, 0, [{ t: 'unpart', at }, { t: 'part', at, kind: 'wheel', facing: 0 }]);
+    if (!bare.ok || !again.ok) throw new Error('refused');
+    expect(inStock(m, 0, bare.value, 'wheel')).toBe(0);
+    expect(bare.value.credits - again.value.credits).toBe(partPrice('wheel'));
+  });
+  it('whatever is done to its parts, the money only depends on what is on the rig in the end', () => {
+    const rng = makeRng(4), s = createMission(free.id), d = new Draft(s.rigs[0]!, buildRules(s)), kinds = ['wheel', 'cannon'] as const, places = [k(4, 3), k(-4, 3), k(0, -4), k(2, 2), k(-2, 2), k(2, -2)];
+    for (let i = 0; i < 2000; i++) {
+      const at = places[rngRange(rng, 0, 5)]!, kind = kinds[rngRange(rng, 0, 1)]!;
+      d.try(rngRange(rng, 0, 1) ? { t: 'unpart', at } : { t: 'part', at, kind, facing: 0 });
+      const extra = (q: 'wheel' | 'cannon', given: number): number => Math.max(0, d.rig.parts.filter(p => p.kind === q).length - given) * partPrice(q);
+      expect(d.rig.credits, `step ${i}`).toBe(500 - extra('wheel', 2) - extra('cannon', 1));
+    }
   });
 
   it('with keep, its parts stay on, and so does what alone holds them', () => {

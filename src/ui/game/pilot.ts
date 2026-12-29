@@ -4,7 +4,7 @@
 
 import { GRAVITY, HOP_FULL_MASS, HOP_RELOAD, HOP_SPEED, PARTS, TICK_RATE, THRUST_FUEL, THRUST_MASS, combatTicks, coreState, flies, fuelMost, fuelNow, fuelTank, gearOf, guardLeft, inArc, jumpReady, levelReady, levelling, loaded, partIndex, swungOver } from '../../sim/index';
 import type { Combat, GearId, JointKey, LiveAct, PartId } from '../../sim/index';
-import { isWheel } from '../../sim/constants';
+import { CORE_TOUGH, SURGE_COST, isWheel } from '../../sim/constants';
 import { F_DEAD, F_DEBRIS, jointOf, rigMass, rigTilt } from '../../sim/physics';
 import { descent } from './flightSigns';
 import { bodyOf, fly, levelSpin } from './hopAim';
@@ -106,6 +106,8 @@ export class Pilot {
   private leadAt = -1e9;
   /** Auto-upright, as the player has set it. */
   auto = true;
+  /** Shells that the own shield and flak have stopped in this battle. */
+  stopped = 0;
   aim = { angle: 45, power: 60 };
   private armedAt: Partial<Record<'eject' | 'surge', number>> = {};
   private chargeFrom: number | null = null;
@@ -129,6 +131,7 @@ export class Pilot {
     this.fuel = { tick: -1, left: 0, up: -1e9 }; this.touched = c.tick; this.air = false;
     if (battle === this.battle) { this.sent = { steer: null, drive: null, brace: null, level: null, lean: undefined, burn: null }; this.asked.clear(); this.chargeFrom = null; return; }
     this.battle = battle;
+    this.stopped = 0;
     this.drop();
     this.sent = { steer: 0, drive: 0, brace: false, level: false, lean: null, burn: false };
     this.flies = false;
@@ -399,6 +402,20 @@ export class Pilot {
 export const takesRepeat = (what: Hold, flies: boolean): boolean => what === 'left' || what === 'right' || what === 'leanl' || what === 'leanr' || (what === 'jump' && flies);
 
 export const kindOf = (c: Combat, seat: number, part: JointKey): PartId | null => c.rigs[seat]?.parts.find(p => p.at === part)?.kind ?? null;
+
+/** Whether the Core still has its one beam (Overcharge): not used yet, and it would survive it. */
+export function surgeReady(c: Combat, seat: number): boolean {
+  const r = c.rigOf[seat] ?? -1;
+  if (r < 0 || c.world.rigAlive[r] === 0 || c.world.rigOut[r] !== 0 || c.world.rigHp[r]! * CORE_TOUGH <= SURGE_COST + 1) return false;
+  for (let i = 0; i < c.runs.length; i++) if (c.runs[i]!.seat === seat) return !c.runs[i]!.surged;
+  return false;
+}
+
+/** Whether there is anything to shoot: always in a match; in a mission foes or lamps. (Where one only drives or flies, the beam's arrow would be in the way.) */
+export function targets(c: Combat): boolean {
+  const def = c.mission?.def;
+  return !def || def.foes.some(f => !f.friend) || def.things.some(t => t.t === 'lamp');
+}
 
 /** Whether a gun is still on the rig. */
 export function hasGun(c: Combat, seat: number, part: JointKey): boolean {

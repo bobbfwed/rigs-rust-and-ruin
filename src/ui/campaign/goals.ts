@@ -3,11 +3,12 @@
 
 import { TICK_RATE } from '../../sim/types';
 import type { PartId } from '../../sim/types';
+import { hasTwin, isSecond } from '../../render/metals';
 import type { MissionRun } from '../../sim/mission';
 import type { Challenge, MissionDef } from '../../sim/missions/types';
 import { PART_NAME } from '../game/timelineMath';
 
-export type Sign = 'flag' | 'target' | 'shield' | 'heart' | 'mate' | 'clock' | 'coin' | 'cog' | 'lamp' | PartId;
+export type Sign = 'flag' | 'target' | 'shield' | 'heart' | 'mate' | 'clock' | 'coin' | 'cog' | 'lamp' | 'cog2' | 'lamp2' | PartId;
 export interface Item { sign: Sign; text: string }
 export interface Pill {
   id: 'goal' | 'c1' | 'c2' | 'c3';
@@ -16,8 +17,13 @@ export interface Pill {
   state: 'open' | 'met' | 'missed';
   /** Its cog is the player's already. */
   earned: boolean;
+  /** There are two challenges of this kind: the sign has the colour of its things. */
+  twin?: true;
   words: string;
 }
+
+/** Whether nothing at all is for sale in a mission. */
+export const noShop = (def: MissionDef): boolean => def.mats.length + def.parts.length === 0 && !def.gears && !def.tunes;
 
 /** What is known of a try: before it only what the rig has cost. */
 export interface Standing {
@@ -56,22 +62,25 @@ export function goalWords(def: MissionDef): string {
   return `Get ${g.loose ? 'the Core' : 'the rig'} to the flag${g.bring ? `, with ${some(g.bring.n, name)} still on it` : ''}.${keep}`;
 }
 
-export function challengeWords(c: Challenge): string {
+/** In a few words. Where two challenges are of the same kind, with what tells their things apart. */
+export function challengeWords(def: Pick<MissionDef, 'cogs'>, n: 0 | 1 | 2): string {
+  const c: Challenge = def.cogs[n], twin = hasTwin(def, n), second = isSecond(def, n), metal = twin ? (second ? 'copper ' : 'brass ') : '', shape = twin ? (second ? 'square ' : 'round ') : '';
   switch (c.t) {
     case 'time': return `Win within ${clock(c.secs * TICK_RATE)}.`;
     case 'money': return `Win with a rig for ${c.most} or less.`;
-    case 'fetch': return `Pick up ${some(c.ids.length, 'cog')} and win.`;
-    case 'shoot': return `Shoot ${some(c.ids.length, 'lamp')} and win.`;
+    case 'fetch': return `Pick up ${some(c.ids.length, `${metal}cog`)} and win.`;
+    case 'shoot': return `Shoot ${some(c.ids.length, `${shape}lamp`)} and win.`;
   }
 }
 
 /** The sign of a challenge and its number, by itself. */
-export function challengeItem(c: Challenge): Item {
+export function challengeItem(def: Pick<MissionDef, 'cogs'>, n: 0 | 1 | 2): Item {
+  const c: Challenge = def.cogs[n], second = isSecond(def, n);
   switch (c.t) {
     case 'time': return { sign: 'clock', text: clock(c.secs * TICK_RATE) };
     case 'money': return { sign: 'coin', text: String(c.most) };
-    case 'fetch': return { sign: 'cog', text: String(c.ids.length) };
-    case 'shoot': return { sign: 'lamp', text: String(c.ids.length) };
+    case 'fetch': return { sign: second ? 'cog2' : 'cog', text: String(c.ids.length) };
+    case 'shoot': return { sign: second ? 'lamp2' : 'lamp', text: String(c.ids.length) };
   }
 }
 
@@ -94,13 +103,13 @@ export function goalPill(def: MissionDef, s: Standing, earned: boolean): Pill {
 }
 
 export function challengePill(def: MissionDef, n: 0 | 1 | 2, s: Standing, earned: boolean): Pill {
-  const c = def.cogs[n], r = s.run, pill = (text: string, state: Pill['state']): Pill => ({ id: (['c1', 'c2', 'c3'] as const)[n], items: [{ sign: challengeItem(c).sign, text }], state, earned, words: challengeWords(c) });
+  const c = def.cogs[n], r = s.run, pill = (text: string, state: Pill['state']): Pill => ({ id: (['c1', 'c2', 'c3'] as const)[n], items: [{ sign: challengeItem(def, n).sign, text }], state, earned, ...(hasTwin(def, n) ? { twin: true as const } : {}), words: challengeWords(def, n) });
   switch (c.t) {
     case 'time': {
       const limit = c.secs * TICK_RATE, at = r && r.endAt >= 0 ? r.endAt : s.tick;
       return pill(clock(limit - at), at > limit ? 'missed' : r?.won ? 'met' : 'open');
     }
-    case 'money': return pill(`${s.spent}/${c.most}`, s.spent > c.most ? 'missed' : 'open');
+    case 'money': return pill(c.most === 0 ? String(s.spent) : `${s.spent}/${c.most}`, s.spent > c.most ? 'missed' : 'open');
     default: {
       const got = r ? c.ids.filter(id => r.things.some(t => t.def.id === id && t.goneAt >= 0)).length : 0;
       return pill(`${got}/${c.ids.length}`, got === c.ids.length ? 'met' : 'open');
@@ -119,7 +128,7 @@ export function aimOfMission(def: MissionDef): { x0: number; y0: number; x1: num
   if (g.t === 'reach' || g.t === 'escort') return { x0: g.zone.x, y0: g.zone.y, x1: g.zone.x + g.zone.w, y1: g.zone.y + g.zone.h };
   const spots = [
     // (In the dark nobody is told where they are.)
-    ...(def.dark ? [] : def.foes).filter(f => !f.friend).map(f => [f.x, f.y] as const),
+    ...(def.dark ? [] : def.foes).filter(f => !f.friend && !(g.t === 'destroy' && f.extra)).map(f => [f.x, f.y] as const),
     ...(g.t === 'destroy' ? def.things.filter(t => g.lamps?.includes(t.id)).map(t => [t.x, t.y] as const) : []),
   ];
   if (!spots.length) return null;

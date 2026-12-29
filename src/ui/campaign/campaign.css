@@ -1,7 +1,7 @@
 /* The campaign: the list of missions, what a mission asks for over the picture, the card after a try, the designs.
    Colours through the variables of src/app/style.css; brass for cogs, the green of the flag for what is won. */
 
-:root { --brass: #ffcf63; --brass-low: #b8752a; --goal: #a6f0a8; }
+:root { --brass: #ffcf63; --brass-low: #b8752a; --copper: #ff8f63; --goal: #a6f0a8; }
 
 /* ---- the menu ---- */
 .menu-buttons .campaign-btn { grid-column: 1 / -1; flex-flow: row wrap; column-gap: 10px; min-height: 64px; }
@@ -96,6 +96,9 @@
 .game-live .goal .ic { width: 22px; height: 22px; color: var(--cool); }
 .game-live .goal.main .ic { color: var(--goal); }
 .game-live .goal .sign-heart { color: #ff9a92; }
+/* Two challenges of a kind: brass and copper, as in the world. */
+.game-live .goal.twin .sign-cog, .game-live .goal.twin .sign-lamp, .game-live .won-cog.twin .foot .sign-cog, .game-live .won-cog.twin .foot .sign-lamp { color: var(--brass); }
+.game-live .goal.twin .sign-cog2, .game-live .goal.twin .sign-lamp2, .game-live .won-cog.twin .foot .sign-cog2, .game-live .won-cog.twin .foot .sign-lamp2 { color: var(--copper); }
 .game-live .goal.main { box-shadow: inset 0 0 0 1px rgba(166, 240, 168, 0.5), inset 0 1px 0 1px var(--line-hi); }
 .part-sign { display: inline-block; width: 30px; height: 22px; background: center / contain no-repeat; }
 .goal.is-missed { opacity: 0.62; }
@@ -158,6 +161,7 @@
 .won-cog { display: flex; flex-direction: column; align-items: center; gap: 5px; min-width: 76px; color: var(--text-2); }
 .game-live .won-cog .big-cog { width: 58px; height: 58px; color: rgba(140, 170, 205, 0.22); }
 .game-live .won-cog.on .big-cog { color: var(--brass); filter: drop-shadow(0 0 9px rgba(255, 170, 60, 0.6)); }
+.game-live .won-cog.on.second .big-cog { color: var(--copper); filter: drop-shadow(0 0 9px rgba(255, 110, 60, 0.6)); }
 .won-cog.on .foot { color: var(--text); }
 .game-live .won-cog .foot .ic { width: 17px; height: 17px; }
 .won-cog .foot b { font-size: 15px; font-variant-numeric: tabular-nums; }

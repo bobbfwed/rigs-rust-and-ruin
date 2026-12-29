@@ -293,7 +293,12 @@ export class BattleSound {
         case EV.GROUND_FALL: if (!fell) this.ask(ear, SOUND.groundFall, x, y, Math.min(1.15, 0.3 + Math.sqrt(a) / 60), a > 2500 ? 0.88 : 1.05); break;
         case EV.EMP: this.ask(ear, SOUND.pulse, x, y, 1); break;
         case EV.SPLIT: this.ask(ear, SOUND.split, x, y, 1); break;
-        case EV.SHIELD: if (c > 0) this.ask(ear, SOUND.domeHit, x, y, Math.min(1.2, 0.5 + b / 90)); else this.ask(ear, SOUND.domeOut, x, y, 1); break;
+        case EV.SHIELD:
+          if (c <= 0) { this.ask(ear, SOUND.domeOut, x, y, 1); break; }
+          this.ask(ear, SOUND.domeHit, x, y, Math.min(1.2, 0.5 + b / 90));
+          // (Nothing went off: a shell has ended there.)
+          if (!this.blast(w)) this.ask(ear, SOUND.airburst, x, y, 1);
+          break;
         case EV.FLAK: this.ask(ear, SOUND.flak, b, c, 1); this.ask(ear, SOUND.airburst, x, y, 1); break;
         case EV.SURGE: this.ask(ear, SOUND.surge, x, y, 1, 1, 0.12); break;
         case EV.CRATE: this.ask(ear, SOUND.crate, x, y, 1); break;
@@ -306,6 +311,9 @@ export class BattleSound {
     }
     if (blasts) this.reactive(w, ear);
   }
+
+  /** Whether anything went off in this tick. */
+  private blast(w: World): boolean { for (let n = 0; n < w.nev; n++) if (w.events[n * EV_STRIDE] === EV.EXPLOSION) return true; return false; }
 
   /** Counts what breaks on a rig; many at once is not many snaps but one collapse. */
   private snap(w: World, ear: Ear, rig: number, by: number, x: number, y: number): void {

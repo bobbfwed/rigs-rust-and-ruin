@@ -8,6 +8,15 @@ import { ALL, beam, result, some } from './helpers';
 const wins = (ids: readonly string[], cogs: readonly string[], from: Progress = NO_PROGRESS): Progress =>
   cogs.reduce((p, c, i) => record(p, ids[i]!, result(c), []).progress, from);
 
+it('the list decides about the order, not the ids: which come next, and which are open', () => {
+  const list = ['s1m07', 's1m01', 's1m05', 's1m02', 's2m09', 's2m01'], won = (...ids: string[]): Progress => ({ missions: Object.fromEntries(ids.map(id => [id, { cogs: 15, tries: 1, fails: 0 }])) });
+  expect(sectionsOf(list).map(s => s.ids)).toEqual([['s1m07', 's1m01', 's1m05', 's1m02'], ['s2m09', 's2m01'], []]);
+  expect([...openMissions(list, NO_PROGRESS)]).toEqual(['s1m07', 's1m01']);
+  expect([...openMissions(list, won('s1m07'))]).toEqual(['s1m07', 's1m01', 's1m05']);
+  expect(nextMission(list, won('s1m07', 's1m01'), 's1m01')).toBe('s1m05');
+  expect(nextMission(list, won('s1m07', 's1m01', 's1m05', 's1m02'), 's1m02')).toBe('s2m09');
+});
+
 describe('sections', () => {
   it('take their missions by the id, in the order of the list', () => {
     expect(ALL.map(sectionIndex)).toEqual([...Array<number>(10).fill(0), ...Array<number>(10).fill(1), ...Array<number>(10).fill(2)]);

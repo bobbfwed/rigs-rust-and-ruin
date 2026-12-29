@@ -7,6 +7,7 @@ import { h } from '../dom';
 import { art } from '../game/pictures';
 import { line } from '../lines';
 import type { LineKind } from '../lines';
+import { hasTwin } from '../../render/metals';
 import { signItem } from './goalBar';
 import { challengeItem, challengeWords, exact } from './goals';
 
@@ -34,16 +35,18 @@ export function cardWords(def: MissionDef, t: Tried, tries: number, stranded = f
 
 export function tryCard(def: MissionDef, t: Tried, tries: number, o: CardHost): HTMLElement {
   const { result: r, recorded: q } = t, words = cardWords(def, t, tries, o.stranded);
-  const cog = (n: number, foot: Child, about: string): HTMLElement => {
+  const cog = (n: 0 | 1 | 2 | 3, foot: Child, about: string): HTMLElement => {
+    // (With two of a kind each has the metal of what it is for.)
+    const twin = n > 0 && hasTwin(def, n - 1), sign = twin ? challengeItem(def, (n - 1) as 0 | 1 | 2).sign : 'cog', second = sign === 'cog2' || sign === 'lamp2';
     const has = (t.cogs & (1 << n)) !== 0, fresh = q.fresh[n] === true;
-    return h('li', { class: `won-cog${has ? ' on' : ''}${fresh ? ' fresh' : ''}`, style: `--n:${n}`, attrs: { 'data-cog': String(n), 'data-has': String(has), 'data-fresh': String(fresh), 'aria-label': `${about} ${has ? (fresh ? 'New.' : 'Yours.') : 'Not yet.'}`, title: about } }, art('cog', 'ic big-cog'), h('span', { class: 'foot' }, foot));
+    return h('li', { class: `won-cog${has ? ' on' : ''}${fresh ? ' fresh' : ''}${twin ? ' twin' : ''}${second ? ' second' : ''}`, style: `--n:${n}`, attrs: { 'data-cog': String(n), 'data-has': String(has), 'data-fresh': String(fresh), 'aria-label': `${about} ${has ? (fresh ? 'New.' : 'Yours.') : 'Not yet.'}`, title: about } }, art(second ? 'cog2' : 'cog', 'ic big-cog'), h('span', { class: 'foot' }, foot));
   };
   const best = q.progress.missions[t.id];
   const button = (id: string, a: HTMLElement | null, text: string, cls: string, run: () => void, key = ''): HTMLElement => h('button', { class: `btn ${cls}`, attrs: { 'data-do': id }, onclick: run }, a, h('span', { text }), key ? h('kbd', { text: key }) : null);
   return h('div', { class: `sheet panel try-card${r.won ? ' won' : ' lost'}`, attrs: { role: 'dialog', 'aria-label': words.title, 'data-panel': 'sheet', 'data-sheet': 'try', 'data-won': String(r.won) } },
     h('div', { class: 'try-head' }, h('small', { text: def.title }), h('h2', { text: words.title })),
     h('div', { class: 'scrolls try-body' },
-      h('ol', { class: 'won-cogs' }, cog(0, h('span', { class: 'sign' }, art('flag'), h('b', { text: 'Win' })), 'Win the mission.'), def.cogs.map((c, i) => cog(i + 1, signItem(challengeItem(c)), challengeWords(c)))),
+      h('ol', { class: 'won-cogs' }, cog(0, h('span', { class: 'sign' }, art('flag'), h('b', { text: 'Win' })), 'Win the mission.'), ([0, 1, 2] as const).map(i => cog((i + 1) as 1 | 2 | 3, signItem(challengeItem(def, i)), challengeWords(def, i)))),
       r.won ? h('p', { class: 'numbers' },
         h('span', null, art('clock'), h('b', { attrs: { 'data-time': '' }, text: exact(r.ticks) }), q.faster && !q.first ? h('em', { text: 'new best' }) : best?.best !== undefined && best.best < r.ticks ? h('small', { text: `best ${exact(best.best)}` }) : null),
         h('span', null, art('coin'), h('b', { text: String(r.spent) }), q.cheaper && !q.first ? h('em', { text: 'new best' }) : best?.least !== undefined && best.least < r.spent ? h('small', { text: `best ${best.least}` }) : null)) : null,

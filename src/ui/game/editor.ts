@@ -309,10 +309,10 @@ export class Editor {
   /** The grip that lifts the rig, over its top, in CSS pixels; null: not now. */
   get liftGrip(): { x: number; y: number } | null {
     if (!this.host.mayEdit() || !this.closeUp || this.head.shown || this.order !== null || (this.ptr.drag && !this.hauling) || this.aimTarget()) return null;
-    const c = this.cam, r = GRIP[this.host.touch ? 'touch' : 'mouse'], { w } = this.host.size(), v = this.host.view(), least = (this.host.small() ? 50 : v.t) + r + 4;
+    const c = this.cam, r = GRIP[this.host.touch ? 'touch' : 'mouse'], { w } = this.host.size(), v = this.host.view(), least = (!this.host.small() ? v.t : this.state.mission !== undefined ? this.cam.padT - 2 : 50) + r + 4;
     const x = c.toScreenX(this.rig.x), y = c.toScreenY(topOf(this.rig)) - r - 12;
     if (y >= least || this.hauling) return { x, y: Math.max(least, y) };
-    // No room above it: beside it.
+    // No room above it, or a mission's title is there: beside it.
     const b = this.onScreen(), left = b.left - r - 14;
     return { x: left > v.l + r ? left : Math.min(w - v.r - r - 4, b.right + r + 14), y: Math.max(least, Math.min(c.toScreenY(this.rig.y), b.top + r)) };
   }
@@ -1057,7 +1057,7 @@ export class Editor {
     const [x0, y0, x1, y1] = this.box(), p = this.placeOf(null), dx = p.x - this.rig.x, dy = p.y - this.rig.y;
     // Off the ground: with room under it to build in, as far as it stays near enough for that. (Further down the picture goes along with the hand.)
     const c = this.cam, up = this.hangs ? 24 : 0, room = Math.min(HIGH_STEP, this.highTo, Math.max(0, (c.h - c.padT - c.padB) / (this.host.touch ? 1.3 : 1) - (Math.max(y1, this.rig.y + this.body().low - 20) - y0) - up - 64));
-    c.fitBox(x0 + dx, y0 + dy - up, x1 + dx, Math.max(y1, this.rig.y + this.body().low - 20) + dy + room, 32, this.host.small() ? 3.4 : 5);
+    c.fitBox(x0 + dx, y0 + dy - up, x1 + dx, Math.max(y1, this.rig.y + this.body().low - 20) + dy + room, 32, this.state.mission !== undefined ? (this.host.small() ? 2.7 : 2.8) : this.host.small() ? 3.4 : 5);
   }
 
   /** A new round: the picture goes to the rig, as near or far as the player had it before. */
@@ -1670,7 +1670,8 @@ export class Editor {
       if (k !== null) this.labels.put({ x: c.toScreenX(worldX(this.rig, k)), y: c.toScreenY(worldY(this.rig, k)), gap: 16, side: 'right', text: 'This end will swing: hold it with a second beam', tone: 'info', rank: 4 });
       else this.labels.put({ x: c.toScreenX(this.rig.x), y: c.toScreenY(this.rig.y + this.body().low), side: 'below', text: 'Something on it will fold: brace it crosswise', tone: 'warn', rank: 6 });
     }
-    const t = this.threat();
+    // (In a mission the ruin comes in this very battle, and its line says how far.)
+    const t = this.state.mission === undefined ? this.threat() : null;
     if (t) {
       const x = c.toScreenX(t.x), y = c.toScreenY(t.y);
       this.labels.put({ x, y: t.dir ? Math.max(90, Math.min(this.host.size().h - this.host.view().b - 40, y)) : y, text: t.dir ? `safe from here, ${distanceText(t.far)}` : `safe above here, ${distanceText(t.far)} up`, tone: 'warn', rank: 7, far: true, side: t.dir > 0 ? 'right' : t.dir < 0 ? 'left' : 'above' });
@@ -1692,6 +1693,8 @@ export class Editor {
 
   /** Who is where, as far as it is known; with a gun chosen also those out of view, and whether it throws that far. */
   private drawTargets(): void {
+    // (In a mission the sign over each rig is enough: nobody is lost out of sight, and the battle is driven by hand.)
+    if (this.state.mission !== undefined) return;
     const c = this.cam, gun = this.gun, { w, h } = this.host.size();
     const reach = gun ? throwOf(gun.kind, this.state.wind) : null, from = gun ? { x: worldX(this.rig, gun.at), y: worldY(this.rig, gun.at) } : this.rig;
     // On a small screen only the nearest: more words than that would hide the picture. (Team-mates have their signs.)

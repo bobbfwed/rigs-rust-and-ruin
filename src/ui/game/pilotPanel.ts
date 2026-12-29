@@ -9,7 +9,7 @@ import { GEAR_TITLE } from './fitPanel';
 import type { Combat, JointKey, PartId } from '../../sim/index';
 import { art } from './pictures';
 import type { Art } from './pictures';
-import { HOP_LEAST, gauges, hasGun, kindOf, nextShot, takesRepeat } from './pilot';
+import { HOP_LEAST, gauges, hasGun, kindOf, nextShot, surgeReady, takesRepeat, targets } from './pilot';
 import type { Gauges, Hold, Pilot } from './pilot';
 import { RING_R, RingThumb, ringRadius } from './ring';
 import { STICK_R, Thumb } from './stick';
@@ -148,7 +148,8 @@ export class PilotPanel {
     this.hits.look(g.core);
     const next = p.mode === 'rig' ? nextShot(c, seat, p.guns) : null, shot = next === 'off' ? null : next, none = next === 'off' ? 'Off' : 'No gun';
     const near = this.host.danger(), lesson = p.mode === 'rig' ? this.host.lesson() : null;
-    const key = [near ? `${near.text}${near.dir}` : '', p.mode, small, [...p.held].join(), p.levelOn, p.lying || p.stuck, Math.round(g.level * 20), g.levelling, p.auto, g.righting, lesson, p.guards, p.guns.join(), p.armed('eject'), p.armed('surge'), Math.round(g.jump * 20), Math.round(g.hop * 20), Math.round(g.guard / 30), g.fuel, g.dry, g.most, p.flies, p.air, p.coming, load.join(), shot ? Math.ceil(shot.ticks / 6) : none, p.allGuns, this.hits.count, corePoints(g.core)].join('|');
+    const beam = surgeReady(c, seat);
+    const key = [beam, near ? `${near.text}${near.dir}` : '', p.mode, small, [...p.held].join(), p.levelOn, p.lying || p.stuck, Math.round(g.level * 20), g.levelling, p.auto, g.righting, lesson, p.guards, p.stopped, p.guns.join(), p.armed('eject'), p.armed('surge'), Math.round(g.jump * 20), Math.round(g.hop * 20), Math.round(g.guard / 30), g.fuel, g.dry, g.most, p.flies, p.air, p.coming, load.join(), shot ? Math.ceil(shot.ticks / 6) : none, p.allGuns, this.hits.count, corePoints(g.core)].join('|');
     const aims = p.mode === 'rig' && this.host.touch;
     this.pad.hidden = this.rim.hidden = !aims;
     this.stick.hidden = !this.host.touch || (p.mode !== 'rig' && p.mode !== 'core');
@@ -181,6 +182,8 @@ export class PilotPanel {
     const names = new Map(lanesOf(rig).filter(l => l.part).map(l => [l.part!.at, l.name]));
     const picks = guns.map((q, i) => this.gun(c, seat, q.at, names.get(q.at) ?? '', i + 1, load[i]! / 20));
     const shield = rig.parts.some(q => isGuard(q.kind)) ? press('guards', 'guard', g.guard > 0 ? `Shield ${Math.ceil(g.guard / 60)} s` : 'Used up', 'F', () => p.setGuards(c, seat, !p.guards), g.guard > 0 ? '' : 'wait', p.guards) : null;
+    // How many shells they have stopped so far: one has to know whether they are worth their money.
+    if (shield && p.stopped > 0) { shield.append(h('b', { class: 'stopped', attrs: { 'data-stopped': String(p.stopped) }, text: String(p.stopped) })); shield.setAttribute('aria-label', `${shield.getAttribute('aria-label') ?? ''}, ${p.stopped} ${p.stopped === 1 ? 'shell' : 'shells'} stopped`); }
     put(this.row,
       lesson && h('p', { class: 'lesson', attrs: { role: 'status' }, text: lesson }),
       h('div', { class: 'bars' }, this.warn(near), this.coreBar(g.core), this.fuel(g)),
@@ -191,7 +194,7 @@ export class PilotPanel {
         // (On the ground push-off legs cannot lean it, in the air every rig can.)
         hold('leanl', 'leanl', 'Lean', 'Q', 'p-small'), hold('leanr', 'leanr', 'Lean', 'E', 'p-small'),
         small ? null : shield,
-        press('surge', 'overcharge', p.armed('surge') ? 'Press again' : 'Overcharge', c.mission ? 'C' : 'R', () => this.host.surge(), p.armed('surge') ? 'armed' : '')));
+        press('surge', 'overcharge', !beam ? 'Used up' : p.armed('surge') ? 'Press again' : 'Overcharge', c.mission ? 'C' : 'R', () => this.host.surge(), !beam ? 'wait' : p.armed('surge') ? 'armed' : `charged${load.every(n => n < 0) && targets(c) ? ' only' : ''}`)));
     this.more();
     // (Eject has a place of its own: it must be there however many guns there are.)
     // The ring around Fire fills until the next gun is ready, and the words count down to it: holding goes on, also while nothing can be seen to happen.

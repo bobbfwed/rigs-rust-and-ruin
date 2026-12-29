@@ -16,9 +16,12 @@ import { art } from '../game/pictures';
 import type { Art } from '../game/pictures';
 import { soundRow } from '../soundRow';
 import { DesignPanel } from './designs';
+import { metalsOf } from '../../render/metals';
+import { BALLAST_SEEN } from '../../render/devices';
 import { goalBar } from './goalBar';
-import { aimOfMission, building, pillsOf } from './goals';
+import { aimOfMission, building, noShop, pillsOf } from './goals';
 import type { Standing } from './goals';
+import { Stranded } from './stranded';
 import { tryCard } from './tryCard';
 import './campaign.css';
 
@@ -94,7 +97,7 @@ export class MissionSide {
     const o = this.host, money = ed.model.rig.credits, editing = o.editing();
     return [
       this.title(def),
-      h('span', { class: 'pill panel money', attrs: { 'data-panel': 'money', 'aria-label': `Money: ${money}` } }, h('small', { text: 'Money' }), h('b', { attrs: { 'data-money': '' }, text: String(money) })),
+      noShop(def) ? null : h('span', { class: 'pill panel money', attrs: { 'data-panel': 'money', 'aria-label': `Money: ${money}` } }, h('small', { text: 'Money' }), h('b', { attrs: { 'data-money': '' }, text: String(money) })),
       this.bar(def, building(def.money - money)), this.wind(ed.state),
       h('span', { class: 'gap' }),
       o.button('undo', 'Undo', () => ed.undo(), { text: null, id: 'undo', off: !editing || !ed.model.canUndo }),
@@ -104,7 +107,7 @@ export class MissionSide {
 
   /** `run`: null for a battle that is only just beginning. */
   topInBattle(def: MissionDef, c: Combat): Child[] {
-    const o = this.host, m = c.mission, lost = this.hopeless(def, c), over = (m?.endAt ?? -1) >= 0;
+    const o = this.host, m = c.mission, lost = this.hopeless(def, c) || this.stuck, over = (m?.endAt ?? -1) >= 0;
     return [
       o.button('again', 'Again: back to building (R)', () => o.ctrl.retryMission(), { id: 'retry', text: 'Again', cls: lost ? 'btn-warm calls' : 'btn-quiet', off: over && m!.won }),
       this.bar(def, this.standing(c)),
@@ -120,6 +123,11 @@ export class MissionSide {
     const m = c.mission;
     return m !== null && !m.won && (m.endAt >= 0 || (def.goal.t === 'reach' && !def.goal.loose && this.loose(c)));
   }
+  private readonly stranded = new Stranded();
+  private stuck = false;
+  /** Every frame of a battle. `trying`: the player wants the rig to move just now. */
+  watch(c: Combat, trying: boolean): void { this.stuck = this.stranded.look(c, trying); }
+
   /** What the top bar of a battle shows, as numbers. It is asked every frame, so nothing new is made for it. */
   private readonly shown: number[] = [];
   /** Whether any of that has changed since the last time: only then the bar is drawn anew. */
@@ -129,7 +137,7 @@ export class MissionSide {
     let gone = 0;
     if (m) for (let i = 0; i < m.things.length; i++) if (m.things[i]!.goneAt >= 0) gone++;
     const time = this.see(0, Math.ceil(c.tick / 60)), left = this.see(1, gone), foes = this.see(2, m?.foesLeft ?? 0), lamps = this.see(3, m?.lampsLeft ?? 0);
-    const cargo = this.see(4, m?.cargo ?? 0), end = this.see(5, m?.endAt ?? 0), lost = this.see(6, this.hopeless(def, c) ? 1 : 0);
+    const cargo = this.see(4, m?.cargo ?? 0), end = this.see(5, m?.endAt ?? 0), lost = this.see(6, this.hopeless(def, c) || this.stuck ? 1 : 0);
     return time || left || foes || lamps || cargo || end || lost;
   }
   private see(i: number, v: number): boolean { if (this.shown[i] === v) return false; this.shown[i] = v; return true; }
@@ -141,7 +149,7 @@ export class MissionSide {
     const o = this.host, there = aimOfMission(def), rig = ed.model.rig;
     return [
       there ? o.button(def.goal.t === 'reach' || def.goal.t === 'escort' ? 'flag' : 'target', 'Show the goal', () => this.showGoal(def, ed), { id: 'goal', text: 'Goal', cls: 'btn-cool' }) : null,
-      rig.ballast ? h('span', { class: 'btn fly-word', attrs: { role: 'status', 'data-ballast': String(rig.ballast) } }, art('weight'), h('span', null, h('b', { text: `Ballast ${rig.ballast}` }), o.small() ? null : h('small', { text: 'dead weight, bolted on' }))) : null,
+      (rig.ballast ?? 0) >= BALLAST_SEEN ? h('span', { class: 'btn fly-word', attrs: { role: 'status', 'data-ballast': String(rig.ballast) } }, art('weight'), h('span', null, h('b', { text: `Ballast ${rig.ballast}` }), o.small() ? null : h('small', { text: 'dead weight, bolted on' }))) : null,
       o.ctrl.book.hintDue(def.id) ? o.button('bulb', 'Hint', () => o.say(def.hint), { id: 'hint' }) : null,
     ];
   }
@@ -149,12 +157,13 @@ export class MissionSide {
   /** For the overview, every frame: the same list and the same marks again and again. */
   private readonly list: Mark[] = [];
   private readonly spare: Mark[] = [];
+  private metals: { def: MissionDef; list: Uint8Array } | null = null;
   marks(def: MissionDef, run: MissionRun | null): readonly Mark[] {
-    const g = def.goal;
+    const g = def.goal, metals = (this.metals?.def === def ? this.metals : this.metals = { def, list: metalsOf(def) }).list;
     let n = 0;
     for (let i = 0; i < def.things.length; i++) {
       const d = def.things[i]!, t = run?.things[i];
-      if (!t || t.goneAt < 0) this.mark(n++, d.t, t?.x ?? d.x, t?.y ?? d.y);
+      if (!t || t.goneAt < 0) this.mark(n++, metals[i] !== 1 ? d.t : d.t === 'cog' ? 'cog2' : 'lamp2', t?.x ?? d.x, t?.y ?? d.y);
     }
     if (g.t === 'reach' || g.t === 'escort') this.mark(n++, 'goal', g.zone.x + g.zone.w / 2, g.zone.y + g.zone.h);
     this.list.length = n;

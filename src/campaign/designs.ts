@@ -164,8 +164,10 @@ function stepsTo(from: Rig, design: Design, keep: boolean, { gentle, whole }: Wa
     const old = draft.partAt(p.at);
     if (old?.facing === p.facing) continue;
     if (!go({ t: 'part', at: p.at, kind: p.kind, facing: p.facing })) return UNBUILDABLE;
-    if (!old) bought.add(p.kind);
   }
+  // (Those that were given are not bought, wherever they are now.)
+  const many = (rig: Rig, kind: PartId): number => rig.parts.filter(p => p.kind === kind).length;
+  for (const { kind } of draft.rig.parts) if (many(draft.rig, kind) > many(from, kind)) bought.add(kind);
   // (Going back to the gyro costs nothing, and a rig that is tuned better than the design stays so.)
   const gear = design.gear ?? 'gyro';
   if (gearOf(draft.rig).id !== gear && go({ t: 'gear', to: gear })) bought.add(gear);

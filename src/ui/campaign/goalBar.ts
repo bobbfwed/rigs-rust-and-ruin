@@ -20,7 +20,7 @@ export function goalBar(pills: readonly Pill[], tell: (words: string) => void): 
   return h('div', { class: 'goals', attrs: { role: 'group', 'aria-label': 'What this mission asks for', 'data-panel': 'goals' } }, pills.map((p) => {
     const words = `${p.words}${p.state === 'missed' ? ' Not any more in this try.' : ''}${p.earned ? ' You have this cog.' : ''}`;
     return h('button', {
-      class: `pill panel goal is-${p.state}${p.earned ? ' earned' : ''}${p.id === 'goal' ? ' main' : ''}`, title: words, attrs: { 'data-goal': p.id, 'data-state': p.state, 'aria-label': `${p.words}${p.items.map(i => (i.text ? ` ${i.text}.` : '')).join('')}${p.earned ? ' You have this cog.' : ''}` },
+      class: `pill panel goal is-${p.state}${p.earned ? ' earned' : ''}${p.id === 'goal' ? ' main' : ''}${p.twin ? ' twin' : ''}`, title: words, attrs: { 'data-goal': p.id, 'data-state': p.state, 'aria-label': `${p.words}${p.items.map(i => (i.text ? ` ${i.text}.` : '')).join('')}${p.earned ? ' You have this cog.' : ''}` },
       onclick: () => tell(words),
     }, p.items.map(signItem), p.earned ? art('cog', 'ic has-cog') : null);
   }));

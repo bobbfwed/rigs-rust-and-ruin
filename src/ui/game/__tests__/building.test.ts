@@ -3,9 +3,9 @@
 import { describe, expect, it } from 'vitest';
 import { Camera } from '../../../render/camera';
 import { installFakeDom } from '../../../render/__tests__/fakeCanvas';
-import { MATERIALS, liesOn, applyBuild, beamPrice, createMatch, jointKey as k, partPrice, splitOps, splitPoints, standing } from '../../../sim/index';
+import { MATERIALS, liesOn, applyBuild, beamPrice, createMatch, createMission, jointKey as k, partPrice, splitOps, splitPoints, standing } from '../../../sim/index';
 import type { BuildOp, MatchState, Rig } from '../../../sim/index';
-import { beamOps, metres, mirrorOf, mirrorOps, partOps, pickSpot, placesOf, strengthText } from '../building';
+import { beamOps, metres, mirrorOf, mirrorOps, partOps, partTag, pickSpot, placesOf, strengthText } from '../building';
 import { Editor, HIGH_MOST, HIGH_STEP } from '../editor';
 import type { EditorHost } from '../editor';
 import type { Box } from '../labels';
@@ -15,6 +15,14 @@ import { placeTag } from '../priceTag';
 import { repairOps } from '../rebuild';
 
 installFakeDom();
+
+it('the tile of a part shows its price, and in a mission that given ones which were taken off are free', () => {
+  const s = createMission('s1m05'), first = s.rigs[0]!, off = (n: number): Rig => ({ ...first, parts: first.parts.filter(p => p.kind !== 'wheel').concat(first.parts.filter(p => p.kind === 'wheel').slice(n)) });
+  expect([0, 1, 2].map(n => partTag(s, 0, off(n), 'wheel'))).toEqual([{ text: String(partPrice('wheel')), cost: partPrice('wheel') }, { text: 'free', cost: 0 }, { text: '2 free', cost: 0 }]);
+  expect(partTag(s, 0, first, 'howitzer')).toBeNull();
+  const m = createMatch({ map: 'terraces', seed: 5, seats: 2 });
+  expect(partTag(m, 0, { ...m.rigs[0]!, parts: [] }, 'wheel')).toEqual({ text: String(partPrice('wheel')), cost: partPrice('wheel') });
+});
 
 /** The parts of the editor that only show what it does. */
 interface Inside { cam: Camera; tag: { tag: { main: string; sub: string; share: number | null; tone: string; warn?: string }; at: number } | null; hover?: never; ghost: { a: number; b: number; ok: boolean } | null; high: number; highTo: number; first: number; ground: { x: number; y: number }; armed: number | null }

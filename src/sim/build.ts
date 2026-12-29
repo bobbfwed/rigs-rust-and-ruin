@@ -224,6 +224,17 @@ export function copyRig(rig: Rig): Rig {
   return { ...rig, beams: rig.beams.map((b) => ({ ...b })), parts: rig.parts.map((p) => ({ ...p })), ...(rig.out ? { out: { ...rig.out } } : {}), ...(rig.earned ? { earned: { ...rig.earned } } : {}) };
 }
 
+function countOf(rig: Rig, kind: PartId): number {
+  let n = 0;
+  for (const p of rig.parts) if (p.kind === kind) n++;
+  return n;
+}
+/** In a mission: how many given parts of this kind are off the rig at the moment. The next so many are free, also where the shop has none. */
+export function inStock(state: MatchState, seat: number, rig: Rig, kind: PartId): number {
+  const first = state.rigs[seat];
+  return first && missionOf(state) ? Math.max(0, countOf(first, kind) - countOf(rig, kind)) : 0;
+}
+
 /** A rig being changed in one planning phase. The rig given in is not touched. */
 export class Draft {
   readonly rig: Rig;
@@ -236,10 +247,14 @@ export class Draft {
   private readonly index = new Map<number, Beam>();
   private coreMended = false;
 
+  /** In a mission: how many parts of each kind the rig came with. */
+  private readonly given = new Map<PartId, number>();
+
   /** `rules`: the round of a match, or `buildRules(state)`, which holds for missions, too. */
   constructor(rig: Rig, rules: number | BuildRules) {
     this.rig = copyRig(rig);
     this.rules = rulesOf(rules);
+    if (this.rules.shop) for (const p of this.rig.parts) this.given.set(p.kind, (this.given.get(p.kind) ?? 0) + 1);
     for (const b of this.rig.beams) this.count(b, 1);
   }
 
@@ -314,8 +329,13 @@ export class Draft {
     // (In a mission all that was not bought in this plan was given.)
     return paid ?? (this.rules.shop ? 0 :  usedValue(beamPrice(b.mat, b.a, b.b), b.wear));
   }
+  /**
+   * In a mission only the parts beyond the number of that kind which was given are paid for, whichever they are and in whatever order they
+   * came: a given one that is taken off lies in stock, and the next of its kind is free.
+   */
   private refundPart(p: Part): number {
-    return this.newParts.get(p.at) ?? (this.rules.shop ? 0 : usedValue(partPrice(p.kind), p.wear));
+    if (this.rules.shop) return countOf(this.rig, p.kind) > (this.given.get(p.kind) ?? 0) ? partPrice(p.kind) : 0;
+    return this.newParts.get(p.at) ?? usedValue(partPrice(p.kind), p.wear);
   }
   /** Whether this part came with the rig of a mission that wants it to stay on. */
   kept(p: Part): boolean {
@@ -400,7 +420,8 @@ export class Draft {
       case 'part': {
         const facing = ((Math.round(op.facing) % 360) + 360) % 360;
         const row = PARTS[partIndex(op.kind)]!;
-        const none = forSale(this.rules, op.kind);
+        const stock = countOf(rig, op.kind) < (this.given.get(op.kind) ?? 0), price = stock ? 0 : row.price;
+        const none = stock ? null : forSale(this.rules, op.kind);
         const old = this.partAt(op.at);
         // The same part again: it is turned round, for nothing.
         if (old && old.kind === op.kind) {
@@ -412,11 +433,11 @@ export class Draft {
         if (op.at === CORE_KEY || !this.has(op.at)) return refuse('NO_JOINT', 'A part needs a joint of the rig to sit on.');
         if (none) return none;
         if (rig.parts.length >= PARTS_MAX) return refuse('PARTS', `A rig may have ${PARTS_MAX} parts.`);
-        const short = this.money(row.price);
+        const short = this.money(price);
         if (short) return short;
-        rig.credits -= row.price;
+        rig.credits -= price;
         rig.parts.push({ at: op.at, kind: op.kind, facing, wear: 0 });
-        this.newParts.set(op.at, row.price);
+        this.newParts.set(op.at, price);
         return null;
       }
       case 'unpart': {

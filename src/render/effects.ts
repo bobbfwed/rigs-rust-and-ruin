@@ -72,6 +72,8 @@ interface DomeView {
   /** Middle of the shielded side in radians (y down), and how far it reaches to each side of it. */
   angle: number;
   half: number;
+  /** 1 when it has just stopped a shell, and down from there. */
+  flash: number;
 }
 
 export class Effects {
@@ -125,7 +127,7 @@ export class Effects {
     this.eyes = eyes;
     this.rigs = rigs;
     this.camera = camera;
-    for (let i = 0; i < DOMES; i++) this.domes.push({ on: false, joint: 0, left: 1, x: 0, y: 0, r: 0, seat: 0, angle: -Math.PI / 2, half: Math.PI / 2 });
+    for (let i = 0; i < DOMES; i++) this.domes.push({ on: false, joint: 0, left: 1, x: 0, y: 0, r: 0, seat: 0, angle: -Math.PI / 2, half: Math.PI / 2, flash: 0 });
   }
 
   attach(w: World, ground: Ground | null): void {
@@ -382,8 +384,8 @@ export class Effects {
     this.spray(x, y, 22, -Math.PI / 2, Math.PI, 260, 0.6, SPARK_COOL);
   }
 
-  /** Something strikes a shield. */
-  domeHit(dome: number, x: number, y: number): void {
+  /** Something strikes a shield. `whole`: a shell, and that was the end of it: it bursts on the shield, which lights up from end to end. */
+  domeHit(dome: number, x: number, y: number, whole = false): void {
     const d = this.domes[dome];
     if (!d) return;
     const i = this.hits.add(0.7);
@@ -395,6 +397,12 @@ export class Effects {
     this.spray(d.x + Math.cos(a) * d.r, d.y + Math.sin(a) * d.r, 18, a, 1.4, 170, 0.5, SPARK_HOT);
     this.light(x, y, 120, 0.9, G_SEAT + d.seat, 0.4);
     this.camera.jolt(2, x, y);
+    if (!whole) return;
+    const px = d.x + Math.cos(a) * (d.r + 5), py = d.y + Math.sin(a) * (d.r + 5);
+    d.flash = 1;
+    this.burst(px, py, a, 1.5);
+    this.spray(px, py, 26, a, 1.1, 300, 0.7, SPARK_SEAT + d.seat);
+    this.light(px, py, 260, 1.3, G_SEAT + d.seat, 0.5);
   }
 
   /** A shield gives out: its whole arc bursts into sparks. */
@@ -411,9 +419,25 @@ export class Effects {
     const ang = Math.atan2(y - gy, x - gx);
     const mx = gx + Math.cos(ang) * 16;
     const my = gy + Math.sin(ang) * 16;
-    this.ray(mx, my, x, y, 0.2, G_HOT, 0.3);
-    this.flare(mx, my, 20, 1, G_HOT, 0.14);
-    this.airburst(x, y, ang, 2.6);
+    // Three tracers, one after the other, and the shell bursts where they meet it.
+    this.ray(mx, my, x, y, 0.38, G_HOT, 0.42);
+    this.flare(mx, my, 44, 1, G_HOT, 0.2, 0.3);
+    this.flare(mx, my, 18, 1, G_WHITE, 0.14, 0.5);
+    this.light(mx, my, 130, 1, G_HOT, 0.25);
+    this.spray(mx, my, 10, ang, 0.25, 520, 0.35, SPARK_HOT);
+    this.burst(x, y, ang, Math.PI);
+  }
+
+  /** A shell is stopped in the air, by a shield or by flak: larger and paler than any hit, a ring, and a dark puff that stays for a moment. */
+  private burst(x: number, y: number, ang: number, spread: number): void {
+    this.flare(x, y, 96, 0.95, S_BURST, 0.32, 0.6);
+    this.flare(x, y, 60, 0.9, G_FIRE, 0.45, 0.4);
+    for (let i = this.count(3); i > 0; i--) this.flare(x + (this.rand.next() - 0.5) * 14, y + (this.rand.next() - 0.5) * 14, 17 + this.rand.next() * 8, 1, S_BALL + (i % BALLS), 0.34 + this.rand.next() * 0.16, 0.6);
+    this.flare(x, y, 26, 1, G_WHITE, 0.16, 0.6);
+    this.light(x, y, 210, 1.2, G_HOT, 0.4);
+    this.ringAt(x, y, 52, 0.9, 0.36);
+    this.spray(x, y, 24, ang, spread, 260, 0.6, SPARK_HOT);
+    for (let i = this.count(7); i > 0; i--) this.puff(x, y, (this.rand.next() - 0.5) * 60, (this.rand.next() - 0.5) * 50, 9, 1.5, 0.95, 1 + this.rand.next() * 0.8, 0.6);
   }
 
   /** A shell goes off in the air. */
@@ -543,7 +567,7 @@ export class Effects {
         }
         case EV.SHIELD:
           if (a < DOMES && eyes.rig(w.dRig[a]!)) {
-            this.domeHit(a, x, y);
+            this.domeHit(a, x, y, !this.blast(w, x, y));
             if (ev[o + 5] === 0) this.domeOut(this.domes[a]!);
           }
           break;
@@ -594,6 +618,15 @@ export class Effects {
     this.levelling(w);
     this.thrusting(w);
     if (w.tick % DRIVE_EVERY === 0) this.driving(w);
+  }
+
+  /** Whether something has just gone off near a shield: then it held off a blast. Otherwise it has swallowed a shell, which is gone without one. */
+  private blast(w: World, x: number, y: number): boolean {
+    for (let n = 0; n < w.nev; n++) {
+      const o = n * EV_STRIDE, r = w.events[o + 3]!, dx = w.events[o + 1]! - x, dy = w.events[o + 2]! - y;
+      if (w.events[o] === EV.EXPLOSION && r > 0 && dx * dx + dy * dy < (r + 12) * (r + 12)) return true;
+    }
+    return false;
   }
 
   /** Side jets blow, and legs strike the ground. */
@@ -894,6 +927,7 @@ export class Effects {
     this.flashes.advance(dt);
     this.hits.advance(dt);
     this.far.advance(dt);
+    for (const d of this.domes) if (d.flash > 0) d.flash = Math.max(0, d.flash - dt * 1.7);
     {
       const { x, y, vx, vy } = this.flares.col;
       for (let i = 0; i < this.flares.n; i++) {
@@ -1363,6 +1397,12 @@ export class Effects {
       g.globalAlpha = 0.85 * strong;
       g.lineWidth = Math.max(1.1, 1.3 / k);
       g.stroke();
+      if (d.flash > 0) {
+        // It has stopped a shell: all of it alight, from the skin inward.
+        g.strokeStyle = TEAM_LINE[d.seat]!;
+        for (let i = 0; i < 4; i++) { g.globalAlpha = 0.5 * d.flash; g.lineWidth = Math.max(8 + i * 9, (4 + i * 4) / k); g.stroke(); }
+        g.strokeStyle = '#ffffff'; g.globalAlpha = d.flash; g.lineWidth = Math.max(3.4, 3 / k); g.stroke();
+      }
       for (let i = 0; i < this.hits.n; i++) {
         if (this.hits.col.dome[i] !== n) continue;
         const u = 1 - this.hits.age[i]! / this.hits.life[i]!;

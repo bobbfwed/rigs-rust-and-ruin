@@ -434,7 +434,7 @@ export class RuinPainter {
           g.lineTo(x + 5, py - 3);
           g.fill();
         }
-        if (label) this.label(g, label, w * 0.5, py - 18, 1);
+        if (label) this.label(g, label, w * 0.23, py - 18, 1); // (beside the rig in the middle, not on its wheels)
       }
       return;
     }

@@ -1,6 +1,6 @@
 // The steps of a build add up over all tries of a mission, and the rules take only so many. Here everything is left out of them that
 // came to nothing: what was bought and taken off again, and all turns of a gun but the last. Nothing may change by it: not the rig, not
-// the order of its beams, not a single credit. (A given part that was taken off and bought again has been paid for, so both steps stay.)
+// the order of its beams, not a single credit. (A given beam that was taken off and bought again has been paid for, so both steps stay.)
 // So each shorter list is built, and only one that gives exactly the same rig is taken.
 
 import { Draft, applyBuild, buildRules } from '../sim/build';

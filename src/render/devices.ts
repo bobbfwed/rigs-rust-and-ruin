@@ -167,11 +167,12 @@ export function paintPipe(g: Ctx): void {
 
 /** Where the iron blocks of ballast hang on the cradle, the first ones first. */
 const BLOCKS: readonly number[] = [-23.5, 11, 23.5, 11, -23.5, 0.5, 23.5, 0.5];
-/** So much dead weight to a block. */
+/** So much dead weight to a block. Below the least a mission only trims a rig: nothing is shown of it. */
 const BLOCK_MASS = 150;
+export const BALLAST_SEEN = 40;
 /** Dead weight that a mission has bolted to the cradle: rusty iron blocks at its sides. The canvas stands in the cradle's frame. */
 export function drawBallast(g: Ctx, mass: number): void {
-  if (mass <= 0) return;
+  if (mass < BALLAST_SEEN) return;
   const n = Math.max(2, Math.min(4, Math.ceil(mass / BLOCK_MASS)));
   for (let i = 0; i < n; i++) {
     const x = BLOCKS[i * 2]!, y = BLOCKS[i * 2 + 1]!;

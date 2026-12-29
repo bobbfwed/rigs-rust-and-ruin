@@ -41,6 +41,7 @@ Thirty missions for one player, in three sections of ten. `src/sim/missions/type
 - `startCombat` makes `Combat.mission`, the running part: which things are still there and where (`MissionRun`). It is for drawing, too.
 - `startCombat` takes the player's plan only; the others stand as the mission has them, and the player's rig makes room for them.
 - `applyBuild` starts from the first rig of the mission each time, so a plan holds all changes since then. What was given brings nothing when it is taken off;
+  a given part then lies in stock (`inStock`), and the next one of its kind is free, also where the shop has none: only the parts beyond the number given are paid for, in whatever order they came. Beams have no stock;
   with `keep` its parts cannot be, nor the beams that alone hold them. `spent` is the money of the mission less what is left.
 - The build screen passes `buildRules(state)` wherever it used to pass the bare round (`Draft`, `canBeam`, `beamLimit`), and asks `forSale(rules, id)` what
   the shop has: null, or the reason why not (`ROUND` in a match, `SHOP` in a mission). Other refusals that only missions know: `KEPT`, `SEAT`.
@@ -79,13 +80,19 @@ The session stops every battle after two minutes, so `secs` is 115 at most. The 
   worked out in `goals.ts`, without the page.
 - The plan of a mission goes on from try to try (`PlanModel.remember`), so undo reaches back over a battle. After a reload every step that was kept can be undone by itself.
 - The steps of all tries would add up until the rules take no more. `shorten` (`src/campaign/shorten.ts`) leaves out what came to nothing, when a try begins and when a plan gets long. It only
-  takes a list that gives exactly the same rig for the same money, so a given part that was taken off and bought again stays paid for.
+  takes a list that gives exactly the same rig for the same money, so a given beam that was taken off and bought again stays paid for.
 - If a mission has changed since its build was kept, only the steps that fail are left out (`stillBuilds`), and the page says how many. The kept build stays as it was until the player changes something.
 - `brief` stands under the title while building, and for three seconds over the start of the battle; the first hints about the controls wait for it.
 - A try that is won is written down at once when the page is hidden or left (`MissionDesk.mayGo`); its end adds what is new and does not count it twice.
 - `src/render/things.ts` draws cogs, lamps, mines, cans and the flag, while building from the mission and in a battle from `Combat.mission`. Sides have fixed colours: the player blue, friends
   green, foes red; a ward has a shield on its sign. `light` stands in for the round in the sky, `dark` for sight.
 - R begins the try again, so the overcharge is on C in a mission.
+- If two challenges are of the same kind (two `fetch`, or two `shoot`), the things of the second one are copper instead of brass, and of another shape: in the world, on the small map, in the
+  top bar and on the card (`src/render/metals.ts`).
+- "Again" lights up once a try has no future (`stranded.ts`): the last gun is gone where something has to be destroyed (and no beam of the Core is left), or the rig lies or is held fast although
+  the player drives. It never ends the try.
+- Without a gun the arrow and the ring aim the Core's own beam (Overcharge) for as long as it is to be had. Where there are neither foes nor lamps the arrow only shows once Overcharge is pressed.
+- A mission in which nothing is for sale has no shop panels and no money sign.
 - `node tools/campaign.mjs [mouse|touch] [address] [--picture=folder]` tries all of it on the running page.
 
 ### Saved on the device
