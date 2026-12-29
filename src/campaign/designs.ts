@@ -257,15 +257,20 @@ export function readDesign(x: unknown): Design | null {
   };
 }
 
-/** Designs from outside: those that are understood, each name once. */
-export function readDesigns(x: unknown): { designs: Design[]; dropped: number } {
-  const designs: Design[] = [];
+/**
+ * Designs from outside: those that are understood, each name once. `unread`: the others as they are, as far as they look like designs:
+ * a newer version may know their parts, so whoever writes back to the same place puts them back, too.
+ */
+export function readDesigns(x: unknown): { designs: Design[]; dropped: number; unread: { name: string }[] } {
+  const designs: Design[] = [], unread: { name: string }[] = [];
   const all = Array.isArray(x) ? (x as unknown[]) : [];
   for (const raw of all.slice(0, 4 * DESIGNS_MAX)) {
     const d = designs.length < DESIGNS_MAX ? readDesign(raw) : null;
-    if (d && !designs.some(o => sameName(o.name, d.name))) designs.push(d);
+    const name = d && freeName(designs, d);
+    if (d && name !== null) designs.push({ ...d, name });
+    else if (!d && isObj(raw) && typeof raw.name === 'string') unread.push(raw as { name: string });
   }
-  return { designs, dropped: all.length - designs.length };
+  return { designs, dropped: all.length - designs.length, unread };
 }
 
 /** With this design; one of the same name is replaced. */
@@ -292,6 +297,17 @@ function numbered(name: string, n: number): string {
   return Array.from(name).slice(0, DESIGN_NAME_MAX - end.length).join('').trim() + end;
 }
 
+/** The name under which a design can be added: its own, or with a number if another rig has that. Null: it is there already. */
+function freeName(designs: readonly Design[], d: Design): string | null {
+  let name = d.name;
+  for (let n = 2; ; n++) {
+    const there = designs.find(o => sameName(o.name, name));
+    if (!there) return name;
+    if (sameRig(there, d)) return null;
+    name = numbered(d.name, n);
+  }
+}
+
 /**
  * All of `own`, and those of `more` that are not there yet; one whose name is taken by another rig gets a number. `left`: how many
  * found no room.
@@ -300,15 +316,8 @@ export function mergeDesigns(own: readonly Design[], more: readonly Design[]): {
   const designs = [...own];
   let left = 0;
   for (const d of more) {
-    let name = d.name;
-    let known = false;
-    for (let n = 2; ; n++) {
-      const there = designs.find(o => sameName(o.name, name));
-      if (!there) break;
-      if (sameRig(there, d)) { known = true; break; }
-      name = numbered(d.name, n);
-    }
-    if (known) continue;
+    const name = freeName(designs, d);
+    if (name === null) continue;
     if (designs.length >= DESIGNS_MAX) left++;
     else designs.push({ ...d, name });
   }

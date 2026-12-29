@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MATERIALS, PARTS, checkPlan, createMatch, createMission, jointKey } from '../../../sim/index';
 import type { BuildOp, MatchState, Order } from '../../../sim/index';
+import { shorten } from '../../../campaign';
 import { PlanModel, ownOrders, stillBuilds } from '../planModel';
 import { testMatch } from './helpers';
 
@@ -264,12 +265,27 @@ describe('the plan of a mission from one try to the next', () => {
     next.redo();
     expect(next.rig.parts).toHaveLength(2);
   });
-  it('after a reload step by step, and what cannot be built any more is left out from there on', () => {
+  it('after a reload step by step, and of a mission that has changed only what cannot be built any more is left out', () => {
     const build = [wheel(2), wheel(-2)], m = new PlanModel(state, 0, { build, orders: [] });
     m.remember(null);
     m.undo();
     expect([m.rig.parts.length, m.canUndo, m.canRedo]).toEqual([1, true, true]);
-    expect(stillBuilds(state, 0, [wheel(2), { t: 'part', at: jointKey(-2, 2), kind: 'howitzer', facing: 0 }, wheel(-2)])).toEqual([wheel(2)]);
-    expect(stillBuilds(state, 0, build)).toEqual(build);
+    expect(stillBuilds(state, 0, [wheel(2), { t: 'part', at: jointKey(-2, 2), kind: 'howitzer', facing: 0 }, wheel(-2)])).toEqual({ build: [wheel(2), wheel(-2)], lost: 1 });
+    expect(stillBuilds(state, 0, build)).toEqual({ build, lost: 0 });
+  });
+  it('one can go on building however often one has changed one\'s mind, and undo still goes back', () => {
+    const m = new PlanModel(state, 0), money = m.rig.credits;
+    for (let i = 0; i < 400; i++) {
+      expect(m.change(wheel(2)).ok, `time ${i}`).toBe(true);
+      expect(m.change({ t: 'unpart', at: jointKey(2, 2) }).ok, `time ${i}`).toBe(true);
+    }
+    expect([m.build.length < 400, m.rig.credits, m.rig.parts.length]).toEqual([true, money, 0]);
+    expect(m.undo() && m.rig.parts.length === 1).toBe(true);
+    // The next try begins with fewer steps, and undo goes on from there.
+    const short = shorten(state, 0, m.build), next = new PlanModel({ ...state, round: 2 }, 0, { build: [...short], orders: [] });
+    expect(short).toEqual([wheel(2)]);
+    next.remember(m);
+    const left = [1, 2].map(() => { next.undo(); return next.rig.parts.length; });
+    expect(left).toEqual([0, 1]);
   });
 });

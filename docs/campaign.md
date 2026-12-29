@@ -11,7 +11,8 @@ Thirty missions for one player, in three sections of ten. `src/sim/missions/type
 - **Four cogs** for each mission: one for winning, three for challenges (time, money, things to fetch, things to shoot). Challenges only count
   in a try that wins, and they add up over tries, so different rigs can earn different cogs.
 - **Order:** within a section the next two missions that have not been won are open, and all that have been won. Section 2 opens with 25 cogs
-  from section 1, section 3 with 25 from section 2.
+  from section 1, section 3 with 25 from section 2 (while a section has fewer than ten missions: the same share of its cogs). A section in which something was won
+  stays open.
 - **The title is the direction.** The screen shows the title, the goal and the three challenges as small pictures with numbers (a flag, a clock with
   0:25, a coin with 300, a cog 0/2, a lamp 0/3), and the world itself. Where that is not enough (a new kind of goal), one line of at most 60 characters says what to do, never how (`brief`). After three tries that failed
   a button offers the hint of the mission.
@@ -74,6 +75,11 @@ The session stops every battle after two minutes, so `secs` is 115 at most. The 
 - The game screen asks `missionSide.ts` for everything that is different in a mission: top bar, menu, card, the first look at the goal. What a mission asks for as signs and numbers is
   worked out in `goals.ts`, without the page.
 - The plan of a mission goes on from try to try (`PlanModel.remember`), so undo reaches back over a battle. After a reload every step that was kept can be undone by itself.
+- The steps of all tries would add up until the rules take no more. `shorten` (`src/campaign/shorten.ts`) leaves out what came to nothing, when a try begins and when a plan gets long. It only
+  takes a list that gives exactly the same rig for the same money, so a given part that was taken off and bought again stays paid for.
+- If a mission has changed since its build was kept, only the steps that fail are left out (`stillBuilds`), and the page says how many. The kept build stays as it was until the player changes something.
+- `brief` stands under the title while building, and for three seconds over the start of the battle; the first hints about the controls wait for it.
+- A try that is won is written down at once when the page is hidden or left (`MissionDesk.mayGo`); its end adds what is new and does not count it twice.
 - `src/render/things.ts` draws cogs, lamps, mines, cans and the flag, while building from the mission and in a battle from `Combat.mission`. Sides have fixed colours: the player blue, friends
   green, foes red; a ward has a shield on its sign. `light` stands in for the round in the sky, `dark` for sight.
 - R begins the try again, so the overcharge is on C in a mission.
@@ -83,3 +89,6 @@ The session stops every battle after two minutes, so `secs` is 115 at most. The 
 `rrr.campaign`: for each mission the cogs (all tries together), the best time, the least money, the number of tries, and the last build.
 `rrr.designs`: saved designs. The file for keeping holds both. Loading a file never takes anything away: of every mission the better of both counts.
 Anything read is checked field by field, because a file can come from anywhere; what is not understood is left out.
+In storage it is put back as it was found: another tab may run a newer version that knows it. Of missions this version does not know a few are kept, and they never count.
+`KeyStore.set` says whether a value was really stored. If not, `Campaign.unkept` says what is missing, and the list of missions tells the player to save to a file. When there is
+no room, the build that has grown is left out first; all builds go only for a cog that could not be kept otherwise.

@@ -37,8 +37,8 @@ export interface Recorded {
 export const HINT_AFTER = 3;
 /** How many missions not yet won are open at a time in a section. */
 const OPEN_AHEAD = 2;
-/** Far more missions than there will ever be. */
-const MISSIONS_MAX = 300;
+/** So many missions that this version does not know are kept for the one that does. */
+const STRANGERS_MAX = 40;
 const COUNT_MAX = 1e6;
 
 export const NO_PROGRESS: Progress = { missions: {} };
@@ -68,12 +68,15 @@ function put(progress: Progress, id: string, mission: MissionProgress): Progress
   return { missions: { ...progress.missions, [id]: mission } };
 }
 
-/** One more try is over. `build`: the steps from the mission's first rig to the one it was played with. */
-export function record(progress: Progress, id: string, result: MissionResult, build: readonly BuildOp[]): Recorded {
+/**
+ * One more try is over. `build`: the steps from the mission's first rig to the one it was played with; null leaves the kept one alone.
+ * `again`: the same try was recorded before, and there may be more to it now; it does not count twice.
+ */
+export function record(progress: Progress, id: string, result: MissionResult, build: readonly BuildOp[] | null, again = false): Recorded {
   const old = progressOf(progress, id);
   const none: Recorded = { progress, fresh: [false, false, false, false], first: false, faster: false, cheaper: false };
   if (!isMissionId(id)) return none;
-  const next: MissionProgress = { ...old, tries: old.tries + 1, fails: old.fails + (result.won ? 0 : 1), build: [...build] };
+  const next: MissionProgress = { ...old, tries: old.tries + (again ? 0 : 1), fails: old.fails + (result.won || again ? 0 : 1), ...(build ? { build: [...build] } : {}) };
   if (!result.won) return { ...none, progress: put(progress, id, next) };
   // (Winning is the first cog, whatever the result says of it.)
   const got = result.cogs.reduce((mask, on, i) => (on ? mask | (1 << i) : mask), 1);
@@ -91,12 +94,15 @@ export function withBuild(progress: Progress, id: string, build: readonly BuildO
   return isMissionId(id) ? put(progress, id, { ...progressOf(progress, id), build: [...build] }) : progress;
 }
 
-/** Whether the gate of a section (0, 1 or 2) is open: its cogs are there, and the sections before it are open, too. */
+/**
+ * Whether a section (0, 1 or 2) is open: the one before it is, and has brought the cogs. One in which something was won stays open,
+ * whatever a later version asks for.
+ */
 export function sectionOpen(ids: readonly string[], progress: Progress, index: number): boolean {
-  const all = sectionsOf(ids);
-  if (!all[index]) return false;
-  for (let i = 1; i <= index; i++) if (cogsOf(progress, all[i - 1]!.ids) < all[i]!.needs) return false;
-  return true;
+  const all = sectionsOf(ids), section = all[index];
+  if (!section) return false;
+  if (index === 0 || section.ids.some(id => isWon(progress, id))) return true;
+  return cogsOf(progress, all[index - 1]!.ids) >= section.needs && sectionOpen(ids, progress, index - 1);
 }
 
 /** All missions that can be played: what was won once, and in every open section the next two that were not. */
@@ -159,16 +165,19 @@ function readMission(x: unknown): MissionProgress | null {
 }
 
 /**
- * Progress from outside, field by field. Missions this version does not know are kept if they are well formed, so that an older page
- * does not lose them; they count nowhere, because everything is counted over the list of missions. `dropped`: entries that were left out.
+ * Progress from outside, field by field. `ids`: the missions of this version. A few others are kept if they are well formed, so that an
+ * older page does not lose them; they count nowhere, because everything is counted over the list of missions, and they never take the
+ * place of one that is known. `dropped`: entries that were left out.
  */
-export function readProgress(x: unknown): { progress: Progress; dropped: number } {
-  const missions: Record<string, MissionProgress> = {};
+export function readProgress(x: unknown, ids: readonly string[]): { progress: Progress; dropped: number } {
+  const missions: Record<string, MissionProgress> = {}, known = new Set(ids);
   let dropped = 0;
-  let kept = 0;
+  let strangers = 0;
   for (const [id, raw] of isObj(x) && isObj(x.missions) ? Object.entries(x.missions) : []) {
-    const mission = isMissionId(id) && kept < MISSIONS_MAX ? readMission(raw) : null;
-    if (mission) { missions[id] = mission; kept++; } else dropped++;
+    const mission = isMissionId(id) && (known.has(id) || strangers < STRANGERS_MAX) ? readMission(raw) : null;
+    if (!mission) { dropped++; continue; }
+    missions[id] = mission;
+    if (!known.has(id)) strangers++;
   }
   return { progress: { missions }, dropped };
 }

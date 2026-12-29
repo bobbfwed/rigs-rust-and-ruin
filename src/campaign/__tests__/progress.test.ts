@@ -16,6 +16,8 @@ describe('sections', () => {
   });
   it('need 25 of 40 cogs, and the same share of a smaller section', () => {
     expect([10, 8, 4, 2, 1, 0].map(gateFor)).toEqual([25, 20, 10, 5, 3, 0]);
+    // More missions ask for no more cogs, or a new one would close what was open.
+    expect([11, 12, 20].map(gateFor)).toEqual([25, 25, 25]);
   });
 });
 
@@ -46,10 +48,13 @@ describe('what is open', () => {
     expect(sectionOpen(ALL, p, 2)).toBe(false);
     expect(sectionOpen(ALL, wins(some(2, 10), ['xxxx', 'xxxx', 'xxxx', 'xxxx', 'xxxx', 'xxxx', 'x...'], p), 2)).toBe(true);
   });
-  it('what was won once stays open behind a closed gate', () => {
+  it('a section in which something was won stays open, whatever its gate asks for by now', () => {
     const p = record(NO_PROGRESS, 's2m05', result('x...'), []).progress;
-    expect([...openMissions(ALL, p)]).toEqual(expect.arrayContaining(['s1m01', 's1m02', 's2m05']));
-    expect(openMissions(ALL, p).size).toBe(3);
+    expect([...openMissions(ALL, p)].sort()).toEqual(['s1m01', 's1m02', 's2m01', 's2m02', 's2m05']);
+    expect([0, 1, 2].map(i => sectionOpen(ALL, p, i))).toEqual([true, true, false]);
+    // As it happens when the first section grows from four missions to ten.
+    const four = [...some(1, 4), ...some(2, 4)], q = wins(['s1m01', 's1m02', 's1m03', 's2m01'], ['xxxx', 'xxxx', 'xx..', 'x...']);
+    expect([sectionOpen(four, q, 1), sectionOpen(ALL, q, 1)]).toEqual([true, true]);
   });
   it('works while there are few missions', () => {
     const ids = ['s1m01', 's1m02', 's2m01'];
@@ -113,15 +118,28 @@ describe('merging and reading', () => {
   it('leaves out what is not understood', () => {
     const raw = JSON.parse(`{"missions":{"__proto__":{"cogs":15,"tries":1},"constructor":{"cogs":15},"s1m01":{"cogs":14,"best":3,"tries":2,"fails":9},
       "s1m02":{"cogs":99,"tries":-1,"fails":"x","build":[{"t":"beam","a":1,"b":2,"mat":"gold"}]},"s1m03":{"cogs":3,"best":1.5,"least":1e99,"tries":1,"fails":0,"extra":1},"s1m04":7}}`) as unknown;
-    expect(readProgress(raw)).toEqual({
+    expect(readProgress(raw, ALL)).toEqual({
       dropped: 3,
       progress: { missions: { s1m01: { cogs: 0, tries: 2, fails: 2 }, s1m02: { cogs: 0, tries: 0, fails: 0 }, s1m03: { cogs: 3, tries: 1, fails: 0 } } },
     });
-    for (const x of [null, 5, [], 'x', {}, { missions: [] }]) expect(readProgress(x).progress).toEqual(NO_PROGRESS);
+    for (const x of [null, 5, [], 'x', {}, { missions: [] }]) expect(readProgress(x, ALL).progress).toEqual(NO_PROGRESS);
   });
   it('keeps missions of a newer version, but does not count them', () => {
-    const { progress } = readProgress({ missions: { s4m01: { cogs: 15, tries: 1, fails: 0 } } });
+    const { progress } = readProgress({ missions: { s4m01: { cogs: 15, tries: 1, fails: 0 } } }, ALL);
     expect(progress.missions.s4m01?.cogs).toBe(15);
     expect(cogsOf(progress, ALL)).toBe(0);
+  });
+  it('however many unknown ones there are, those it knows are all read', () => {
+    const one = { cogs: 1, tries: 1, fails: 0 }, strange = Object.fromEntries(Array.from({ length: 500 }, (_, i) => [`s9m${1000 + i}`, one]));
+    const { progress, dropped } = readProgress({ missions: { ...strange, ...Object.fromEntries(ALL.map(id => [id, one])) } }, ALL);
+    expect(cogsOf(progress, ALL)).toBe(30);
+    expect(Object.keys(progress.missions)).toHaveLength(70);
+    expect(dropped).toBe(460);
+  });
+  it('the same try recorded once more adds its cogs, and does not count twice', () => {
+    const early = record(NO_PROGRESS, 's1m01', result('x...'), null);
+    const end = record(early.progress, 's1m01', result('xx..'), [], true);
+    expect(progressOf(end.progress, 's1m01')).toMatchObject({ cogs: 0b0011, tries: 1, fails: 0 });
+    expect(progressOf(early.progress, 's1m01').build).toBeUndefined();
   });
 });

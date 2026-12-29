@@ -50,6 +50,19 @@ describe('a room from the host', () => {
     for (const bad of [{ gear: 'wings' }, { gear: null }, { gear: 1 }, { engine: 4 }, { engine: -1 }, { engine: 1.5 }, { tread: '2' }, { tread: NaN }, { tread: null }]) expect(acceptRoom(fitted(bad)), JSON.stringify(bad)).toBeNull();
   });
 
+  it('is refused with anything that only a mission of the campaign has, unless the host is this very page', async () => {
+    const { planning } = await live(), match = planning.match!;
+    const bad: Room[] = [
+      { ...planning, match: { ...match, rigs: match.rigs.map((r, i) => (i ? r : { ...r, ballast: 500 })) } },
+      { ...planning, match: { ...match, last: { won: true, ticks: 1, spent: 0, cogs: [true, true, true, true], got: [] } } },
+      { ...planning, match: { ...match, map: 'm-s1m01' } },
+      { ...planning, match: { ...match, map: 'nowhere' } },
+      { ...planning, settings: { ...planning.settings, map: 'm-s1m01' } },
+    ];
+    for (const b of bad) { expect(acceptRoom(copy(b))).toBeNull(); expect(acceptRoom(copy(b), true)).toEqual(b); }
+    expect(isMatchState(copy(bad[1]!.match), match.rigs.length)).toBe(false);
+  });
+
   it('is refused when its shape is wrong, without throwing', async () => {
     const { planning, battle } = await live();
     const bad: unknown[] = [

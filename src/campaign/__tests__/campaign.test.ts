@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { KeyStore } from '../../session/store';
-import { memoryStore } from '../../session/store';
+import { memoryStore, webStore } from '../../session/store';
 import { startingRig } from '../../sim/build';
 import type { BuildOp } from '../../sim/types';
 import { Campaign } from '../campaign';
-import { designOf } from '../designs';
+import { designOf, readDesigns } from '../designs';
 import { FILE_MAX, campaignFileName, campaignFileText, merge, readCampaignFile } from '../file';
 import type { Progress } from '../progress';
 import { NO_PROGRESS } from '../progress';
@@ -86,22 +86,79 @@ describe('the campaign of this device', () => {
     c.record('s1m01', result('xx..'), []);
     expect(c.cogs.have).toBe(2);
     expect(c.designs).toHaveLength(1);
-    expect(c.kept).toBe(false);
+    expect(c.unkept).toBe('progress');
   });
 
-  it('keeps the results when there is no room for the builds', () => {
-    const inner = memoryStore();
-    // (As a browser's store that is full: what is too large is not taken, and the old stays.)
-    const small: KeyStore = { ...inner, set: (k, v) => { if (v.length < 200) inner.set(k, v); } };
-    const c = new Campaign(small, ALL);
-    c.record('s1m01', result('x...'), []);
-    const big: BuildOp[] = Array.from({ length: 9 }, (_, i) => beam(2, 2, 5 + i, 5));
-    c.record('s1m02', result('x...'), big);
-    c.saveDraft('s1m03', big);
-    expect(kept(small).missions.s1m02).toEqual({ cogs: 1, best: 900, least: 300, tries: 1, fails: 0 });
-    expect(c.mission('s1m02').build).toEqual(big);
-    expect(c.mission('s1m03').build).toEqual(big);
-    expect(c.kept).toBe(false);
+  it('a browser that keeps things for this page only is found out', () => {
+    // Blocked: nothing can be asked at all. Full: what is there can be read, nothing can be written.
+    const old = JSON.stringify({ v: 1, missions: { s1m05: { cogs: 1, tries: 1, fails: 0 } } });
+    const full = { getItem: (k: string): string | null => (k === CAMPAIGN_KEY ? old : null), setItem: (): void => { throw new Error('QuotaExceededError'); }, removeItem: (): void => undefined };
+    for (const pick of [(): Storage => { throw new Error('SecurityError'); }, (): undefined => undefined, (): Storage => full as unknown as Storage]) {
+      const c = new Campaign(webStore(pick), ALL);
+      expect(c.unkept).toBeNull();
+      c.record('s1m01', result('xx..'), []);
+      expect([c.unkept, c.mission('s1m01').cogs]).toEqual(['progress', 0b0011]);
+      c.record('s1m02', result('x...'), []);
+      expect(c.mission('s1m01').cogs).toBe(0b0011);
+    }
+  });
+
+  /** A browser's store with room for so many characters under each key: what is too large is not taken, and the old stays. */
+  const roomFor = (most: { n: number }): KeyStore => { const inner = memoryStore(); return { ...inner, set: (k, v) => v.length <= most.n && inner.set(k, v) }; };
+  const big = (n: number): BuildOp[] => Array.from({ length: n }, (_, i) => beam(2, 2, 5 + (i % 9), 5));
+
+  it('leaves out only the build that has no room, and the others stay', () => {
+    const most = { n: 1000 }, store = roomFor(most), c = new Campaign(store, ALL);
+    c.record('s1m01', result('x...'), big(3));
+    c.record('s1m02', result('x...'), big(4));
+    const before = kept(store);
+    c.saveDraft('s1m02', big(40));
+    expect(kept(store)).toEqual(before);
+    expect([c.unkept, c.mission('s1m02').build!.length]).toEqual(['builds', 40]);
+    // A result finds its place beside them; of the build that is too large the one before is still there.
+    c.record('s1m02', result('xx..'), big(41));
+    expect(kept(store).missions.s1m01).toEqual(before.missions.s1m01);
+    expect(kept(store).missions.s1m02).toEqual({ ...before.missions.s1m02, cogs: 3, tries: 2 });
+    // Another change here does not take this page's build away, and once there is room it is written, too.
+    most.n = 1e6;
+    c.saveDraft('s1m03', big(1));
+    expect(c.unkept).toBeNull();
+    expect(kept(store).missions.s1m02!.build).toHaveLength(41);
+  });
+  it('all builds go only for a cog that could not be kept otherwise', () => {
+    const most = { n: 1e6 }, store = roomFor(most), c = new Campaign(store, ALL);
+    c.record('s1m01', result('x...'), big(9));
+    c.record('s1m02', result('x...'), big(9));
+    most.n = store.get(CAMPAIGN_KEY)!.length;
+    // A lost try is not worth it.
+    c.record('s1m03', result('....'), big(9));
+    expect([c.unkept, kept(store).missions.s1m01!.build!.length, kept(store).missions.s1m03]).toEqual(['progress', 9, undefined]);
+    c.record('s1m03', result('x...'), big(9));
+    expect(kept(store).missions).toEqual(Object.fromEntries(['s1m01', 's1m02', 's1m03'].map(id => [id, { cogs: 1, best: 900, least: 300, tries: id === 's1m03' ? 2 : 1, fails: id === 's1m03' ? 1 : 0 }])));
+    expect([c.unkept, c.mission('s1m01').build!.length]).toEqual(['builds', 9]);
+  });
+
+  it('gives back what a newer version in another tab has written and it cannot read', () => {
+    const store = memoryStore(), strange = [{ t: 'part', at: 33000, kind: 'catapult', facing: 0 }], dream = { name: 'Dream', beams: [], parts: [{ at: 33000, kind: 'catapult', facing: 0 }] };
+    const old = new Campaign(store, ALL);
+    old.record('s1m01', result('x...'), [beam(2, 2, 4, 5)]);
+    old.saveDesign(rigA, 'Mine');
+    store.set(CAMPAIGN_KEY, JSON.stringify({ v: 1, missions: { s1m01: { cogs: 3, best: 5, least: 5, tries: 2, fails: 0, build: strange, stars: 7 }, s1m02: { cogs: 0, tries: 1, fails: 1, build: strange } } }));
+    store.set(DESIGNS_KEY, JSON.stringify({ v: 1, designs: [designOf(rigA, 'Mine'), dream] }));
+    old.record('s1m03', result('x...'), []);
+    old.saveDesign(rigB, 'Stick');
+    expect(kept(store).missions).toMatchObject({ s1m01: { cogs: 3, build: strange, stars: 7 }, s1m02: { build: strange }, s1m03: { cogs: 1 } });
+    const designs = (): unknown[] => (JSON.parse(store.get(DESIGNS_KEY)!) as { designs: unknown[] }).designs;
+    expect(designs()).toEqual([designOf(rigA, 'Mine'), designOf(rigB, 'Stick'), dream]);
+    expect(old.designs.map(d => d.name)).toEqual(['Mine', 'Stick']);
+    // What the player does here all the same counts.
+    old.saveDraft('s1m02', [beam(2, 2, 5, 5)]);
+    old.saveDesign(rigB, 'dream');
+    expect(kept(store).missions).toMatchObject({ s1m01: { build: strange }, s1m02: { build: [beam(2, 2, 5, 5)] } });
+    expect(designs()).toEqual([designOf(rigA, 'Mine'), designOf(rigB, 'Stick'), designOf(rigB, 'dream')]);
+  });
+  it('two stored designs of one name are both read', () => {
+    expect(readDesigns([designOf(rigA, 'Tower'), designOf(rigB, 'Tower'), designOf(rigA, 'Tower')]).designs.map(d => d.name)).toEqual(['Tower', 'Tower 2']);
   });
 
   it('is empty where something broken is stored, and leaves alone what a newer version wrote', () => {
@@ -119,7 +176,7 @@ describe('the campaign of this device', () => {
     const c = new Campaign(store, ALL);
     c.record('s1m01', result('x...'), []);
     expect(c.cogs.have).toBe(1);
-    expect(c.kept).toBe(false);
+    expect(c.unkept).toBe('progress');
     expect(store.get(CAMPAIGN_KEY)).toBe('{"v":2,"other":true}');
   });
 });
@@ -168,9 +225,9 @@ describe('the file to keep', () => {
     for (const text of ['', '{', 'null', '7', '[]', '{}', deep, '{"game":"other","kind":"campaign","v":1}', '{"game":"rigs-rust-and-ruin","kind":"campaign"}', undefined, 5, {}]) {
       expect(c.importText(text)).toEqual({ ok: false, code: 'FORM', message: 'That is not a campaign file of this game.' });
     }
-    expect(readCampaignFile('{"game":"rigs-rust-and-ruin","kind":"campaign","v":2}')).toMatchObject({ ok: false, code: 'NEWER' });
-    expect(readCampaignFile(' '.repeat(FILE_MAX + 1))).toMatchObject({ ok: false, code: 'SIZE' });
-    expect(readCampaignFile('\u20ac'.repeat(FILE_MAX / 2))).toMatchObject({ ok: false, code: 'SIZE' });
+    expect(readCampaignFile('{"game":"rigs-rust-and-ruin","kind":"campaign","v":2}', ALL)).toMatchObject({ ok: false, code: 'NEWER' });
+    expect(readCampaignFile(' '.repeat(FILE_MAX + 1), ALL)).toMatchObject({ ok: false, code: 'SIZE' });
+    expect(readCampaignFile('\u20ac'.repeat(FILE_MAX / 2), ALL)).toMatchObject({ ok: false, code: 'SIZE' });
     expect(JSON.stringify([c.progress, c.designs])).toBe(before);
   });
 
@@ -187,10 +244,21 @@ describe('the file to keep', () => {
     expect(c.cogs.have).toBe(1);
   });
 
+  it('with hundreds of missions nobody knows takes nothing from those there are', () => {
+    const store = memoryStore(), c = new Campaign(store, ALL), one = { cogs: 1, tries: 1, fails: 0 };
+    const file = JSON.stringify({ game: 'rigs-rust-and-ruin', kind: 'campaign', v: 1, missions: Object.fromEntries(Array.from({ length: 400 }, (_, i) => [`s9m${100 + i}`, one])), designs: [] });
+    c.importText(file);
+    c.importText(file.replaceAll('"s9m', '"s8m'));
+    c.record('s1m01', result('xx..'), []);
+    const again = new Campaign(store, ALL);
+    expect(again.cogs.have).toBe(2);
+    expect(Object.keys(again.progress.missions).length).toBeLessThan(50);
+  });
+
   it('is never written too large to be read again', () => {
     const big: BuildOp[] = Array.from({ length: 600 }, () => beam(2, 2, 5, 5));
     const progress: Progress = { missions: Object.fromEntries(ALL.concat(ALL.map(id => `${id}x`)).map(id => [id, { cogs: 1, tries: 1, fails: 0, build: big }])) };
-    const got = readCampaignFile(campaignFileText(progress, [], NOON));
+    const got = readCampaignFile(campaignFileText(progress, [], NOON), ALL);
     expect(got).toMatchObject({ ok: true, dropped: 0 });
     expect(got.ok && Object.keys(got.value.progress.missions)).toHaveLength(60);
   });

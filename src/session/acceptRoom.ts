@@ -8,6 +8,7 @@ import type { LiveInput, MatchState, Plan } from '../sim/types';
 import { betsOf } from './bets';
 import { isBotLevel } from './botLevels';
 import { normalizeChat } from './chat';
+import { isMapId } from './maps';
 import type { BattleInfo, LogEntry, Room, RoomSettings, Seat, SeatColor } from './room';
 import { LOG_CAP, LOG_TEXT_MAX, MAX_PLAYERS, MIN_PLAYERS, SEAT_COLORS, clipName } from './room';
 
@@ -38,12 +39,13 @@ const isFitted = (r: Obj): boolean => (r.gear === undefined || GEARS.some(g => g
 
 /**
  * Whether `x` has the shape of a MatchState with `seats` rigs. A mission of the campaign is played on one's own device only: `own` says that the
- * host session is on this very page. From anybody else a state with a mission is refused.
+ * host session is on this very page. From anybody else a state with a mission is refused, and with it everything that only missions have: the
+ * result of a try, ballast, and their maps.
  */
 export function isMatchState(x: unknown, seats: number, own = false): x is MatchState {
-  if (!isObj(x) || (x.mission !== undefined && !(own && isStr(x.mission, 40))) || x.v !== 1 || !isStr(x.map, 40) || !numbers(x, ['seed', 'round', 'winner', 'wind']) || typeof x.over !== 'boolean') return false;
+  if (!isObj(x) || (!own && (x.mission !== undefined || x.last !== undefined || !isMapId(x.map))) || (x.mission !== undefined && !isStr(x.mission, 40)) || x.v !== 1 || !isStr(x.map, 40) || !numbers(x, ['seed', 'round', 'winner', 'wind']) || typeof x.over !== 'boolean') return false;
   if (!Array.isArray(x.rigs) || x.rigs.length !== seats || !Array.isArray(x.carves) || x.carves.length > MAX_LIST) return false;
-  const rigsOk = x.rigs.every((r: unknown, i) => isObj(r) && r.seat === i && typeof r.alive === 'boolean'
+  const rigsOk = x.rigs.every((r: unknown, i) => isObj(r) && r.seat === i && typeof r.alive === 'boolean' && (own || r.ballast === undefined)
     && numbers(r, ['x', 'y', 'core', 'credits', 'outRound', 'damageDealt'])
     && Array.isArray(r.beams) && r.beams.length <= MAX_LIST && r.beams.every(isBeam) && isFitted(r)
     && Array.isArray(r.parts) && r.parts.length <= MAX_LIST && r.parts.every(isObj));
@@ -94,8 +96,8 @@ function seatsOf(raw: readonly unknown[]): Seat[] | null {
   return out;
 }
 
-function settingsOf(x: unknown, seats: number): RoomSettings | null {
-  if (!isObj(x) || x.playerCount !== seats || !isStr(x.map, 40) || !isNum(x.planMs) || !isNum(x.awayGraceMs)) return null;
+function settingsOf(x: unknown, seats: number, own: boolean): RoomSettings | null {
+  if (!isObj(x) || x.playerCount !== seats || !isStr(x.map, 40) || !(own || isMapId(x.map)) || !isNum(x.planMs) || !isNum(x.awayGraceMs)) return null;
   if (x.awayPolicy !== 'bot' && x.awayPolicy !== 'wait') return null;
   return { playerCount: seats, map: x.map, planMs: x.planMs, awayPolicy: x.awayPolicy, awayGraceMs: x.awayGraceMs, teams: x.teams === true, live: x.live === true };
 }
@@ -119,7 +121,7 @@ export function acceptRoom(x: unknown, own = false): Room | null {
   if (!Array.isArray(x.seats) || x.seats.length < least || x.seats.length > MAX_PLAYERS) return null;
   const n = x.seats.length;
   const seats = seatsOf(x.seats);
-  const settings = settingsOf(x.settings, n);
+  const settings = settingsOf(x.settings, n, own);
   if (!seats || !settings || !isInt(x.hostSeat) || seats[x.hostSeat]?.kind !== 'human') return null;
   const phase = x.phase as Room['phase'];
   let match: MatchState | null = null;

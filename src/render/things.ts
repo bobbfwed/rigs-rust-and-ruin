@@ -74,6 +74,9 @@ function cogSheet(): HTMLCanvasElement {
   return c;
 }
 
+/** How far the cloth of the flag swings at `u` of its length: at the mast not at all. `hang`: 1 in the wind, less when it hangs. */
+const wave = (u: number, t: number, s: number, hang: number): number => Math.sin(t - u * 4.2) * 5.5 * s * u + (1 - hang) * u * u * 30 * s;
+
 /** The place where somebody has to arrive: the player, or whom they look after. */
 const zoneOf = (def: MissionDef | null): Zone | null => (def?.goal.t === 'reach' || def?.goal.t === 'escort' ? def.goal.zone : null);
 
@@ -207,17 +210,16 @@ export class Things {
     g.strokeStyle = OUTLINE; g.lineWidth = 7 * s; g.beginPath(); g.moveTo(x, y); g.lineTo(x, y - high); g.stroke();
     g.strokeStyle = '#c9d6e4'; g.lineWidth = 3 * s; g.beginPath(); g.moveTo(x, y); g.lineTo(x, y - high); g.stroke();
     const top = y - high + 3 * s;
-    const wave = (u: number): number => Math.sin(t - u * 4.2) * 5.5 * s * u + (1 - hang) * u * u * 30 * s;
     g.beginPath();
-    for (let i = 0; i <= 8; i++) { const u = i / 8; g.lineTo(x + u * wide * hang, top + wave(u)); }
-    for (let i = 8; i >= 0; i--) { const u = i / 8; g.lineTo(x + u * wide * hang, top + deep + wave(u) - (i === 8 ? 5 * s : 0)); }
+    for (let i = 0; i <= 8; i++) { const u = i / 8; g.lineTo(x + u * wide * hang, top + wave(u, t, s, hang)); }
+    for (let i = 8; i >= 0; i--) { const u = i / 8; g.lineTo(x + u * wide * hang, top + deep + wave(u, t, s, hang) - (i === 8 ? 5 * s : 0)); }
     g.closePath();
     g.lineJoin = 'round'; g.lineWidth = 3 * s; g.strokeStyle = OUTLINE; g.stroke();
     g.fillStyle = colour; g.fill();
     // The cog of the winner on it.
     const u = 0.46;
     g.fillStyle = 'rgba(10,30,24,.72)';
-    g.save(); g.translate(x + u * wide * hang, top + deep / 2 + wave(u)); g.scale(s, s); trace(g, FLAG_COG); g.fill(); g.fillStyle = colour; g.beginPath(); g.arc(0, 0, 3.2, 0, TAU); g.fill(); g.restore();
+    g.save(); g.translate(x + u * wide * hang, top + deep / 2 + wave(u, t, s, hang)); g.scale(s, s); trace(g, FLAG_COG); g.fill(); g.fillStyle = colour; g.beginPath(); g.arc(0, 0, 3.2, 0, TAU); g.fill(); g.restore();
     g.beginPath(); g.arc(x, y - high, 4.4 * s, 0, TAU); g.fillStyle = '#eaf6ff'; g.fill();
     // The Core stands in it: a ring closes until it counts.
     if (near > 0 && near < 1) { g.strokeStyle = '#eafff0'; g.lineWidth = 4 * s; g.beginPath(); g.arc(x, y - high - 18 * s, 10 * s, -TAU / 4, -TAU / 4 + TAU * near); g.stroke(); }
@@ -274,9 +276,10 @@ export class Things {
     roundRect(g, x - r * 0.42, y - b - r * 0.3, r * 0.84, r * 0.34, r * 0.1); g.fill();
     roundRect(g, x - r * 0.42, y + b - r * 0.04, r * 0.84, r * 0.34, r * 0.1); g.fill();
     if (on <= 0) return;
-    g.strokeStyle = `rgba(255,214,170,${(0.85 * on).toFixed(2)})`; g.lineWidth = r * 0.12;
+    g.strokeStyle = '#ffd6aa'; g.globalAlpha = 0.85 * on; g.lineWidth = r * 0.12;
     const q = r * 1.42, turn = this.clock * 0.5;
     for (let n = 0; n < 4; n++) { const a = turn + (n * TAU) / 4; g.beginPath(); g.arc(x, y, q, a - 0.38, a + 0.38); g.stroke(); }
+    g.globalAlpha = 1;
     // How many hits it still takes, if more than one.
     if (hits > 1) for (let n = 0; n < hits; n++) { g.fillStyle = '#ffe2bd'; g.beginPath(); g.arc(x + (n - (hits - 1) / 2) * r * 0.5, y + r * 1.95, r * 0.17, 0, TAU); g.fill(); }
   }

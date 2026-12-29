@@ -5,6 +5,7 @@
 
 import { Draft, applyBuild, buildRules, checkPlan, partIndex, PARTS } from '../../sim/index';
 import type { BuildOp, MatchState, Order, Plan, Refusal, Result, Rig, Stop } from '../../sim/index';
+import { shorten } from '../../campaign';
 import { isMove } from './timelineMath';
 
 /** An order with a name of its own, so that it stays the same one while it is moved about. */
@@ -23,13 +24,16 @@ export const shapeOf = (rig: Rig): string => JSON.stringify([rig.beams.map(b => 
 /** Of the orders of another round those that can be taken over: where to go was for another place, and is worked out anew. */
 export const ownOrders = (orders: readonly Order[]): Order[] => orders.filter(o => !isMove(o));
 
-/** As many of these steps, from the first on, as can still be built: a mission may have changed since they were kept. */
-export function stillBuilds(state: MatchState, seat: number, build: readonly BuildOp[]): BuildOp[] {
+/** Those of these steps that can still be built, for a mission that has changed since they were kept. `lost`: how many cannot. */
+export function stillBuilds(state: MatchState, seat: number, build: readonly BuildOp[]): { build: BuildOp[]; lost: number } {
   const rig = state.rigs[seat];
-  if (!rig) return [];
-  const draft = new Draft(rig, buildRules(state)), bad = build.findIndex(op => draft.try(op) !== null);
-  return build.slice(0, bad < 0 ? build.length : bad);
+  if (!rig) return { build: [], lost: 0 };
+  const draft = new Draft(rig, buildRules(state)), kept = build.filter(op => draft.try(op) === null);
+  return { build: kept, lost: build.length - kept.length };
 }
+
+/** In a mission the steps of all tries add up. From this many on they are gone through for those that came to nothing; and again after so many more. */
+const LONG = 300, LONGER = 50;
 
 export class PlanModel {
   /** The rig as it stands with everything built so far. A new object after every change of it. */
@@ -75,7 +79,8 @@ export class PlanModel {
    */
   remember(old: PlanModel | null): void {
     const { build } = this.now;
-    if (old && JSON.stringify(old.now.build) === JSON.stringify(build)) { this.past = [...old.past]; this.future = [...old.future]; return; }
+    const same = (steps: readonly BuildOp[]): boolean => JSON.stringify(steps) === JSON.stringify(build);
+    if (old && (same(old.now.build) || same(shorten(this.state, this.seat, old.now.build)))) { this.past = [...old.past]; this.future = [...old.future]; return; }
     this.past = build.map((_, i) => ({ ...NOTHING, build: build.slice(0, i) })).slice(-HISTORY);
   }
 
@@ -154,9 +159,18 @@ export class PlanModel {
     return left.filter(i => kept.includes(i));
   }
 
+  private long = LONG;
+  /** The same building in fewer steps, before there are more than the rules take. */
+  private short(build: readonly BuildOp[]): readonly BuildOp[] {
+    if (this.state.mission === undefined || build.length < this.long) return build;
+    const out = shorten(this.state, this.seat, build);
+    this.long = Math.max(LONG, out.length + LONGER);
+    return out;
+  }
+
   /** Builds. Orders that the rig cannot carry out any more go too: `dropped` says how many. */
   change(...ops: BuildOp[]): { ok: true; dropped: number } | Refusal {
-    const build = [...this.now.build, ...ops];
+    const build = this.short([...this.now.build, ...ops]);
     const r = applyBuild(this.state, this.seat, build);
     if (!r.ok) return r;
     // (Too many steps, for example: refused here, not only when the plan is handed in.)
@@ -180,6 +194,7 @@ export class PlanModel {
 
   /** The same with the building changed too: turning a gun while it is aimed is one step of undo. */
   set(build: readonly BuildOp[], items: readonly OrderItem[], tag: string | null = null): Result<null> {
+    if (build !== this.now.build) build = this.short(build);
     const r = checkPlan(this.state, this.seat, { build: [...build], orders: items.map(i => i.o) });
     if (!r.ok) return r;
     if (r.value.orders.length !== items.length) return { ok: false, code: 'DROPPED', message: 'This order is not possible.' };

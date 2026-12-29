@@ -107,7 +107,7 @@ describe('a solo match that outlives its page', () => {
 
   it('a device without room for it plays on', async () => {
     const store = memoryStore();
-    const full: KeyStore = { ...store, set: (k, v) => { if (k === SOLO_KEY) throw new Error('QuotaExceededError'); store.set(k, v); } };
+    const full: KeyStore = { ...store, set: (k, v) => { if (k === SOLO_KEY) throw new Error('QuotaExceededError'); return store.set(k, v); } };
     const { w, a } = await solo(full);
     await toRound2(w, a);
     expect(store.get(SOLO_KEY)).toBeNull();

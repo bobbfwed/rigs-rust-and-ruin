@@ -43,6 +43,12 @@ export interface SideHost {
   help(): void;
 }
 
+/** Where one is and what it is called; under it, only if the mission has one, the brief instruction. `n`: its place in the section, from 0. */
+export function missionTitle(def: MissionDef, n: number): HTMLElement {
+  return h('span', { class: 'mission-title', attrs: { 'data-title': '' } }, h('small', { text: n < 0 ? 'Mission' : `${SECTION_TITLES[sectionIndex(def.id)]} ${n + 1}` }), h('b', { text: def.title }),
+    def.brief ? h('span', { class: 'brief', attrs: { 'data-brief': '' }, text: def.brief }) : null);
+}
+
 export class MissionSide {
   private readonly designs = new DesignPanel();
   /** Of the try whose card is open: its number, and whether the hint has been asked for. */
@@ -78,10 +84,7 @@ export class MissionSide {
   // --- along the top ---
 
   private bar(def: MissionDef, s: Standing): HTMLElement { return goalBar(pillsOf(def, s, this.host.ctrl.book.mission(def.id).cogs), w => this.host.say(w)); }
-  private title(def: MissionDef): HTMLElement {
-    const i = sectionIndex(def.id), n = this.host.ctrl.campaign.sections()[i]?.ids.indexOf(def.id) ?? -1;
-    return h('span', { class: 'mission-title', attrs: { 'data-title': '' } }, h('small', { text: i < 0 || n < 0 ? 'Mission' : `${SECTION_TITLES[i]} ${n + 1}` }), h('b', { text: def.title }));
-  }
+  private title(def: MissionDef): HTMLElement { return missionTitle(def, this.host.ctrl.campaign.sections()[sectionIndex(def.id)]?.ids.indexOf(def.id) ?? -1); }
   private wind(state: MatchState): HTMLElement | null {
     const w = state.wind;
     return w === 0 ? null : h('span', { class: 'pill panel wind', attrs: { 'data-panel': 'wind', 'aria-label': `Wind ${Math.abs(w)} to the ${w > 0 ? 'right' : 'left'}` } }, h('small', { text: 'Wind' }), h('b', null, art(w > 0 ? 'right' : 'left'), String(Math.abs(w))));
@@ -117,11 +120,19 @@ export class MissionSide {
     const m = c.mission;
     return m !== null && !m.won && (m.endAt >= 0 || (def.goal.t === 'reach' && !def.goal.loose && this.loose(c)));
   }
-  /** What the top bar of a battle shows, in a few letters: drawn anew only when that changes. */
-  keyOf(def: MissionDef, c: Combat): string {
+  /** What the top bar of a battle shows, as numbers. It is asked every frame, so nothing new is made for it. */
+  private readonly shown: number[] = [];
+  /** Whether any of that has changed since the last time: only then the bar is drawn anew. */
+  news(def: MissionDef, c: Combat): boolean {
     const m = c.mission;
-    return `${Math.ceil(c.tick / 60)}|${m ? `${m.things.map(t => (t.goneAt >= 0 ? 1 : 0)).join('')}|${m.foesLeft}|${m.lampsLeft}|${m.cargo}|${m.endAt}` : ''}|${this.hopeless(def, c)}`;
+    // (What is gone stays gone, so counting is enough.)
+    let gone = 0;
+    if (m) for (let i = 0; i < m.things.length; i++) if (m.things[i]!.goneAt >= 0) gone++;
+    const time = this.see(0, Math.ceil(c.tick / 60)), left = this.see(1, gone), foes = this.see(2, m?.foesLeft ?? 0), lamps = this.see(3, m?.lampsLeft ?? 0);
+    const cargo = this.see(4, m?.cargo ?? 0), end = this.see(5, m?.endAt ?? 0), lost = this.see(6, this.hopeless(def, c) ? 1 : 0);
+    return time || left || foes || lamps || cargo || end || lost;
   }
+  private see(i: number, v: number): boolean { if (this.shown[i] === v) return false; this.shown[i] = v; return true; }
 
   // --- beside the picture ---
 
@@ -135,11 +146,24 @@ export class MissionSide {
     ];
   }
 
-  marks(def: MissionDef, run: MissionRun | null): Mark[] {
-    const list: Mark[] = def.things.flatMap((d, i) => { const t = run?.things[i]; return t && t.goneAt >= 0 ? [] : [{ kind: d.t, x: t?.x ?? d.x, y: t?.y ?? d.y }]; });
+  /** For the overview, every frame: the same list and the same marks again and again. */
+  private readonly list: Mark[] = [];
+  private readonly spare: Mark[] = [];
+  marks(def: MissionDef, run: MissionRun | null): readonly Mark[] {
     const g = def.goal;
-    if (g.t === 'reach' || g.t === 'escort') list.push({ kind: 'goal', x: g.zone.x + g.zone.w / 2, y: g.zone.y + g.zone.h });
-    return list;
+    let n = 0;
+    for (let i = 0; i < def.things.length; i++) {
+      const d = def.things[i]!, t = run?.things[i];
+      if (!t || t.goneAt < 0) this.mark(n++, d.t, t?.x ?? d.x, t?.y ?? d.y);
+    }
+    if (g.t === 'reach' || g.t === 'escort') this.mark(n++, 'goal', g.zone.x + g.zone.w / 2, g.zone.y + g.zone.h);
+    this.list.length = n;
+    return this.list;
+  }
+  private mark(i: number, kind: Mark['kind'], x: number, y: number): void {
+    const m = this.spare[i] ??= { kind, x, y };
+    m.kind = kind; m.x = x; m.y = y;
+    this.list[i] = m;
   }
 
   menu(def: MissionDef, state: MatchState, ed: Editor | null): HTMLElement {

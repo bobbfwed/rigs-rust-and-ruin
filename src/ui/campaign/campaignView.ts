@@ -25,6 +25,13 @@ export function gateWords(s: SectionView, before: string): string | null {
 /** The mission to play next: the first one that is open and was not won yet. */
 export const nextOf = (sections: readonly SectionView[]): string | null => sections.flatMap(s => s.missions).find(m => m.open && !m.won)?.id ?? null;
 
+/** What this device does not keep, in words: always with the way out. */
+export const UNKEPT = {
+  progress: 'This device cannot keep your progress. Save it to a file before you close the page.',
+  designs: 'This device has no room for your last design. Save it to a file before you close the page.',
+  builds: 'Your cogs are kept, but this device has no room for all your last rigs. Save to a file to keep them, too.',
+} as const;
+
 export function campaignView(ctrl: AppController): View {
   const c = ctrl.campaign;
   let said: { ok: boolean; text: string } | null = null;
@@ -87,7 +94,7 @@ export function campaignView(ctrl: AppController): View {
       strip,
       h('div', { class: 'chapters' }, sections.map((s, i) => section(s, sections[i - 1]?.title ?? '', next))),
       h('footer', { class: 'keep' },
-        c.kept ? null : h('p', { class: 'not-kept', attrs: { 'data-not-kept': '', role: 'status' }, text: 'This device cannot keep your progress. Save it to a file before you close the page.' }),
+        c.unkept === null ? null : h('p', { class: 'not-kept', attrs: { 'data-not-kept': c.unkept, role: 'status' }, text: UNKEPT[c.unkept] }),
         h('div', { class: 'keep-row' },
           h('button', { class: 'btn btn-quiet', attrs: { 'data-do': 'save-file' }, onclick: () => { ctrl.saveCampaign(); said = { ok: true, text: 'Your progress and designs are in the file.' }; update(); } }, icon('download'), 'Save to file'),
           h('button', { class: 'btn btn-quiet', attrs: { 'data-do': 'load-file' }, onclick: () => file.click() }, icon('upload'), 'Load from file'),

@@ -107,6 +107,9 @@
 .game-live .goal .has-cog { position: absolute; right: -4px; bottom: -4px; width: 19px; height: 19px; color: var(--brass); filter: drop-shadow(0 0 2px #04060e) drop-shadow(0 0 2px #04060e); }
 .mission-title { display: flex; flex-direction: column; justify-content: center; line-height: 1.15; pointer-events: none; text-shadow: 0 1px 6px var(--night), 0 0 2px var(--night); white-space: nowrap; }
 .mission-title b { font-size: 21px; }
+.mission-title .brief { font-size: 15px; color: var(--goal); }
+/* Where the bar has no room for it: under the bar, beside the shop. */
+@media (min-height: 520px) and (max-width: 1420px) { .in-mission .mission-title .brief { position: absolute; left: 274px; top: calc(100% + 10px); } }
 .in-mission .hud-top .calls { animation: calls 0.55s ease-in-out infinite alternate; }
 .in-mission .fly-word .ic { color: var(--text-2); }
 /* The shop of a mission has a few things only: no long empty panel. */
@@ -124,6 +127,9 @@
 @media (max-height: 519px) {
   .in-mission .mission-title { position: absolute; left: 4px; top: calc(100% + 4px); flex-direction: row; align-items: baseline; gap: 7px; }
   .in-mission .mission-title b { font-size: 15px; }
+  /* On a line of its own, as wide as the picture between the panels. */
+  .in-mission .mission-title:has(.brief) { flex-wrap: wrap; justify-content: flex-start; gap: 0 7px; right: 4px; }
+  .in-mission .mission-title .brief { flex: 1 0 100%; font-size: 14px; overflow: hidden; text-overflow: ellipsis; }
   /* While driving nothing of the shop is there: the bar has the whole width. */
   .game-live.in-mission:not(.planning) .hud-top { left: calc(6px + var(--sl)); right: calc(6px + var(--sr)); }
   .in-mission .goal b { font-size: 15px; }

@@ -6,6 +6,7 @@ import { F_DEBRIS, jointOf, rigTilt } from '../../../sim/physics';
 import type { PartId } from '../../../sim/index';
 import { RingThumb } from '../ring';
 import { ARM_MS, Pilot, gauges, gunNow, nextShot, takesRepeat } from '../pilot';
+import type { Hold } from '../pilot';
 
 let clock = 0, sent: LiveAct[] = [], c: Combat, p: Pilot;
 function begin(live: boolean, auto = true): void {
@@ -35,6 +36,21 @@ describe('a key that was down before the battle', () => {
   it('counts for what is held, never for a plain hop', () => {
     expect((['left', 'right', 'leanl', 'leanr', 'brace', 'fire', 'jump'] as const).filter(k => takesRepeat(k, false))).toEqual(['left', 'right', 'leanl', 'leanr']);
     expect(takesRepeat('jump', true)).toBe(true);
+  });
+  it('held through the end of one battle into the next it goes on driving; a shot has to be meant anew', () => {
+    begin(true);
+    const keys = new Map<string, Hold>([['KeyD', 'right'], ['Space', 'fire']]);
+    p.hold('right', true, 'KeyD'); p.hold('fire', true, 'Space');
+    const next = startCombat({ ...c.before, round: 2 }, [null, null]);
+    p.begin(next, 0);
+    sent = [];
+    p.carryOver(keys, false);
+    p.look(next, 0);
+    expect(sent).toEqual([{ t: 'drive', dir: 1 }]);
+    expect([...keys.keys()]).toEqual(['KeyD']);
+    // And it ends when the key is let go.
+    p.hold('right', false, 'KeyD');
+    expect(sent.at(-1)).toEqual({ t: 'drive', dir: 0 });
   });
 });
 

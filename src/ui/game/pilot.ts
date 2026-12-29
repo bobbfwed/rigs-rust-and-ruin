@@ -197,6 +197,14 @@ export class Pilot {
     this.tell();
   }
 
+  /**
+   * A new battle has begun while keys are still down. What goes on for as long as it is held goes on: whoever holds D through "Go" wants to
+   * drive. A shot, a hop or a brace has to be meant anew: its key is taken off the list, and counts again once it is pressed again.
+   */
+  carryOver(keys: Map<string, Hold>, flies: boolean): void {
+    for (const [code, what] of [...keys]) if (takesRepeat(what, flies)) this.hold(what, true, code); else keys.delete(code);
+  }
+
   /** Lets go of everything: the page lost the keyboard, or is hidden. */
   release(): void { this.drop(); this.chargeFrom = null; this.tell(); }
   private drop(): void { this.held.clear(); this.holders.clear(); this.pull = 0; this.turn = { side: 0, from: 0 }; this.tap = null; }

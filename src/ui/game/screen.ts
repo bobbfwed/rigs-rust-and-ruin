@@ -7,7 +7,8 @@ import { clockText, listNames } from '../../app/lobby';
 import { planningWaitsFor, stillIn } from '../../session/room';
 import type { Room } from '../../session/room';
 import type { BattleRunner } from '../../session/battleRun';
-import { CELL, CORE_MEND_MAX, MATERIALS, PARTS, SHELLS, allied, buildRules, combatTicks, coreMendCost, forSale, incomeForecast, loaded, materialIndex, missionOf, partIndex, seesNow, shellIndex, shellPath, teamOf, whereabouts } from '../../sim/index';
+import { shorten } from '../../campaign';
+import { CELL, CORE_MEND_MAX, MATERIALS, PARTS, SHELLS, allied, buildRules, combatTicks, coreMendCost, flies, forSale, incomeForecast, loaded, materialIndex, missionOf, partIndex, seesNow, shellIndex, shellPath, teamOf, whereabouts } from '../../sim/index';
 import type { BuildOp, Combat, MatchState, MaterialId, MissionDef, Order, PartId, Plan, Rig, Ruin } from '../../sim/index';
 import { MissionSide } from '../campaign/missionSide';
 import { chatSlot } from '../chat/chatDock';
@@ -87,6 +88,8 @@ const deviceStore = (): Storage | null => { try { return localStorage; } catch {
 /** Names that fit under a small picture. */
 const SHORT: Partial<Record<Tool, string>> = { bigwheel: 'Big', giantwheel: 'Giant', tank: 'Tank', repair: 'Repair', reactive: 'React.', cut: 'Remove' };
 const NEXT: Record<Ruin['kind'], string> = { storm: 'STORM NEXT ROUND', crumble: 'BREAKS OFF NEXT ROUND', flood: 'WATER NEXT ROUND', none: 'STORM NEXT ROUND' };
+/** So long the brief instruction of a mission stands there at the start of the battle. */
+const BRIEF_MS = 3000;
 /** (In a mission nothing waits for a next round: the ruin comes in this very battle, and a line shows how far.) */
 const nextText = (r: Ruin, mission = false): string | null => (mission ? (r.kind === 'none' ? null : `${r.kind === 'flood' ? 'WATER' : 'STORM'} COMES THIS FAR`) : r.next.left === r.left && r.next.right === r.right && r.next.floor === r.floor ? null : NEXT[r.kind]);
 
@@ -409,8 +412,13 @@ export class GameScreen {
 
   private startEditor(state: MatchState, seat: number): void {
     const old = this.lastTool;
-    const def = missionOf(state), draft = this.ctrl.state.online!.client.draft, build = def ? stillBuilds(state, seat, draft?.build ?? this.ctrl.book.mission(def.id).build ?? []) : [];
-    const model = new PlanModel(state, seat, def ? { build, orders: [] } satisfies Plan : draft);
+    const def = missionOf(state), draft = this.ctrl.state.online!.client.draft, had = def ? stillBuilds(state, seat, draft?.build ?? this.ctrl.book.mission(def.id).build ?? []) : null;
+    // (The steps of all tries add up: here those go that came to nothing.)
+    const model = new PlanModel(state, seat, had ? { build: [...shorten(state, seat, had.build)], orders: [] } satisfies Plan : draft);
+    if (def && had?.lost) {
+      this.ctrl.patchedBuild(model.build);
+      if (this.kept?.id !== def.id) this.say(`This mission has changed: ${had.lost} ${had.lost === 1 ? 'step' : 'steps'} of your rig could not be kept.`);
+    }
     if (def) {
       model.remember(this.kept?.id === def.id ? this.kept.model : null);
       this.kept = { id: def.id, model };
@@ -483,6 +491,9 @@ export class GameScreen {
       this.cam.begin(this.ctrl.mySeat !== null && (c.rigOf[this.ctrl.mySeat] ?? -1) >= 0);
       this.told = c.lostAt.map(() => 0);
       this.feed.hidden = true;
+      const brief = this.mission?.brief;
+      this.briefTill = brief ? performance.now() + BRIEF_MS : 0;
+      if (brief) this.remark(brief, BRIEF_MS);
     }
     // (What was said while building is of no use any more, and would lie over the battle.)
     this.hints.el.replaceChildren();
@@ -491,6 +502,7 @@ export class GameScreen {
     this.sizeDirty = true;
     this.pic.r.camera.speed = 2.2;
     this.pilot.begin(c, this.ctrl.mySeat ?? -1);
+    if (!again) this.pilot.carryOver(this.keysDown, seat !== null && (c.rigOf[seat] ?? -1) >= 0 && flies(c, seat));
     // (The Ready button may still have the focus, and Space would press whatever stands there now. The mouse aims once it moves.)
     if (!again) { this.cam.hands = null; this.mouse = null; this.unfocus(); }
     if (this.rush) this.ctrl.skipBattle();
@@ -777,8 +789,11 @@ export class GameScreen {
   /** How the hands work, above their buttons in the first live battle: no other message comes there. */
   private readonly handHints = new HandHints(deviceStore());
   private lesson: string | null = null;
+  /** Until then the brief instruction of a mission stands over the battle. */
+  private briefTill = 0;
   private teachHands(): void {
-    const p = this.pilot, l = this.handHints, on = p.mode === 'rig';
+    // (What the mission is about comes first, and in the same place.)
+    const p = this.pilot, l = this.handHints, on = p.mode === 'rig' && performance.now() >= this.briefTill;
     if (on) l.look(performance.now(), { drive: p.side !== 0, fire: p.held.has('fire'), hop: !p.flies && p.held.has('jump'), fly: p.air && p.turning }, p.flies, p.guns.length > 0);
     const text = on && l.step ? HAND_TEXT[this.touch ? 'touch' : 'keys'][l.step] : null;
     if ((text === null) !== (this.lesson === null)) this.sizeDirty = true;
@@ -913,8 +928,8 @@ export class GameScreen {
     const w = c.world, hidden = this.pic.r.eyes.hidden;
     if (!this.ptr.drag?.pans) this.cam.update(w, c.rigOf[seat] ?? -1, typeof this.cam.follow === 'number' ? c.rigOf[this.cam.follow] ?? -1 : -1, i => hidden[i] === 0);
     if (c.mission) {
-      const { def } = c.mission, key2 = this.side.keyOf(def, c);
-      if (key2 !== this.missionKey) { this.missionKey = key2; this.dirty = true; }
+      const { def } = c.mission;
+      if (this.side.news(def, c)) this.dirty = true;
       this.pic.r.things.dim = def.goal.t === 'reach' && this.side.hopeless(def, c);
     }
     this.pic.drawFight(c, live ? Math.min(1, run.behind) : 1, this.ctrl.paused ? 0 : dt, nextText(c.before.ruin, c.mission !== null));
@@ -924,8 +939,6 @@ export class GameScreen {
     this.drawMini(c);
     this.moveStrip(c, live ? Math.min(1, run.behind) : 0);
   }
-
-  private missionKey = '';
 
   private playPlan(now: number, dt: number): void {
     const state = this.room.match!;

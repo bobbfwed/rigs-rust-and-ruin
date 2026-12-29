@@ -23,7 +23,7 @@ import { realScheduler } from '../session/scheduler';
 import { chooseSuccessor } from '../session/seating';
 import type { KeyStore } from '../session/store';
 import { sameRelease, versionDisplay, versionMismatchText } from '../session/versionText';
-import type { LiveAct, Plan } from '../sim/types';
+import type { BuildOp, LiveAct, Plan } from '../sim/types';
 import { Campaign } from '../campaign';
 import { MISSIONS } from '../sim/missions/index';
 import type { FullScreen } from './fullScreen';
@@ -572,6 +572,15 @@ export class AppController {
     if (now) this.desk.gaveUp(now);
   }
 
+  /** The page is hidden or closed, perhaps for good: a try that is won already is not lost with it. */
+  private keepWin(): void {
+    const battle = this.state.online?.runner.battle;
+    const now = this.mission !== null && this.room?.phase === 'battle' && battle ? this.deps.rules.missionResult?.(battle) : undefined;
+    if (now) this.desk.mayGo(now);
+  }
+  /** The mission has changed, and only this can still be built of what was kept: it counts as the player's own once they change it. */
+  patchedBuild(build: readonly BuildOp[]): void { this.desk.patch(build); }
+
   /** One level up, for the Back of a phone: from a battle to building, from there to the list, from the list to the menu. False: nothing to do. */
   goBack(): boolean {
     if (this.mission !== null) { if (this.room?.phase === 'battle') this.retryMission(); else this.leave(); return true; }
@@ -778,6 +787,7 @@ export class AppController {
   /** The page was hidden or shown again (main.ts): see OnlineRoom.setPageHidden. */
   pageVisibility(hidden: boolean): void {
     this.hidden = hidden;
+    if (hidden) this.keepWin();
     if (!this.state.solo) this.state.online?.setPageHidden(hidden);
     else if (hidden) { this.pauseSolo(); this.keepSolo(); }
   }
@@ -787,7 +797,7 @@ export class AppController {
    * OnlineRoom.setPageLeaving.
    */
   pageLeaving(leaving: boolean): void {
-    if (leaving) this.hidden = true;
+    if (leaving) { this.hidden = true; this.keepWin(); }
     if (!this.state.solo) this.state.online?.setPageLeaving(leaving);
     else if (leaving) { this.pauseSolo(); this.keepSolo(); }
   }

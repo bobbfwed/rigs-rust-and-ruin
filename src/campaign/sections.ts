@@ -26,9 +26,9 @@ export function sectionIndex(id: string): number {
   return n >= 1 && n <= SECTION_TITLES.length ? n - 1 : -1;
 }
 
-/** What the section after one with so many missions needs: 25 of the 40 cogs of ten missions, and the same share of fewer. */
+/** What the section after one with so many missions needs: 25 cogs, and the same share while there are fewer than ten missions. */
 export function gateFor(missions: number): number {
-  return Math.ceil((missions * GATE) / FULL_SECTION);
+  return Math.min(GATE, Math.ceil((missions * GATE) / FULL_SECTION));
 }
 
 export function sectionsOf(ids: readonly string[]): Section[] {

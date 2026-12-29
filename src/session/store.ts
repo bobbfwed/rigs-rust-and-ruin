@@ -3,8 +3,8 @@
 
 export interface KeyStore {
   get(key: string): string | null;
-  /** Store a value; a store that cannot keep it durably keeps it for this page only. */
-  set(key: string, value: string): void;
+  /** Store a value. False: it could not be kept durably, and is there for this page only (`get` may still give what was there before). */
+  set(key: string, value: string): boolean;
   remove(key: string): void;
 }
 
@@ -14,7 +14,7 @@ export function memoryStore(): KeyStore {
   const data = new Map<string, string>();
   return {
     get: (k): string | null => data.get(k) ?? null,
-    set: (k, v): void => { data.set(k, v); },
+    set: (k, v): boolean => { data.set(k, v); return true; },
     remove: (k): void => { data.delete(k); },
   };
 }
@@ -30,9 +30,10 @@ export function webStore(pick: () => Storage | undefined): KeyStore {
       try { const v = store()?.getItem(k); if (v != null) return v; } catch { /* fall back */ }
       return fallback.get(k);
     },
-    set(k, v): void {
-      try { const s = store(); if (s) { s.setItem(k, v); return; } } catch { /* fall back */ }
+    set(k, v): boolean {
+      try { const s = store(); if (s) { s.setItem(k, v); fallback.remove(k); return true; } } catch { /* fall back */ }
       fallback.set(k, v);
+      return false;
     },
     remove(k): void {
       try { store()?.removeItem(k); } catch { /* blocked */ }

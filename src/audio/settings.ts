@@ -16,7 +16,7 @@ export function loadSettings(store: KeyStore): SoundSettings {
   return { ...DEFAULTS };
 }
 
-export const saveSettings = (store: KeyStore, s: SoundSettings): void => store.set(KEY, JSON.stringify(s));
+export const saveSettings = (store: KeyStore, s: SoundSettings): void => { store.set(KEY, JSON.stringify(s)); };
 
 /** The slider feels even: half way sounds half as loud. */
 export const gainOf = (level: number): number => level * level;

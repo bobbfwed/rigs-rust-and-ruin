@@ -135,6 +135,65 @@ describe('a mission', () => {
   });
 });
 
+const wins = (a: Device): boolean => (a.ctrl.state.online!.runner.battle as { mission?: { won: boolean } } | null)?.mission?.won === true;
+
+describe('a page that goes away in the middle', () => {
+  it('a try that is won is written down when the page is hidden, once, and its end only adds to it', async () => {
+    const { w, a } = make();
+    await open(w, a, 's1m91');
+    await go(w, a);
+    a.ctrl.live({ t: 'drive', dir: 1 });
+    a.ctrl.pageVisibility(true);
+    a.ctrl.pageVisibility(false);
+    a.ctrl.resume();
+    expect(a.ctrl.campaign.mission('s1m91').tries).toBe(0);
+    await until(w, () => wins(a));
+    expect(a.ctrl.room!.phase).toBe('battle');
+    a.ctrl.pageVisibility(true);
+    a.ctrl.pageLeaving(true);
+    // Whoever opens the page again finds it.
+    expect(make({}, a.identity).a.ctrl.campaign.mission('s1m91')).toMatchObject({ cogs: 0b0111, tries: 1, fails: 0, build: WHEELS });
+    a.ctrl.pageLeaving(false);
+    a.ctrl.pageVisibility(false);
+    a.ctrl.resume();
+    await over(w, a);
+    expect(a.ctrl.campaign.mission('s1m91')).toMatchObject({ cogs: 0b0111, tries: 1 });
+    expect(a.ctrl.tried).toMatchObject({ round: 2, recorded: { first: true, fresh: [true, true, true, false] } });
+    // The next try counts by itself again.
+    await go(w, a);
+    a.ctrl.live({ t: 'drive', dir: 1 });
+    await until(w, () => wins(a));
+    a.ctrl.pageLeaving(true);
+    a.ctrl.leave();
+    expect(a.ctrl.campaign.mission('s1m91').tries).toBe(2);
+  });
+
+  it('the last change before Go is kept from the moment the battle begins', async () => {
+    const { w, a } = make();
+    await open(w, a, 's1m91');
+    a.ctrl.setDraft({ build: WHEELS.slice(0, 1), orders: [] });
+    await go(w, a, WHEELS);
+    expect(make({}, a.identity).a.ctrl.campaign.mission('s1m91').build).toEqual(WHEELS);
+  });
+});
+
+it('a build that a changed mission no longer takes as it is stays kept until the player changes something', async () => {
+  const identity = memoryStore(), old: BuildOp[] = [{ t: 'part', at: k(0, -2), kind: 'howitzer', facing: 90 }, ...WHEELS];
+  identity.set(CAMPAIGN_KEY, JSON.stringify({ v: 1, missions: { s1m91: { cogs: 0, tries: 1, fails: 1, build: old } } }));
+  const { w, a } = make({}, identity);
+  await open(w, a, 's1m91');
+  // (As the game screen does with what is left of it.)
+  a.ctrl.patchedBuild(WHEELS);
+  a.ctrl.setDraft({ build: WHEELS, orders: [] });
+  await go(w, a);
+  await over(w, a);
+  expect(a.ctrl.campaign.mission('s1m91')).toMatchObject({ tries: 2, build: old });
+  a.ctrl.setDraft({ build: WHEELS.slice(0, 1), orders: [] });
+  expect(a.ctrl.campaign.mission('s1m91').build).toEqual(WHEELS.slice(0, 1));
+  a.ctrl.setDraft({ build: WHEELS, orders: [] });
+  expect(a.ctrl.campaign.mission('s1m91').build).toEqual(WHEELS);
+});
+
 describe('what is open', () => {
   it('a closed mission does not begin from the list; by the address it does, and leaves no trace', async () => {
     const { w, a } = make();

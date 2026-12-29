@@ -206,6 +206,6 @@ describe('the list of designs', () => {
     for (const x of bad) expect(readDesign(x), JSON.stringify(x)?.slice(0, 80)).toBeNull();
     expect(readDesign({ ...good, engine: 99, tread: 'x', extra: 1 })).toEqual(d('Good'));
     expect(readDesigns([good, ...bad, good]).designs).toEqual([d('Good')]);
-    expect(readDesigns({ length: 5 })).toEqual({ designs: [], dropped: 0 });
+    expect(readDesigns({ length: 5 })).toEqual({ designs: [], dropped: 0, unread: [] });
   });
 });

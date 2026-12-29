@@ -41,7 +41,7 @@ function identityStore(): KeyStore {
   const tab = sessionStorageStore();
   return {
     get: (k): string | null => tab.get(k) ?? (k === TOKEN_KEY ? null : shared.get(k)),
-    set: (k, v): void => tab.set(k, v),
+    set: (k, v): boolean => tab.set(k, v),
     remove: (k): void => tab.remove(k),
   };
 }

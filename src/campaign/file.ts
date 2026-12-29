@@ -34,7 +34,8 @@ export function campaignFileText(progress: Progress, designs: readonly Design[],
 }
 const bytes = (text: string): number => new TextEncoder().encode(text).length;
 
-export function readCampaignFile(text: unknown): CampaignFile {
+/** `ids`: the missions of this version. */
+export function readCampaignFile(text: unknown, ids: readonly string[]): CampaignFile {
   const wrong: CampaignFile = { ok: false, code: 'FORM', message: 'That is not a campaign file of this game.' };
   if (typeof text !== 'string') return wrong;
   if (text.length > FILE_MAX || bytes(text) > FILE_MAX) return { ok: false, code: 'SIZE', message: 'That file is too large for a campaign file.' };
@@ -43,7 +44,7 @@ export function readCampaignFile(text: unknown): CampaignFile {
     if (!isObj(x) || x.game !== GAME || x.kind !== KIND || typeof x.v !== 'number') return wrong;
     if (x.v > FORMAT) return { ok: false, code: 'NEWER', message: 'That file is from a newer version of the game. Load the page again, then try once more.' };
     if (x.v !== FORMAT) return wrong;
-    const p = readProgress(x);
+    const p = readProgress(x, ids);
     const d = readDesigns(x.designs);
     return { ok: true, value: { progress: p.progress, designs: d.designs }, dropped: p.dropped + d.dropped };
   } catch {

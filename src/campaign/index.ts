@@ -8,6 +8,7 @@ export { campaignFileName, campaignFileText, merge, readCampaignFile } from './f
 export type { CampaignData, CampaignFile } from './file';
 export { HINT_AFTER, cogCount, cogList, cogsOf, hintDue, isWon, missionOpen, nextMission, progressOf, record, sectionOpen } from './progress';
 export type { Cogs, MissionProgress, Progress, Recorded } from './progress';
+export { shorten } from './shorten';
 export { COGS_EACH, SECTION_TITLES, gateFor, sectionIndex, sectionsOf } from './sections';
 export type { Section } from './sections';
 export { CAMPAIGN_KEY, DESIGNS_KEY } from './store';

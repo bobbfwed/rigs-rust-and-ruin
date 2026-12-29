@@ -1,11 +1,12 @@
 // The campaign as the page uses it: progress and designs of this device, and everything that changes them. The same game may be
 // open in two tabs: before every change what is stored is read again, so that none takes away what the other has done.
 
+import { sameName } from '../session/room';
 import type { KeyStore } from '../session/store';
 import type { MissionResult } from '../sim/missions/types';
 import type { BuildOp, Refusal, Rig } from '../sim/types';
 import type { Design } from './designs';
-import { addDesign, designOf, mergeDesigns, withoutDesign } from './designs';
+import { addDesign, designOf, withoutDesign } from './designs';
 import { campaignFileName, campaignFileText, merge, readCampaignFile } from './file';
 import type { Cogs, MissionProgress, Progress, Recorded } from './progress';
 import { NO_PROGRESS, cogCount, cogList, cogsOf, hintDue, mergeProgress, nextMission, openMissions, progressOf, record, sectionOpen, withBuild } from './progress';
@@ -43,9 +44,12 @@ const count = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : '
 export class Campaign {
   private held: Progress = NO_PROGRESS;
   private own: readonly Design[] = [];
-  /** The last writing did not succeed: this page knows more than the store. */
-  private unsaved = false;
-  private unsavedDesigns = false;
+  /** What the store could not take: this page knows more than it does. Results of tries, last builds (of these missions), designs. */
+  private resultsDue = false;
+  private readonly buildsDue = new Set<string>();
+  private designsDue = false;
+  /** Names of designs that this page has given to another rig, until that is stored. */
+  private readonly renamed = new Set<string>();
   private readonly listeners = new Set<() => void>();
 
   /** `ids`: all missions in order. */
@@ -55,8 +59,8 @@ export class Campaign {
 
   get progress(): Progress { return this.held; }
   get designs(): readonly Design[] { return this.own; }
-  /** False while this device does not keep what is new (no room, or a newer version of the game wrote there). */
-  get kept(): boolean { return !this.unsaved && !this.unsavedDesigns; }
+  /** What this device does not keep at the moment (storage is blocked or full, or a newer version of the game wrote there); null: everything is kept. */
+  get unkept(): 'progress' | 'designs' | 'builds' | null { return this.resultsDue ? 'progress' : this.designsDue ? 'designs' : this.buildsDue.size > 0 ? 'builds' : null; }
 
   mission(id: string): MissionProgress { return progressOf(this.held, id); }
   isOpen(id: string): boolean { return openMissions(this.ids, this.held).has(id); }
@@ -81,17 +85,17 @@ export class Campaign {
     });
   }
 
-  /** A try is over. */
-  record(id: string, result: MissionResult, build: readonly BuildOp[]): Recorded {
+  /** A try is over. `build` null: the kept one stays as it is. `again`: the same try as the last time, and there is more to it now. */
+  record(id: string, result: MissionResult, build: readonly BuildOp[] | null, again = false): Recorded {
     this.pull();
-    const done = record(this.held, id, result, build);
-    this.setProgress(done.progress);
+    const done = record(this.held, id, result, build, again);
+    this.setProgress(done.progress, build ? [id] : []);
     return done;
   }
   /** What the player has built so far in a mission. */
   saveDraft(id: string, build: readonly BuildOp[]): void {
     this.pull();
-    if (JSON.stringify(this.mission(id).build ?? []) !== JSON.stringify(build)) this.setProgress(withBuild(this.held, id, build));
+    if (JSON.stringify(this.mission(id).build ?? []) !== JSON.stringify(build)) this.setProgress(withBuild(this.held, id, build), [id]);
   }
 
   saveDesign(rig: Rig, name: string): { ok: true; design: Design; replaced: boolean } | Refusal {
@@ -99,6 +103,7 @@ export class Campaign {
     const design = designOf(rig, name);
     const done = addDesign(this.own, design);
     if (!done.ok) return done;
+    this.renamed.add(design.name);
     this.setDesigns(done.designs);
     return { ok: true, design, replaced: done.replaced };
   }
@@ -115,7 +120,7 @@ export class Campaign {
 
   /** Adds what a file has to what is here. Nothing is ever taken away. */
   importText(text: unknown): Imported | { ok: false; code: string; message: string } {
-    const file = readCampaignFile(text);
+    const file = readCampaignFile(text, this.ids);
     if (!file.ok) return file;
     this.pull();
     const before = this.held;
@@ -126,7 +131,7 @@ export class Campaign {
       return x.cogs !== y.cogs || x.best !== y.best || x.least !== y.least;
     });
     const cogs = better.reduce((sum, id) => sum + cogCount(progressOf(both.progress, id).cogs & ~progressOf(before, id).cogs), 0);
-    this.setProgress(both.progress);
+    this.setProgress(both.progress, Object.keys(both.progress.missions).filter(id => both.progress.missions[id]!.build !== before.missions[id]?.build));
     if (both.added > 0) this.setDesigns(both.designs);
     const parts = [...(better.length > 0 ? [count(better.length, 'mission'), count(cogs, 'cog')] : []), ...(both.added > 0 ? [count(both.added, 'design')] : [])];
     const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]!}` : parts[0];
@@ -149,21 +154,38 @@ export class Campaign {
     return () => { this.listeners.delete(listener); };
   }
 
-  /** Take in what is stored. It is the newest there is, unless this page could not write. */
+  /** Take in what is stored. It is the newest there is, but for what this page could not write. */
   private pull(): void {
-    const p = loadProgress(this.store).value;
-    if (p) this.held = this.unsaved ? mergeProgress(this.held, p) : mergeProgress(p, this.held);
+    const p = loadProgress(this.store, this.ids).value;
+    if (p) {
+      const mine = this.held;
+      this.held = mergeProgress(p, mine);
+      for (const id of this.buildsDue) { const build = mine.missions[id]?.build; if (build) this.held = withBuild(this.held, id, build); }
+    }
     const d = loadDesigns(this.store).value;
-    if (d) this.own = this.unsavedDesigns ? mergeDesigns(this.own, d).designs : d;
+    if (d) this.own = this.designsDue ? [...this.own, ...d.filter(o => !this.own.some(q => sameName(q.name, o.name)))] : d;
   }
-  private setProgress(progress: Progress): void {
+  /** `builds`: the missions whose last build is another one now. */
+  private setProgress(progress: Progress, builds: readonly string[]): void {
     this.held = progress;
-    this.unsaved = loadProgress(this.store).newer || saveProgress(this.store, progress) !== 'all';
-    this.tell();
+    this.resultsDue = true;
+    for (const id of builds) this.buildsDue.add(id);
+    this.write();
   }
   private setDesigns(designs: readonly Design[]): void {
     this.own = designs;
-    this.unsavedDesigns = loadDesigns(this.store).newer || !saveDesigns(this.store, designs);
+    this.designsDue = true;
+    this.write();
+  }
+  /** Everything the store does not have yet; also what did not fit before, since there may be room by now. */
+  private write(): void {
+    if (this.designsDue && saveDesigns(this.store, this.own, this.renamed)) { this.designsDue = false; this.renamed.clear(); }
+    if (this.resultsDue || this.buildsDue.size > 0) {
+      const wrote = saveProgress(this.store, this.held, this.buildsDue);
+      this.resultsDue = !wrote.results;
+      this.buildsDue.clear();
+      for (const id of wrote.missing) this.buildsDue.add(id);
+    }
     this.tell();
   }
   private tell(): void { for (const listener of [...this.listeners]) listener(); }
