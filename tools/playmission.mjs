@@ -5,6 +5,7 @@
 //   node tools/playmission.mjs try <mission> <file.mjs> --player=name     one try: builds, plays, tells what happened, counts it
 //   node tools/playmission.mjs try <mission> --player=name --again=N      shows try N once more, exactly as it was
 //   node tools/playmission.mjs solve <mission> [--n=20] [--jobs=N] [--only=name] [--list]   all stored solutions, many times each, and what must not win
+//   node tools/playmission.mjs skill [mission or s1, s2 ...] [--n=20]       every stored solution with casual, average and good hands: how much skill a mission asks for
 //   node tools/playmission.mjs table                                      one line for each mission
 //   node tools/playmission.mjs hands [--skill=average]                    measures whether the limits of the hands hold, and how well they fly
 // All: [--skill=casual|average|good] [--root=folder] (the game's sources from somewhere else) [--trace] (where an error came from)
@@ -172,6 +173,36 @@ async function solve(team) {
   if (faults.length) process.exitCode = 1;
 }
 
+/** The mission can be won with such hands if its best solution wins so often; and with luck and patience from here on. */
+const SURE = 0.5, LUCKY = 0.2;
+const LEVELS = ['casual', 'average', 'good'];
+/** Every stored solution many times with three kinds of hands: what a mission asks of its player, apart from finding out how. */
+async function skillNeeded(team) {
+  const n = Number(flag('n', 20)), missions = (await team.ask('missions')).filter((m) => (!id || m.id.startsWith(id)) && solutionsOf(m.id).length);
+  if (!missions.length) stop('No mission of that name has solutions.');
+  const rows = [['mission', 'title', ...LEVELS.map((l) => `${l}: best (cogs)`), 'needs', 'solutions: casual / average / good']];
+  await Promise.all(missions.map(async (m) => {
+    const best = {}, cogs = {}, each = {};
+    await Promise.all(LEVELS.flatMap((level) => solutionsOf(m.id).map(async (s) => {
+      const parts = [];
+      for (let k = 0; k < n; k += 4) parts.push(team.ask('many', { id: m.id, text: s.text, skill: level, seeds: Array.from({ length: Math.min(4, n - k) }, (_, i) => k + i + 1) }));
+      const won = (await Promise.all(parts)).flat().filter((r) => r.result?.won);
+      (each[s.name] ??= {})[level] = won.length / n;
+      best[level] = Math.max(best[level] ?? 0, won.length / n);
+      // (How many of the four are within reach: of each the solution that earns it most often.)
+      for (let i = 0; i < 4; i++) { const c = (cogs[level] ??= [0, 0, 0, 0]); c[i] = Math.max(c[i], won.filter((r) => r.result.cogs[i]).length / n); }
+    })));
+    const enough = LEVELS.find((l) => best[l] >= SURE), lucky = LEVELS.find((l) => best[l] >= LUCKY);
+    rows.push([m.id, m.title, ...LEVELS.map((l) => `${share(best[l], 1)} (${cogs[l].filter((c) => c >= LUCKY).length})`), enough ?? (lucky ? `luck, with ${lucky} hands` : 'more than good hands'),
+      Object.entries(each).map(([name, r]) => `${name} ${LEVELS.map((l) => Math.round(r[l] * 100)).join('/')}`).join(', ')]);
+  }));
+  const [head, ...list] = rows;
+  list.sort((a, b) => (a[0] < b[0] ? -1 : 1));
+  const wide = head.map((_, i) => Math.max(...rows.map((r) => r[i].length)));
+  for (const r of [head, ...list]) print(r.map((q, i) => q.padEnd(wide[i])).join('  ').trimEnd());
+  print(`(${n} pairs of hands for each. In brackets: cogs that some solution earns in ${LUCKY * 100}% of its tries. This says how skilled the hands have to be once one knows how; finding out how is what the players' tries show.)`);
+}
+
 async function table(team) {
   const rows = [['mission', 'title', 'solutions, won with average hands', 'cogs at best', 'rules', 'players: tries to the first win, cogs']];
   for (const m of await team.ask('missions')) {
@@ -194,13 +225,13 @@ async function hands(team) {
   if (faults) process.exitCode = 1;
 }
 
-const COMMANDS = { look, 'check-build': checkBuild, try: tryIt, solve, table, hands };
+const COMMANDS = { look, 'check-build': checkBuild, try: tryIt, solve, skill: skillNeeded, table, hands };
 const run = COMMANDS[command];
 if (!run) { print(...readFileSync(new URL(import.meta.url), 'utf8').split('\n').filter((l) => l.startsWith('//')).map((l) => l.slice(3))); process.exit(command ? 1 : 0); }
 let source = null, team = null;
 try {
   source = await bundle(flag('root') ? resolve(String(flag('root'))) : ROOT);
-  team = crew(source.file, command === 'solve' || command === 'hands' ? Number(flag('jobs', Math.max(1, cpus().length - 3))) : 1);
+  team = crew(source.file, ['solve', 'skill', 'hands'].includes(command) ? Number(flag('jobs', Math.max(1, cpus().length - 3))) : 1);
   await run(team);
 } catch (e) {
   if (!(e instanceof Stop)) throw e;

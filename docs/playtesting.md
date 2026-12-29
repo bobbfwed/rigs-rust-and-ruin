@@ -157,5 +157,6 @@ node tools/playmission.mjs solve <mission> [--n=20] [--skill=casual] [--only=nam
 `solve` plays every solution many times with different hands, and also what needs no thinking: nothing at all, right, left, both with hops, and a Core that is thrown out and
 rolls, each with the first rig and nothing spent. It ends with an error unless there are two solutions, one wins 60%, every challenge is earned 20% of the time by one of them, and
 nothing wins without thinking. Where that is meant to be, a file `rules.json` beside the solutions says so: `{ "trivial-ok": true }`, or a list of names such as `["right"]`.
+`skill <mission or s1>` plays every solution with casual, average and good hands and says how skilled the hands have to be once one knows how.
 `table` shows all missions with their last `solve`, and how many tries the players needed. `hands` measures whether the hands keep to their limits. What players did
 is in `.claude/playtests/<mission>/`: a line for each try in `<player>.jsonl`, and their files and films.
