@@ -1,5 +1,5 @@
 // A mast on the cart touches the cog in passing; then the same as with the plain one.
-export const build = (b) => { b.beam(-2, -2, 0, -9); b.beam(2, -2, 0, -9); };
+export const build = (b) => { b.beam(-2, -2, 0, -6); b.beam(2, -2, 0, -6); };
 export function* play(me) {
   me.hold('right');
   yield* me.until((v) => !v.rig('Hammer') || !v.rig('Anvil'), 40);

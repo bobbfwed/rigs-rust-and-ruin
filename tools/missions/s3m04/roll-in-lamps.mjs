@@ -1,5 +1,5 @@
 // The same, but first the two lamps, from below: the one in the neck and the one under the shoulder.
-export const build = (b) => { b.part(4, -1, 'scatter', 0); b.part(-4, -1, 'scatter', 180); };
+export const build = (b) => { b.part(4, -1, 'scatter', 0); b.part(-4, -1, 'scatter', 180); b.part(-2, -4, 'cannon', 90); b.part(2, -4, 'cannon', 90); };
 export function* play(me) {
   me.hold('right');
   yield* me.until((v) => v.me.y > 740, 14);

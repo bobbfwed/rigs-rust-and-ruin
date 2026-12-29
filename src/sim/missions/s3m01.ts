@@ -45,9 +45,9 @@ export const mission: MissionDef = {
       slab(AIR, 1210, 1270, 810, 180),
       slab(DIRT, 1222, 1258, 810, 180),
       // The needle: a blunt end that comes down from above, the eye, and a point just over the floor.
-      shape(GIRDER, [1660, -60, 1740, -60, 1744, 300, 1734, 346, 1712, 358, 1688, 358, 1666, 346, 1656, 300], 0, 0, 24),
-      shape(GIRDER, [1666, 536, 1688, 524, 1712, 524, 1734, 536, 1744, 580, 1738, 900, 1706, 1290, 1694, 1290, 1662, 900, 1656, 580], 0, 0, 20),
-      slab(ANCHOR, 1690, 1710, 0, 330), slab(ANCHOR, 1692, 1708, 560, 720),
+      shape(GIRDER, [1660, -60, 1740, -60, 1744, 288, 1734, 334, 1712, 346, 1688, 346, 1666, 334, 1656, 288], 0, 0, 24),
+      shape(GIRDER, [1666, 548, 1688, 536, 1712, 536, 1734, 548, 1744, 592, 1738, 900, 1706, 1290, 1694, 1290, 1662, 900, 1656, 592], 0, 0, 20),
+      slab(ANCHOR, 1690, 1710, 0, 318), slab(ANCHOR, 1692, 1708, 572, 708),
       // (No ground in the chasm: who falls in is out at once.)
       slab(ANCHOR, 0, 1530, 1280, 20), slab(ANCHOR, 1990, 2900, 1280, 20),
     ],
@@ -63,14 +63,14 @@ export const mission: MissionDef = {
   gears: ['jets'],
   hits: 6,
   // It is flown in stages, and waiting for fuel is no fun.
-  refuel: 2,
+  refuel: 3,
   secs: 100,
   foes: [],
   things: [
     ...mines('a', 760, 820, 990),
     ...mines('b', 1240, 570, 760),
-    { t: 'mine', id: 'c-top', x: 1700, y: 370 },
-    { t: 'mine', id: 'c-low', x: 1700, y: 514 },
+    { t: 'mine', id: 'c-top', x: 1700, y: 358 },
+    { t: 'mine', id: 'c-low', x: 1700, y: 526 },
     // Off the straight way: one high up between the walls, one deep behind the needle.
     { t: 'cog', id: 'c1', x: 1000, y: 470 },
     { t: 'cog', id: 'c2', x: 1860, y: 830 },

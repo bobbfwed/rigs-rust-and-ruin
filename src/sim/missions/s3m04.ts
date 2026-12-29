@@ -36,7 +36,7 @@ export const mission: MissionDef = {
   mats: ['timber', 'steel', 'plate'],
   parts: ['wheel', 'bigwheel', 'cannon', 'scatter', 'mortar', 'cluster', 'thruster', 'tank'],
   gears: ['jets'],
-  hits: 6,
+  hits: 9,
   secs: 90,
   foes: [
     {
@@ -44,15 +44,16 @@ export const mission: MissionDef = {
       rig: {
         ballast: 400,
         beams: [
-          [2, 2, 5, 3, 'steel'], [2, 0, 5, 3, 'steel'], [2, 0, 5, -2, 'steel'], [2, -2, 5, -2, 'steel'], [5, -2, 5, 3, 'plate'], [2, -2, 0, -4, 'steel'],
-          [-2, 2, -5, 3, 'steel'], [-2, 0, -5, 3, 'steel'], [-2, 0, -5, -2, 'steel'], [-2, -2, -5, -2, 'steel'], [-5, -2, -5, 3, 'plate'], [-2, -2, 0, -4, 'steel'],
+          [2, 2, 5, 3, 'steel'], [2, 0, 5, 3, 'steel'], [2, 0, 5, -2, 'steel'], [2, -2, 5, -2, 'steel'], [5, -2, 5, 3, 'timber'], [2, -2, 0, -4, 'steel'],
+          [-2, 2, -5, 3, 'steel'], [-2, 0, -5, 3, 'steel'], [-2, 0, -5, -2, 'steel'], [-2, -2, -5, -2, 'steel'], [-5, -2, -5, 3, 'timber'], [-2, -2, 0, -4, 'steel'],
         ],
         parts: [[-5, -2, 'flak'], [5, -2, 'flak'], [0, -4, 'mortar', 90]],
       },
       x: 1610,
       y: 1100,
-      mind: { t: 'turret', range: 900, slack: 3, every: 6 },
-      hits: 2,
+      mind: { t: 'turret', range: 900, slack: 3, every: 7 },
+      // (So many that the beam of a Core alone does not end it. It has little around it instead.)
+      hits: 6,
     },
   ],
   things: [

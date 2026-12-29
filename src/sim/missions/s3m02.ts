@@ -9,7 +9,7 @@ import type { MissionDef } from './types';
 export const mission: MissionDef = {
   id: 's3m02',
   title: 'Cerberus',
-  hint: 'Three shells, then it has to load. Or let it sleep.',
+  hint: 'What hangs by a thread falls by a shell.',
   map: {
     w: 2500,
     h: 1100,
@@ -19,7 +19,7 @@ export const mission: MissionDef = {
       piece(ROCK, [446, 800, 2500, 800], [446, 900, 2500, 900], 2),
       // The cliff, from the top of the map down.
       piece(ROCK, [1570, 0, 2500, 0], [1570, 800, 2500, 800], 10),
-      slab(ANCHOR, 480, 1060, 846, 16), slab(ANCHOR, 1060, 1150, 812, 10), slab(ANCHOR, 1396, 1440, 816, 10), slab(ANCHOR, 1460, 1880, 846, 16), slab(ANCHOR, 1040, 1200, 954, 12), slab(ANCHOR, 1370, 1480, 954, 12),
+      slab(ANCHOR, 480, 1060, 846, 16), slab(ANCHOR, 1060, 1150, 812, 10), slab(ANCHOR, 1396, 1510, 816, 10), slab(ANCHOR, 1530, 1880, 846, 16), slab(ANCHOR, 1040, 1200, 954, 12), slab(ANCHOR, 1370, 1480, 954, 12),
       slab(ANCHOR, 1640, 1960, 640, 14),
       slab(ANCHOR, 1860, 2460, 60, 300),
       // The lair, with its doorstep.
@@ -34,14 +34,17 @@ export const mission: MissionDef = {
       // (What fell in lies below the gap, and slows down whoever crosses the light.)
       shape(ROCK, [1180, 956, 1220, 928, 1256, 908, 1300, 906, 1340, 926, 1390, 956], 2, 0, 14),
       shape(ANCHOR, [1188, 959, 1224, 933, 1258, 913, 1299, 911, 1337, 930, 1382, 959], 0, 0, 14),
-      // What hangs in the drain on a thin neck, just behind the light: cut there, it falls as a whole, and nothing of it stays. It can be hit from the dark.
+      // What hangs in the drain on a thin neck, a rig's length behind the light: cut there, it falls as a whole, and nothing of it stays. It can be hit from the dark before
+      // the light, and by whoever stands in front of it, where no shell comes down.
       // (Its neck begins in a hollow of the roof, so that no stub is left in the way.)
-      shape(AIR, [1386, 880, 1398, 838, 1438, 838, 1450, 880], 1, 0, 8),
-      shape(DIRT, [1411, 832, 1411, 880, 1396, 886, 1390, 908, 1404, 922, 1432, 922, 1446, 908, 1440, 886, 1425, 880, 1425, 832], 1, 0, 6),
+      shape(AIR, [1450, 880, 1468, 838, 1508, 838, 1520, 880], 1, 0, 8),
+      shape(DIRT, [1482, 832, 1485, 850, 1481, 862, 1484, 882, 1472, 888, 1468, 906, 1476, 924, 1502, 924, 1510, 906, 1506, 888, 1494, 882, 1491, 864, 1495, 850, 1492, 832], 0, 0, 4),
       // The barricade on the road stands on a thin foot, for the same reason.
       shape(DIRT, [1001, 804, 1001, 772, 984, 764, 988, 704, 1002, 690, 1020, 694, 1034, 722, 1032, 766, 1017, 772, 1017, 804], 1, 0, 8),
       // The crag with the Bone.
       shape(ROCK, [700, 336, 740, 326, 800, 326, 836, 336, 820, 370, 770, 410, 726, 374], 3, 0, 14), slab(ANCHOR, 716, 820, 332, 10), slab(ANCHOR, 750, 790, 344, 30),
+      // (Between the cliff and the road a thin hollow was left behind the hall.)
+      slab(ROCK, 2426, 2500, 788, 26),
       slab(ANCHOR, 0, 2500, 1080, 20),
     ],
   },
@@ -58,7 +61,7 @@ export const mission: MissionDef = {
   money: 500,
   mats: ['timber', 'steel', 'plate', 'reactive'],
   parts: ['wheel', 'bigwheel', 'cannon', 'scatter', 'mortar', 'emp', 'thruster', 'tank'],
-  hits: 3,
+  hits: 4,
   secs: 90,
   foes: [
     {

@@ -9,7 +9,7 @@ import type { MissionDef } from './types';
 export const mission: MissionDef = {
   id: 's3m05',
   title: 'Glass Cannon',
-  brief: 'There are no guns. Your Core is one, once.',
+  brief: 'No guns. But your Core fires once, where you aim.',
   hint: 'One shot, two of them. Let the other one help.',
   map: {
     w: 2400,
@@ -68,11 +68,12 @@ export const mission: MissionDef = {
       x: 1728,
       y: 620,
       mind: { t: 'turret', range: 1000, slack: 3, every: 6 },
-      hits: 1,
+      // (Its own shell beside it takes much of it, but not all.)
+      hits: 2,
     },
   ],
   things: [
-    { t: 'cog', id: 'c1', x: 1206, y: 425 },
+    { t: 'cog', id: 'c1', x: 1206, y: 448 },
   ],
   goal: { t: 'destroy' },
   cogs: [{ t: 'money', most: 0 }, { t: 'fetch', ids: ['c1'] }, { t: 'time', secs: 25 }],
