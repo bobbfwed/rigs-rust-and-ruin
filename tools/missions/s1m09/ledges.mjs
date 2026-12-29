@@ -1,4 +1,4 @@
-// A cart below a dome, up onto both ledges for the cogs. The dome is only on while shells are close, so that it lasts.
+// A cart below a dome, up onto both ledges for the cogs, and on. The dome is only on while shells are close, so that it lasts.
 export const build = (b) => {
   b.mirror((m) => { m.beam(2, 2, 4, 3, 'steel'); m.beam(2, 0, 4, 3, 'steel'); m.part(4, 3, 'wheel'); });
   b.beam(-2, -2, 0, -4, 'steel'); b.beam(2, -2, 0, -4, 'steel'); b.part(0, -4, 'dome');

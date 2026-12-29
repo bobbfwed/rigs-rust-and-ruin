@@ -8,14 +8,14 @@ import type { MissionDef } from './types';
 export const mission: MissionDef = {
   id: 's1m08',
   title: 'The Floor Is Rust',
-  hint: 'It does not hurry. It just never stops.',
+  hint: 'Never stop, and save the full hop for the hole. A slip is not the end: drive on.',
   map: {
     w: 4600,
     h: 1000,
     pieces: [
       // A ditch, a rise to a table with a hole behind it, and a second table that breaks off above a field of scrap.
       piece(DIRT, [0, 650, 900, 650, 960, 700, 1010, 700, 1070, 650, 1500, 650, 1660, 550, 2100, 550], [0, 1000, 2100, 1000], 6, 70),
-      piece(DIRT, [2270, 550, 2760, 550, 2776, 690, 2940, 690, 2965, 660, 2990, 690, 3060, 690, 3085, 656, 3110, 690, 3200, 690, 3225, 660, 3250, 690, 3320, 690, 3345, 656, 3370, 690, 3500, 690, 3600, 640, 4600, 640], [2270, 1000, 4600, 1000], 6, 70),
+      piece(DIRT, [2270, 562, 2290, 550, 2745, 550, 2762, 560, 2790, 690, 2930, 690, 2970, 676, 3010, 676, 3050, 690, 3090, 690, 3130, 674, 3170, 674, 3210, 690, 3260, 690, 3300, 676, 3340, 676, 3380, 690, 3480, 690, 3600, 640, 4600, 640], [2270, 1000, 4600, 1000], 6, 70),
       slab(ANCHOR, 0, 2100, 980, 20),
       slab(ANCHOR, 2270, 4600, 980, 20),
       // A gangway over the field, for whoever still has a hop left.
@@ -25,7 +25,7 @@ export const mission: MissionDef = {
       shape(ROCK, [4060, 520, 4100, 490, 4420, 490, 4440, 700, 4380, 700, 4370, 530, 4080, 535], 4, 0, 14),
       slab(ANCHOR, 4130, 4360, 502, 12),
     ],
-    ruin: { kind: 'storm', from: { left: -300, right: 4600, floor: 1000 }, to: { left: 4040, right: 4600, floor: 1000 }, secs: 32 },
+    ruin: { kind: 'storm', from: { left: -450, right: 4600, floor: 1000 }, to: { left: 4040, right: 4600, floor: 1000 }, secs: 33 },
   },
   seed: 18,
   wind: 0,
@@ -34,15 +34,16 @@ export const mission: MissionDef = {
   rig: 'starter',
   money: 350,
   mats: ['timber', 'steel'],
-  parts: ['wheel', 'bigwheel', 'tank'],
+  parts: ['wheel', 'bigwheel', 'tank', 'cannon'],
   tunes: true,
   secs: 45,
   foes: [],
   things: [
-    { t: 'cog', id: 'cog1', x: 985, y: 675 },
-    { t: 'cog', id: 'cog2', x: 3155, y: 662 },
-    { t: 'lamp', id: 'lamp1', x: 1960, y: 370, r: 22 },
-    { t: 'lamp', id: 'lamp2', x: 4250, y: 390, r: 22 },
+    { t: 'cog', id: 'cog1', x: 85, y: 612 },
+    { t: 'cog', id: 'cog2', x: 3150, y: 648 },
+    // (Both straight ahead of whoever drives, at the height of a gun.)
+    { t: 'lamp', id: 'lamp1', x: 2060, y: 440, r: 24 },
+    { t: 'lamp', id: 'lamp2', x: 4180, y: 455, r: 24 },
   ],
   goal: { t: 'reach', zone: { x: 4110, y: 535, w: 240, h: 105 } },
   cogs: [

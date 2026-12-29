@@ -39,9 +39,10 @@ export const mission: MissionDef = {
     mirror: true,
     beams: [
       [2, 2, 4, 3, 'steel'], [2, 0, 4, 3, 'steel'],
-      [2, -2, 2, -4, 'timber'], [0, -2, 2, -4, 'timber'], [2, -4, 0, -5, 'timber'], [0, -2, 0, -5, 'timber'],
+      // (One tank on top, and one hung out on either side, right over the wheels.)
+      [2, 0, 5, -1, 'timber'], [2, -2, 5, -1, 'timber'], [2, -2, 0, -4, 'timber'],
     ],
-    parts: [[4, 3, 'wheel'], [2, -4, 'tank'], [0, -5, 'tank']],
+    parts: [[4, 3, 'wheel'], [5, -1, 'tank'], [0, -4, 'tank']],
   },
   keep: true,
   money: 300,
@@ -50,25 +51,25 @@ export const mission: MissionDef = {
   secs: 70,
   foes: [],
   things: [
-    { t: 'mine', id: 'mine1', x: 880, y: 890, power: 2 },
-    { t: 'mine', id: 'mine2', x: 1540, y: 890, power: 2 },
-    { t: 'mine', id: 'mine3', x: 2440, y: 890, power: 2 },
+    { t: 'mine', id: 'mine1', x: 880, y: 895, power: 2 },
+    { t: 'mine', id: 'mine2', x: 1540, y: 895, power: 2 },
+    { t: 'mine', id: 'mine3', x: 2440, y: 895, power: 2 },
     // In the air, at the height of a hop: not everything wants to be hopped over.
     { t: 'mine', id: 'mine4', x: 1230, y: 765, power: 2 },
     { t: 'mine', id: 'mine5', x: 1950, y: 748, power: 2 },
     { t: 'mine', id: 'mine6', x: 2130, y: 770, power: 2 },
     { t: 'mine', id: 'mine7', x: 1390, y: 500, power: 2 },
     // The one that lies on the upper road.
-    { t: 'mine', id: 'mine8', x: 2420, y: 643, power: 2 },
-    // One is over a hole of the upper road, the other in the ditch of the lower one.
-    { t: 'cog', id: 'cog1', x: 990, y: 575 },
+    { t: 'mine', id: 'mine8', x: 2420, y: 649, power: 2 },
+    // One at the foot of the quay, behind the back of whoever drives off it, the other in the ditch.
+    { t: 'cog', id: 'cog1', x: 480, y: 860 },
     { t: 'cog', id: 'cog2', x: 2125, y: 925 },
     { t: 'lamp', id: 'lamp1', x: 740, y: 480 },
     { t: 'lamp', id: 'lamp2', x: 2060, y: 470 },
   ],
   goal: { t: 'reach', zone: { x: 2700, y: 740, w: 200, h: 160 }, bring: { part: 'tank', n: 3 } },
   cogs: [
-    { t: 'time', secs: 20 },
+    { t: 'time', secs: 18 },
     { t: 'fetch', ids: ['cog1', 'cog2'] },
     { t: 'shoot', ids: ['lamp1', 'lamp2'] },
   ],

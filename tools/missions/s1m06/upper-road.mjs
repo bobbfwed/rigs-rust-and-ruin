@@ -9,7 +9,7 @@ export function* play(me) {
   yield* over(me, 205, 590);
   yield* over(me, 685, 1060);
   yield* over(me, 1485, 1880);
-  yield* over(me, 2150, 2440);
+  yield* over(me, 2110, 2440);
   yield* me.until((v) => v.me.x > 3060, 25);
   me.release();
   yield* me.until((v) => v.me.y > 820, 4);
