@@ -5,7 +5,7 @@
 const ON = 16, OFF = 10;
 /** The same for the thrusters, upward. A little further, and steep enough: a thumb that drives wanders up and down. */
 const UP_ON = 20, UP_OFF = 11, STEEP = 0.4;
-/** The knob goes this far; pulled further, the whole stick comes along, so that turning round is always near. */
+/** The knob goes this far; a thumb that is pulled further holds it at the rim. The stick itself never moves: one has to find it without looking. */
 export const STICK_R = 44;
 /** So much of a sideways pull leans the rig not at all. */
 const STILL = 7;
@@ -27,22 +27,17 @@ export interface Hands { hold(what: What, on: boolean, by: string): void; holds(
 export class Thumb {
   side: -1 | 0 | 1 = 0;
   lift = false;
-  /** `mid`, `high`: where the middle of the stick is; `least`: no further left than this; `top`, `low`: no higher and no lower. */
-  constructor(private readonly hands: Hands, private readonly by: string, public mid: number, public high: number, private least: number, private top: number, private low: number) {}
+  /** `mid`, `high`: where the middle of the stick is. */
+  constructor(private readonly hands: Hands, private readonly by: string, public mid: number, public high: number) {}
 
   /**
    * The page has moved under the thumb: full screen came or went, or a bar of the browser. The thumb, which has not, is
    * now this much further right and down in the page; its pull, and what it holds, stay as they are.
    */
-  shift(dx: number, dy: number, least: number, top: number, low: number): void {
-    this.mid += dx; this.high += dy;
-    this.least = Math.min(least, this.mid); this.top = Math.min(top, this.high); this.low = Math.max(low, this.high);
-  }
+  shift(dx: number, dy: number): void { this.mid += dx; this.high += dy; }
 
   move(x: number, y: number): void {
     const { hands, by } = this;
-    this.mid = Math.max(this.least, stickTrail(this.mid, x));
-    this.high = Math.max(this.top, Math.min(this.low, stickTrail(this.high, y)));
     const now = stickSide(x - this.mid, this.side), lift = hands.flies && stickLift(this.high - y, x - this.mid, this.lift);
     if (now !== this.side) this.letSide();
     if (lift !== this.lift) this.letLift();
@@ -56,6 +51,3 @@ export class Thumb {
   private letSide(): void { if (this.side) this.hands.hold(this.side < 0 ? 'left' : 'right', false, this.by); this.side = 0; }
   private letLift(): void { if (this.lift) this.hands.hold('jump', false, this.by); this.lift = false; }
 }
-
-/** Where the middle of the stick is after the thumb has gone to `x`. */
-export const stickTrail = (mid: number, x: number): number => (x - mid > STICK_R ? x - STICK_R : mid - x > STICK_R ? x + STICK_R : mid);

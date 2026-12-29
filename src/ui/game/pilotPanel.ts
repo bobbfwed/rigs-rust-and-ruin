@@ -23,12 +23,16 @@ export interface PilotHost { eject(): void; surge(): void; /** The Auto button. 
 /** The picture on the button of a gun. */
 export const gunPicture = (kind: PartId): string => tilePicture(kind, 30, 20);
 
-/** The middle of the stick at rest, from the left and lower edge of its field. */
+const AGAIN = 'Press again';
+/** Leaves room for the longest words a button can show, so that neither it nor its neighbours ever move while they change: a thumb finds them without looking. */
+const wide = (b: HTMLElement, ...words: string[]): HTMLElement => { b.querySelector('small')!.dataset.wide = words.join('\n'); return b; };
+
+/** The middle of the stick, from the left and lower edge of its field. */
 const REST = 66;
 
 export class PilotPanel {
   readonly el = h('div', { class: 'pilot', hidden: true });
-  /** The field of the stick on a phone: the stick comes to where the thumb lands in it. It drives, and flies (stick.ts). */
+  /** The field of the stick on a phone, a little larger than the stick, which stays where it is. It drives, and flies (stick.ts). */
   private readonly stick = h('div', { class: 'pilot-stick', hidden: true, attrs: { 'data-do': 'stick', role: 'slider', 'aria-label': 'Drive' } }, h('span', null, art('left'), art('right'), flightArt('thrust'), h('b')));
   private readonly left = h('div', { class: 'pilot-left' });
   private readonly right = h('div', { class: 'pilot-right' });
@@ -103,17 +107,14 @@ export class PilotPanel {
         },
       });
     } else if (b === this.stick) {
-      let box = this.stick.getBoundingClientRect(), size = `${window.innerWidth}x${window.innerHeight}`, last = { x: e.clientX, y: e.clientY };
-      const rim = REST - 4;
-      // It comes to the thumb, but never leaves the screen.
-      const top = box.top + rim, low = box.bottom - rim, thumb = new Thumb(this.p, by, Math.max(box.left + rim, e.clientX), Math.max(top, Math.min(low, e.clientY)), box.left + rim, top, low);
+      const box = this.stick.getBoundingClientRect(), thumb = new Thumb(this.p, by, box.left + REST, box.bottom - REST);
+      let size = `${window.innerWidth}x${window.innerHeight}`, last = { x: e.clientX, y: e.clientY };
       const at = (q: PointerEvent): void => {
         const now = `${window.innerWidth}x${window.innerHeight}`;
-        if (now !== size) { size = now; box = this.stick.getBoundingClientRect(); thumb.shift(q.clientX - last.x, q.clientY - last.y, box.left + rim, box.top + rim, box.bottom - rim); }
+        if (now !== size) { size = now; thumb.shift(q.clientX - last.x, q.clientY - last.y); }
         last = { x: q.clientX, y: q.clientY };
         thumb.move(q.clientX, q.clientY);
-        // (Drawn no further right than this, or it would slip under the buttons beside it.)
-        this.showStick(Math.min(thumb.mid - box.left, REST + 14), box.bottom - thumb.high, q.clientX - thumb.mid, this.p.flies ? q.clientY - thumb.high : 0, thumb.side, thumb.lift);
+        this.showStick(q.clientX - thumb.mid, this.p.flies ? q.clientY - thumb.high : 0, thumb.side, thumb.lift);
       };
       at(e);
       this.fingers.set(e.pointerId, { up: () => { thumb.up(); this.showStick(); }, move: (q) => { at(q); this.host.changed(); } });
@@ -166,7 +167,8 @@ export class PilotPanel {
       this.runs.set(id, run);
       return h('button', { class: `pbtn p-small ${cls}${pressed ? ' down' : ''}`, attrs: { 'data-do': id, 'aria-label': name, 'aria-pressed': String(pressed) } }, art(a), h('small', { text: name }), keys ? h('kbd', { text: k }) : null);
     };
-    const eject = press('eject', 'eject', p.armed('eject') ? 'Eject? Press again' : 'Eject', 'X', () => this.host.eject(), `throw-out${p.armed('eject') ? ' armed' : ''}`);
+    const eject = wide(press('eject', 'eject', p.armed('eject') ? AGAIN : 'Eject', 'X', () => this.host.eject(), `throw-out${p.armed('eject') ? ' armed' : ''}`), AGAIN);
+    if (p.armed('eject')) eject.setAttribute('aria-label', `Eject? ${AGAIN}`);
     const put = (el: HTMLElement, ...kids: Child[]): void => { const n = el.cloneNode(false) as HTMLElement; append(n, kids); morph(el, n); };
     if (p.mode === 'eject') { put(this.left); put(this.row); put(this.act, eject); return; }
     if (p.mode === 'core') {
@@ -181,7 +183,7 @@ export class PilotPanel {
     put(this.left, keys ? [h('div', { class: 'pair' }, hop, brace), h('div', { class: 'pair' }, hold('left', 'left', 'Left', 'A', 'big'), hold('right', 'right', 'Right', 'D', 'big'))] : [hop, brace]);
     const names = new Map(lanesOf(rig).filter(l => l.part).map(l => [l.part!.at, l.name]));
     const picks = guns.map((q, i) => this.gun(c, seat, q.at, names.get(q.at) ?? '', i + 1, load[i]! / 20));
-    const shield = rig.parts.some(q => isGuard(q.kind)) ? press('guards', 'guard', g.guard > 0 ? `Shield ${Math.ceil(g.guard / 60)} s` : 'Used up', 'F', () => p.setGuards(c, seat, !p.guards), g.guard > 0 ? '' : 'wait', p.guards) : null;
+    const shield = rig.parts.some(q => isGuard(q.kind)) ? wide(press('guards', 'guard', g.guard > 0 ? `Shield ${Math.ceil(g.guard / 60)} s` : 'Used up', 'F', () => p.setGuards(c, seat, !p.guards), g.guard > 0 ? '' : 'wait', p.guards), 'Shield 20 s', 'Used up') : null;
     // How many shells they have stopped so far: one has to know whether they are worth their money.
     if (shield && p.stopped > 0) { shield.append(h('b', { class: 'stopped', attrs: { 'data-stopped': String(p.stopped) }, text: String(p.stopped) })); shield.setAttribute('aria-label', `${shield.getAttribute('aria-label') ?? ''}, ${p.stopped} ${p.stopped === 1 ? 'shell' : 'shells'} stopped`); }
     put(this.row,
@@ -194,7 +196,7 @@ export class PilotPanel {
         // (On the ground push-off legs cannot lean it, in the air every rig can.)
         hold('leanl', 'leanl', 'Lean', 'Q', 'p-small'), hold('leanr', 'leanr', 'Lean', 'E', 'p-small'),
         small ? null : shield,
-        press('surge', 'overcharge', !beam ? 'Used up' : p.armed('surge') ? 'Press again' : 'Overcharge', c.mission ? 'C' : 'R', () => this.host.surge(), !beam ? 'wait' : p.armed('surge') ? 'armed' : `charged${load.every(n => n < 0) && targets(c) ? ' only' : ''}`)));
+        wide(press('surge', 'overcharge', !beam ? 'Used up' : p.armed('surge') ? AGAIN : 'Overcharge', c.mission ? 'C' : 'R', () => this.host.surge(), !beam ? 'wait' : p.armed('surge') ? 'armed' : `charged${load.every(n => n < 0) && targets(c) ? ' only' : ''}`), 'Overcharge', AGAIN)));
     this.more();
     // (Eject has a place of its own: it must be there however many guns there are.)
     // The ring around Fire fills until the next gun is ready, and the words count down to it: holding goes on, also while nothing can be seen to happen.
@@ -212,6 +214,7 @@ export class PilotPanel {
     const b = press('level', p.gear, name, 'T', () => p.level(), `loads${calls ? ' calls' : ''}${g.level < 1 || dry ? ' wait' : ''}`, p.levelOn || busy);
     b.style.setProperty('--ring', `${Math.round(g.level * 100)}%`);
     b.dataset.gear = p.gear;
+    wide(b, 'Holds level', 'Getting up');
     b.setAttribute('aria-label', `${name}: ${GEAR_TITLE[p.gear]}`);
     return b;
   }
@@ -219,6 +222,7 @@ export class PilotPanel {
   /** Auto-upright: lit while it is on, and it rocks while it sets the rig up. */
   private auto(g: Gauges, press: (id: string, a: Art, name: string, k: string, run: () => void, cls?: string, pressed?: boolean) => HTMLElement): HTMLElement {
     const { auto } = this.p, b = press('auto', 'auto', auto ? 'Auto' : 'Auto off', 'G', () => this.host.auto(), `auto${auto && g.righting ? ' works' : ''}`, auto);
+    wide(b, 'Auto off');
     b.setAttribute('aria-label', `Auto-upright: ${!auto ? 'off' : g.righting ? 'setting the rig up' : 'on'}`);
     return b;
   }
@@ -251,15 +255,14 @@ export class PilotPanel {
   private gun(c: Combat, seat: number, at: JointKey, name: string, n: number, ready: number): HTMLElement {
     const on = this.p.guns.includes(at), lost = ready < 0;
     this.runs.set(`gun-${at}`, () => this.p.press(c, seat, at));
-    if (lost) return h('button', { class: 'pbtn p-small gun lost', disabled: true, attrs: { 'aria-label': `${name}, lost` } }, h('i', { class: 'pic', style: `background-image:url(${gunPicture(kindOf(c, seat, at)!)})` }), h('small', { text: 'lost' }));
+    if (lost) return h('button', { class: 'pbtn p-small gun lost', disabled: true, attrs: { 'aria-label': `${name}, lost` } }, h('i', { class: 'pic', style: `background-image:url(${gunPicture(kindOf(c, seat, at)!)})` }), h('small', { text: 'lost', attrs: { 'data-wide': name } }));
     return h('button', { class: `pbtn p-small gun loads${on ? ' down' : ''}${ready < 1 ? ' wait' : ''}`, style: `--ring:${Math.round(ready * 100)}%`, attrs: { 'data-do': `gun-${at}`, 'aria-label': `${name}${ready < 1 ? ', loading' : ''}`, 'aria-pressed': String(on) } },
       h('i', { class: 'pic', style: `background-image:url(${gunPicture(kindOf(c, seat, at)!)})` }), h('small', { text: name }), this.host.touch ? null : h('kbd', { text: String(n) }));
   }
 
-  /** The stick under the thumb; without numbers: at rest. */
-  private showStick(x = REST, up = REST, dx = 0, dy = 0, side = 0, lift = false): void {
+  /** The knob under the thumb; without numbers: at rest. */
+  private showStick(dx = 0, dy = 0, side = 0, lift = false): void {
     const base = this.stick.firstElementChild as HTMLElement, knob = base.lastElementChild as HTMLElement;
-    base.style.left = `${x.toFixed(1)}px`; base.style.bottom = `${up.toFixed(1)}px`;
     const far = Math.max(1, Math.hypot(dx, dy) / STICK_R);
     knob.style.transform = `translate(${(dx / far).toFixed(1)}px,${(dy / far).toFixed(1)}px)`;
     base.className = `${side < 0 ? 'to-l' : side > 0 ? 'to-r' : ''}${lift ? ' to-u' : ''}`;

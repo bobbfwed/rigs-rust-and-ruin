@@ -194,12 +194,19 @@ async function live() {
       const held = await t.ev('[...__game.pilot.held].sort().join()'), aim = await t.ev('__game.pilot.aim.angle'); await T('touchEnd', []); await sleep(200); const c = await core(t), shots = await t.ev('__game.battle.world.shSerial') - n;
       return (held === 'fire,right' && Math.abs(aim - 39) < 6 && c.x - a.x > 25 && shots > 0 && await t.ev('__game.pilot.held.size') === 0) || { held, aim, dx: c.x - a.x, shots };
     });
-    await t.check('the stick: up does nothing, it comes to the thumb, and turns round at once', async () => {
+    await t.check('the stick: up does nothing, it stays where it is, and turns round over its middle', async () => {
       const r = await t.stick(), held = () => t.ev('[...__game.pilot.held].join()'), out = {};
       await T('touchStart', [[r[0] - 12, r[1] - 50]]); await T('touchMove', [[r[0] - 10, r[1] - 120]]); await sleep(80); out.up = await held();
-      await T('touchMove', [[r[0] + 90, r[1] - 100]]); await sleep(80); out.right = await held(); await t.pic('stick');
-      await T('touchMove', [[r[0] + 20, r[1] - 100]]); await sleep(80); out.left = await held(); await T('touchEnd', []); await sleep(60); out.off = await held();
-      return (out.up === '' && out.right === 'right' && out.left === 'left' && out.off === '') || out;
+      await T('touchMove', [[r[0] + 90, r[1] - 100]]); await sleep(80); out.right = await held(); out.still = (await t.stick()).join() === r.join(); await t.pic('stick');
+      await T('touchMove', [[r[0] - 30, r[1] - 100]]); await sleep(80); out.left = await held(); await T('touchEnd', []); await sleep(60); out.off = await held();
+      return (out.up === '' && out.right === 'right' && out.left === 'left' && out.off === '' && out.still) || out;
+    });
+    await t.check('no control moves, whatever its words say and wherever the thumb goes', async () => {
+      const where = () => t.ev('Object.fromEntries([...document.querySelectorAll(".pilot-stick span,.pilot-pad,.pilot-rim,.pilot [data-hold],.pilot [data-do]:not(.pilot-stick):not(.pilot-pad)")].map(e=>{const r=e.getBoundingClientRect();return [e.dataset.hold??e.dataset.do??e.parentElement.dataset.do??e.className,[r.x,r.y,r.width,r.height].map(Math.round).join(" ")]}))');
+      const first = await where(), moved = {}, r = await t.stick(), look = async (when) => { const now = await where(); for (const k of Object.keys(first)) if (now[k] !== first[k]) moved[`${k}, ${when}`] = `${first[k]} -> ${now[k]}`; };
+      await T('touchStart', [[r[0] + 20, r[1] - 25]]); await T('touchMove', [[r[0] + 120, r[1] - 110]]); await sleep(120); await look('stick pulled'); await T('touchEnd', []);
+      for (const id of ['eject', 'surge', 'level', 'level', 'auto', 'auto']) { await t.press(`[data-do="${id}"]`); await sleep(120); await look(`${id} pressed`); }
+      await sleep(1600); return (Object.keys(first).length > 8 && !Object.keys(moved).length) || { first, moved };
     });
     await t.check('Hop: held longer, further', async () => { const j = await t.at('[data-hold="jump"]'); await t.down(...j); await sleep(1000); const p = await t.ev('__game.pilot.charge?.power'); await t.up(); return (p > 95 && await t.until('__game.pilot.held.size===0', 1000)) || p; });
   } else {

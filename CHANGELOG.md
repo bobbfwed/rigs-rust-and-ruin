@@ -12,6 +12,7 @@ What changed in each release, for players. Newest first.
 - Save the rigs you like as designs and build them again wherever money and parts allow it.
 - Your progress stays in this browser. "Save to file" keeps it for longer or takes it to another device; loading a file never takes anything away.
 - On a phone the aiming ring fires, too: pull it right to its rim. It fires with the power at which your thumb last rested, so you can go on correcting the aim. The button "Rim fires" above the ring switches that off and on, also in the middle of a battle.
+- On a phone the controls stay where they are. The driving stick no longer wanders along with your thumb, and no button slides aside when the words on another one change.
 - You can see and hear now when a dome or a flak gun stops a shell.
 - In Firefox the picture no longer stumbles while the shop and the weapon buttons appear.
 - New guns point at the nearest opponent, no longer at a teammate who stands nearer.

@@ -4,7 +4,7 @@ import { TICK_RATE } from '../../../sim/index';
 import { HandHints } from '../handHints';
 import { helpParts } from '../helpText';
 import { AIM_SECONDS, LimitWord, beyond, firstStretch, mouseAim } from '../liveAim';
-import { STICK_R, Thumb, stickLean, stickLift, stickSide, stickTrail } from '../stick';
+import { STICK_R, Thumb, stickLean, stickLift, stickSide } from '../stick';
 import type { Hands } from '../stick';
 
 describe('aiming with the mouse', () => {
@@ -71,7 +71,7 @@ describe('the stick', () => {
     expect([stickSide(13, 1), stickSide(9, 1), stickSide(-13, 1), stickSide(-20, 1)]).toEqual([1, 0, 0, -1]);
   });
   it('goes on driving when the page had let go of everything while the thumb stayed on it', () => {
-    const { down, hands } = hand(false), t = new Thumb(hands, 'finger1', 100, 100, 60, 60, 150);
+    const { down, hands } = hand(false), t = new Thumb(hands, 'finger1', 100, 100);
     t.move(130, 100);
     expect([...down]).toEqual(['right']);
     // The window has lost the focus.
@@ -85,7 +85,7 @@ describe('the stick', () => {
     expect([...down]).toEqual([]);
   });
   it('pulled up burns the thrusters of a rig that flies, and leans it sideways, both at once', () => {
-    const { down, hands } = hand(true), t = new Thumb(hands, 'finger1', 100, 150, 60, 60, 150);
+    const { down, hands } = hand(true), t = new Thumb(hands, 'finger1', 100, 150);
     t.move(100, 135);
     expect([...down]).toEqual([]);
     t.move(100, 125);
@@ -106,34 +106,41 @@ describe('the stick', () => {
   it('a thumb that drives does not light them by wandering up a little, and a rig that only hops never does', () => {
     expect([stickLift(12, 30, false), stickLift(21, 60, false), stickLift(21, 0, false), stickLift(12, 0, true), stickLift(9, 0, true)]).toEqual([false, false, true, true, false]);
     expect([stickLean(5), stickLean(-60), stickLean(60)]).toEqual([0, -1, 1]);
-    const { down, hands } = hand(false), t = new Thumb(hands, 'finger1', 100, 150, 60, 60, 150);
+    const { down, hands } = hand(false), t = new Thumb(hands, 'finger1', 100, 150);
     t.move(100, 80);
     expect([...down]).toEqual([]);
   });
   it('the page moves under a thumb that holds still (full screen comes or goes): what it holds stays held', () => {
-    const { down, hands } = hand(true), t = new Thumb(hands, 'finger1', 100, 150, 60, 60, 150);
+    const { down, hands } = hand(true), t = new Thumb(hands, 'finger1', 100, 150);
     t.move(130, 115);
     expect([...down].sort()).toEqual(['jump', 'right']);
     const pull = hands.pull;
-    t.shift(0, 86, 60, 146, 236);
+    t.shift(0, 86);
     t.move(130, 201);
     expect([[...down].sort(), hands.pull]).toEqual([['jump', 'right'], pull]);
     // Back in the lower page, where the old middle would lie below the edge.
-    t.shift(0, -86, 60, 40, 130);
+    t.shift(0, -86);
     t.move(130, 115);
     expect([[...down].sort(), hands.pull]).toEqual([['jump', 'right'], pull]);
     t.move(100, 150);
     expect([...down]).toEqual([]);
   });
   it('a thruster is shot off while the thumb is up: nothing stays held', () => {
-    const { down, hands } = hand(true), t = new Thumb(hands, 'finger1', 100, 150, 60, 60, 150);
+    const { down, hands } = hand(true), t = new Thumb(hands, 'finger1', 100, 150);
     t.move(100, 110);
     hands.flies = false;
     t.move(100, 109);
     expect([...down]).toEqual([]);
   });
-  it('comes along with a thumb that goes further, so that turning round is near', () => {
-    expect([stickTrail(100, 120), stickTrail(100, 200), stickTrail(100, 0)]).toEqual([100, 200 - STICK_R, STICK_R]);
+  it('stays where it is, however far the thumb goes, and wherever it lands', () => {
+    const { down, hands } = hand(true), t = new Thumb(hands, 'finger1', 100, 150);
+    t.move(260, 20);
+    expect([[...down].sort(), t.mid, t.high, hands.pull]).toEqual([['jump', 'right'], 100, 150, 1]);
+    // Back over the middle it turns round, not before.
+    t.move(120, 150);
+    expect([...down]).toEqual(['right']);
+    t.move(80, 150);
+    expect([[...down], t.mid, t.high]).toEqual([['left'], 100, 150]);
   });
 });
 

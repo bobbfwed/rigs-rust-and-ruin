@@ -63,6 +63,8 @@ order. Read it first and update it first.
 | 2026-12-28 | **The aiming ring on a phone fires, too,** when it is pulled right to its rim, everywhere in the game. A switch on the screen turns that on and off during play. |
 | 2026-12-22 | First push as soon as there is something to see, so the owner can set up Pages. Later pushes wait for the owner. |
 | 2026-12-29 | **After the owner played the first ten missions (37 of 40 cogs):** the difficulty of section 1 is good, and it teaches a fair bit. After a try, and in the middle of one, there are two ways on: change the rig, or drive the same rig again without the building screen. A button beside Mirror builds the first rig again. The first look at the map has to run smoothly and stay long enough to be read. |
+| 2026-12-29 | **Section 2 of the campaign is made harder,** and Don't Look Down (mission 29) has to be beatable on a phone with normal reactions. Section 1 stays as it is. |
+| 2026-12-29 | **The controls on a phone never move** (the owner: wandering pads "don't look correct"). The driving stick stays in its place, and every button keeps the width of the longest words it can show. |
 
 ## 2. The game
 
@@ -366,4 +368,4 @@ Thirty missions for one player; the rules and the code are in `docs/campaign.md`
 10. **The test tool is a little kinder than the page.** In `playmission.mjs` an action counts at the next tick; on the page it counts 35 to 50 ms later with a mouse and 70 to 85 ms later with touch (measured 2026-12-29).
    With that delay the best solution for a challenge earns it in 71% (mouse) and 67% (touch) of 20 tries on average, not 78%. All 90 challenge cogs were earned on the page with the mouse, and 89 with touch: the clock of 0:22 in
    Don't Look Down (s3m09) came only when the hands were made 50 ms quicker. The win in Glass Cannon (s3m05) falls from 90% to 35 to 45%.
-   Recommendation: let actions count 3 ticks later in the tool, measure all missions again, set that clock to about 0:25, and look at Glass Cannon.
+   The tool counts actions as late as the page since then (3 ticks, with `--touch` 5). Still open: the missions of section 3 were tuned without it. Recommendation: look at Glass Cannon next.
