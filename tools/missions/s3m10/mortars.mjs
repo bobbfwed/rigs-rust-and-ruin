@@ -1,4 +1,4 @@
-// Three mortars, and on over the first hill as far as the second bank, where the last cog hangs: big holes in the legs, one after the other.
+// Three mortars, from the mouth of the cave: big holes in the legs, one after the other.
 export const build = (b) => { b.unpart(0, -5); b.part(0, -5, 'mortar'); b.mirror((m) => m.part(2, -4, 'mortar')); };
 /** The leap, the gallery and its mine, and the stone in the lake. */
 function* journey(me) {
@@ -41,6 +41,6 @@ function* legs(me) {
 }
 export function* play(me) {
   yield* journey(me);
-  yield* on(me, 3090, 12);
+  yield* on(me, 3460, 28);
   yield* legs(me);
 }

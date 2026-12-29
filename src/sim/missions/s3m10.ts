@@ -47,6 +47,9 @@ export const mission: MissionDef = {
       // The Warden's yard: a hill that hides it, and banks of earth to stand behind, falling toward the pit.
       piece(DIRT, [2410, 850, 2750, 850, 2900, 780, 2970, 780, 3120, 846, 3410, 850, 3530, 800, 3590, 800, 3710, 856, 4010, 862, 4130, 812, 4190, 812, 4330, 884, 4620, 900], [2425, 1400, 4600, 1400], 0, 60),
       slab(ANCHOR, 2490, 4490, 1040, 40),
+      // Another mountain over the first hill: nobody lobs a shell out from under it. Without it one could stand where the legs are just in reach and the
+      // Warden's guns are not, and win without ever meeting it. Who comes out on the far side sees it, and is seen.
+      shape(ROCK, [2580, 630, 2550, 540, 2600, 320, 2570, -60, 3440, -60, 3410, 300, 3460, 520, 3420, 630], 5, 0, 24), slab(ANCHOR, 2640, 3370, 300, 40), slab(ANCHOR, 2590, 3410, 612, 12), slab(GIRDER, 2580, 3420, 624, 10),
       // A tooth of rock near the brink: behind it the Core is safe from flat shots, and the guns look over it.
       shape(ROCK, [4376, 920, 4388, 836, 4412, 822, 4438, 838, 4452, 920], 3, 0, 10),
       // The deck, in two halves. The left one lies on a leg of dirt of its own, and hides a step that belongs to the right one: without that leg the Warden
@@ -59,7 +62,7 @@ export const mission: MissionDef = {
       shape(ROCK, [5350, 560, 5750, 540, 5750, 1460, 5410, 1460, 5370, 900], 6, 0, 30), slab(ANCHOR, 5450, 5650, 800, 40),
     ],
     // The lake is there from the beginning. Late in the fight it rises: over the yard, and in the end only the hills are dry.
-    ruin: { kind: 'flood', from: { left: 0, right: 5690, floor: 1070 }, to: { left: 0, right: 5690, floor: 828 }, wait: 50, secs: 60, round: 8 },
+    ruin: { kind: 'flood', from: { left: 0, right: 5690, floor: 1070 }, to: { left: 0, right: 5690, floor: 828 }, wait: 38, secs: 62, round: 8 },
   },
   seed: 310,
   wind: 0,
@@ -75,7 +78,7 @@ export const mission: MissionDef = {
   refuel: 3,
   secs: 115,
   foes: [
-    { name: 'Warden', rig: WARDEN, x: 4940, y: 780, facing: 180, mind: { t: 'turret', range: 2050, slack: 3.5, every: 2.5, crooked: 1.9 }, hits: 15 },
+    { name: 'Warden', rig: WARDEN, x: 4940, y: 780, facing: 180, mind: { t: 'turret', range: 2600, slack: 3.5, every: 2.5, crooked: 1.9 }, hits: 15 },
   ],
   things: [
     { t: 'mine', id: 'm1', x: 1360, y: 838, power: 2 },

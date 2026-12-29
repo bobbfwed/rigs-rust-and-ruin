@@ -9,7 +9,7 @@ import type { MissionDef } from './types';
 export const mission: MissionDef = {
   id: 's3m05',
   title: 'Glass Cannon',
-  brief: 'No guns. But your Core fires once, where you aim.',
+  brief: 'No guns. Overcharge fires your Core once, where you aim.',
   hint: 'One shot, two of them. Let the other one help.',
   map: {
     w: 2400,

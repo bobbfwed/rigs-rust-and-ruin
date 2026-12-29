@@ -1,4 +1,4 @@
-// Three cannons, from the crest of the first hill, where each comes into the other's reach: one leg of the deck, and then the other.
+// Three cannons, from the second bank, the first place from where the legs can be seen: the left one, and then the other below its step.
 export const build = (b) => b.mirror((m) => m.part(2, -4, 'cannon'));
 /** The leap, the gallery and its mine, and the stone in the lake. */
 function* journey(me) {
@@ -41,6 +41,6 @@ function* legs(me) {
 }
 export function* play(me) {
   yield* journey(me);
-  yield* on(me, 2940, 9);
+  yield* on(me, 3540, 22);
   yield* legs(me);
 }

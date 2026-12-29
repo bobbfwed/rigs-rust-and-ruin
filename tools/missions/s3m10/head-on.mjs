@@ -1,4 +1,4 @@
-// Head on: clusters and a step more engine, up onto the crest, and everything at the Warden itself: the bomblets take the legs along.
+// Head on: clusters and a step more engine, out of the cave to the second bank, and everything at the Warden itself: the bomblets take the legs along.
 export const build = (b) => { b.tune('engine'); b.mirror((m) => m.part(2, -4, 'cluster')); };
 /** The leap, the gallery and its mine, and the stone in the lake. */
 function* journey(me) {
@@ -41,6 +41,6 @@ function* legs(me) {
 }
 export function* play(me) {
   yield* journey(me);
-  yield* on(me, 2940, 9);
+  yield* on(me, 3560, 28);
   for (let n = 0; n < 30 && me.see().rig('Warden'); n++) { yield* me.shootAt('Warden', { shots: 1, secs: 8 }); yield* me.wait(0.1); }
 }

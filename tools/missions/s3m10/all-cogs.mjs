@@ -1,5 +1,5 @@
-// The three cogs: a stop behind the gallery for a hop straight up, and the last one on the second bank under fire; then the legs, with mortars.
-export const build = (b) => { b.unpart(0, -5); b.part(0, -5, 'mortar'); b.mirror((m) => m.part(2, -4, 'mortar')); };
+// The three cogs: a stop behind the gallery for a hop straight up, and the last one on the second bank under fire; then the legs, with cannons.
+export const build = (b) => { b.unpart(0, -5); b.part(0, -5, 'cannon'); b.mirror((m) => m.part(2, -4, 'mortar')); };
 /** The leap, the gallery and its mine, and the stone in the lake. */
 function* journey(me) {
   me.hold('right');
@@ -44,6 +44,6 @@ function* legs(me) {
 }
 export function* play(me) {
   yield* journey(me);
-  yield* on(me, 3090, 12);
+  yield* on(me, 3460, 28);
   yield* legs(me);
 }
