@@ -1,6 +1,6 @@
-// No weapon in the shop, one hit to live, and a mortar that fires every six seconds. It is fixed so that it cannot raise its barrel far: the ground close
-// behind a hill is safe, and a shell comes down where somebody was, not where he is. What is left is to get close, and there are two things to do there.
-// (The Anvil stands just so far from the edge that a plain cart does not shove it over by driving on. Move it only with the tool at hand.)
+// No weapon in the shop: the Core's own beam is all there is, it works once, and it stops at the first Core it meets. But there are two of them. The one behind
+// lobs its shells at whoever is seen, wherever that is, and what stands beside him gets its share; the one in front is lighter, and behind both the ground ends.
+// (How heavy they are and how far from the edge is measured: driving on with the plain cart shoves neither of them over.)
 
 import { ANCHOR, DIRT, ROCK } from '../constants';
 import { piece, shape, slab } from '../pieces';
@@ -9,17 +9,17 @@ import type { MissionDef } from './types';
 export const mission: MissionDef = {
   id: 's3m05',
   title: 'Glass Cannon',
-  brief: 'Destroy the Anvil. There are no guns.',
-  hint: 'The Core has one shot of its own. Stand close.',
+  brief: 'There are no guns. Your Core is one, once.',
+  hint: 'One shot, two of them. Let the other one help.',
   map: {
     w: 2400,
     h: 1100,
     pieces: [
-      // Two hills to hide behind, so high that nothing comes down close behind them. Then the Anvil, with an abyss at its back.
-      piece(DIRT, [0, 720, 200, 700, 590, 700, 736, 552, 752, 552, 872, 700, 1050, 700, 1196, 552, 1212, 552, 1332, 700, 1600, 700, 1770, 694, 1790, 1100], [0, 1100, 1790, 1100], 4, 90),
+      // Two hills, the second one with a level top: from up there one sees over the first of the two. Behind them an abyss.
+      piece(DIRT, [0, 720, 200, 700, 590, 700, 736, 552, 752, 552, 872, 700, 1030, 700, 1150, 552, 1262, 552, 1370, 700, 1770, 698, 1790, 1100], [0, 1100, 1790, 1100], 4, 90),
       // (Their hearts are harder than any shell, or there would be no cover left after two.)
       shape(ROCK, [610, 704, 738, 566, 750, 566, 856, 704], 2, 0, 16), slab(ANCHOR, 685, 800, 650, 90), slab(ANCHOR, 730, 756, 590, 80),
-      shape(ROCK, [1070, 704, 1198, 566, 1210, 566, 1316, 704], 2, 0, 16), slab(ANCHOR, 1145, 1260, 650, 90), slab(ANCHOR, 1190, 1216, 590, 80),
+      shape(ROCK, [1048, 704, 1156, 564, 1256, 564, 1354, 704], 2, 0, 16), slab(ANCHOR, 1125, 1290, 640, 100), slab(ANCHOR, 1160, 1252, 572, 80),
       piece(ROCK, [2000, 1100, 2030, 640, 2400, 610], [2000, 1100, 2400, 1100], 8),
       slab(ANCHOR, 0, 1770, 1080, 20),
     ],
@@ -37,29 +37,42 @@ export const mission: MissionDef = {
   money: 200,
   mats: ['timber', 'steel', 'stone', 'plate', 'reactive'],
   parts: ['wheel', 'bigwheel'],
-  hits: 1,
+  hits: 5,
   secs: 60,
   foes: [
     {
+      name: 'Hammer',
+      // The one in front. It only reaches as far as the last hill.
+      rig: {
+        ballast: 110,
+        beams: [[2, 2, 4, 3, 'steel'], [2, 0, 4, 3, 'steel'], [-2, 2, -4, 3, 'steel'], [-2, 0, -4, 3, 'steel']],
+        parts: [[0, -2, 'scatter', 180]],
+      },
+      x: 1500,
+      y: 640,
+      mind: { t: 'turret', range: 330, slack: 6, every: 3 },
+      hits: 1,
+    },
+    {
       name: 'Anvil',
       rig: {
-        ballast: 10,
+        ballast: 250,
         beams: [
           [2, 2, 4, 3, 'steel'], [2, 0, 4, 3, 'steel'], [-2, 2, -4, 3, 'steel'], [-2, 0, -4, 3, 'steel'],
           [-2, -2, 0, -4, 'steel'], [2, -2, 0, -4, 'steel'],
           [-4, 3, -4, 0, 'plate'], [-2, 0, -4, 0, 'steel'], [-4, 0, -2, -2, 'reactive'],
         ],
-        parts: [[0, -4, 'mortar', 206]],
+        parts: [[0, -4, 'mortar', 195]],
       },
-      x: 1705,
+      x: 1728,
       y: 620,
-      mind: { t: 'turret', range: 1600, slack: 3, every: 6 },
+      mind: { t: 'turret', range: 1000, slack: 3, every: 6 },
       hits: 1,
     },
   ],
   things: [
-    { t: 'cog', id: 'c1', x: 1225, y: 470 },
+    { t: 'cog', id: 'c1', x: 1206, y: 425 },
   ],
   goal: { t: 'destroy' },
-  cogs: [{ t: 'money', most: 0 }, { t: 'fetch', ids: ['c1'] }, { t: 'time', secs: 12 }],
+  cogs: [{ t: 'money', most: 0 }, { t: 'fetch', ids: ['c1'] }, { t: 'time', secs: 18 }],
 };
