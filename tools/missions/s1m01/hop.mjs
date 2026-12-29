@@ -5,6 +5,6 @@ export function* play(me) {
   yield* me.hop();
   yield* me.wait(0.6);
   me.hold('right');
-  yield* me.until((v) => v.me.x > 1680, 25);
+  yield* me.until((v) => v.me.x > 1740, 25);
   me.release('right');
 }

@@ -10,7 +10,8 @@ function* flat(me, x, y) {
 /** The highest thing in the doorway around x that a rig would touch, or null. */
 function inTheWay(me, x) {
   let y = null;
-  for (const dx of [-24, -12, 0, 12, 22]) { const top = me.see().ground(x + dx, 554); if (top < 636) y = Math.min(y ?? 999, Math.max(558, top + 8)); }
+  const road = x > 1200 ? 698 : 674;
+  for (const dx of [-24, -12, 0, 12, 22]) { const top = me.see().ground(x + dx, road - 95); if (top < road - 14) y = Math.min(y ?? 999, Math.max(road - 108, top + 8)); }
   return y;
 }
 /** One shell after the other at what is still in the way there. Then through, or back and once more. */
@@ -23,7 +24,7 @@ function* open(me, x, from) {
     me.hold('left');
     yield* me.until((v) => v.me.x < from, 4);
     me.release('left');
-    yield* flat(me, x, 552);
+    yield* flat(me, x, x > 1200 ? 588 : 564);
   }
 }
 export function* play(me) {
@@ -36,7 +37,7 @@ export function* play(me) {
     yield* me.until((v) => me.arrow().steady && v.me.ready >= 1, 8);
     yield* me.tap('fire', 0.12);
     yield* me.wait(0.6);
-    if (me.see().ground(214, 554) > 636) break;
+    if (me.see().ground(214, 579) > 660) break;
   }
   me.hold('left');
   yield* me.until((v) => v.gone('cog1'), 5);

@@ -11,7 +11,8 @@ function* flat(me, x, y) {
 /** The highest thing in the doorway around x that a rig would touch, or null. */
 function inTheWay(me, x) {
   let y = null;
-  for (const dx of [-24, -12, 0, 12, 22]) { const top = me.see().ground(x + dx, 554); if (top < 636) y = Math.min(y ?? 999, Math.max(558, top + 8)); }
+  const road = x > 1200 ? 698 : 674;
+  for (const dx of [-24, -12, 0, 12, 22]) { const top = me.see().ground(x + dx, road - 95); if (top < road - 14) y = Math.min(y ?? 999, Math.max(road - 108, top + 8)); }
   return y;
 }
 /** One shell after the other at what is still in the way there. Then through, or back and once more. */
@@ -24,7 +25,7 @@ function* open(me, x, from) {
     me.hold('left');
     yield* me.until((v) => v.me.x < from, 4);
     me.release('left');
-    yield* flat(me, x, 552);
+    yield* flat(me, x, x > 1200 ? 588 : 564);
   }
 }
 export function* play(me) {

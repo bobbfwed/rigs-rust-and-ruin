@@ -40,11 +40,11 @@ export const mission: MissionDef = {
     // It hangs from the crane, in the same picture as the first rig, and higher than that reaches: for whoever builds upward, or hops.
     { t: 'cog', id: 'cog', x: 450, y: 498 },
   ],
-  goal: { t: 'reach', zone: { x: 1600, y: 330, w: 220, h: 200 } },
+  goal: { t: 'reach', zone: { x: 1660, y: 330, w: 220, h: 200 } },
   cogs: [
     { t: 'fetch', ids: ['cog'] },
     { t: 'time', secs: 11 },
-    // Two wheels cost 80.
-    { t: 'money', most: 90 },
+    // That is one wheel, and little else. It wobbles, and is too slow for the clock.
+    { t: 'money', most: 50 },
   ],
 };
