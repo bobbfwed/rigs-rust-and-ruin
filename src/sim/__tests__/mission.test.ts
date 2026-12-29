@@ -290,7 +290,10 @@ describe('losing', () => {
     // Time that runs out before that is still time.
     expect(attempt(draft({ goal: { t: 'reach', zone }, secs: 3 }), out).last.why).toBe('time');
     for (const goal of [{ t: 'reach', zone, loose: true }, { t: 'destroy' }] as const) expect(attempt(draft({ goal, foes: [post(900)], secs: 6 }), out).last).toMatchObject({ why: 'time', ticks: 360 });
-    expect(attempt(draft({ goal: { t: 'survive', secs: 6 }, secs: 9 }), out).last).toMatchObject({ won: true, ticks: 360 });
+    // Holding out: the same, or running away with the bare Core would do. Thrown out in the last moment, it has held out.
+    expect(attempt(draft({ goal: { t: 'survive', secs: 6 }, secs: 9 }), out).last).toMatchObject({ won: false, why: 'core', ticks: 61 + 180 });
+    expect(attempt(draft({ goal: { t: 'survive', secs: 6, loose: true }, secs: 9 }), out).last).toMatchObject({ won: true, ticks: 360 });
+    expect(attempt(draft({ goal: { t: 'survive', secs: 3 }, secs: 9 }), out).last).toMatchObject({ won: true, ticks: 180 });
   });
 
   it('what had to be brought: as soon as too few are left', () => {
@@ -320,7 +323,7 @@ describe('what counts', () => {
 
   it('a Core falls to about as many direct cannon shells as the mission says', () => {
     for (const hits of [1, 2, 3, 5, 8, 15, 25, 41, 80]) {
-      const def = draft({ foes: [post(900, { hits })], secs: 100, hits, goal: { t: 'survive', secs: 99 } });
+      const def = draft({ foes: [post(900, { hits })], secs: 100, hits, goal: { t: 'survive', secs: 99, loose: true } });
       for (const seat of [0, 1]) {
         const c = startCombat(createMission(def.id), [null, null]);
         const w = c.world;

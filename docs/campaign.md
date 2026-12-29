@@ -49,7 +49,7 @@ Thirty missions for one player, in three sections of ten. `src/sim/missions/type
 - **Order within a tick:** first cogs and cans are taken and mines go off, by where everything was after the last tick; then the physics, in which shells hit lamps;
   then it is decided. What loses (the Core, a ward, the cargo) goes before what wins, and that before the clock. The battle ends 1.5 seconds later. What is picked up
   or shot in that time still counts for the challenges, but a mission that is won stays won.
-- A Core that is out of its cradle cannot win `reach` without `loose`: such a try is lost (`core`) three seconds after it came out. With all other goals it plays on.
+- A Core that is out of its cradle cannot win `reach` or `survive` without `loose`: such a try is lost (`core`) three seconds after it came out. With all other goals it plays on.
 - The goal `escort` is won by the Cores of the wards, not by the player's. `Combat.mission.inZone` counts for it as it does for `reach`, and the zone is `def.goal.zone` for both.
 - Foes and friends shoot at the nearest rig of the other side. `FoeDef.aims` keeps a foe to the player or to the wards.
 - A friend with the mind `traveller` drives up to a player in its way and pushes. With `keeps` it stops that far behind them instead, and goes on when they do.

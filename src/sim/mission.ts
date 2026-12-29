@@ -354,7 +354,7 @@ export function afterStep(c: Combat, m: MissionRun): void {
     return end(c, m, 'ward');
   }
   if (goal.t === 'reach' && goal.bring && m.cargo < goal.bring.n) return end(c, m, 'cargo');
-  if (goal.t === 'reach' && !goal.loose && m.outAt >= 0 && c.tick >= m.outAt + STRANDED_TICKS) return end(c, m, 'core');
+  if ((goal.t === 'reach' || goal.t === 'survive') && !goal.loose && m.outAt >= 0 && c.tick >= m.outAt + STRANDED_TICKS) return end(c, m, 'core');
   const late = c.tick >= missionTicks(def);
   if (goal.t === 'destroy' ? m.foesLeft + m.lampsLeft === 0 : goal.t === 'survive' ? late || c.tick >= goal.secs * TICK_RATE : m.inZone >= ZONE_TICKS) return end(c, m, null);
   if (late) end(c, m, 'time');

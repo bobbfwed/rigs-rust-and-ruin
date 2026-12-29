@@ -66,6 +66,7 @@ order. Read it first and update it first.
 | 2026-12-29 | **Section 2 of the campaign is made harder,** and Don't Look Down (mission 29) has to be beatable on a phone with normal reactions. Section 1 stays as it is. |
 | 2026-12-29 | **The controls on a phone never move** (the owner: wandering pads "don't look correct"). The driving stick stays in its place, and every button keeps the width of the longest words it can show. |
 | 2026-12-29 | **A Core that is out can get away from anything** (the owner: "being trapped by another player's rig is not serving that"). It jumps about three times as high and far, again the moment it lands, rolls faster than any wheel, and passes through every rig and all wreckage without touching them. It stays as breakable as it was. |
+| 2026-12-29 | (Because of that:) a mission of the kind "hold out" asks for the Core in its cradle, as "reach the flag" does: it is lost three seconds after the Core came out. Else throwing it out and hopping away won The Best Defense is Defense in 60% of the tries, for nothing. |
 
 ## 2. The game
 
@@ -382,5 +383,3 @@ Thirty missions for one player; the rules and the code are in `docs/campaign.md`
    With that delay the best solution for a challenge earns it in 71% (mouse) and 67% (touch) of 20 tries on average, not 78%. All 90 challenge cogs were earned on the page with the mouse, and 89 with touch: the clock of 0:22 in
    Don't Look Down (s3m09) came only when the hands were made 50 ms quicker. The win in Glass Cannon (s3m05) falls from 90% to 35 to 45%.
    The tool counts actions as late as the page since then (3 ticks, with `--touch` 5). Still open: the missions of section 3 were tuned without it. Recommendation: look at Glass Cannon next.
-11. **A mission of the kind "survive" can be won by running away with the bare Core** (since 2026-12-29). In The Best Defense is Defense (s1m09) throwing the Core out at once and jumping away wins 60% of the
-   time, for no money, with the challenge for money and one for a cog. Recommendation: `survive` asks for the Core in its cradle as `reach` does (lost three seconds after it came out, unless the mission says `loose`).

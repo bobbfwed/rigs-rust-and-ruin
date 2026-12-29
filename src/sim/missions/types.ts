@@ -111,8 +111,8 @@ export type Goal =
   | { t: 'escort'; zone: Zone }
   /** The Cores of all foes are gone (not those with `extra`), and all lamps named here are shot. */
   | { t: 'destroy'; lamps?: readonly string[] }
-  /** The Core is still there after so many seconds, and every ward too. */
-  | { t: 'survive'; secs: number };
+  /** The Core is still there after so many seconds, in its cradle (`loose`: also without it: it gets away from nearly everything), and every ward too. */
+  | { t: 'survive'; secs: number; loose?: true };
 
 /** What earns one more cog. All of them only count in a try that wins the mission; they add up over tries. */
 export type Challenge =
