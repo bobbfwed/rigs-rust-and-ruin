@@ -81,6 +81,8 @@ export interface Rig {
   /** Steps bought, 0 to TUNE_MOST. Missing: 0. */
   engine?: number;
   tread?: number;
+  /** Only in missions: dead mass spread over the cradle. It cannot be taken off, and is worth nothing. */
+  ballast?: number;
   /** Round in which the rig was knocked out; 0 while it is in play. */
   outRound: number;
   damageDealt: number;

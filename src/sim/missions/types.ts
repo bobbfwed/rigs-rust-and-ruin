@@ -14,6 +14,8 @@ export interface RigSpec {
   gear?: GearId;
   engine?: number;
   tread?: number;
+  /** Dead mass spread over the cradle, which nobody can take off (the bare Core in its cradle weighs 110, the rig of a match 290). A Core that is thrown out leaves it behind. */
+  ballast?: number;
   /** Everything is there a second time on the other side (x to -x; facing too). What lies on the middle line is not doubled. */
   mirror?: true;
 }
@@ -24,7 +26,8 @@ export type FirstRig = 'bare' | 'starter' | RigSpec;
  * How a foe or a friend behaves. All of them think in `src/bots/minds.ts` and act by live acts like a player.
  * `slack`: how badly it aims: its angle is off by up to so many degrees to each side, and its power by up to as many hundredths (5: about 80
  * units at a distance of 800). Below 2 it also aims ahead of whoever moves. `every`: seconds between two shots at least, all its guns together.
- * `range`: how far it notices somebody. It shoots at the nearest rig of the other side: at the player, but also at the player's friends.
+ * `range`: how far it notices somebody. It shoots at the nearest rig of the other side (`FoeDef.aims` can change that): a foe at the player, but also
+ * at the player's friends, and a friend at the foes.
  */
 export type Mind =
   /** Does nothing. */
@@ -57,6 +60,11 @@ export interface FoeDef {
   /** On the player's side: shots at it do harm all the same. With `ward` the mission is lost when its Core is. */
   friend?: true;
   ward?: true;
+  /**
+   * Whom it shoots at (a chaser: also whom it follows). Left out: the nearest rig of the other side. 'player': nobody else. 'ward': the nearest
+   * ward, and only once none is left the nearest of all. Not for the mind `bot`, which chooses for itself, nor for friends.
+   */
+  aims?: 'player' | 'ward';
   /** Its Core does not have to be destroyed to win by `destroy`. */
   extra?: true;
   /**
@@ -92,6 +100,8 @@ export type Goal =
    * rig and work (they are normally given with the first rig, and `keep` stops the player from selling them).
    */
   | { t: 'reach'; zone: Zone; loose?: true; bring?: { part: PartId; n: number } }
+  /** Every ward has its Core in the zone for half a second, all at the same time, in its cradle or not. (That of the player may be anywhere.) A ward that is lost loses the mission. */
+  | { t: 'escort'; zone: Zone }
   /** The Cores of all foes are gone (not those with `extra`), and all lamps named here are shot. */
   | { t: 'destroy'; lamps?: readonly string[] }
   /** The Core is still there after so many seconds, and every ward too. */
@@ -158,7 +168,7 @@ export interface MissionDef {
 /** What came of one try. */
 export interface MissionResult {
   won: boolean;
-  /** Why not: the Core is lost, the time is up, a ward is lost, or what had to be brought is lost. */
+  /** Why not: the Core is lost (or has been out of its cradle for three seconds where it has to arrive in it), the time is up, a ward is lost, or what had to be brought is lost. */
   why?: 'core' | 'time' | 'ward' | 'cargo';
   /** Ticks until it was won or lost. */
   ticks: number;

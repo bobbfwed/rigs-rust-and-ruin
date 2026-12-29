@@ -34,7 +34,7 @@ const between = (a: JointKey, b: JointKey): number => {
 };
 
 /** The mass of a rig as built, the same as `rigMass` gives in a battle. */
-export function massOf(rig: Pick<Rig, 'beams' | 'parts' | 'gear'>): number {
+export function massOf(rig: Pick<Rig, 'beams' | 'parts' | 'gear' | 'ballast'>): number {
   const H = CRADLE_HALF;
   const joints = new Set<JointKey>([jointKey(0, 0)]);
   for (const [x, y] of [[-H, -H], [0, -H], [H, -H], [H, 0], [H, H], [0, H], [-H, H], [-H, 0]] as const) joints.add(jointKey(x, y));
@@ -50,7 +50,7 @@ export function massOf(rig: Pick<Rig, 'beams' | 'parts' | 'gear'>): number {
     joints.add(p.at);
     mass += PARTS[partIndex(p.kind)]!.mass;
   }
-  return mass + joints.size * JOINT_MASS;
+  return mass + joints.size * JOINT_MASS + (rig.ballast ?? 0);
 }
 
 /** What the building screen says about flying. */

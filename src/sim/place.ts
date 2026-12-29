@@ -33,7 +33,7 @@ export interface Shape {
 export function shapeOf(rig: Rig): Shape {
   const pts: number[] = [];
   const add = (x: number, y: number, r: number): void => { pts.push(x, y, r); };
-  let mass = CORE_MASS;
+  let mass = CORE_MASS + (rig.ballast ?? 0);
   let moment = 0;
   add(0, 0, CORE_R);
   const h = CRADLE_HALF * GRID;

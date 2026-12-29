@@ -13,7 +13,7 @@ import type { Legs } from './ways';
 
 /** What a rig weighs, Core and cradle included. */
 export function massOf(rig: Rig): number {
-  let m = 70;
+  let m = 70 + (rig.ballast ?? 0);
   for (const b of rig.beams) {
     const dx = (jointX(b.a) - jointX(b.b)) * GRID;
     const dy = (jointY(b.a) - jointY(b.b)) * GRID;

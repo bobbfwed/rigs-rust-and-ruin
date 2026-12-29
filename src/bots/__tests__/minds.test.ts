@@ -217,6 +217,46 @@ describe('the sides', () => {
     expect(c.mission!.won).toBe(true);
   });
 
+  it('friends that drive shoot at foes, too', () => {
+    for (const mind of [{ t: 'patrol', x0: 1500, x1: 1800, range: 1500, slack: 2, every: 3 }, { t: 'chaser', range: 1500, slack: 2, every: 3 }] as const) {
+      const hurt = [0, 0, 0];
+      const { fired } = watch({ start: { x: 200, y: 500 }, foes: [foe(mind, 1600, { friend: true }), foe({ t: 'idle' }, 2400)], secs: 30, goal: { t: 'survive', secs: 29 } }, undefined, (b) => {
+        for (let e = 0; e < b.world.nev; e++) if (b.world.events[e * EV_STRIDE] === EV.CORE_HIT) hurt[b.world.events[e * EV_STRIDE + 3]!]!++;
+      });
+      expect(fired.length, mind.t).toBeGreaterThan(3);
+      expect(hurt[2], mind.t).toBeGreaterThan(0);
+      expect(hurt[0], mind.t).toBe(0);
+    }
+  });
+
+  it('a foe aims at whom it is told to: the player, or the wards as long as there are any', () => {
+    // The ward is on its left, the player nearer on its right.
+    const shots = (aims: Foe['aims'], playerX: number, wardX: number, each?: (c: Combat) => void): { left: number[]; right: number[] } => {
+      const { acts } = watch({ start: { x: playerX, y: 500 }, foes: [foe({ t: 'turret', range: 900, slack: 0, every: 2 }, 1500, aims ? { aims } : {}), foe({ t: 'idle' }, wardX, { friend: true, ward: true }), foe({ t: 'idle' }, 3900)], secs: 20, goal: { t: 'survive', secs: 19 } }, undefined, each);
+      const fire = acts.flatMap((a) => (a.act.t === 'fire' ? [{ tick: a.tick, angle: a.act.angle }] : []));
+      return { left: fire.filter((f) => f.angle > 90 && f.angle < 270).map((f) => f.tick), right: fire.filter((f) => f.angle < 90 || f.angle > 270).map((f) => f.tick) };
+    };
+    const near = shots(undefined, 1900, 900);
+    expect([near.left.length, near.right.length > 3]).toEqual([0, true]);
+    const ward = shots('ward', 1900, 900);
+    expect([ward.left.length > 3, ward.right.length]).toEqual([true, 0]);
+    const player = shots('player', 2200, 1200);
+    expect([player.left.length, player.right.length > 3]).toEqual([0, true]);
+    // Out of range is out of range, whoever else is near.
+    expect(shots('player', 2700, 1200)).toEqual({ left: [], right: [] });
+  });
+
+  it('with no ward left it turns to the nearest', () => {
+    const s = createMission(draft({ map: flat, start: { x: 1900, y: 500 }, foes: [foe({ t: 'turret', range: 900, slack: 0, every: 2 }, 1500, { aims: 'ward' }), foe({ t: 'idle' }, 900, { friend: true, ward: true })], goal: { t: 'survive', secs: 19 } }).id);
+    const c = startCombat(s, [null, null, null]);
+    c.world.rigAlive[2] = 0;
+    const mind = mindFor(s, 1);
+    let angle = -1;
+    while (angle < 0 && c.tick < 200) { for (const act of mind.think(c)) { if (act.t === 'fire') angle = act.angle; giveLive(c, { tick: c.tick, seat: 1, act }); } stepCombat(c); }
+    expect(angle).toBeGreaterThanOrEqual(0);
+    expect(angle).toBeLessThan(90);
+  });
+
   it('a bot is the computer player of a match, on the side of the others', () => {
     const s = createMission(draft({ map: flat, foes: [foe({ t: 'bot', level: 'hard' }, 900, { rig: 'starter' })] }).id);
     expect(mindFor(s, 1)).toBeInstanceOf(LiveBot);

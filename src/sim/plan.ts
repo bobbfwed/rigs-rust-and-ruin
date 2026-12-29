@@ -42,7 +42,8 @@ export function swungOver(facing: number, tilt: number, angle: number): number {
   return Math.abs(turnBetween(over, angle)) < Math.abs(turnBetween(own, angle)) ? over : own;
 }
 
-function readOp(x: unknown): BuildOp | null {
+/** One change to a rig from outside, rebuilt from known fields only; null if it is none. Whether it is allowed is for `applyBuild` to say. */
+export function readBuildOp(x: unknown): BuildOp | null {
   if (!isObj(x)) return null;
   const { a, b, at } = x;
   switch (x.t) {
@@ -126,7 +127,7 @@ export function checkPlan(state: MatchState, seat: number, plan: unknown): PlanC
   if (plan.orders.length > ORDERS_MAX) return refuse('PLAN_TOO_LONG', 'This plan has too many orders.');
   const build: BuildOp[] = [];
   for (const raw of plan.build as unknown[]) {
-    const op = readOp(raw);
+    const op = readBuildOp(raw);
     if (!op) return UNREADABLE;
     build.push(op);
   }

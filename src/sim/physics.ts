@@ -732,6 +732,7 @@ export function addRig(w: World, rig: Rig): number {
   const gear = gearIndex(rig.gear);
   w.rigGear[r] = gear;
   w.jm[core] = w.jm[core]! + GEARS[gear]!.mass;
+  if (rig.ballast) for (let i = 0; i < 8; i++) { const j = joint(ring[i]!); w.jm[j] = w.jm[j]! + rig.ballast / 8; }
   // Its box is known at once, so a shell or a blast finds the rig even before the first tick.
   w.rigX0[r] = Infinity; w.rigY0[r] = Infinity; w.rigX1[r] = -Infinity; w.rigY1[r] = -Infinity;
   for (let j = j0; j < w.nj; j++) {

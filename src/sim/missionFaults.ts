@@ -10,6 +10,7 @@ import { PLAYER, createMission, lampX, lampY, rigOfSpec } from './mission';
 import { addMission } from './missions/index';
 import type { FirstRig, MissionDef, ThingDef } from './missions/types';
 import { restLoads, rigTilt } from './physics';
+import { shapeOf } from './place';
 import { solidAt, surfaceBelow } from './terrain';
 import type { Terrain } from './terrain';
 import { MAX_SEATS } from './types';
@@ -17,8 +18,12 @@ import type { BuildOp, MatchState } from './types';
 
 /** The session stops every battle after two minutes, and a mission needs some seconds of that for its end. */
 const SECS_MOST = 115;
+/** More than this no rig of the game weighs, by far. */
+const BALLAST_MOST = 5000;
 /** A rig that had to be moved further than this from its point stands somewhere else than its author meant. */
 const MOVED = 80;
+/** A traveller stops up to so far before or behind the place it is sent to. */
+const STOPS_NEAR = 30;
 /** So long every rig stands alone, in ticks, and leaning no more than this at the end. */
 const STANDS_TICKS = 150;
 const STANDS_LEAN = 40;
@@ -71,9 +76,14 @@ export function missionFaults(def: MissionDef): string[] {
   if (def.keep && mine.parts.length === 0) say('keep is set, and the first rig has no parts.');
 
   // The goal.
-  if (goal.t === 'reach') {
-    const { zone, bring } = goal;
+  if (goal.t === 'reach' || goal.t === 'escort') {
+    const { zone } = goal;
     if (!(zone.w > 0 && zone.h > 0) || zone.x < 0 || zone.y < 0 || zone.x + zone.w > map.w || zone.y + zone.h > map.h) say('The zone reaches out of the map.');
+  }
+  if (goal.t === 'escort') {
+    if (!def.foes.some((f) => f.ward && (f.mind.t === 'traveller' || f.mind.t === 'bot'))) say('There is no ward to be escorted (its mind has to be traveller or bot).');
+  } else if (goal.t === 'reach') {
+    const { bring } = goal;
     if (bring) {
       const have = mine.parts.filter((p) => p.kind === bring.part).length;
       if (!Number.isInteger(bring.n) || bring.n < 1) say(`bring asks for ${bring.n} parts.`);
@@ -91,6 +101,8 @@ export function missionFaults(def: MissionDef): string[] {
     if (f.name.trim() === '') say('A foe has no name.');
     if (!(f.hits >= 1)) say(`${f.name}: hits is ${f.hits}, it has to be 1 or more.`);
     if (f.ward && !f.friend) say(`${f.name} is a ward and no friend.`);
+    if (f.aims && (f.friend || mind.t === 'bot')) say(`${f.name}: aims means nothing for ${f.friend ? 'a friend' : 'the mind bot'}.`);
+    if (f.aims === 'ward' && !def.foes.some((o) => o.ward)) say(`${f.name} aims at wards, and there are none.`);
     if (f.friend && f.extra) say(`${f.name} is a friend: extra means nothing there.`);
     const armed = rig.parts.some((p) => PARTS[partIndex(p.kind)]!.shell !== undefined);
     if ((mind.t === 'turret' || mind.t === 'bot') && !armed) say(`${f.name} is to shoot and has no weapon.`);
@@ -130,10 +142,24 @@ export function missionFaults(def: MissionDef): string[] {
     if (t.t === 'mine' && t.power !== undefined && !(t.power > 0)) say(`The mine ${t.id} has no power.`);
     if (t.t === 'lamp' && t.hits !== undefined && (!Number.isInteger(t.hits) || t.hits < 1)) say(`The lamp ${t.id} takes ${t.hits} hits.`);
   }
-  if (goal.t === 'reach') {
+  if (goal.t === 'reach' || goal.t === 'escort') {
     const { zone } = goal;
-    const me = state.rigs[PLAYER]!;
-    if (me.x >= zone.x && me.x <= zone.x + zone.w && me.y >= zone.y && me.y <= zone.y + zone.h) say('The rig begins in the zone: it would be won at once.');
+    const inside = (x: number, y: number, spare = 0): boolean => x >= zone.x + spare && x <= zone.x + zone.w - spare && y >= zone.y && y <= zone.y + zone.h;
+    const wards = state.rigs.filter((r) => def.foes[r.seat - 1]?.ward);
+    if (goal.t === 'reach') {
+      if (inside(state.rigs[PLAYER]!.x, state.rigs[PLAYER]!.y)) say('The rig begins in the zone: it would be won at once.');
+    } else {
+      if (wards.length > 0 && wards.every((r) => inside(r.x, r.y))) say('All wards begin in the zone: it would be won at once.');
+      for (const r of wards) {
+        const { name, mind } = def.foes[r.seat - 1]!;
+        // (Where the way of a bot ends nobody can say.)
+        if (mind.t === 'bot') continue;
+        const x = mind.t === 'traveller' ? mind.x : r.x;
+        const floor = mind.t === 'traveller' ? surfaceBelow(ground, x, zone.y) : 0;
+        const y = mind.t === 'traveller' ? floor - shapeOf(r).bottom : r.y;
+        if (floor < 0 || !inside(x, y, mind.t === 'traveller' ? STOPS_NEAR : 0)) say(`The way of ${name} does not end in the zone.`);
+      }
+    }
     if (!hasAir(ground, zone.x, zone.y, zone.w, zone.h)) say('The zone lies inside the ground.');
   }
   const safe = state.ruin;
@@ -169,6 +195,7 @@ function rigFaults(spec: FirstRig): string[] {
     const n = spec[what] ?? 0;
     if (!Number.isInteger(n) || n < 0 || n > TUNE_MOST) out.push(`${what} is ${n}, it has to be from 0 to ${TUNE_MOST}.`);
   }
+  if (spec.ballast !== undefined && !(spec.ballast >= 0 && spec.ballast <= BALLAST_MOST)) out.push(`ballast is ${spec.ballast}, it has to be from 0 to ${BALLAST_MOST}.`);
   // Built up once more from the bare cradle, with money for everything. A beam that hangs on a later one has to wait for it.
   const draft = new Draft({ ...rig, credits: 1e9, beams: [], parts: [] }, { round: Infinity, beams: BEAMS_MAX });
   let todo: BuildOp[] = rig.beams.map((b) => ({ t: 'beam', a: b.a, b: b.b, mat: b.mat }));

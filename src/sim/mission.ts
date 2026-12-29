@@ -10,7 +10,7 @@ import type { Combat } from './combat';
 import { BEAM_HALF, CORE_HARDENS, CORE_HIT_MOST, CORE_R, CORE_SHELLS_LIVE, CORE_TOUGH, SHELLS, partIndex, shellIndex } from './constants';
 import { groundOf } from './ground';
 import { mapIdOf, missionById, missionMap, missionOf } from './missions/index';
-import type { FirstRig, Mind, MissionDef, MissionResult, ThingDef } from './missions/types';
+import type { FirstRig, Mind, MissionDef, MissionResult, ThingDef, Zone } from './missions/types';
 import { EV, F_DEAD, F_DEBRIS, addTarget, mineBlast, moveTarget, noteMission } from './physics';
 import type { World } from './physics';
 import { findPlace, shapeOf } from './place';
@@ -28,6 +28,8 @@ export const MINE_R = 12;
 export const CAN_R = 18;
 /** The Core has to stay in the zone for so many ticks. */
 export const ZONE_TICKS = 30;
+/** Where the Core has to arrive in its cradle, a try is lost so many ticks after it came out: nothing can win it any more. */
+export const STRANDED_TICKS = 180;
 /** Once it is won or lost the battle runs on for so long, so that one sees what has happened. */
 export const AFTER_TICKS = 90;
 /** The ruin wears rigs down as in this round of a match, if the mission says nothing. */
@@ -61,6 +63,7 @@ export function rigOfSpec(spec: FirstRig, seat: number, right = true): Rig {
   if (spec.gear && spec.gear !== 'gyro') rig.gear = spec.gear;
   if (spec.engine) rig.engine = spec.engine;
   if (spec.tread) rig.tread = spec.tread;
+  if (spec.ballast) rig.ballast = spec.ballast;
   return rig;
 }
 
@@ -168,8 +171,10 @@ export interface MissionRun {
   readonly def: MissionDef;
   /** In the order of `def.things`. */
   readonly things: readonly ThingRun[];
-  /** For how many ticks in a row the Core has been in the zone; ZONE_TICKS win. */
+  /** For the goals with a zone (`def.goal.zone`): for how many ticks in a row the Core, or every ward, has been in it; ZONE_TICKS win. */
   inZone: number;
+  /** The tick at which the player's Core came out of its cradle, or -1. */
+  outAt: number;
   /** Cores and lamps that still have to go for the goal `destroy`. */
   foesLeft: number;
   lampsLeft: number;
@@ -210,7 +215,7 @@ export function startMission(before: MatchState, w: World, rigOf: readonly numbe
     const target = t.t === 'lamp' ? addTarget(w, i, t.x, t.y, r, left, me) : t.t === 'mine' ? addTarget(w, i, t.x, t.y, r, 1, -1) : -1;
     return { def: t, r, x: t.x, y: t.y, px: t.x, py: t.y, left, goneAt: -1, target };
   });
-  const run: MissionRun = { def, things, inZone: 0, foesLeft: 0, lampsLeft: 0, cargo: 0, endAt: -1, won: false, why: null, me, lostRig: -1, told: false };
+  const run: MissionRun = { def, things, inZone: 0, outAt: -1, foesLeft: 0, lampsLeft: 0, cargo: 0, endAt: -1, won: false, why: null, me, lostRig: -1, told: false };
   count(run, w, rigOf);
   run.inZone = 0;
   return run;
@@ -292,6 +297,14 @@ export function beforeStep(c: Combat, m: MissionRun, fill: (c: Combat, seat: num
 /** For the event FAILED, by number. */
 const WHY: readonly NonNullable<MissionResult['why']>[] = ['core', 'time', 'ward', 'cargo'];
 
+/** Whether the middle of the Core of a rig is in a zone. */
+function within(w: World, rig: number, zone: Zone): boolean {
+  const core = w.rigCore[rig]!;
+  const x = w.jx[core]!;
+  const y = w.jy[core]!;
+  return w.rigAlive[rig] !== 0 && x >= zone.x && x <= zone.x + zone.w && y >= zone.y && y <= zone.y + zone.h;
+}
+
 /** How far the goal has got, for the rules and for the screen. */
 function count(m: MissionRun, w: World, rigOf: readonly number[]): void {
   const { def } = m;
@@ -308,10 +321,14 @@ function count(m: MissionRun, w: World, rigOf: readonly number[]): void {
       m.cargo = 0;
       for (let j = w.rigJ0[m.me]!; j < w.rigJ1[m.me]!; j++) if (w.jPart[j] === kind && (w.jFlags[j]! & (F_DEAD | F_DEBRIS)) === 0) m.cargo++;
     }
-    const core = w.rigCore[m.me]!;
-    const x = w.jx[core]!;
-    const y = w.jy[core]!;
-    const there = w.rigAlive[m.me] !== 0 && (goal.loose === true || w.rigOut[m.me] === 0) && x >= zone.x && x <= zone.x + zone.w && y >= zone.y && y <= zone.y + zone.h;
+    m.inZone = (goal.loose === true || w.rigOut[m.me] === 0) && within(w, m.me, zone) ? m.inZone + 1 : 0;
+  } else if (goal.t === 'escort') {
+    let there = false;
+    for (let i = 0; i < def.foes.length; i++) {
+      if (!def.foes[i]!.ward) continue;
+      there = within(w, rigOf[i + 1]!, goal.zone);
+      if (!there) break;
+    }
     m.inZone = there ? m.inZone + 1 : 0;
   }
 }
@@ -330,14 +347,16 @@ export function afterStep(c: Combat, m: MissionRun): void {
   const { def } = m;
   const { goal } = def;
   if (w.rigAlive[m.me] === 0) return end(c, m, 'core');
+  if (m.outAt < 0 && w.rigOut[m.me] !== 0) m.outAt = c.tick;
   for (let i = 0; i < def.foes.length; i++) {
     if (!def.foes[i]!.ward || w.rigAlive[c.rigOf[i + 1]!] !== 0) continue;
     m.lostRig = c.rigOf[i + 1]!;
     return end(c, m, 'ward');
   }
   if (goal.t === 'reach' && goal.bring && m.cargo < goal.bring.n) return end(c, m, 'cargo');
+  if (goal.t === 'reach' && !goal.loose && m.outAt >= 0 && c.tick >= m.outAt + STRANDED_TICKS) return end(c, m, 'core');
   const late = c.tick >= missionTicks(def);
-  if (goal.t === 'reach' ? m.inZone >= ZONE_TICKS : goal.t === 'destroy' ? m.foesLeft + m.lampsLeft === 0 : late || c.tick >= goal.secs * TICK_RATE) return end(c, m, null);
+  if (goal.t === 'destroy' ? m.foesLeft + m.lampsLeft === 0 : goal.t === 'survive' ? late || c.tick >= goal.secs * TICK_RATE : m.inZone >= ZONE_TICKS) return end(c, m, null);
   if (late) end(c, m, 'time');
 }
 

@@ -1,11 +1,11 @@
 // The rules of a mission: its things, how it is won and lost, what counts, and that every try is the same.
 import { describe, expect, it } from 'vitest';
-import { CORE_TOUGH, FUEL_TANK, GAME_MAPS, MISSIONS, combatTicks, createMatch, createMission, finishCombat, fuelMost, fuelNow, hashState, jointKey as k, mapById, seesNow, shellIndex, startCombat, stepCombat } from '../index';
-import type { Combat, MissionDef } from '../index';
+import { CORE_TOUGH, FUEL_TANK, GAME_MAPS, MISSIONS, combatTicks, createMatch, applyBuild, createMission, finishCombat, flies, flightOf, fuelMost, fuelNow, giveLive, hashState, jointKey as k, mapById, restLoads, rigOfSpec, seesNow, shellIndex, startCombat, stepCombat } from '../index';
+import type { Combat, LiveAct, MissionDef, RigSpec } from '../index';
 import { SHELLS } from '../constants';
 import { MAPS } from '../maps';
 import { AFTER_TICKS, softnessFor } from '../mission';
-import { EV, eject, explodeAt, hashWorld, launch, pinJoint } from '../physics';
+import { EV, eject, explodeAt, hashWorld, launch, pinJoint, rigMass } from '../physics';
 import { groundOf } from '../ground';
 import { surfaceBelow } from '../terrain';
 import { eventsOf } from './matchHelpers';
@@ -184,7 +184,7 @@ describe('winning', () => {
     expect(attempt(thin, drive(1)).last).toMatchObject({ won: false, why: 'time' });
     const zone = { x: 420, y: 400, w: 500, h: 200 };
     const roll = (c: Combat): ReturnType<ReturnType<typeof drive>> => (c.tick === 0 ? [{ t: 'eject', angle: 60 }, { t: 'steer', x: 60 }] : coreX(c) > 500 ? [{ t: 'steer', x: 0 }] : []);
-    expect(attempt(draft({ goal: { t: 'reach', zone }, secs: 8 }), roll).last).toMatchObject({ won: false, why: 'time' });
+    expect(attempt(draft({ goal: { t: 'reach', zone }, secs: 8 }), roll).last).toMatchObject({ won: false, why: 'core' });
     expect(attempt(draft({ goal: { t: 'reach', zone, loose: true }, secs: 8 }), roll).last).toMatchObject({ won: true });
   });
 
@@ -204,6 +204,28 @@ describe('winning', () => {
   it('survive: until the time of the goal, or that of the mission', () => {
     expect(attempt(draft({ goal: { t: 'survive', secs: 4 }, secs: 9 })).last).toMatchObject({ won: true, ticks: 240 });
     expect(attempt(draft({ goal: { t: 'survive', secs: 30 }, secs: 5 })).last).toMatchObject({ won: true, ticks: 300 });
+  });
+
+  it('escort: all wards in the zone at once, wherever the player is', () => {
+    const ward = (x: number): MissionDef['foes'][number] => post(x, { friend: true, ward: true, rig: CART, mind: { t: 'traveller', x: 1500, wait: 0 } });
+    const goal = { t: 'escort', zone: { x: 1300, y: 400, w: 400, h: 200 } } as const;
+    /** The wards drive, each until its tick. */
+    const go = (def: MissionDef, stops: number[], extra?: (c: Combat) => void): ReturnType<typeof attempt> => attempt(def, undefined, [], undefined, (c) => {
+      stops.forEach((at, i) => { if (c.tick === 0 || c.tick === at) giveLive(c, { tick: c.tick, seat: i + 1, act: { t: 'drive', dir: c.tick === 0 ? 1 : 0 } }); });
+      extra?.(c);
+    });
+    const two = draft({ foes: [ward(1000), ward(700), post(1900)], goal });
+    let first = -1;
+    const won = go(two, [220, 350], (c) => { if (first < 0 && coreX(c, 1) >= 1300 && coreX(c, 2) >= 1300) first = c.tick; });
+    expect(won.last).toMatchObject({ won: true, ticks: first + 29 });
+    expect(coreX(won.c)).toBeLessThan(400);
+    // One is not enough, and a ward that is lost loses.
+    const one = go(two, [220, 100]);
+    expect(one.last).toMatchObject({ won: false, why: 'time' });
+    expect(one.c.mission!.inZone).toBe(0);
+    expect(go(two, [220, 350], (c) => { if (c.tick === 100) { kill(c, 2); explodeAt(c.world, coreX(c, 2), coreY(c, 2) - 30, CANNON, -1); } }).last).toMatchObject({ won: false, why: 'ward' });
+    // The player's own Core may be out: it is not the one that has to arrive.
+    expect(go(two, [220, 350], (c) => { if (c.tick === 5) giveLive(c, { tick: 5, seat: 0, act: { t: 'eject', angle: 90 } }); }).last.won).toBe(true);
   });
 
   it('at the very last tick goes before the clock, and stays won if the Core is lost right after', () => {
@@ -227,6 +249,20 @@ describe('losing', () => {
     expect(attempt(warded, dies(1), [], each).last).toMatchObject({ won: false, why: 'ward', ticks: 101 });
     expect(attempt(warded, dies(2)).last.won).toBe(true);
     expect(got.map((g) => g.e.slice(0, 1).concat(g.e.slice(3, 5)))).toEqual([[EV.FAILED, 0, 0], [EV.FAILED, 0, 1], [EV.FAILED, 0, 2]]);
+  });
+
+  it('a Core out of its cradle, where it had to arrive in it: three seconds later, and only there', () => {
+    const { each, got } = log([EV.CORE_OUT, EV.FAILED]);
+    const out = (c: Combat): LiveAct[] => (c.tick === 60 ? [{ t: 'eject', angle: 90 }] : []);
+    const zone = { x: 1700, y: 400, w: 200, h: 200 };
+    const { last } = attempt(draft({ goal: { t: 'reach', zone } }), out, [], each);
+    expect(last).toMatchObject({ won: false, why: 'core', ticks: 61 + 180 });
+    expect(got.map((g) => g.kind)).toEqual([EV.CORE_OUT, EV.FAILED]);
+    expect(got[1]!.e.slice(3, 5)).toEqual([0, 0]);
+    // Time that runs out before that is still time.
+    expect(attempt(draft({ goal: { t: 'reach', zone }, secs: 3 }), out).last.why).toBe('time');
+    for (const goal of [{ t: 'reach', zone, loose: true }, { t: 'destroy' }] as const) expect(attempt(draft({ goal, foes: [post(900)], secs: 6 }), out).last).toMatchObject({ why: 'time', ticks: 360 });
+    expect(attempt(draft({ goal: { t: 'survive', secs: 6 }, secs: 9 }), out).last).toMatchObject({ won: true, ticks: 360 });
   });
 
   it('what had to be brought: as soon as too few are left', () => {
@@ -256,7 +292,7 @@ describe('what counts', () => {
 
   it('a Core falls to about as many direct cannon shells as the mission says', () => {
     for (const hits of [1, 2, 3, 5, 8, 15, 25, 41, 80]) {
-      const def = draft({ foes: [post(900, { hits })], secs: 100, hits });
+      const def = draft({ foes: [post(900, { hits })], secs: 100, hits, goal: { t: 'survive', secs: 99 } });
       for (const seat of [0, 1]) {
         const c = startCombat(createMission(def.id), [null, null]);
         const w = c.world;
@@ -282,6 +318,34 @@ describe('what counts', () => {
     expect(softnessFor(41)).toBeLessThan(1.07);
     const plain = startCombat(createMission(draft().id), [null]);
     expect(plain.world.rigSoft[0]).toBe(1);
+  });
+
+  it('ballast weighs, in the figures of the build screen and in the battle, and cannot be got rid of', () => {
+    const rig = (ballast?: number): RigSpec => ({ mirror: true, beams: [[2, 0, 5, 0, 'steel'], [2, 2, 5, 0, 'steel']], parts: [[5, 0, 'thruster'], [2, 2, 'wheel']], ...(ballast ? { ballast } : {}) });
+    const start = (ballast?: number): Combat => startCombat(createMission(draft({ rig: rig(ballast) }).id), [null]);
+    const light = start();
+    const heavy = start(400);
+    expect(rigMass(heavy.world, 0) - rigMass(light.world, 0)).toBeCloseTo(400, 6);
+    for (const c of [light, heavy]) expect(flightOf(c.before.rigs[0]!).mass).toBeCloseTo(rigMass(c.world, 0), 6);
+    expect(flightOf(light.before.rigs[0]!).flies && flies(light, 0)).toBe(true);
+    expect(flightOf(heavy.before.rigs[0]!).flies || flies(heavy, 0)).toBe(false);
+    // A hop gets a heavy rig less far up.
+    const top = (ballast: number): number => { let y = Infinity; attempt(draft({ rig: { ...CART, ballast }, secs: 5 }), (c) => (c.tick === 30 ? [{ t: 'hop', angle: 90, power: 100 }] : []), [], (c) => { y = Math.min(y, coreY(c)); }); return y; };
+    expect(top(2000)).toBeGreaterThan(top(0) + 30);
+    // Beams under the cradle feel it.
+    const legs: RigSpec = { mirror: true, beams: [[2, 2, 3, 5, 'steel'], [0, 2, 3, 5, 'steel'], [-3, 5, 3, 5, 'steel']], parts: [] };
+    const most = (spec: RigSpec): number => Math.max(...[...restLoads(rigOfSpec(spec, 0)).load].map(Math.abs));
+    expect(most({ ...legs, ballast: 400 })).toBeGreaterThan(2 * most(legs));
+    // Whatever the player does to the rig, it stays; it is worth nothing; and a Core that is thrown out leaves it behind.
+    const s = heavy.before;
+    const built = applyBuild(s, 0, [{ t: 'unpart', at: k(2, 2) }, { t: 'unpart', at: k(-2, 2) }]);
+    expect(built.ok && built.value.ballast).toBe(400);
+    expect(built.ok && built.value.credits).toBe(1000);
+    const core = heavy.world.rigCore[0]!;
+    expect(heavy.world.jm[core]).toBe(light.world.jm[core]);
+    // In the hash only where there is some.
+    expect(hashState({ ...s, rigs: [{ ...s.rigs[0]!, ballast: 401 }] })).not.toBe(hashState(s));
+    expect('ballast' in light.before.rigs[0]!).toBe(false);
   });
 
   it('the ruin closes in during the battle, as fast and as hard as the mission says', () => {

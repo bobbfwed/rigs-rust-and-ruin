@@ -117,6 +117,9 @@ describe('mistakes in a mission', () => {
     const good = (): Partial<MissionDef> => ({ cogs: [{ t: 'time', secs: 12 }, { t: 'money', most: 100 }, { t: 'time', secs: 15 }] });
     expect(missionFaults(draft(good()))).toEqual([]);
     const foe = { name: 'Post', rig: POST, x: 900, y: 500, mind: { t: 'idle' }, hits: 5 } as const;
+    const ward = { ...foe, rig: CART, friend: true, ward: true, mind: { t: 'traveller', x: 1800, wait: 0 } } as const;
+    const escort = { t: 'escort', zone: { x: 1700, y: 400, w: 200, h: 200 } } as const;
+    expect(missionFaults(draft({ ...good(), goal: escort, foes: [ward, { ...foe, x: 1200, aims: 'ward' }] }))).toEqual([]);
     const bad: [RegExp, Partial<MissionDef>][] = [
       [/title is empty/, { title: ' ' }],
       [/secs is 200/, { secs: 200 }],
@@ -147,6 +150,14 @@ describe('mistakes in a mission', () => {
       [/Post is to shoot and has no weapon/, { foes: [{ ...foe, rig: CART, mind: { t: 'turret', range: 500, slack: 3, every: 3 } }] }],
       [/Post is a ward and no friend/, { foes: [{ ...foe, ward: true }] }],
       [/Post does not fit at x = 900/, { foes: [{ ...foe, x: 895 }, { ...foe, x: 900 }, { ...foe, x: 905 }].map((f, i) => ({ ...f, name: i === 1 ? 'Post' : `P${i}`, x: 900 })) }],
+      [/no ward to be escorted/, { goal: escort, foes: [{ ...foe, x: 1750, friend: true, ward: true }, { ...foe, x: 900 }] }],
+      [/The way of Post does not end in the zone/, { goal: escort, foes: [{ ...ward, mind: { t: 'traveller', x: 1500, wait: 0 } }] }],
+      [/The way of Other does not end in the zone/, { goal: escort, foes: [ward, { ...foe, name: 'Other', x: 1200, friend: true, ward: true }] }],
+      [/All wards begin in the zone/, { goal: escort, foes: [{ ...ward, x: 1800 }] }],
+      [/zone reaches out/, { goal: { t: 'escort', zone: { x: 1900, y: 400, w: 200, h: 200 } }, foes: [ward] }],
+      [/aims at wards, and there are none/, { foes: [{ ...foe, aims: 'ward' }] }],
+      [/aims means nothing for a friend/, { foes: [{ ...foe, friend: true, aims: 'player' }] }],
+      [/ballast is -5/, { rig: { beams: [], parts: [], ballast: -5 } }],
       [/8 foes and friends/, { foes: Array.from({ length: 8 }, (_, i) => ({ ...foe, x: 500 + 150 * i })) }],
       [/begins outside the safe area/, { map: { ...draft().map, ruin: { kind: 'storm', from: { left: 500, right: 2000, floor: 1000 }, to: { left: 500, right: 2000, floor: 1000 } } } }],
     ];

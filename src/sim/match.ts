@@ -399,6 +399,7 @@ export function hashState(s: MatchState): string {
     if (r.gear) text(h, r.gear);
     if (r.engine) { text(h, 'engine'); num(h, r.engine); }
     if (r.tread) { text(h, 'tread'); num(h, r.tread); }
+    if (r.ballast) { text(h, 'ballast'); num(h, r.ballast); }
     num(h, r.beams.length);
     for (const b of r.beams) { num(h, b.a); num(h, b.b); text(h, b.mat); num(h, b.wear); if (b.line) { text(h, 'line'); num(h, b.line[0]); num(h, b.line[1]); } }
     num(h, r.parts.length);

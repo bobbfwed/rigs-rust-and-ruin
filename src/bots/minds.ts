@@ -3,7 +3,7 @@
 // does and use it. They aim at where somebody is, not where they will be (unless `slack` is under 2), and err by as much as the mission says.
 
 import {
-  CELL, GEAR_GYRO, GRAVITY, HOP_FULL_MASS, HOP_RELOAD, HOP_SPEED, PARTS, PLAYER, SHELLS, allied, combatTicks, coreState, flies, fuelMost, fuelNow, guardLeft, loaded, mindOf, partIndex, shellIndex, shellPath, swungOver, turnBetween, wholeAngle,
+  CELL, GEAR_GYRO, GRAVITY, HOP_FULL_MASS, HOP_RELOAD, HOP_SPEED, PARTS, PLAYER, SHELLS, allied, combatTicks, coreState, flies, fuelMost, fuelNow, guardLeft, loaded, mindOf, missionOf, partIndex, shellIndex, shellPath, swungOver, turnBetween, wholeAngle,
 } from '../sim/index';
 import type { Combat, LiveAct, MatchState, Mind } from '../sim/index';
 import { atan2Deg, cosDeg, hash3, sinDeg } from '../sim/fixed';
@@ -64,14 +64,19 @@ const RESTED = 200;
 type Shooter = { range: number; slack: number; every: number };
 interface Mark { seat: number; x: number; y: number; vx: number; vy: number; far: number }
 
-/** The nearest rig of the other side, how far away it may be. */
+/** The nearest rig of the other side that it is to fight (`FoeDef.aims`), no further away than `range`. */
 function nearestFoe(c: Combat, seat: number, range: number): Mark | null {
   const w = c.world;
+  const defs = missionOf(c.before)?.foes ?? [];
+  const own = defs[seat - 1];
+  let aims = own?.friend ? undefined : own?.aims;
+  if (aims === 'ward' && !defs.some((f, i) => f.ward && w.rigAlive[c.rigOf[i + 1]!] !== 0)) aims = undefined;
   const me = w.rigCore[c.rigOf[seat]!]!;
   let best: Mark | null = null;
   for (let s = 0; s < c.rigOf.length; s++) {
     const r = c.rigOf[s]!;
     if (r < 0 || w.rigAlive[r] === 0 || allied(c.before, seat, s)) continue;
+    if ((aims === 'player' && s !== PLAYER) || (aims === 'ward' && !defs[s - 1]?.ward)) continue;
     const j = w.rigCore[r]!;
     const dx = w.jx[j]! - w.jx[me]!, dy = w.jy[j]! - w.jy[me]!;
     const far = Math.sqrt(dx * dx + dy * dy);
