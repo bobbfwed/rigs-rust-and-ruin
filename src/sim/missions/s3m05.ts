@@ -43,6 +43,7 @@ export const mission: MissionDef = {
     {
       name: 'Anvil',
       rig: {
+        ballast: 10,
         beams: [
           [2, 2, 4, 3, 'steel'], [2, 0, 4, 3, 'steel'], [-2, 2, -4, 3, 'steel'], [-2, 0, -4, 3, 'steel'],
           [-2, -2, 0, -4, 'steel'], [2, -2, 0, -4, 'steel'],
