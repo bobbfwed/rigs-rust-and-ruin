@@ -71,6 +71,11 @@ export interface FoeDef {
    * ward, and only once none is left the nearest of all. Not for the mind `bot`, which chooses for itself, nor for friends.
    */
   aims?: 'player' | 'ward';
+  /**
+   * The page keeps it in the picture beside the player's rig as long as it lives, wherever both fit without the rig getting too small to steer.
+   * For one big guardian that one shoots at from afar; of several only the first counts. The rules never read it.
+   */
+  inView?: true;
   /** Its Core does not have to be destroyed to win by `destroy`. */
   extra?: true;
   /**

@@ -78,7 +78,7 @@ export const mission: MissionDef = {
   refuel: 3,
   secs: 115,
   foes: [
-    { name: 'Warden', rig: WARDEN, x: 4940, y: 780, facing: 180, mind: { t: 'turret', range: 2600, slack: 3.5, every: 2.5, crooked: 1.9 }, hits: 15 },
+    { name: 'Warden', rig: WARDEN, x: 4940, y: 780, facing: 180, mind: { t: 'turret', range: 2600, slack: 3.5, every: 2.5, crooked: 1.9 }, hits: 15, inView: true },
   ],
   things: [
     { t: 'mine', id: 'm1', x: 1360, y: 838, power: 2 },

@@ -107,6 +107,9 @@ export function drawLoading(g: CanvasRenderingContext2D, x: number, y: number, r
   g.restore();
 }
 
+/** Where the bar at the top ends on a phone, in pixels. */
+const BAR = 50;
+
 /** The arrow with its power scale and the number, and how far the gun turns when that is in the way. */
 export function drawLiveAim(g: CanvasRenderingContext2D, a: LiveAim): void {
   const r = (-a.angle * Math.PI) / 180, from = a.small ? 20 : 26, long = a.small ? 78 : 118, w0 = a.small ? 3 : 3.5, w1 = a.small ? 7 : 9;
@@ -158,11 +161,14 @@ export function drawLiveAim(g: CanvasRenderingContext2D, a: LiveAim): void {
     g.fillStyle = ink; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, cx, cy + 0.5);
   };
   const q = tip + 7 + Math.abs(Math.cos(r)) * (w / 2) + Math.abs(Math.sin(r)) * 12;
-  const cx = Math.max(w / 2 + 4, Math.min(a.W - w / 2 - 4, a.x + Math.cos(r) * q)), cy = Math.max(size, Math.min(a.H - size, a.y + Math.sin(r) * q));
+  // (On a phone the bar at the top would cover the number: then it stands below the bar, beside the tip instead of beyond it.)
+  const top = a.small ? BAR + (size + 7) / 2 + 4 : size, high = a.small && a.y + Math.sin(r) * q < top;
+  const px = high ? a.x + Math.cos(r) * tip + (Math.cos(r) < 0 ? -1 : 1) * (w / 2 + 16) : a.x + Math.cos(r) * q;
+  const cx = Math.max(w / 2 + 4, Math.min(a.W - w / 2 - 4, px)), cy = Math.max(top, Math.min(a.H - size, a.y + Math.sin(r) * q));
   plate(cx, cy, w, size + 7, words, '#fff0d6');
   if (more) {
     g.font = `600 13px ${FONT}`;
     const mw = g.measureText(more).width + 12;
-    plate(Math.max(mw / 2 + 4, Math.min(a.W - mw / 2 - 4, cx)), cy + (cy > a.y ? 1 : -1) * (size + 9), mw, 20, more, '#ffcdb4');
+    plate(Math.max(mw / 2 + 4, Math.min(a.W - mw / 2 - 4, cx)), cy + (high || cy > a.y ? 1 : -1) * (size + 9), mw, 20, more, '#ffcdb4');
   }
 }

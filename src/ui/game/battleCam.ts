@@ -1,6 +1,7 @@
 // The camera of a battle and of a rehearsal. "Me": the player's own rig, and as much of what happens near
 // it as fits; also where the player's own shells go. "Action": wherever something flies or has just gone
-// off. A tapped player is followed; a hand on the view stops all of it.
+// off. A tapped player is followed; a hand on the view stops all of it. A mission can name a foe that is kept in
+// the picture beside the player's rig (`FoeDef.inView`).
 
 import type { Camera, Eyes } from '../../render/index';
 import { EV, EV_STRIDE } from '../../sim/physics';
@@ -14,6 +15,12 @@ const MEMORY = 110;
 const CALM = 45;
 /** How far around the own rig, or around the action, other things count, in units. */
 const WIDE = 1500, HIGH = 950, OWN = 2600;
+/** No further out than this to have the guardian in the picture too, or the own rig gets too small to steer: on a phone, and else. Once both are in, a little less will do, so that it does not come and go. */
+const FAR_SMALL = 0.4, FAR = 0.6, KEEP = 0.93;
+/** The guardian and the own rig with room around their Cores, in units; and between that and the edge of the picture, in pixels. */
+const ROOM = 120, RIM = 6;
+/** Updates in which the picture goes over to showing both, or back; for how long it stays where the guardian was destroyed; and until it has come to rest after that. */
+const OVER = 50, STAY = 80, REST = 45;
 
 export class BattleCam {
   follow: Follow = 'me';
@@ -26,11 +33,21 @@ export class BattleCam {
   /** What the player may see: the camera goes nowhere else. Null: everything. */
   eyes: Eyes | null = null;
   /** Somebody steers by hand: the camera stays with the own rig (or Core), looks a little ahead, and as near as the player wants (null: as is usual). */
-  hands: { loose: boolean; near: number | null; x: number; y: number } | null = null;
+  hands: { loose: boolean; near: number | null; x: number; y: number; byHand?: boolean } | null = null;
+  /** The rig of a mission that stays in the picture beside the own one while it lives, or -1. */
+  guardian = -1;
+  /** How far the picture has gone over to showing both: 0 not at all, 1 all the way. Where the guardian was last, and how long that is still worth a look. */
+  private both = 0;
+  private gx = 0;
+  private gy = 0;
+  private stay = 0;
+  private restless = 0;
+  /** The picture goes over to showing both, or back. The own rig moves on the screen meanwhile although nobody steers it: a mouse that lies still means no other aim by that. */
+  get turning(): boolean { return this.restless > 0; }
 
   constructor(private readonly cam: Camera, private readonly small: () => boolean) {}
 
-  begin(playing: boolean): void { this.follow = playing ? 'me' : 'action'; this.spots = []; this.anchor = null; this.calm = CALM; this.close = false; }
+  begin(playing: boolean): void { this.follow = playing ? 'me' : 'action'; this.spots = []; this.anchor = null; this.calm = CALM; this.close = false; this.both = this.stay = this.restless = 0; }
 
   private shell(i: number): boolean { return this.eyes?.shell(i) ?? true; }
 
@@ -55,6 +72,7 @@ export class BattleCam {
       const j = w.rigCore[mine]!, k = q.near ?? (q.loose ? (this.small() ? 1.05 : 1.45) : this.small() ? 0.8 : 1.15);
       // (A loose Core goes up and down faster than the view glides after it.)
       const high = q.loose ? Math.max(-90, Math.min(90, w.jvy[j]! * 0.22)) : 0;
+      if (this.guardian >= 0 && this.withGuardian(w, j, k, q, sees)) return;
       c.lookAt(w.jx[j]! + w.jvx[j]! * 0.3 + q.x + (c.padR - c.padL) / 2 / k, w.jy[j]! + high + q.y - 20 / k + (c.padB - c.padT) / 2 / k, k);
       return;
     }
@@ -85,6 +103,38 @@ export class BattleCam {
     const t = c.ty - (c.h / 2 - c.padT) / c.tk, b = c.ty + (c.h / 2 - c.padB) / c.tk;
     if (x0 >= l && x1 <= r && y0 >= t && y1 <= b && need * c.tk > 0.4) return;
     c.fitBox(x0, y0, x1, y1, 50, this.small() ? 1.3 : 2);
+  }
+
+  /** With hands on the controls: the own rig (its Core is joint `j`, its usual zoom `k0`) and the guardian in one picture. False: as without a guardian. */
+  private withGuardian(w: World, j: number, k0: number, q: { loose: boolean; x: number; y: number; byHand?: boolean }, sees: (rig: number) => boolean): boolean {
+    const c = this.cam, g = this.guardian, small = this.small(), was = this.both;
+    // (How near the player wants to be goes before all this, and at once.)
+    if (q.byHand) this.both = this.stay = 0;
+    else {
+      if (w.rigAlive[g] !== 0 && sees(g)) { this.gx = w.jx[w.rigCore[g]!]!; this.gy = w.jy[w.rigCore[g]!]!; this.stay = STAY; }
+      else if (this.stay > 0) this.stay--;
+      // (A loose Core has no guns, is quick, and small.)
+      const least = (small ? FAR_SMALL : FAR) * (was > 0 ? KEEP : 1), on = this.stay > 0 && !q.loose && this.fitting(w.jx[j]!, w.jy[j]!) >= least;
+      this.both = Math.max(0, Math.min(1, was + (on ? 1 : -1) / OVER));
+    }
+    if (this.both !== was) this.restless = REST; else if (this.restless > 0) this.restless--;
+    if (this.both === 0) return false;
+
+    const x = w.jx[j]!, y = w.jy[j]!, k1 = Math.min(k0, Math.max(this.fitting(x, y), (small ? FAR_SMALL : FAR) * KEEP));
+    // Where the own rig usually is on the screen. There it stays, moved only as far as the guardian needs it: with the mouse the aim goes by the way from the gun to the mouse.
+    const sx = c.w / 2 - (c.padR - c.padL) / 2 - w.jvx[j]! * 0.3 * k0 - q.x * c.tk, sy = c.h / 2 + 20 - (c.padB - c.padT) / 2 - q.y * c.tk;
+    const l = c.padL + RIM + (x - Math.min(x, this.gx) + ROOM) * k1, r = c.w - c.padR - RIM - (Math.max(x, this.gx) - x + ROOM) * k1;
+    // (On a phone the lower half belongs to the thumbs: what stands there lies under the buttons. But no higher than that needs, or the arrow of the aim ends under the bar at the top.)
+    const t = c.padT + RIM + (y - Math.min(y, this.gy) + ROOM) * k1, b = (small ? c.h / 2 : c.h - c.padB - RIM) - (Math.max(y, this.gy) - y + (small ? ROOM / 2 : ROOM)) * k1;
+    const ox = Math.max(l, Math.min(r, sx)), oy = Math.max(t, Math.min(b, sy));
+    const s = this.both * this.both * (3 - 2 * this.both), k = k0 * Math.exp(Math.log(k1 / k0) * s);
+    c.lookAt(x - (sx + (ox - sx) * s - c.w / 2) / k, y - (sy + (oy - sy) * s - c.h / 2) / k, k);
+    return true;
+  }
+  /** The zoom at which the guardian and something at x, y just fit into the picture together. */
+  private fitting(x: number, y: number): number {
+    const c = this.cam;
+    return Math.min((c.w - c.padL - c.padR - 2 * RIM) / (Math.abs(this.gx - x) + 2 * ROOM), (c.h - c.padT - 2 * RIM) / (Math.abs(this.gy - y) + 2 * ROOM));
   }
 
   /** The things nearest to where the action is, and it stays there for a while before it goes elsewhere. */

@@ -494,6 +494,8 @@ export class GameScreen {
     this.sceneKey = '';
     this.pic.loadFight(c, room.match!, this.who());
     this.pic.r.look(c, this.ctrl.mySeat ?? -1, true);
+    const big = c.mission?.def.foes.findIndex(f => f.inView) ?? -1;
+    this.cam.guardian = big < 0 ? -1 : c.rigOf[big + 1] ?? -1;
     if (!again) {
       this.look0();
       this.cam.begin(this.ctrl.mySeat !== null && (c.rigOf[this.ctrl.mySeat] ?? -1) >= 0);
@@ -756,7 +758,7 @@ export class GameScreen {
       const ahead = m ? { x: ((m.x - this.W / 2) * 0.3) / k, y: ((m.y - this.H / 2) * 0.22) / k } : { x: Math.cos(a) * far, y: -Math.sin(a) * far * 0.35 };
       // In the air one has to see where it goes: ahead of the rig, down when it falls, and from a little further away.
       const air = p.flies && p.air, j = w.rigCore[c.rigOf[seat]!]!, high = air ? { x: Math.max(-160, Math.min(160, w.jvx[j]! * 0.35)), y: Math.max(-60, Math.min(150, w.jvy[j]! * 0.4)) } : { x: 0, y: 0 };
-      this.cam.hands = { loose: p.mode === 'core', near: this.near ?? (air ? (this.small() ? 0.66 : 0.95) : null), x: ahead.x + p.side * 40 + high.x, y: ahead.y + high.y };
+      this.cam.hands = { loose: p.mode === 'core', near: this.near ?? (air ? (this.small() ? 0.66 : 0.95) : null), x: ahead.x + p.side * 40 + high.x, y: ahead.y + high.y, byHand: this.near !== null };
       this.pic.r.camera.speed = 4;
     } else this.cam.hands = null;
     this.panelOf.render(this.small());
@@ -823,10 +825,18 @@ export class GameScreen {
 
   /** Where the mouse is, once it has moved in this battle. */
   private mouse: { x: number; y: number } | null = null;
+  /** Where the mouse was when it last aimed, and whether the aim stays as it is until the mouse moves on. */
+  private aimedX = NaN;
+  private aimedY = NaN;
+  private steady = false;
   /** Every frame: from the chosen gun toward the mouse, also while the rig moves and the mouse does not; the further away, the more power. */
   private aimNow(c: Combat): void {
     const p = this.pilot, m = this.mouse;
-    if (!m || p.mode !== 'rig') return;
+    if (!m) { this.aimedX = NaN; return; }
+    if (p.mode !== 'rig') return;
+    // (The picture makes room for the guardian of a mission: the gun moves on the screen, but nobody has aimed elsewhere. A click where the mouse lies is no move either.)
+    if (m.x !== this.aimedX || m.y !== this.aimedY) { this.aimedX = m.x; this.aimedY = m.y; this.steady = false; } else if (this.cam.turning) this.steady = true;
+    if (this.steady) return;
     // (Without a gun the Core's own beam is aimed, as long as it is to be had.)
     const seat = this.ctrl.mySeat ?? -1, g = p.lead !== undefined ? gunNow(c, seat, p.lead, p.aim.angle) : surgeReady(c, seat) ? this.coreAt(c, seat) : null, cam = this.pic.r.camera;
     // (Without the shaking of the picture: that must not move the aim.)

@@ -386,7 +386,7 @@ Thirty missions for one player; the rules and the code are in `docs/campaign.md`
    are built around them. Recommendation: look at both after 0.2.0, with the bot matches measured again.
 8. **Does the campaign get harder evenly?** Tries to the first win, blind players who knew no solution (2026-12-29, two for each mission of section 2 in its new form): section 1 1.6 on average, section 2 2.5 (1.3 before it was changed), section 3 3.3.
    Within section 2 it is 1 to 2 at first and 3 to 4 at the end; Right Behind You (17) swings most: 1 and 7. Section 1 and most of section 3 were played with a tool that was a little quicker than the page (see 10). Open: play Thread the Needle before Glass Cannon?
-9. **The guardian of the last mission is outside the picture in the second half of the fight,** if one shoots from behind the hill: the picture follows the own rig. Recommendation: show both while it lives.
+9. (Settled in 0.2.2: the guardian of the last mission stays in the picture beside the own rig while it lives, `FoeDef.inView`.)
 10. **The test tool is a little kinder than the page.** In `playmission.mjs` an action counts at the next tick; on the page it counts 35 to 50 ms later with a mouse and 70 to 85 ms later with touch (measured 2026-12-29).
    With that delay the best solution for a challenge earns it in 71% (mouse) and 67% (touch) of 20 tries on average, not 78%. All 90 challenge cogs were earned on the page with the mouse, and 89 with touch: the clock of 0:22 in
    Don't Look Down (s3m09) came only when the hands were made 50 ms quicker. The win in Glass Cannon (s3m05) falls from 90% to 35 to 45%.

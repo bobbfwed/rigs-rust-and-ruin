@@ -2,6 +2,13 @@
 
 What changed in each release, for players. Newest first.
 
+## 0.2.02 - 30 December 2026
+
+**The last mission shows whom you are fighting.**
+
+- "Last Core Standing": the picture shows your rig and the Warden together for as long as it lives, also when you shoot from behind the hill. Zoom by hand, and the view is yours again.
+- On a phone the power of your shot is no longer hidden behind the bar at the top when you aim steeply.
+
 ## 0.2.01 - 29 December 2026
 
 **Start on one device, go on with another.**

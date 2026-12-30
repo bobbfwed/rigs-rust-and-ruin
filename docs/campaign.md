@@ -55,6 +55,8 @@ Thirty missions for one player, in three sections of ten. `src/sim/missions/type
 - A friend with the mind `traveller` drives up to a player in its way and pushes. With `keeps` it stops that far behind them instead, and goes on when they do.
 - A mine does the harm of so many cannon shells, but leaves only a shallow dent in the ground, about a third as deep: a crater in the only road held rigs better than any foe.
 - `Rig.ballast` (from `RigSpec.ballast`) is dead mass spread over the eight joints of the cradle. It counts in everything that asks what a rig weighs, no `BuildOp` changes it, and matches do not have it.
+- `FoeDef.inView` is for the page only: the camera keeps this foe in the picture beside the player's rig while it lives and is seen (`BattleCam.guardian`). It goes no further out for that than
+  a zoom of 0.6 (phone: 0.4); from further away, and once the player has set the zoom, it looks at the own rig as in any other mission. For one big guardian that is fought from afar.
 - A foe's `hits` and the player's become a factor on what a Core takes in this battle, per rig, by the same curve as always.
 - Events for picture and sound go through `EV` like all others: `COG`, `LAMP_HIT`, `LAMP_OUT`, `MINE`, `CAN`, `WON`, `FAILED` (in `physics.ts`).
 - What flies burns fuel more than twice as fast as it comes back. A flier rests on the ground most of the time, unless its foe is `tireless`.
