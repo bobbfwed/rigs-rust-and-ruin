@@ -2,7 +2,7 @@
 
 What changed in each release, for players. Newest first.
 
-## 0.2.00 - not published yet
+## 0.2.00 - 29 December 2026
 
 **A campaign for one player: thirty missions, and hardly a word of explanation.**
 

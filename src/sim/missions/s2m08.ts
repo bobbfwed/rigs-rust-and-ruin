@@ -23,7 +23,7 @@ export const mission: MissionDef = {
   id: 's2m08',
   title: 'Right Behind You',
   brief: 'Lead Pilgrim to the flag. The Eyes shoot only at Pilgrim.',
-  hint: 'Nobody shoots at you. Stand right below the Eyes.',
+  hint: 'The storm will not wait. Nobody shoots at you: go right up to the Eyes, or past them.',
   map: {
     w: 3720,
     h: 1000,

@@ -53,7 +53,7 @@ The design and the build order are in [PLAN.md](PLAN.md).
 
 ## Release history
 
-- **0.2.00** (not published yet): a campaign of thirty missions for one player, designs to save, a file to keep your progress, and an aiming ring that fires at its rim.
+- **0.2.00** (29 December 2026): a campaign of thirty missions for one player, designs to save, a file to keep your progress, a Core that can really escape once it is ejected, and phone controls that stay where they are.
 - **0.1.09** (26 December 2026): every hit on a Core counts, rigs right themselves, all weapons fire together while you hold Fire, and much faster online games on one wifi.
 - **0.1.08** (24 December 2026): made for real phones: full screen, a pause when you are called away, and matches against bots that can be continued.
 - **0.1.07** (24 December 2026): rigs that fly, fuel that comes back, fuel tanks, and planned battles where you click where to go.

@@ -267,7 +267,7 @@ Thirty missions for one player; the rules and the code are in `docs/campaign.md`
 | 9 | Sound, more maps, balance, install and offline play | |
 | 10 | **0.1.5:** live rounds, teams, rehearsal on the timeline, hops by dragging, a Core steered by hand | **Done 2026-12-23:** live rounds lead |
 | 11 | **0.1.6:** live by default with new controls, wheels, tracks and tuning, getting level, longer beams, joints anywhere, lifting | **Published 2026-12-24.** The owner no longer gets stuck in small holes and finds building fun |
-| 12 | **0.2.0:** a campaign of thirty missions, designs, progress in a file; the aiming ring fires | Final version of every mission played blind by at least two players and won on the page with mouse and touch (`tools/playpage.mjs`), all checks pass. **Built 2026-12-29, not published: the owner tries it first** |
+| 12 | **0.2.0:** a campaign of thirty missions, designs, progress in a file; the aiming ring fires | Final version of every mission played blind by at least two players and won on the page with mouse and touch (`tools/playpage.mjs`), all checks pass. **Published 2026-12-29,** after the owner had played the first ten missions |
 
 2 and 4 do not depend on each other and run at the same time.
 
@@ -376,10 +376,11 @@ Thirty missions for one player; the rules and the code are in `docs/campaign.md`
    tries than the players in `.claude/playtests/`, the hands (`tools/playmission/hands.mjs`) should be set to that first, and the missions after them.
 7. **Wheels wedge at the rim of a gap, and crumbs of shot ground hang in the air** (pieces with less than about 22 units of air below them count as held). Both are old and in matches as well; missions
    are built around them. Recommendation: look at both after 0.2.0, with the bot matches measured again.
-8. **The campaign does not get harder evenly.** Tries to the first win on the final missions, two to four blind players each (2026-12-29): section 1 1.6 on average, section 2 1.3, section 3 3.3.
-   Recommendation: make missions 14, 17, 18 and 20 harder (2 to 3 tries), play Thread the Needle before Glass Cannon, and have the changed ones played blind again.
+8. **Does the campaign get harder evenly?** Tries to the first win, blind players who knew no solution (2026-12-29, two for each mission of section 2 in its new form): section 1 1.6 on average, section 2 2.5 (1.3 before it was changed), section 3 3.3.
+   Within section 2 it is 1 to 2 at first and 3 to 4 at the end; Right Behind You (17) swings most: 1 and 7. Section 1 and most of section 3 were played with a tool that was a little quicker than the page (see 10). Open: play Thread the Needle before Glass Cannon?
 9. **The guardian of the last mission is outside the picture in the second half of the fight,** if one shoots from behind the hill: the picture follows the own rig. Recommendation: show both while it lives.
 10. **The test tool is a little kinder than the page.** In `playmission.mjs` an action counts at the next tick; on the page it counts 35 to 50 ms later with a mouse and 70 to 85 ms later with touch (measured 2026-12-29).
    With that delay the best solution for a challenge earns it in 71% (mouse) and 67% (touch) of 20 tries on average, not 78%. All 90 challenge cogs were earned on the page with the mouse, and 89 with touch: the clock of 0:22 in
    Don't Look Down (s3m09) came only when the hands were made 50 ms quicker. The win in Glass Cannon (s3m05) falls from 90% to 35 to 45%.
-   The tool counts actions as late as the page since then (3 ticks, with `--touch` 5). Still open: the missions of section 3 were tuned without it. Recommendation: look at Glass Cannon next.
+   The tool counts actions as late as the page since then (3 ticks, with `--touch` 5), and Don't Look Down is rebuilt. Still below the limits of the tool, all in section 3 and tuned without the delay: Glass Cannon (best solution 35%), Look Out Below (50%)
+   and the two cogs of Things That Go Bump (10%). Recommendation: do these three next, Glass Cannon first.
