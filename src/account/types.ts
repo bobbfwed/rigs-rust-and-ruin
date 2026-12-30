@@ -1,0 +1,57 @@
+// Accounts: the contract between the rules of syncing (no network, no DOM), the service behind them (firebase.ts, or a stand-in in
+// tests) and the page. How it works and why: docs/accounts.md.
+
+/** The parts of a player's saves, each one document. */
+export const DOC_KINDS = ['progress', 'builds', 'designs', 'profile'] as const;
+export type DocKind = (typeof DOC_KINDS)[number];
+
+/** A document as it is stored. `data` is JSON text: the service never looks inside, and it is checked field by field when read. */
+export interface CloudDoc { v: number; data: string }
+export type CloudDocs = Partial<Record<DocKind, CloudDoc>>;
+/** The most characters of `data`; the service refuses documents of 1 MiB. */
+export const DOC_MAX = 900_000;
+
+export interface CloudSaves {
+  /**
+   * Reads all documents of the player, asks `change` for those that shall be different, and writes them, all or none. If another device
+   * writes at the same time it starts again, so `change` may be called more than once: it must not have effects of its own.
+   * Rejects with an `AccountError`.
+   */
+  update(uid: string, change: (found: CloudDocs) => CloudDocs): Promise<void>;
+  /** Deletes all documents of the player. */
+  erase(uid: string): Promise<void>;
+}
+
+export const PROVIDERS = ['google', 'github'] as const;
+export type ProviderId = (typeof PROVIDERS)[number];
+export interface Person { uid: string; name: string | null; email: string | null; providers: readonly ProviderId[] }
+
+/**
+ * CLOSED: the player closed the window. BLOCKED: the browser did not open it. OFFLINE: no answer. OTHER_WAY: this address already
+ * belongs to an account with another provider. EXPIRED: has to sign in again. OTHER_PERSON: confirmed as somebody else. FULL: the free limit of the service is
+ * used up for now. DENIED: the service refuses (its rules, or an address that is not on its list). FAILED: anything else.
+ */
+export type AccountErrorCode = 'CLOSED' | 'BLOCKED' | 'OFFLINE' | 'OTHER_WAY' | 'EXPIRED' | 'OTHER_PERSON' | 'FULL' | 'DENIED' | 'FAILED';
+export class AccountError extends Error {
+  constructor(readonly code: AccountErrorCode, detail = '') { super(detail ? `${code}: ${detail}` : code); this.name = 'AccountError'; }
+}
+
+export interface SignIn {
+  /** Told at once when it is known who is signed in (null: nobody), and after every change, also one made in another tab. The result ends it. */
+  watch(listener: (person: Person | null) => void): () => void;
+  /**
+   * Opens the provider's window. Has to be called straight from a click, with nothing awaited before, or the browser blocks the window.
+   * After OTHER_WAY the refused provider is remembered, and joined to the account at the next `signIn` with the other one,
+   * if that comes within a few minutes.
+   */
+  signIn(provider: ProviderId): Promise<Person>;
+  signOut(): Promise<void>;
+  /** Loads what the window of `confirm` needs, so that it opens at once. For the moment in which the page offers the button. */
+  prepare(): void;
+  /** The same person once more, as the service asks for before an account is deleted. Straight from a click, too. */
+  confirm(provider: ProviderId): Promise<void>;
+  /** Deletes who is signed in, not the saves: `CloudSaves.erase` has to come before. */
+  deletePerson(): Promise<void>;
+}
+
+export interface AccountService { signIn: SignIn; saves: CloudSaves }

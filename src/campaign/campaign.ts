@@ -12,7 +12,7 @@ import type { Cogs, MissionProgress, Progress, Recorded } from './progress';
 import { NO_PROGRESS, cogCount, cogList, cogsOf, hintDue, mergeProgress, nextMission, openMissions, progressOf, record, sectionOpen, withBuild } from './progress';
 import type { Section } from './sections';
 import { COGS_EACH, sectionsOf } from './sections';
-import { loadDesigns, loadProgress, saveDesigns, saveProgress } from './store';
+import { CAMPAIGN_KEY, DESIGNS_KEY, RESULTS, loadDesigns, loadProgress, loadUnread, saveDesigns, saveProgress } from './store';
 
 export interface MissionView { id: string; open: boolean; won: boolean; cogs: Cogs; progress: MissionProgress }
 export interface SectionView extends Section {
@@ -37,6 +37,18 @@ export interface Imported {
   dropped: number;
   /** All of it in one or two sentences. */
   text: string;
+}
+
+/** What this page has, and how sure that is; for the player's account (src/account). */
+export interface CampaignCopy {
+  progress: Progress;
+  designs: readonly Design[];
+  /** Whether the list of designs could be read from the store. If not, one that is missing here was not deleted by the player. */
+  known: boolean;
+  /** Stored, but only a newer version can read it: missions with such a build, and names of designs. */
+  unread: { builds: readonly string[]; designs: readonly string[] };
+  /** What only this page has, since the store does not take it: last builds of these missions, and changes of the designs. */
+  loose: { builds: readonly string[]; designs: boolean };
 }
 
 const count = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -140,6 +152,43 @@ export class Campaign {
       ok: true, missions: better.length, cogs, designs: both.added, left: both.left, dropped: file.dropped,
       text: (list ? `${list} added.` : 'There was nothing new in that file.') + more,
     };
+  }
+
+  /** Everything as it is now, together with what other tabs have stored. */
+  copy(): CampaignCopy {
+    this.pull();
+    return {
+      progress: this.held, designs: this.own, known: loadDesigns(this.store).value !== null, unread: loadUnread(this.store),
+      loose: { builds: [...this.buildsDue], designs: this.designsDue },
+    };
+  }
+  /**
+   * Takes in what the player's account has made of a `copy()`: results are added, last builds and designs are replaced. Nothing may happen
+   * between the two calls. What the store does not take is `loose` in the next copy.
+   */
+  take(progress: Progress, designs: readonly Design[]): void {
+    const both = mergeProgress(progress, this.held), ids = Object.keys(both.missions);
+    const builds = ids.filter(id => JSON.stringify(both.missions[id]!.build) !== JSON.stringify(this.held.missions[id]?.build));
+    const results = ids.some(id => RESULTS.some(k => progressOf(both, id)[k] !== progressOf(this.held, id)[k]));
+    const rigs = JSON.stringify(designs) !== JSON.stringify(this.own);
+    if (!results && !rigs && builds.length === 0) return;
+    this.held = both;
+    if (results) this.resultsDue = true;
+    for (const id of builds) this.buildsDue.add(id);
+    if (rigs) { this.own = designs; this.designsDue = true; }
+    this.write();
+  }
+  /** Forgets what this page knows and has only what is stored now: the player has signed out, here or in another tab, and their copy is gone. */
+  restart(): void {
+    this.held = NO_PROGRESS;
+    this.own = [];
+    this.resultsDue = this.designsDue = false;
+    this.buildsDue.clear();
+    this.renamed.clear();
+    // (Nor what the store could not take: it is still in the memory of this page, and would be taken for stored.)
+    for (const key of [CAMPAIGN_KEY, DESIGNS_KEY]) this.store.forget?.(key);
+    this.pull();
+    this.tell();
   }
 
   /** Read again what is stored: another tab may have changed it (the page calls this on its `storage` event). */

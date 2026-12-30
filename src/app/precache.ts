@@ -1,4 +1,4 @@
-// The offline file list for the service worker, built at build time (vite.config.ts) from every
+// The offline file list for the service worker, built at build time (vite.config.ts) from almost every
 // file in the build folder: the page, every script chunk, the stylesheets, the icons and the
 // manifest. With all of them
 // stored, a solo game works offline after one visit to the menu.
@@ -22,13 +22,15 @@ export interface PrecacheEntry {
 }
 
 /**
- * Files never stored by the worker at install: the worker itself, source maps and hidden files.
+ * Files never stored by the worker at install: the worker itself, source maps, hidden files, and the part for accounts
+ * (src/account/firebase.ts), which only players who sign in download.
  */
 export function isPrecached(path: string): boolean {
   const p = path.replace(/\\/g, '/').replace(/^\.?\//, '');
   const name = p.split('/').pop() ?? '';
   if (p === 'sw.js') return false;
   if (name.endsWith('.map')) return false;
+  if (/^firebase-.*\.js$/.test(name)) return false;
   if (p.split('/').some(part => part.startsWith('.'))) return false;
   return p.length > 0;
 }

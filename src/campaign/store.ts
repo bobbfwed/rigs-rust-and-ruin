@@ -48,7 +48,8 @@ export function loadProgress(store: KeyStore, ids: readonly string[]): Kept<Prog
 }
 
 const KNOWN: ReadonlySet<string> = new Set(['cogs', 'best', 'least', 'tries', 'fails', 'build'] satisfies (keyof MissionProgress)[]);
-const RESULTS = ['cogs', 'best', 'least', 'tries', 'fails'] as const;
+/** What a mission's results are, in contrast to its last build. */
+export const RESULTS = ['cogs', 'best', 'least', 'tries', 'fails'] as const;
 
 /**
  * Writes the progress. `own`: the missions whose last build is this page's; of the others one that this version cannot read stays as
@@ -81,6 +82,13 @@ export function saveProgress(store: KeyStore, progress: Progress, own: ReadonlyS
 
 export function loadDesigns(store: KeyStore): Kept<Design[]> {
   return load(store, DESIGNS_KEY, x => readDesigns(x.designs).designs);
+}
+/** What is stored and only a newer version can read: missions with such a last build, and names of such designs. */
+export function loadUnread(store: KeyStore): { builds: string[]; designs: string[] } {
+  const builds = load(store, CAMPAIGN_KEY, x => (isObj(x.missions) ? Object.entries(x.missions) : [])
+    .filter(([, m]) => isObj(m) && m.build !== undefined && readBuild(m.build) === null).map(([id]) => id));
+  const designs = load(store, DESIGNS_KEY, x => readDesigns(x.designs).unread.map(d => cleanDesignName(d.name)));
+  return { builds: builds.value ?? [], designs: designs.value ?? [] };
 }
 /** `replaced`: names under which this page has saved another rig: one of that name that it cannot read is gone. */
 export function saveDesigns(store: KeyStore, designs: readonly Design[], replaced: ReadonlySet<string>): boolean {

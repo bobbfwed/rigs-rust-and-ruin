@@ -30,8 +30,8 @@ physics simulation on a multi-level map whose ground can be blown apart. Last Co
 
 ## Stack and layout
 - TypeScript (strict), Vite, Vitest, ESLint. Canvas 2D for the world, plain DOM and CSS for the
-  interface. No interface framework, no physics library, no game engine. The only runtime
-  dependency is PeerJS. Ask the owner before adding another.
+  interface. No interface framework, no physics library, no game engine. Runtime
+  dependencies are PeerJS and Firebase (accounts; downloaded only by players who use sign-in). Ask the owner before adding another.
 - `src/sim/` - the rules and the physics. Pure: no DOM, no network, no clock. Tuning numbers and
   the tables of materials, parts and maps are data in `constants.ts` and `maps.ts`.
   `types.ts` is the contract with everything else.
@@ -39,6 +39,8 @@ physics simulation on a multi-level map whose ground can be blown apart. Last Co
 - `src/net/` - the links between browsers (PeerJS, tabs of one browser, in-memory for tests).
 - `src/session/` - room, host and client sessions, chat, seats. `src/online/` - joining,
   reconnecting, handing the room to another player when the host disappears.
+- `src/account/` - signing in and the same saves on every device (`docs/accounts.md`). Only `firebase.ts` knows Firebase.
+  Never link a billing account to that project: it is free only as long as there is none.
 - `src/render/` - draws the simulation's state and never changes it. `src/ui/` - menu, lobby,
   build screen, timeline, chat. `src/app/` - start-up and wiring.
 - `tools/` - screenshots, bot matches, benchmarks. `docs/` - documents published with the game.
@@ -64,7 +66,8 @@ and the players see different battles.
 - `C:\Apps\towers-and-tunnels`: dev tools, and the dusk look in `explore/looks/d-dusk/`.
 - All games share the origin `bobbfwed.github.io`, so its storage is shared too. Everything this
   game stores or registers starts with **`rrr.`** or **`rrr-`** (localStorage keys, caches,
-  BroadcastChannel and lock names, PeerJS ids). Never delete a cache without that prefix.
+  BroadcastChannel and lock names, PeerJS ids). Never delete a cache without that prefix. The one exception, allowed by the owner: Firebase names its own
+  databases (`firebaseLocalStorageDb`, `firebase-heartbeat-database`); the entries in them carry this game's app name `rrr`.
 
 ### Online rules learned the hard way
 - Count another player's silence only while this page itself was running.

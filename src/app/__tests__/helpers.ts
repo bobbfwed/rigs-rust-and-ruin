@@ -32,7 +32,7 @@ export interface Device {
 let seed = 11;
 
 export function device(w: AppWorld, o: {
-  name?: string; search?: string; identity?: KeyStore; app?: string; offline?: boolean; clipboard?: boolean; fullScreen?: FullScreen; rules?: AppDeps['rules']; missions?: readonly string[];
+  name?: string; search?: string; identity?: KeyStore; app?: string; offline?: boolean; clipboard?: boolean; fullScreen?: FullScreen; rules?: AppDeps['rules']; missions?: readonly string[]; account?: AppDeps['account'];
   transport?: (kind: TransportKind) => Transport;
 } = {}): Device {
   const d: Omit<Device, 'ctrl'> = { identity: o.identity ?? memoryStore(), transports: [], asked: [], copied: [], saved: [] };
@@ -54,6 +54,7 @@ export function device(w: AppWorld, o: {
     download: (name, text) => { d.saved.push({ name, text }); },
     online: { randomSeed: (): number => seed++, workClock: (): number => 0, retries: 4, retryMs: 500, rejoinDelayMs: 200, welcomeTimeoutMs: 5000 },
     ...(o.fullScreen ? { fullScreen: o.fullScreen } : {}),
+    ...(o.account ? { account: o.account } : {}),
     ...(o.clipboard === false ? {} : { clipboard: async (text: string): Promise<void> => { d.copied.push(text); } }),
   };
   const ctrl = new AppController(deps);

@@ -6,6 +6,8 @@ export interface KeyStore {
   /** Store a value. False: it could not be kept durably, and is there for this page only (`get` may still give what was there before). */
   set(key: string, value: string): boolean;
   remove(key: string): void;
+  /** Let go of a value that only this page has, because it could not be kept. What is really stored stays. */
+  forget?(key: string): void;
 }
 
 export const KEY_PREFIX = 'rrr.';
@@ -39,6 +41,7 @@ export function webStore(pick: () => Storage | undefined): KeyStore {
       try { store()?.removeItem(k); } catch { /* blocked */ }
       fallback.remove(k);
     },
+    forget(k): void { fallback.remove(k); },
   };
 }
 

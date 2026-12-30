@@ -10,7 +10,7 @@ import { ScreenKeeper } from '../wakeLock';
 const bytes = (s: string): Uint8Array => new TextEncoder().encode(s);
 
 describe('the offline file list', () => {
-  it('lists every built file except the worker, source maps and hidden files', () => {
+  it('lists every built file except the worker, source maps, hidden files and the part for accounts', () => {
     const entries = precacheEntries([
       { path: 'index.html', bytes: bytes('<html>') },
       { path: 'sw.js', bytes: bytes('worker') },
@@ -21,6 +21,7 @@ describe('the offline file list', () => {
       { path: 'icons/icon-192.png', bytes: bytes('png') },
       { path: 'manifest.webmanifest', bytes: bytes('{}') },
       { path: '.well-known/x', bytes: bytes('x') },
+      { path: 'assets\\firebase-BxT1-z4q.js', bytes: bytes('accounts') },
     ]);
     expect(entries.map(e => e.url)).toEqual([
       './', 'assets/index-def.js', 'assets/main-abc.js', 'icons/icon-192.png', 'manifest.webmanifest', 'maps/a.json',
@@ -28,6 +29,8 @@ describe('the offline file list', () => {
     expect(totalBytes(entries)).toBe(6 + 5 + 4 + 3 + 2 + 3);
     expect(isPrecached('sw.js')).toBe(false);
     expect(isPrecached('./maps/b.json')).toBe(true);
+    expect(isPrecached('assets/firebase-abc.js')).toBe(false);
+    expect(isPrecached('icons/firebase.png')).toBe(true);
   });
 
   it('gives a file the same revision while it is unchanged, and another when it changes', () => {

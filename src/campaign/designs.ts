@@ -294,20 +294,28 @@ export function sameRig(x: Design, y: Design): boolean {
   return form(x) === form(y);
 }
 /** "Tower" and 2: "Tower 2". */
-function numbered(name: string, n: number): string {
+export function numbered(name: string, n: number): string {
   const end = ` ${n}`;
   return Array.from(name).slice(0, DESIGN_NAME_MAX - end.length).join('').trim() + end;
 }
 
-/** The name under which a design can be added: its own, or with a number if another rig has that. Null: it is there already. */
-function freeName(designs: readonly Design[], d: Design): string | null {
+/**
+ * Where a design has its place among others: under its own name, or with a number if another rig has that. `there`: the same rig is there
+ * already under that name. `taken`: names of rigs that this version cannot read, so that they are never the same.
+ */
+export function placeFor(designs: readonly Design[], d: Design, taken: readonly string[] = []): { name: string; there: boolean } {
   let name = d.name;
   for (let n = 2; ; n++) {
     const there = designs.find(o => sameName(o.name, name));
-    if (!there) return name;
-    if (sameRig(there, d)) return null;
+    if (there && sameRig(there, d)) return { name: there.name, there: true };
+    if (!there && !taken.some(o => sameName(o, name))) return { name, there: false };
     name = numbered(d.name, n);
   }
+}
+/** The name under which a design can be added. Null: it is there already. */
+function freeName(designs: readonly Design[], d: Design): string | null {
+  const place = placeFor(designs, d);
+  return place.there ? null : place.name;
 }
 
 /**

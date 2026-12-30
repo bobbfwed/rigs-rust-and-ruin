@@ -67,6 +67,8 @@ order. Read it first and update it first.
 | 2026-12-29 | **The controls on a phone never move** (the owner: wandering pads "don't look correct"). The driving stick stays in its place, and every button keeps the width of the longest words it can show. |
 | 2026-12-29 | **A Core that is out can get away from anything** (the owner: "being trapped by another player's rig is not serving that"). It jumps about three times as high and far, again the moment it lands, rolls faster than any wheel, and passes through every rig and all wreckage without touching them. It stays as breakable as it was. |
 | 2026-12-29 | (Because of that:) a mission of the kind "hold out" asks for the Core in its cradle, as "reach the flag" does: it is lost three seconds after the Core came out. Else throwing it out and hopping away won The Best Defense is Defense in 60% of the tries, for nothing. |
+| 2026-12-29 | **Accounts, if a player wants one:** sign in with Google or GitHub and find campaign progress, last builds, saved rigs and the name on every device. An unfinished solo match and all settings stay on their device. The game works as before without an account. How: `docs/accounts.md`. |
+| 2026-12-29 | **Firebase keeps the accounts,** on its free plan without a payment method: at its limit it stops until the next day instead of costing money. **Never link a billing account to that project.** Its library is the second runtime dependency (approved by the owner), downloaded only by players who use sign-in. Facebook and Microsoft can follow if players ask; Apple would cost a yearly fee. |
 
 ## 2. The game
 
@@ -384,3 +386,5 @@ Thirty missions for one player; the rules and the code are in `docs/campaign.md`
    Don't Look Down (s3m09) came only when the hands were made 50 ms quicker. The win in Glass Cannon (s3m05) falls from 90% to 35 to 45%.
    The tool counts actions as late as the page since then (3 ticks, with `--touch` 5), and Don't Look Down is rebuilt. Still below the limits of the tool, all in section 3 and tuned without the delay: Glass Cannon (best solution 35%), Look Out Below (50%)
    and the two cogs of Things That Go Bump (10%). Recommendation: do these three next, Glass Cannon first.
+11. **Who can use up the free limits of the accounts?** The rules of the database keep every player to their own saves, but cannot count requests: one hostile player could use up a day, and nobody would sync until
+   the next. It can never cost money. Recommendation: limit the project's key to the game's address in the Google console, and do more (App Check) only if it ever happens.

@@ -5,6 +5,8 @@ import type { AppController } from '../../app/controller';
 import type { MissionView, SectionView } from '../../campaign';
 import { missionById } from '../../sim/index';
 import { mapIdOf, missionMap } from '../../sim/missions/index';
+import { accountButton } from '../accountPanel';
+import { fileText } from '../accountText';
 import { messageStrip } from '../common';
 import { h, morph } from '../dom';
 import type { Child } from '../dom';
@@ -98,7 +100,8 @@ export function campaignView(ctrl: AppController): View {
         h('div', { class: 'keep-row' },
           h('button', { class: 'btn btn-quiet', attrs: { 'data-do': 'save-file' }, onclick: () => { ctrl.saveCampaign(); said = { ok: true, text: 'Your progress and designs are in the file.' }; update(); } }, icon('download'), 'Save to file'),
           h('button', { class: 'btn btn-quiet', attrs: { 'data-do': 'load-file' }, onclick: () => file.click() }, icon('upload'), 'Load from file'),
-          h('p', { class: `said${said?.ok === false ? ' bad' : ''}`, attrs: { 'data-said': '', role: 'status' }, text: said?.text ?? 'Keeps your cogs and designs, or takes them to another device.' }))),
+          accountButton(ctrl),
+          h('p', { class: `said${said?.ok === false ? ' bad' : ''}`, attrs: { 'data-said': '', role: 'status' }, text: said?.text ?? fileText(ctrl.accounts?.state ?? null) }))),
     ];
     const fresh = h('div', { class: 'campaign-body' }, kids);
     morph(body, fresh);

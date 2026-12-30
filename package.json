@@ -1,6 +1,6 @@
 {
   "name": "rigs-rust-and-ruin",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "license": "SEE LICENSE IN LICENSE.md",
   "type": "module",
@@ -23,6 +23,7 @@
     "vitest": "^2.1.9"
   },
   "dependencies": {
+    "firebase": "^13.5.1",
     "peerjs": "^1.5.5"
   }
 }

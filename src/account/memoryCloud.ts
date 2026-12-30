@@ -1,0 +1,137 @@
+// Accounts in the memory of this page, for tests and for trying things out: several devices with one cloud. They can be slow, fail, go
+// offline, lose an answer, and meet another device that writes at the same time.
+
+import type { AccountErrorCode, AccountService, CloudDocs, CloudSaves, Person, ProviderId, SignIn } from './types';
+import { AccountError, DOC_KINDS, DOC_MAX } from './types';
+
+const copyOf = (docs: CloudDocs | undefined): CloudDocs => JSON.parse(JSON.stringify(docs ?? {})) as CloudDocs;
+
+/** What the service keeps: the documents of every player. */
+export class MemoryCloud {
+  readonly players = new Map<string, CloudDocs>();
+  /** Updates that have written something. */
+  writes = 0;
+  docs(uid: string): CloudDocs { return copyOf(this.players.get(uid)); }
+}
+
+/** One device's way to the cloud. */
+export class MemorySaves implements CloudSaves {
+  online = true;
+  /** The next requests fail with this before anything is read. */
+  fail: AccountErrorCode | null = null;
+  /** The next requests are carried out, but the device hears OFFLINE. */
+  loseAnswer = false;
+  /** `change` is called twice, the first time for nothing. `between` happens in the meantime (another device writes). */
+  twice = false;
+  between: (() => void) | null = null;
+  /** Requests so far. */
+  asked = 0;
+  private gate: Promise<void> | null = null;
+  private door: Promise<void> | null = null;
+
+  constructor(readonly cloud: MemoryCloud) {}
+
+  /** Requests wait before anything is read, until the result is called. */
+  holdStart(): () => void {
+    let open = (): void => undefined;
+    this.door = new Promise(r => { open = r; });
+    return () => { this.door = null; open(); };
+  }
+  /** Requests wait after having been written, until the result is called. */
+  hold(): () => void {
+    let open = (): void => undefined;
+    this.gate = new Promise(r => { open = r; });
+    return () => { this.gate = null; open(); };
+  }
+
+  async update(uid: string, change: (found: CloudDocs) => CloudDocs): Promise<void> {
+    await this.begin();
+    if (this.twice) {
+      change(this.cloud.docs(uid));
+      this.between?.();
+    }
+    const found = this.cloud.docs(uid), write = copyOf(change(this.cloud.docs(uid)));
+    for (const kind of DOC_KINDS) {
+      const doc = write[kind];
+      if (doc && (doc.data.length > DOC_MAX || doc.v < (found[kind]?.v ?? 1))) throw new AccountError('FAILED', 'too large, or older than what is there');
+    }
+    if (Object.keys(write).length > 0) {
+      this.cloud.players.set(uid, { ...found, ...write });
+      this.cloud.writes++;
+    }
+    await this.end();
+  }
+  async erase(uid: string): Promise<void> {
+    await this.begin();
+    this.cloud.players.delete(uid);
+    await this.end();
+  }
+
+  private async begin(): Promise<void> {
+    this.asked++;
+    await (this.door ?? Promise.resolve());
+    if (!this.online) throw new AccountError('OFFLINE');
+    if (this.fail) throw new AccountError(this.fail);
+  }
+  private async end(): Promise<void> {
+    await this.gate;
+    if (this.loseAnswer) throw new AccountError('OFFLINE', 'the answer was lost');
+  }
+}
+
+/** Who is signed in on one device. */
+export class MemorySignIn implements SignIn {
+  /** Who chooses which provider. */
+  readonly people: Partial<Record<ProviderId, Person>> = {};
+  fail: AccountErrorCode | null = null;
+  failDelete: AccountErrorCode | null = null;
+  /** The calls so far. */
+  readonly calls: string[] = [];
+  private readonly listeners = new Set<(person: Person | null) => void>();
+
+  /** `person`: signed in already; undefined: the service has not answered yet. */
+  constructor(private person?: Person | null) {}
+
+  watch(listener: (person: Person | null) => void): () => void {
+    this.listeners.add(listener);
+    queueMicrotask(() => { if (this.person !== undefined && this.listeners.has(listener)) listener(this.person); });
+    return () => { this.listeners.delete(listener); };
+  }
+  /** What another tab, or the service itself, has changed. */
+  become(person: Person | null): void {
+    this.person = person;
+    for (const listener of [...this.listeners]) listener(person);
+  }
+  async signIn(provider: ProviderId): Promise<Person> {
+    this.calls.push(`signIn ${provider}`);
+    await Promise.resolve();
+    const person = this.people[provider];
+    if (this.fail || !person) throw new AccountError(this.fail ?? 'CLOSED');
+    this.become(person);
+    return person;
+  }
+  async signOut(): Promise<void> {
+    this.calls.push('signOut');
+    await Promise.resolve();
+    this.become(null);
+  }
+  prepare(): void { this.calls.push('prepare'); }
+  async confirm(provider: ProviderId): Promise<void> {
+    this.calls.push(`confirm ${provider}`);
+    await Promise.resolve();
+    if (this.fail) throw new AccountError(this.fail);
+    if (this.people[provider]?.uid !== this.person?.uid) throw new AccountError('OTHER_PERSON');
+  }
+  async deletePerson(): Promise<void> {
+    this.calls.push('deletePerson');
+    await Promise.resolve();
+    if (this.failDelete) throw new AccountError(this.failDelete);
+    this.become(null);
+  }
+}
+
+export interface MemoryAccount extends AccountService { signIn: MemorySignIn; saves: MemorySaves }
+/** One device. */
+export function memoryAccount(cloud: MemoryCloud, person?: Person | null): MemoryAccount {
+  return { signIn: new MemorySignIn(person), saves: new MemorySaves(cloud) };
+}

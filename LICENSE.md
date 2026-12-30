@@ -108,3 +108,17 @@ their own licenses:
 
 - **PeerJS** (https://peerjs.com), MIT License, copyright (c) 2015 Michelle Bu
   and Eric Zhang. It links the players' browsers to each other.
+- **Firebase JavaScript SDK** (https://github.com/firebase/firebase-js-sdk), Apache License 2.0
+  (https://www.apache.org/licenses/LICENSE-2.0), copyright 2017-2026 Google LLC. It keeps the accounts of
+  players who sign in. It contains parts of the **Closure Library**, Apache License 2.0, copyright The Closure
+  Library Authors, and a routine that is copyright 2021 M. Vokhmentsev, also under the Apache License 2.0.
+- **tslib** (https://github.com/microsoft/tslib), BSD Zero Clause License, copyright (c) Microsoft Corporation.
+  Used by Firebase.
+- **idb** (https://github.com/jakearchibald/idb), ISC License. Used by Firebase.
+
+  > ISC License (ISC)
+  > Copyright (c) 2016, Jake Archibald <jaffathecake@gmail.com>
+  >
+  > Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted, provided that the above copyright notice and this permission notice appear in all copies.
+  >
+  > THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.

@@ -26,6 +26,8 @@ import { sameRelease, versionDisplay, versionMismatchText } from '../session/ver
 import type { BuildOp, LiveAct, Plan } from '../sim/types';
 import { Campaign } from '../campaign';
 import { MISSIONS } from '../sim/missions/index';
+import type { AccountDeps } from './account';
+import { Accounts } from './account';
 import type { FullScreen } from './fullScreen';
 import type { Tried } from './missionDesk';
 import { MissionDesk } from './missionDesk';
@@ -66,6 +68,8 @@ export interface AppDeps {
   isOffline?: () => boolean;
   /** Full screen on phones (fullScreen.ts). */
   fullScreen?: FullScreen;
+  /** The player's account (account.ts). Left out: there are none, and nothing of them is to be seen. */
+  account?: AccountDeps;
 }
 
 export interface LinkBox { title: string; text: string; hint: string }
@@ -95,6 +99,8 @@ export interface AppState {
   installAvailable: boolean;
   /** How to install on this browser when it offers no install button, or null. */
   installNote: string | null;
+  /** The panel of the account is open. */
+  accountOpen: boolean;
 }
 
 export interface Banner {
@@ -271,6 +277,10 @@ export class AppController {
   /** The campaign on this device, and the mission being played. */
   readonly campaign: Campaign;
   private readonly desk: MissionDesk;
+  /** The player's account, or null where there are none. */
+  readonly accounts: Accounts | null;
+  /** The question about somebody else's saves was put once already. */
+  private foreignAsked = false;
 
   constructor(deps: AppDeps) {
     this.deps = deps;
@@ -295,8 +305,15 @@ export class AppController {
       focus: joinCode ? (savedName ? 'join' : 'name') : null,
       transportKind: new URLSearchParams(deps.location.search).get('t') === 'local' ? 'local' : 'internet',
       busy: null, error: null, errorReload: false, notice: null, linkBox: null,
-      online: null, connection: null, solo: false, list: false, installAvailable: false, installNote: null,
+      online: null, connection: null, solo: false, list: false, installAvailable: false, installNote: null, accountOpen: false,
     };
+    this.accounts = deps.account ? new Accounts(deps.account, {
+      campaign: this.campaign, store, names: deps.identity, scheduler: this.sched,
+      playing: (): string | null => this.desk.id,
+      busy: (): boolean => this.room?.phase === 'battle' && !this.paused && !this.hidden,
+      onName: (name): void => { this.state = { ...this.state, name: cleanName(name).slice(0, NAME_MAX) }; this.emit(); },
+    }) : null;
+    this.accounts?.subscribe(() => { this.askForeign(); this.emit(); });
   }
 
   // ── Plumbing ────────────────────────────────────────────────────────────────────
@@ -307,6 +324,7 @@ export class AppController {
   }
 
   private emit(): void {
+    this.accounts?.calm();
     for (const fn of [...this.listeners]) fn();
   }
 
@@ -354,6 +372,7 @@ export class AppController {
     const name = raw.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, NAME_MAX);
     this.deps.identity.set(NAME_KEY, name.trim());
     this.state = { ...this.state, name };
+    this.accounts?.sync.changed();
     // No emit: the name field owns its text while the player types.
   }
 
@@ -391,6 +410,24 @@ export class AppController {
   setInstallNote(text: string | null): void { this.set({ installNote: text }); }
   dismissInstall(): void { this.set({ installAvailable: false, installNote: null }); }
 
+  // ── The account ─────────────────────────────────────────────────────────────────
+
+  /** Opens its panel; signing in needs the service, so that is fetched now. */
+  openAccount(): void {
+    if (!this.accounts || this.room) return;
+    this.set({ accountOpen: true });
+    this.accounts.load();
+  }
+  closeAccount(): void { if (this.state.accountOpen) this.set({ accountOpen: false }); }
+
+  /** The saves here are somebody else's: the only thing about accounts that comes up by itself, once, and never in a room. */
+  private askForeign(): void {
+    if (this.accounts?.state.status !== 'foreign') { this.foreignAsked = false; return; }
+    if (this.foreignAsked || this.room || this.state.busy) return;
+    this.foreignAsked = true;
+    this.openAccount();
+  }
+
   // ── Rooms ───────────────────────────────────────────────────────────────────────
 
   private options(kind: TransportKind, name: string): OnlineOptions {
@@ -412,7 +449,7 @@ export class AppController {
       online.onVersionRefused(r => this.notify(refusedVersionText(r.name, r.app, this.deps.appVersion))),
       online.client.onChatRefused(r => { for (const fn of [...this.chatRefusedListeners]) fn(r); }),
     ];
-    this.set({ online, connection: online.status, solo, busy: null, error: null });
+    this.set({ online, connection: online.status, solo, busy: null, error: null, accountOpen: false });
     this.keepSolo();
   }
 
@@ -538,6 +575,7 @@ export class AppController {
     if (this.mission !== null) {
       this.giveUpTry();
       this.desk.begin(id);
+      this.accounts?.sync.missionOver();
       this.state.online?.hostSession?.playMission(id);
       return;
     }
@@ -547,7 +585,7 @@ export class AppController {
     this.state = { ...this.state, list: true };
     // (Nobody needs a name to play alone.)
     const name = cleanName(this.state.name).slice(0, NAME_MAX).trim() || 'You';
-    if (!await this.connect('Setting up…', null, () => OnlineRoom.host({ ...this.options('solo', name), mission: id }), true)) this.desk.end();
+    if (!await this.connect('Setting up…', null, () => OnlineRoom.host({ ...this.options('solo', name), mission: id }), true)) { this.desk.end(); this.accounts?.sync.missionOver(); }
   }
   /** A mission by the page's address (`?mission=s1m05`), for trying things out. One that is not open leaves no trace in the campaign. */
   async playFromAddress(): Promise<void> {
@@ -583,6 +621,7 @@ export class AppController {
 
   /** One level up, for the Back of a phone: from a battle to building, from there to the list, from the list to the menu. False: nothing to do. */
   goBack(): boolean {
+    if (this.state.accountOpen) { this.closeAccount(); return true; }
     if (this.mission !== null) { if (this.room?.phase === 'battle') this.retryMission(); else this.leave(); return true; }
     if (this.room || !this.state.list) return false;
     this.closeCampaign();
@@ -602,11 +641,14 @@ export class AppController {
 
   /** Leave the room on purpose and go back to the menu (from a mission: to the list). A solo room ends; a host hands over. */
   leave(): void {
-    const { online, solo } = this.state;
-    if (this.mission !== null) { this.giveUpTry(); this.desk.end(); } else if (solo) this.soloSave.end();
+    const { online, solo } = this.state, mission = this.mission !== null;
+    if (mission) { this.giveUpTry(); this.desk.end(); } else if (solo) this.soloSave.end();
     this.detach();
     online?.leave(solo ? { endRoom: true } : {});
     this.set({ online: null, connection: null, solo: false, error: null, linkBox: null, focus: null });
+    // (A build of this mission that came from the account meanwhile had to wait.)
+    if (mission) this.accounts?.sync.missionOver();
+    this.askForeign();
   }
 
   /** After the host removed this player: join the same room again (they get their seat back). */
@@ -790,6 +832,7 @@ export class AppController {
     if (hidden) this.keepWin();
     if (!this.state.solo) this.state.online?.setPageHidden(hidden);
     else if (hidden) { this.pauseSolo(); this.keepSolo(); }
+    if (hidden) this.accounts?.hidden(); else this.accounts?.shown();
   }
 
   /**
@@ -800,6 +843,7 @@ export class AppController {
     if (leaving) { this.hidden = true; this.keepWin(); }
     if (!this.state.solo) this.state.online?.setPageLeaving(leaving);
     else if (leaving) { this.pauseSolo(); this.keepSolo(); }
+    if (leaving) this.accounts?.hidden();
   }
 
   // ── Pausing a solo match ─────────────────────────────────────────────────────────
@@ -820,7 +864,7 @@ export class AppController {
   resume(): void { this.fullScreen?.goOn(); this.state.online?.hostSession?.setPaused(false); }
 
   /** The browser came back online or its network changed (main.ts): a host checks its room code. */
-  networkChanged(): void { this.state.online?.networkChanged(); }
+  networkChanged(): void { this.state.online?.networkChanged(); this.accounts?.networkBack(); }
 
   /** A request of this player has waited a second or more for the host's answer. */
   get sending(): boolean {

@@ -1,0 +1,28 @@
+rules_version = '2';
+
+// Who may do what in the database of the accounts (docs/accounts.md). Checked by tools/account-rules.mjs.
+// To put them in force, paste this file into the Firebase console: Firestore Database, Rules, Publish.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Four documents for each player, and nobody but that player sees or changes them.
+    match /players/{uid}/saves/{kind} {
+      function mine() {
+        return request.auth != null && request.auth.uid == uid && kind in ['progress', 'builds', 'designs', 'profile'];
+      }
+      // { v, data } and nothing else. A string is measured in characters.
+      function sound(d) {
+        return d.keys().hasOnly(['v', 'data']) && d.keys().hasAll(['v', 'data'])
+          && d.v is int && d.v >= 1
+          && d.data is string && d.data.size() <= 900000;
+      }
+
+      // Not `read`: that would also allow listing, which the game never does.
+      allow get, delete: if mine();
+      allow create: if mine() && sound(request.resource.data);
+      // An older version of the game never writes over what a newer one has stored.
+      allow update: if mine() && sound(request.resource.data) && request.resource.data.v >= resource.data.v;
+    }
+    // Everything that is not named here is refused.
+  }
+}

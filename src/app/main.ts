@@ -9,11 +9,13 @@ import { localTransport } from '../net/local';
 import { createMemoryHub } from '../net/memory';
 import { peerTransport } from '../net/peer';
 import { keepRelayChecked } from '../net/relayCheck';
+import { accountsPossible, loadAccounts } from '../account/load';
 import { CAMPAIGN_KEY, DESIGNS_KEY } from '../campaign';
 import { gameRules } from '../session/gameRules';
 import type { KeyStore } from '../session/store';
 import { localStorageStore, sessionStorageStore } from '../session/store';
 import { mountApp } from '../ui/mount';
+import type { AccountDeps } from './account';
 import type { TransportKind } from './controller';
 import { AppController, TOKEN_KEY } from './controller';
 import { BackKey } from './backKey';
@@ -78,7 +80,22 @@ const fullScreen = new FullScreen({
 });
 document.addEventListener('fullscreenchange', () => fullScreen.changed());
 
+/** The player's account. Not with a player in every tab: they would all be the same person there. */
+function account(): { account?: AccountDeps } {
+  if (!accountsPossible() || params.get('t') === 'local') return {};
+  // (Missing in old browsers, and on a page without https.)
+  const locks = navigator.locks as LockManager | undefined;
+  return {
+    account: {
+      load: () => loadAccounts(),
+      online: () => navigator.onLine !== false,
+      ...(locks ? { lock: <T>(run: () => Promise<T>): Promise<T> => locks.request('rrr-account', () => run()) as Promise<T> } : {}),
+    },
+  };
+}
+
 const ctrl = new AppController({
+  ...account(),
   transport,
   identity: identityStore(),
   // (Two tabs with a player each, for testing, have a campaign each.)
@@ -98,13 +115,15 @@ const root = document.getElementById('app');
 if (root) mountApp(root, ctrl, __APP_VERSION__);
 void ctrl.playFromAddress();
 // Another tab has written down something of the campaign.
-window.addEventListener('storage', (e) => { if (e.key === null || e.key === CAMPAIGN_KEY || e.key === DESIGNS_KEY) ctrl.campaign.refresh(); });
+window.addEventListener('storage', (e) => { if (e.key === null || e.key === CAMPAIGN_KEY || e.key === DESIGNS_KEY) ctrl.campaign.refresh(); ctrl.accounts?.storage(e.key); });
+// A device that belongs to an account syncs once the page can be seen.
+if (ctrl.accounts) requestAnimationFrame(() => setTimeout(() => ctrl.accounts?.loadIfOurs(), 0));
 keepRelayChecked(); // quietly, so that hosting or joining later need not wait for it
 
 // The Back of a phone does not throw anybody out of a match.
 const backKey = new BackKey({
   push: (): void => { window.history.pushState(null, ''); },
-  holds: (): boolean => ctrl.room !== null || ctrl.screen === 'campaign',
+  holds: (): boolean => ctrl.room !== null || ctrl.screen === 'campaign' || ctrl.state.accountOpen,
   up: (): boolean => ctrl.goBack(),
   tell: (): void => ctrl.notify('Still here. To leave, use Leave in the menu.'),
 });

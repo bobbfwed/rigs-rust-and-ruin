@@ -2,6 +2,15 @@
 
 What changed in each release, for players. Newest first.
 
+## 0.2.01 - not yet published
+
+**Start on one device, go on with another.**
+
+- Sign in with Google or GitHub if you like, and your cogs, best results, last builds, saved rigs and name are the same on every device. Nobody has to: without an account everything works as before and stays on your device.
+- What you have already done is added to your account the first time, never thrown away. If two devices know the same mission, the better result counts; of a rig you changed on both, the newer one.
+- It works offline, too, and catches up when you are back.
+- "Delete my account" removes everything that is stored for you. A new page says in plain words what that is.
+
 ## 0.2.00 - 29 December 2026
 
 **A campaign for one player: thirty missions, and hardly a word of explanation.**

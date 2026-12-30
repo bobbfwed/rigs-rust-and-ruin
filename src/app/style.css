@@ -45,6 +45,11 @@
   --k-core: #7f95ff;
   --k-ink: #0a1020;
   --load: linear-gradient(90deg, #2f8f9d, #7a78d6 34%, #d0559f 56%, #ff6a3c 78%, #ffe9a8);
+  /* The buttons of the services one signs in with, in the colours their rules give for a dark page */
+  --door: #131314;
+  --door-hi: #232326;
+  --door-line: #8e918f;
+  --door-text: #e3e3e3;
   --radius: 9px;
   --font: Bahnschrift, "DIN Alternate", "Roboto Condensed", "Segoe UI", system-ui, -apple-system, sans-serif;
 }

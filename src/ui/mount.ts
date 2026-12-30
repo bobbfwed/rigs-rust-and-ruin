@@ -3,6 +3,7 @@
 // chat has its own layer, made once (chat/chatDock.ts).
 
 import type { AppController, LinkBox, Screen } from '../app/controller';
+import { accountPanel } from './accountPanel';
 import { campaignView } from './campaign/campaignView';
 import { createChatDock } from './chat/chatDock';
 import { closeConfirm, refreshConfirm } from './confirmDialog';
@@ -25,7 +26,8 @@ export function mountApp(root: HTMLElement, ctrl: AppController, version: string
   const chatRoot = h('div', { class: 'chat-root', id: 'chat-root' });
   // The night sky behind every screen: one still picture (sky.svg), drawn once by the browser.
   const sky = h('div', { class: 'sky', attrs: { 'aria-hidden': 'true' } });
-  root.replaceChildren(sky, screenHost, toast, chatRoot, overlay);
+  const account = ctrl.accounts ? accountPanel(ctrl) : null;
+  root.replaceChildren(sky, screenHost, toast, chatRoot, ...(account ? [account.el] : []), overlay);
   const chat = createChatDock(chatRoot, ctrl);
 
   let screen: Screen | null = null;
@@ -51,6 +53,7 @@ export function mountApp(root: HTMLElement, ctrl: AppController, version: string
       view.update();
     }
     refreshConfirm();
+    account?.update();
     chat.update();
     const { notice, linkBox } = ctrl.state;
     // (The end of the match says who won in large letters already.)

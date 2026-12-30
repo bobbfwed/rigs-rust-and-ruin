@@ -157,6 +157,35 @@ describe('the campaign of this device', () => {
     expect(kept(store).missions).toMatchObject({ s1m01: { build: strange }, s1m02: { build: [beam(2, 2, 5, 5)] } });
     expect(designs()).toEqual([designOf(rigA, 'Mine'), designOf(rigB, 'Stick'), designOf(rigB, 'dream')]);
   });
+  it('takes in what the account has made of its copy, and says what only this page has', () => {
+    const store = memoryStore(), full = { on: false }, c = new Campaign({ ...store, set: (k, v): boolean => !full.on && store.set(k, v) }, ALL);
+    expect(c.copy()).toMatchObject({ designs: [], known: false, loose: { builds: [], designs: false } });
+    c.record('s1m01', result('xx..'), [beam(2, 2, 4, 5)]);
+    c.saveDesign(rigA, 'Mine');
+    let told = 0;
+    c.subscribe(() => told++);
+    const { progress, designs, known } = c.copy();
+    expect(known).toBe(true);
+    c.take(progress, designs);
+    expect(told).toBe(0);
+    // Results only get better; the build and the list of designs are what is given.
+    c.take({ missions: { s1m01: { cogs: 0b1001, best: 5, tries: 1, fails: 0, build: [beam(2, 2, 5, 5)] } } }, [designOf(rigB, 'Stick')]);
+    expect([told, new Campaign(store, ALL).mission('s1m01'), new Campaign(store, ALL).designs]).toEqual([1, { cogs: 0b1011, best: 5, least: 300, tries: 1, fails: 0, build: [beam(2, 2, 5, 5)] }, [designOf(rigB, 'Stick')]]);
+    full.on = true;
+    c.take({ missions: { s1m02: { cogs: 0, tries: 0, fails: 0, build: [] } } }, []);
+    expect(c.copy().loose).toEqual({ builds: ['s1m02'], designs: true });
+  });
+  it('starts over with what is stored now', () => {
+    const store = memoryStore(), c = new Campaign(store, ALL);
+    c.record('s1m01', result('xx..'), []);
+    c.saveDesign(rigA, 'Mine');
+    store.remove(CAMPAIGN_KEY);
+    store.remove(DESIGNS_KEY);
+    c.restart();
+    expect([c.progress, c.designs]).toEqual([NO_PROGRESS, []]);
+    c.record('s1m02', result('x...'), []);
+    expect(Object.keys(kept(store).missions)).toEqual(['s1m02']);
+  });
   it('two stored designs of one name are both read', () => {
     expect(readDesigns([designOf(rigA, 'Tower'), designOf(rigB, 'Tower'), designOf(rigA, 'Tower')]).designs.map(d => d.name)).toEqual(['Tower', 'Tower 2']);
   });
