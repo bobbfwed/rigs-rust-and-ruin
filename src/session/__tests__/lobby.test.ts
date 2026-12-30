@@ -44,6 +44,28 @@ describe('lobby', () => {
     expect(host.room.seats.map(s => s.color)).toEqual([first, fourth, third, second]);
   });
 
+  it('a player can take another name: only in the lobby, only for the own seat, and never one that is taken', async () => {
+    const { host, me } = await newLobby();
+    const bea = join(host, 'Bea').client, cy = join(host, 'Cy', tok('cy'));
+    await settle();
+    await bea.setReady(true);
+    expect((await bea.setName('  Wren ')).ok).toBe(true);
+    expect(me.room!.seats[1]).toMatchObject({ name: 'Wren', ready: true });
+    expect((await bea.setName('ann')).ok).toBe(true);
+    expect(host.room.seats[1]!.name).toBe('ann 2');
+    // Seats are given back by name, so the name of somebody who is away is taken, too.
+    cy.clientEnd.close();
+    await settle();
+    expect(host.room.seats[2]).toMatchObject({ name: 'Cy', connected: false });
+    expect((await bea.setName('Cy')).ok).toBe(true);
+    expect(host.room.seats[1]!.name).toBe('Cy 2');
+    expect((await bea.setName('x'.repeat(60))).ok).toBe(true);
+    expect(host.room.seats[1]!.name).toHaveLength(20);
+    expect(await bea.setName(' \u0007 ')).toMatchObject({ ok: false, error: { code: 'BAD_NAME' } });
+    const playing = await table(2);
+    expect(await playing.p[0]!.client.setName('Late')).toMatchObject({ ok: false, error: { code: 'NOT_IN_LOBBY' } });
+  });
+
   it('a change to the match asks the others again to be ready; time limits and the away rule do not', async () => {
     const { host, me } = await newLobby();
     const bea = join(host, 'Bea').client;

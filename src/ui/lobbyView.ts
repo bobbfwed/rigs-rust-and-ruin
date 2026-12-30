@@ -1,5 +1,5 @@
 // The room lobby: the code, the seats and the settings. A solo match has the same screen without the
-// code. Rebuilt whole on every change (morph keeps what stays): it has buttons only, no text fields.
+// code. Rebuilt whole on every change; morph keeps what stays, also the one text field and what is being typed in it.
 
 import type { AppController } from '../app/controller';
 import type { LobbyInfo } from '../app/lobby';
@@ -9,7 +9,8 @@ import {
 import { botLabel } from '../session/botLevels';
 import { MAPS } from '../session/maps';
 import type { Room, Seat } from '../session/room';
-import { MAX_PLAYERS, MIN_PLAYERS, PLAN_TIMES, TEAM_NAMES, planTimeOf, seatBotLevel } from '../session/room';
+import { MAX_PLAYERS, MIN_PLAYERS, NAME_MAX, PLAN_TIMES, TEAM_NAMES, planTimeOf, seatBotLevel } from '../session/room';
+import { accountButton } from './accountPanel';
 import { battleSketch } from './battleSketch';
 import { chatHome } from './chat/chatDock';
 import { connectionBanner, messageStrip, topBar } from './common';
@@ -23,12 +24,20 @@ import { choices, levelPicker, teamBadge, teamSwitch } from './seatParts';
 
 export function lobbyView(ctrl: AppController): View {
   const el = h('main', { class: 'screen lobby' });
+  const field = (): HTMLInputElement | null => el.querySelector<HTMLInputElement>('#name');
+  // As in the menu: a tap on a button while the phone's keyboard is open. The field keeps the focus until the click has come, or the
+  // page would move away under the finger.
+  const typing = (): boolean => document.activeElement !== null && document.activeElement === field();
+  el.addEventListener('mousedown', (e) => { if (typing() && (e.target as Element).closest('button')) e.preventDefault(); });
+  el.addEventListener('click', (e) => { if (typing() && (e.target as Element).closest('button')) field()?.blur(); }, true);
   return {
     el,
     update(): void {
       const fresh = h('main', { class: 'screen lobby' });
       if (ctrl.room) append(fresh, render(ctrl, ctrl.room));
       morph(el, fresh);
+      const name = field();
+      if (name && !typing() && name.value !== ctrl.state.name) name.value = ctrl.state.name;
     },
   };
 }
@@ -42,6 +51,7 @@ function render(ctrl: AppController, room: Room): Child[] {
     topBar(ctrl, ctrl.state.solo ? 'Solo' : codeBlock(ctrl, room)),
     connectionBanner(ctrl),
     messageStrip(ctrl),
+    ctrl.mySeat !== null && !ctrl.state.solo && !out ? nameRow(ctrl) : null,
     h('div', { class: `lobby-grid${ctrl.chatAvailable ? ' with-chat' : ''}${out ? ' is-out' : ''}`, attrs: out ? { inert: '' } : {} },
       h('section', { class: 'panel seats-panel' },
         h('h2', { text: 'Seats' }),
@@ -94,6 +104,20 @@ function seatCard(ctrl: AppController, room: Room, s: Seat, isHost: boolean): HT
       attrs: { 'aria-label': `${COLOR_NAME[c.color]}${c.free ? '' : ', taken'}`, 'aria-pressed': String(c.mine) },
       onclick: () => { if (!c.mine) void ctrl.setColor(c.color); },
     }, emblem(c.color)))) : null);
+}
+
+/** Above everything, since on a phone the seats come after a long list of settings: type a name for the others, or sign in and have it on every device. */
+function nameRow(ctrl: AppController): HTMLElement {
+  const status = ctrl.accounts?.state.status, signIn = status === 'out' || status === 'expired' ? accountButton(ctrl) : null;
+  return h('section', { class: 'name-row panel', attrs: { 'aria-label': 'Your name' } },
+    h('label', null, h('span', { text: 'Your name, for the other players' }), h('input', {
+      class: 'name-input', type: 'text', value: ctrl.state.name, placeholder: ctrl.spareName, id: 'name',
+      attrs: { maxlength: String(NAME_MAX), autocomplete: 'nickname', enterkeyhint: 'done', spellcheck: 'false' },
+      oninput: (e) => { ctrl.setName((e.currentTarget as HTMLInputElement).value); },
+      onkeydown: (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); (e.currentTarget as HTMLInputElement).blur(); } },
+      onblur: () => ctrl.sendName(),
+    })),
+    signIn ? [h('span', { class: 'or', text: 'or' }), signIn] : null);
 }
 
 function removeButton(ctrl: AppController, s: Seat): HTMLElement {

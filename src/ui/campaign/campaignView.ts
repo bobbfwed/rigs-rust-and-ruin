@@ -6,7 +6,7 @@ import type { MissionView, SectionView } from '../../campaign';
 import { missionById } from '../../sim/index';
 import { mapIdOf, missionMap } from '../../sim/missions/index';
 import { accountButton } from '../accountPanel';
-import { fileText } from '../accountText';
+import { fileText, signInNote } from '../accountText';
 import { messageStrip } from '../common';
 import { h, morph } from '../dom';
 import type { Child } from '../dom';
@@ -33,6 +33,9 @@ export const UNKEPT = {
   designs: 'This device has no room for your last design. Save it to a file before you close the page.',
   builds: 'Your cogs are kept, but this device has no room for all your last rigs. Save to a file to keep them, too.',
 } as const;
+
+/** The offer to sign in: whether it was put aside, and whether it was in view, since the page was opened. */
+let notNow = false, offered = false;
 
 export function campaignView(ctrl: AppController): View {
   const c = ctrl.campaign;
@@ -85,6 +88,16 @@ export function campaignView(ctrl: AppController): View {
       s.missions.length ? h('ol', { class: 'missions' }, s.missions.map((m, i) => tile(m, i + 1, m.id === next))) : null);
   };
 
+  /** Not required, and said so; "Not now" puts it aside until the game is opened again. */
+  const signIn = (): HTMLElement | null => {
+    const note = notNow ? null : signInNote(ctrl.accounts?.state ?? null);
+    return note && h('section', { class: 'sign-in-note', attrs: { 'data-sign-in-note': '', 'aria-label': 'Saving your progress' } },
+      h('div', null, h('b', { text: note.title }), h('p', { text: note.text })),
+      h('div', { class: 'sign-in-btns' },
+        h('button', { class: 'btn btn-warm', attrs: { 'data-do': 'note-sign-in', 'aria-haspopup': 'dialog' }, onclick: () => ctrl.openAccount() }, icon('person'), 'Sign in'),
+        h('button', { class: 'btn btn-quiet', attrs: { 'data-do': 'note-not-now' }, onclick: () => { notNow = true; update(); } }, 'Not now')));
+  };
+
   const update = (): void => {
     const sections = c.sections(), next = nextOf(sections), { have, most } = c.cogs;
     const strip = messageStrip(ctrl);
@@ -94,6 +107,7 @@ export function campaignView(ctrl: AppController): View {
         h('h1', { class: 'topbar-title', text: 'Campaign' }),
         h('span', { class: 'tally all', attrs: { 'aria-label': `${have} of ${most} cogs`, role: 'img', 'data-cogs': String(have) } }, art('cog', 'ic cog on'), h('b', { text: String(have) }), `/ ${most}`)),
       strip,
+      signIn(),
       h('div', { class: 'chapters' }, sections.map((s, i) => section(s, sections[i - 1]?.title ?? '', next))),
       h('footer', { class: 'keep' },
         c.unkept === null ? null : h('p', { class: 'not-kept', attrs: { 'data-not-kept': c.unkept, role: 'status' }, text: UNKEPT[c.unkept] }),
@@ -111,6 +125,8 @@ export function campaignView(ctrl: AppController): View {
   return {
     el, update,
     mounted(): void {
+      // The first time the list opens the offer to sign in is in view, and not the next mission further down.
+      if (!offered && body.querySelector('[data-sign-in-note]')) { offered = true; return; }
       // (Coming back from a mission: that one, or the next, is in view.)
       const at = body.querySelector<HTMLElement>('.mission.next') ?? body.querySelector<HTMLElement>('.mission:not(.locked)');
       if (at && c.cogs.have > 0) at.scrollIntoView({ block: 'center' });

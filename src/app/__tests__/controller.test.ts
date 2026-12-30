@@ -29,23 +29,45 @@ describe('identity and links', () => {
     expect(a.ctrl.state.name).toHaveLength(20);
   });
 
-  it('refuses to host, join or play solo without a name', async () => {
-    const a = device(world());
-    for (const go of [a.ctrl.host(), a.ctrl.join('KQMTV'), a.ctrl.solo()]) {
-      await go;
-      expect(a.ctrl.screen).toBe('menu');
-      expect(a.ctrl.state).toMatchObject({ error: expect.stringMatching(/name/) as string, focus: 'name' });
-    }
+  it('nothing waits for a name: without one a player has one of their device, always the same, and it is not kept as theirs', async () => {
+    const w = world(), a = device(w), b = device(w);
+    await run(w, a.ctrl.host());
+    await run(w, b.ctrl.join(codeOf(a)));
+    const names = a.ctrl.room!.seats.slice(0, 2).map(s => s.name);
+    expect(names).toEqual([a.ctrl.spareName, b.ctrl.spareName]);
+    for (const n of names) expect(n).toMatch(/^Player \d{3}$/);
+    expect(device(w, { identity: a.identity }).ctrl.spareName).toBe(names[0]);
+    expect([a.identity.get(NAME_KEY), a.ctrl.state.name]).toEqual([null, '']);
+    const c = device(w);
+    await run(w, c.ctrl.solo());
+    expect(c.ctrl.screen).toBe('lobby');
   });
 
-  it('?join= fills in the code and focuses Join (or the name when empty); it does not join by itself', () => {
+  it('the name can be changed in the lobby: the others see it soon after the last key, or at once', async () => {
+    const w = world(), a = device(w, { name: 'Ann' }), b = device(w);
+    await run(w, a.ctrl.host());
+    await run(w, b.ctrl.join(codeOf(a)));
+    const seen = (): string => a.ctrl.room!.seats[1]!.name;
+    for (const t of ['B', 'Be', 'Bea']) b.ctrl.setName(t);
+    expect(seen()).toBe(b.ctrl.spareName);
+    await until(w, () => seen() === 'Bea');
+    expect(b.identity.get(NAME_KEY)).toBe('Bea');
+    b.ctrl.setName('Bo');
+    await run(w, b.ctrl.setReady(true)); // (Pressed with the keyboard still open.)
+    expect(a.ctrl.room!.seats[1]).toMatchObject({ name: 'Bo', ready: true });
+    b.ctrl.setName('');
+    b.ctrl.sendName();
+    await until(w, () => seen() === b.ctrl.spareName);
+  });
+
+  it('?join= fills in the code and focuses Join; it does not join by itself', () => {
     const w = world();
     const named = memoryStore();
     named.set(NAME_KEY, 'Ann');
     const withName = device(w, { search: '?join=kqmtv', identity: named }).ctrl;
     expect(withName.state).toMatchObject({ joinCode: 'KQMTV', focus: 'join' });
     expect(withName.screen).toBe('menu');
-    expect(device(w, { search: '?join=KQMTV&t=local' }).ctrl.state).toMatchObject({ focus: 'name', transportKind: 'local' });
+    expect(device(w, { search: '?join=KQMTV&t=local' }).ctrl.state).toMatchObject({ focus: 'join', transportKind: 'local' });
   });
 
   it('cleans typed and pasted codes, and builds links from the page address only', () => {

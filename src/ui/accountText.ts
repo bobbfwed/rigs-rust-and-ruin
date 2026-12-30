@@ -41,6 +41,17 @@ export function fileText(s: AccountState | null): string {
   }
 }
 
+/**
+ * Above the missions, for players whose progress is not in an account. It has to be plain that nobody must sign in, and just as plain what it
+ * means not to. Null: nothing to say.
+ */
+export function signInNote(s: AccountState | null): { title: string; text: string } | null {
+  const without = 'You do not have to: every mission can be played without it.';
+  if (s?.status === 'out') return { title: 'Sign in with Google or GitHub to save your progress', text: `${without} But then your progress is only in this browser, and it is not guaranteed to be saved.` };
+  if (s?.status === 'expired') return { title: 'Sign in again to save your progress', text: `${without} But until then, what is new is only in this browser, and it is not guaranteed to be saved.` };
+  return null;
+}
+
 /** During which step it went wrong. */
 export type Doing = 'signIn' | 'signOut' | 'replace' | 'adopt' | 'delete' | 'keep' | 'sync';
 
@@ -52,7 +63,7 @@ export function errorText(code: AccountErrorCode, doing: Doing, provider?: Provi
     case 'OFFLINE': return doing === 'sync' ? 'The account does not answer, or there is no internet connection.' : 'No answer. Check your internet connection, then try again.';
     case 'OTHER_WAY': {
       const other = provider ? PROVIDER_NAME[otherWay(provider)] : 'the other one';
-      return `You already have an account with this address through ${other}. Continue with ${other}, and both will work.`;
+      return `You already have an account with this address through ${other}. Continue with ${other} now, and from then on both open the same account.`;
     }
     case 'EXPIRED': return doing === 'delete' ? 'Your sign-in has run out. Sign in again, then delete the account.' : 'Your sign-in has run out. Please sign in again.';
     case 'OTHER_PERSON': return 'That was a different account, so nothing was done. Choose the one you are signed in with here.';

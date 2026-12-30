@@ -254,6 +254,11 @@ There is one way for all of it (`src/session/liveHost.ts` on the host's page, `b
 In live rounds the host's page asks a `LiveBot` per bot seat once per tick of its own battle; their acts go the
 same way. If that page sleeps, the bots stand still until it is back or somebody takes over.
 
+## Names
+Only other players see a name, so it is asked for in the lobby. `{ t: 'name' }` gives the player's own seat another one, in the lobby only. The host adds a number if somebody at the
+table has that name already, also somebody who is away, because seats are given back by name as well. A player who has typed none is called `AppController.spareName`: "Player" and a number that
+belongs to the device. It is never stored as the player's own name.
+
 ## Teams
 `RoomSettings.teams` and `Seat.team` (0 or 1, shown as Team A and Team B) go into the match when it starts. A seat keeps its
 team when who sits there changes. Who has won is asked with `wonBy`. A chat message to the team stays with

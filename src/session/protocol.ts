@@ -61,6 +61,8 @@ export type ClientMsg =
   // skipped it without a result (null): it then takes the host's.
   | { t: 'result'; battle: string; hash: string | null; ticks: number; id?: string }
   | { t: 'color'; color: SeatColor; id?: string }
+  // Lobby: another name for the player's own seat.
+  | { t: 'name'; name: string; id?: string }
   // Lobby: a seat's team. The host for every seat, a player for their own.
   | { t: 'team'; seat: number; team: Team; id?: string }
   // What the player does in the running battle, in this order. Never answered: what counts comes back as `live`.
@@ -131,6 +133,8 @@ const isAct = (x: unknown): boolean => isObj(x) && typeof x.t === 'string';
 const shortStr = (x: unknown): x is string => typeof x === 'string' && x.length > 0 && x.length <= 64;
 
 /** Returns the message if it has a known shape, else null. What a plan says is judged by the rules. */
+/** So many characters of a name are looked at; it is cleaned and cut afterwards. */
+const NAME_RAW_MAX = 100;
 export function parseClientMsg(raw: unknown): ClientMsg | null {
   if (!isObj(raw) || typeof raw.t !== 'string' || !optId(raw.id)) return null;
   const ok = (good: boolean): ClientMsg | null => (good ? (raw as ClientMsg) : null);
@@ -149,6 +153,8 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
       return ok(shortStr(raw.battle) && (raw.hash === null || shortStr(raw.hash)) && isInt(raw.ticks) && raw.ticks >= 0);
     case 'color':
       return ok(SEAT_COLORS.includes(raw.color as SeatColor));
+    case 'name':
+      return ok(typeof raw.name === 'string' && raw.name.length <= NAME_RAW_MAX);
     case 'team':
       return ok(isInt(raw.seat) && (raw.team === 0 || raw.team === 1));
     case 'live':

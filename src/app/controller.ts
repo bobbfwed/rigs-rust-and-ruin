@@ -79,7 +79,7 @@ export interface AppState {
   /** A room code to show in the join boxes (from `?join=` or typed). */
   joinCode: string;
   /** Which menu field to focus first (from `?join=`). */
-  focus: 'name' | 'join' | null;
+  focus: 'join' | null;
   transportKind: 'internet' | 'local';
   busy: string | null;
   error: string | null;
@@ -112,6 +112,8 @@ export interface Banner {
 export const NAME_KEY = 'rrr.name';
 export const TOKEN_KEY = 'rrr.token';
 const NOTICE_MS = 5000;
+/** After the last key in the name field the others hear of the new name. */
+const NAME_SEND_MS = 700;
 
 // ── Words ────────────────────────────────────────────────────────────────────────
 
@@ -279,6 +281,9 @@ export class AppController {
   private readonly desk: MissionDesk;
   /** The player's account, or null where there are none. */
   readonly accounts: Accounts | null;
+  /** The name the room was last told, and the wait for the end of typing. */
+  private sentName: string | null = null;
+  private nameTimer: unknown = null;
   /** The question about somebody else's saves was put once already. */
   private foreignAsked = false;
 
@@ -302,7 +307,7 @@ export class AppController {
     this.state = {
       name: savedName,
       joinCode,
-      focus: joinCode ? (savedName ? 'join' : 'name') : null,
+      focus: joinCode ? 'join' : null,
       transportKind: new URLSearchParams(deps.location.search).get('t') === 'local' ? 'local' : 'internet',
       busy: null, error: null, errorReload: false, notice: null, linkBox: null,
       online: null, connection: null, solo: false, list: false, installAvailable: false, installNote: null, accountOpen: false,
@@ -311,7 +316,7 @@ export class AppController {
       campaign: this.campaign, store, names: deps.identity, scheduler: this.sched,
       playing: (): string | null => this.desk.id,
       busy: (): boolean => this.room?.phase === 'battle' && !this.paused && !this.hidden,
-      onName: (name): void => { this.state = { ...this.state, name: cleanName(name).slice(0, NAME_MAX) }; this.emit(); },
+      onName: (name): void => { this.state = { ...this.state, name: cleanName(name).slice(0, NAME_MAX) }; this.sendName(); this.emit(); },
     }) : null;
     this.accounts?.subscribe(() => { this.askForeign(); this.emit(); });
   }
@@ -374,17 +379,31 @@ export class AppController {
     this.state = { ...this.state, name };
     this.accounts?.sync.changed();
     // No emit: the name field owns its text while the player types.
+    if (this.nameTimer !== null) this.sched.clearTimeout(this.nameTimer);
+    this.nameTimer = this.inOnlineLobby ? this.sched.setTimeout(() => this.sendName(), NAME_SEND_MS) : null;
   }
 
-  /** The name to use, or null (with an error shown) when it is empty. */
-  private validName(): string | null {
-    const name = cleanName(this.state.name).slice(0, NAME_MAX).trim();
-    if (name.length === 0) {
-      this.set({ error: `Enter your name first (1 to ${NAME_MAX} characters).`, focus: 'name' });
-      return null;
-    }
-    return name;
+  /** In a lobby with others: the only place where the name can be changed for them. */
+  private get inOnlineLobby(): boolean { return this.room?.phase === 'lobby' && !this.state.solo && this.mySeat !== null; }
+
+  /** The others in the lobby see the name as it is now. (At once when the field is left, and a moment after the last key: not every keyboard says when it closes.) */
+  sendName(): void {
+    if (this.nameTimer !== null) this.sched.clearTimeout(this.nameTimer);
+    this.nameTimer = null;
+    const { online } = this.state, name = this.playName;
+    if (!online || !this.inOnlineLobby || this.sentName === name) return;
+    this.sentName = name;
+    // (A refusal, or no answer: the next change or leaving the field tries again.)
+    void online.client.setName(name).then(r => { if (!r.ok && this.sentName === name) this.sentName = null; });
   }
+
+  /**
+   * What a player is called who has typed nothing: always the same on one device. With a number, since a room gives a seat back by its
+   * name as well, and two strangers called "Player" would be taken for one.
+   */
+  get spareName(): string { return `Player ${100 + parseInt(this.token.slice(0, 6), 16) % 900}`; }
+  /** The name for a room. */
+  get playName(): string { return cleanName(this.state.name).slice(0, NAME_MAX).trim() || this.spareName; }
 
   setJoinCode(text: string): string {
     const code = cleanCodeInput(text);
@@ -414,7 +433,7 @@ export class AppController {
 
   /** Opens its panel; signing in needs the service, so that is fetched now. */
   openAccount(): void {
-    if (!this.accounts || this.room) return;
+    if (!this.accounts || (this.room && this.room.phase !== 'lobby')) return;
     this.set({ accountOpen: true });
     this.accounts.load();
   }
@@ -442,6 +461,7 @@ export class AppController {
     this.detach();
     this.lastLog = online.client.room?.log.at(-1)?.id ?? 0;
     this.lastFixed = null;
+    this.sentName = this.playName;
     this.offRoom = [
       online.subscribe(() => this.onRoomChange()),
       online.runner.subscribe(() => this.emit()),
@@ -468,6 +488,8 @@ export class AppController {
     // (The planning time may begin while the page is hidden: a battle ended meanwhile.)
     if (this.hidden) this.pauseSolo();
     this.keepSolo();
+    // (Signing in is for the lobby; a match that starts does not wait for it.)
+    if (this.state.accountOpen && this.room && this.room.phase !== 'lobby') this.state = { ...this.state, accountOpen: false };
     this.emit();
   }
 
@@ -497,14 +519,13 @@ export class AppController {
   }
 
   async host(): Promise<void> {
-    const name = this.validName();
-    if (!name || this.needsConnection('Hosting a game')) return;
+    if (this.needsConnection('Hosting a game')) return;
+    const name = this.playName;
     await this.connect('Opening a room…', null, () => OnlineRoom.host(this.options(this.state.transportKind, name)));
   }
 
   async join(text?: string): Promise<void> {
-    const name = this.validName();
-    if (!name) return;
+    const name = this.playName;
     const code = normalizeCode(text ?? this.state.joinCode);
     if (!code) {
       this.set({ error: 'A room code is five letters (there is no I or O).', focus: 'join' });
@@ -518,8 +539,7 @@ export class AppController {
 
   /** A match against bots on this device only: the same host session on an in-memory link, bots in every other seat. */
   async solo(): Promise<void> {
-    const name = this.validName();
-    if (!name) return;
+    const name = this.playName;
     this.fullScreen?.begin();
     const online = await this.connect('Setting up…', null, () => OnlineRoom.host(this.options('solo', name)), true);
     if (!online) return;
@@ -731,7 +751,7 @@ export class AppController {
   }
 
   /** In the lobby: to start. While planning: the plan is final (`plan`, or the last draft). */
-  setReady(ready: boolean, plan?: Plan): Promise<boolean> { return this.command(this.client?.setReady(ready, plan)); }
+  setReady(ready: boolean, plan?: Plan): Promise<boolean> { this.sendName(); return this.command(this.client?.setReady(ready, plan)); }
   /** The plan as the player has it now (the client session sends it at most once per second). */
   setDraft(plan: Plan): void { this.client?.setDraft(plan); if (this.mission !== null) this.desk.draft(plan.build); }
   setColor(color: SeatColor): Promise<boolean> { return this.command(this.client?.setColor(color)); }
@@ -742,7 +762,7 @@ export class AppController {
   /** Do something in the running battle (eject and steer the Core; in live rounds everything). What cannot be does nothing. */
   live(act: LiveAct): void { this.client?.act(act); }
   kick(seat: number): Promise<boolean> { return this.command(this.client?.kick(seat)); }
-  start(): Promise<boolean> { this.fullScreen?.begin(); return this.command(this.client?.start()); }
+  start(): Promise<boolean> { this.sendName(); this.fullScreen?.begin(); return this.command(this.client?.start()); }
   assign(waitingId: string, seat: number): Promise<boolean> { return this.command(this.client?.assign(waitingId, seat)); }
   /** The host puts a bot in a seat (an open seat, or an absent player's). */
   seatToBot(seat: number, level: BotLevel = DEFAULT_BOT_LEVEL): Promise<boolean> { return this.command(this.client?.setSeat(seat, 'bot', level)); }

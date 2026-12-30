@@ -2,7 +2,7 @@
 // room, join by code, plan, Ready and Not ready, chat, battle, the same result in both.
 // In the battle one of them ejects the Core and steers it. With `live`: a live round, both drive and fire at once.
 //   node tools/twotabs.mjs [mouse|touch] [live] [http://localhost:5173/]
-import { enterName, openPages, sleep } from './page.mjs';
+import { openPages, sleep } from './page.mjs';
 
 const args = process.argv.slice(2);
 const touch = args.includes('touch');
@@ -14,16 +14,20 @@ let failed = 0;
 const ok = (name, good, why = '') => { if (!good) failed++; console.log(`${good ? 'PASS' : 'FAIL'}  ${name}${good ? '' : `   ${JSON.stringify(why)}`}`); };
 const click = async (t, text) => { const q = await t.ev(`(()=>{const e=[...document.querySelectorAll('button')].find(b=>b.textContent.trim().startsWith(${JSON.stringify(text)})&&b.offsetWidth);if(!e)return null;e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`); if (!q) throw new Error(`no button ${text}`); await t.tap(...q); };
 try {
-  for (const [t, name] of [[a, 'Wren'], [b, 'Hobb']]) {
+  for (const t of [a, b]) {
     await t.until('!!window.__app && !!document.querySelector("[data-menu=host]")', 30000);
     await t.ev('localStorage.setItem("rrr.hints","1");localStorage.setItem("rrr.tips","flag,join,lift")');
-    await enterName(t, name);
   }
   await a.press('[data-menu="host"]');
   ok('a room opens', await a.until('__app.screen==="lobby" && !!__app.room', 10000));
   const code = await a.ev('__app.room.code');
   await b.ev(`__app.join(${JSON.stringify(code)})`);
   ok('the second player joins', await b.until('__app.screen==="lobby" && __app.mySeat!==null', 10000), await b.ev('__app.state.error'));
+  for (const [t, other, name] of [[a, b, 'Wren'], [b, a, 'Hobb']]) {
+    await t.press('#name'); await t.send('Input.insertText', { text: name });
+    ok(`${name} types a name, and the other one sees it`, await other.until(`[...document.querySelectorAll('.seatcard .nm')].some(e=>e.textContent===${JSON.stringify(name)})`, 5000), await other.ev('__app.room.seats.map(s=>s.name)'));
+    await t.ev('document.activeElement.blur()');
+  }
   await a.ev(`__app.configure({ planMs: 90000, playerCount: 2, live: ${live} })`);
   await sleep(400);
   ok('the guest reads first which kind of battle it is', await b.ev(`document.querySelector(".settings-summary")?.firstElementChild?.dataset.kind`) === (live ? 'live' : 'planned'));

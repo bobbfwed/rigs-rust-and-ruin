@@ -169,17 +169,10 @@ export function fingers(t) {
   return f;
 }
 
-/** Type a name into the menu's name field. */
+/** Gives the player a name. */
 export async function enterName(t, name) {
-  // (The menu may be drawn anew while the page is still starting.)
-  for (let i = 0; i < 5 && await t.ev('__app.state.name') !== name; i++) {
-    await t.ev('{const i=document.querySelector("input");i.value="";}');
-    await t.press('input');
-    await t.send('Input.insertText', { text: name });
-    await sleep(200);
-  }
-  // On a real phone the keyboard covers nearly everything until it is put away.
-  if (t.phone) { await t.ev('document.activeElement?.blur()'); await sleep(700); }
+  // (Its field is only in the lobby with others, where twotabs.mjs types into it.)
+  await t.ev(`__app.setName(${JSON.stringify(name)})`);
 }
 
 /**

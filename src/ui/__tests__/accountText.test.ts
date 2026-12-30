@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { AccountState } from '../../account/sync';
 import type { AccountErrorCode } from '../../account/types';
 import type { Doing } from '../accountText';
-import { accountWord, errorText, fileText, hereText, nameOf, otherWay, stateText, unsyncedText, waitingText, whenText } from '../accountText';
+import { accountWord, errorText, fileText, hereText, nameOf, otherWay, signInNote, stateText, unsyncedText, waitingText, whenText } from '../accountText';
 
 const NOW = new Date(2026, 11, 29, 14, 32).getTime();
 const state = (o: Partial<AccountState>): AccountState => ({ status: 'synced', person: null, syncedAt: NOW - 60_000, error: null, waitingRigs: 0, dirty: false, ...o });
@@ -29,9 +29,24 @@ describe('an error', () => {
     }
   });
   it('names the other provider when the address has an account there', () => {
-    expect(errorText('OTHER_WAY', 'signIn', 'github')).toBe('You already have an account with this address through Google. Continue with Google, and both will work.');
+    expect(errorText('OTHER_WAY', 'signIn', 'github')).toBe('You already have an account with this address through Google. Continue with Google now, and from then on both open the same account.');
     expect(errorText('OTHER_WAY', 'signIn', 'google')).toContain('through GitHub');
     expect(otherWay('google')).toBe('github');
+  });
+});
+
+describe('the offer above the missions', () => {
+  it('is there only while the progress goes into no account', () => {
+    for (const status of ['unknown', 'syncing', 'synced', 'waiting', 'foreign', 'erased'] as const) expect(signInNote(state({ status }))).toBeNull();
+    expect(signInNote(null)).toBeNull();
+  });
+  it('says that nobody has to, and what it means not to', () => {
+    for (const status of ['out', 'expired'] as const) {
+      const { title, text } = signInNote(state({ status }))!;
+      expect(title).toMatch(/^Sign in .*save your progress$/);
+      expect(text).toMatch(/You do not have to.*not guaranteed to be saved\.$/);
+    }
+    expect(signInNote(state({ status: 'out' }))!.title).toContain('Google or GitHub');
   });
 });
 

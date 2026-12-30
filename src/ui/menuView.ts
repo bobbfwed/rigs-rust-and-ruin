@@ -1,8 +1,8 @@
-// The start menu. Built once; `update` refreshes only the parts that change, so the name field and the
-// code boxes keep their focus and text while typing.
+// The start menu. Built once; `update` refreshes only the parts that change, so the code boxes keep
+// their focus and text while typing.
 
 import type { AppController } from '../app/controller';
-import { PRIVACY_PAGE, accountButton } from './accountPanel';
+import { PRIVACY_PAGE, profileButton } from './accountPanel';
 import type { Child } from './dom';
 import { h, morph, on } from './dom';
 import { art } from './game/pictures';
@@ -23,17 +23,6 @@ export interface View {
 }
 
 export function menuView(ctrl: AppController, version: string): View {
-  const nameInput = h('input', {
-    class: 'name-input', type: 'text', value: ctrl.state.name, placeholder: 'Your name', id: 'name',
-    attrs: { maxlength: '20', autocomplete: 'nickname', enterkeyhint: 'done', spellcheck: 'false' },
-    oninput: () => { ctrl.setName(nameInput.value); },
-    // The keyboard's "done" key closes the keyboard.
-    onkeydown: (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); nameInput.blur(); } },
-    // (A name that came from the account while the player was in the field.)
-    onblur: () => showName(),
-  });
-  const showName = (): void => { if (nameInput.value !== ctrl.state.name) nameInput.value = ctrl.state.name; };
-
   const campaignSub = h('span', { class: 'sub' });
   const campaignBtn = h('button', { class: 'btn btn-warm big campaign-btn', attrs: { 'data-menu': 'campaign' }, onclick: () => ctrl.openCampaign() },
     art('cog'), h('span', { text: 'Campaign' }), campaignSub);
@@ -89,11 +78,11 @@ export function menuView(ctrl: AppController, version: string): View {
     return f;
   };
   const fullScreen = h('div', { class: 'full-screen-slot' });
-  const account = ctrl.accounts ? h('div', { class: 'account-slot' }) : null;
+  const account = ctrl.accounts ? h('div', { class: 'menu-corner' }) : null;
   const el = h('main', { class: 'screen menu' },
+    account,
     h('div', { class: 'menu-title' }, mark('mark big-mark'), h('h1', { text: 'Rigs, Rust, and Ruin' }), versionTag(version)),
     h('div', { class: 'menu-box' },
-      alone('name-form', () => nameInput.blur(), h('label', { class: 'field', attrs: { for: 'name' } }, h('span', { class: 'label', text: 'Your name' }), nameInput)),
       messages,
       cont,
       h('div', { class: 'menu-buttons' }, campaignBtn, soloBtn, hostBtn),
@@ -101,13 +90,13 @@ export function menuView(ctrl: AppController, version: string): View {
         h('span', { class: 'label', text: 'Join with a room code' }),
         h('div', { class: 'join' }, h('label', { class: 'code' }, boxes, codeInput), joinBtn)),
       install,
-      h('div', { class: 'menu-tools' }, soundRow(), account, fullScreen),
+      h('div', { class: 'menu-tools' }, soundRow(), fullScreen),
       h('p', { class: ctrl.accounts ? 'foot links' : 'foot' }, h('a', { text: 'Network check', attrs: { href: './net-check.html' } }),
         ctrl.accounts ? h('a', { text: 'Privacy', attrs: { href: PRIVACY_PAGE } }) : null)));
 
   // A tap on a button while the phone's keyboard is open: the field keeps the focus until the click has come.
   // Else the keyboard closes under the finger, the page moves, and the click lands beside the button or nowhere.
-  const field = (): HTMLElement | null => (document.activeElement === nameInput ? nameInput : document.activeElement === codeInput ? codeInput : null);
+  const field = (): HTMLElement | null => (document.activeElement === codeInput ? codeInput : null);
   el.addEventListener('mousedown', (e) => { if (field() && (e.target as Element).closest('button')) e.preventDefault(); });
   el.addEventListener('click', (e) => { if ((e.target as Element).closest('button')) field()?.blur(); }, true);
 
@@ -127,11 +116,9 @@ export function menuView(ctrl: AppController, version: string): View {
     messages.replaceChildren(...(strip ? [strip] : []));
     const fill = fullScreenButton(ctrl), old = fullScreen.firstElementChild;
     if (!fill) fullScreen.replaceChildren(); else if (old) morph(old, fill); else fullScreen.append(fill);
-    const mine = accountButton(ctrl), was = account?.firstElementChild;
+    const mine = profileButton(ctrl), was = account?.firstElementChild;
     if (mine) { if (was) morph(was, mine); else account?.append(mine); }
-    if (document.activeElement !== nameInput) showName();
     if (codeInput.value !== s.joinCode && document.activeElement !== codeInput) { codeInput.value = s.joinCode; drawBoxes(); }
-    if (s.error && s.focus === 'name' && nameInput.value.trim() === '') nameInput.focus();
     const key = `${s.installAvailable}|${s.installNote ?? ''}`;
     if (key === lastInstall) return;
     lastInstall = key;
@@ -145,8 +132,7 @@ export function menuView(ctrl: AppController, version: string): View {
   return {
     el, update,
     mounted(): void {
-      if (ctrl.state.focus === 'name') nameInput.focus();
-      else if (ctrl.state.focus === 'join') joinBtn.focus();
+      if (ctrl.state.focus === 'join') joinBtn.focus();
     },
   };
 }

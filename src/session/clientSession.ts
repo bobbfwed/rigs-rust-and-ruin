@@ -75,7 +75,7 @@ const ANSWER_TICK_MS = 500;
 /** A gap this long between two counts means this page slept: only one tick of it counts (see heartbeat.ts). */
 const ANSWER_SLEPT_MS = 5000;
 /** Requests that set a value, sent again by themselves after a quiet rejoin when they never got an answer. */
-const RESENDABLE: ReadonlySet<string> = new Set(['ready', 'color', 'team', 'autopilot', 'cfg', 'botLevel']);
+const RESENDABLE: ReadonlySet<string> = new Set(['ready', 'color', 'name', 'team', 'autopilot', 'cfg', 'botLevel']);
 
 type CommandMsg = Exclude<ClientMsg, { t: 'hello' | 'bye' | 'chat' | 'live' | 'quiet' }>;
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -157,7 +157,7 @@ export class ClientSession {
   private offset = 0;              // host clock minus this device's clock
 
   private conn: Conn;
-  private readonly name: string;
+  private name: string;
   private readonly token: string;
   private readonly rules: GameRules;
   private readonly clock: () => number;
@@ -562,6 +562,8 @@ export class ClientSession {
   // --- Commands --------------------------------------------------------------------
 
   setColor(color: SeatColor): Promise<ActResult> { return this.command({ t: 'color', color }); }
+  /** Lobby: another name for the own seat. The host may add a number, if somebody has it already. */
+  setName(name: string): Promise<ActResult> { this.name = name; return this.command({ t: 'name', name }); }
   /** Lobby, with teams: the host moves any seat, a player their own. */
   setTeam(seat: number, team: Team): Promise<ActResult> { return this.command({ t: 'team', seat, team }); }
   sync(): Promise<ActResult> { return this.command({ t: 'sync' }); }

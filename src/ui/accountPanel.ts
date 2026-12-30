@@ -9,10 +9,12 @@ import type { AccountStatus, Done } from '../account/sync';
 import type { AccountErrorCode, ProviderId } from '../account/types';
 import { PROVIDERS } from '../account/types';
 import type { Doing } from './accountText';
-import { PROVIDER_NAME, accountWord, errorText, hereText, nameOf, stateText, unsyncedText, waitingText } from './accountText';
+import { PROVIDER_NAME, accountWord, errorText, hereText, nameOf, otherWay, stateText, unsyncedText, waitingText } from './accountText';
 import { confirmOpen } from './confirmDialog';
 import type { Child } from './dom';
 import { h, morph } from './dom';
+import { NAME_MAX } from '../session/room';
+import { art } from './game/pictures';
 import { icon, providerMark } from './icons';
 
 export const PRIVACY_PAGE = './privacy.html';
@@ -26,6 +28,25 @@ export function accountButton(ctrl: AppController): HTMLButtonElement | null {
     class: 'btn btn-quiet account-btn', attrs: { 'data-do': 'account', 'data-account': a.state.status, 'aria-haspopup': 'dialog', ...(a.state.status === 'out' ? {} : { 'aria-label': `Your account: ${word}` }) },
     onclick: () => ctrl.openAccount(),
   }, icon('person'), h('span', { text: word }));
+}
+
+/** What the light beside the profile says without words: all is well, at work, or something is not in the account. */
+const LIGHT: Readonly<Partial<Record<AccountStatus, 'ok' | 'busy' | 'late'>>> = { synced: 'ok', syncing: 'busy', unknown: 'busy', waiting: 'late' };
+
+/**
+ * In the corner of the menu: "Sign in", or once that is done the profile, a round picture with a light. Where the player has something to do
+ * it says so in words again.
+ */
+export function profileButton(ctrl: AppController): HTMLButtonElement | null {
+  const a = ctrl.accounts;
+  if (!a) return null;
+  const word = accountWord(a.state, a.phase), light = LIGHT[a.state.status];
+  if (!light) return accountButton(ctrl);
+  const shown = light === 'ok' && a.state.dirty ? 'busy' : a.phase === 'failed' ? 'late' : light;
+  return h('button', {
+    class: 'btn btn-quiet profile-btn', title: `Your profile: ${word}`,
+    attrs: { 'data-do': 'account', 'data-account': a.state.status, 'aria-haspopup': 'dialog', 'aria-label': `Your profile: ${word}` }, onclick: () => ctrl.openAccount(),
+  }, icon('person'), h('span', { class: `light ${shown}`, attrs: { 'aria-hidden': 'true' } }));
 }
 
 export interface AccountPanel { el: HTMLElement; update(): void }
@@ -51,7 +72,10 @@ export function accountPanel(ctrl: AppController): AccountPanel {
   let drawn = 0;
   let veil: HTMLElement | null = null, box: HTMLElement | null = null, returnTo: HTMLElement | null = null;
 
-  const say = (text: string | null, bad = true): void => { said = text === null ? null : { text, bad }; };
+  /** The provider with which the player has to go on, because the address has an account there: a step on the way, not a fault. */
+  let through: ProviderId | null = null;
+
+  const say = (text: string | null, bad = true): void => { said = text === null ? null : { text, bad }; through = null; };
 
   /** `go` is called at once. */
   const act = (what: Doing, go: () => Promise<Done>, good: string | null, provider?: ProviderId): void => {
@@ -75,6 +99,7 @@ export function accountPanel(ctrl: AppController): AccountPanel {
       } else {
         const text = errorText(done.code, what, provider);
         if (ctrl.state.accountOpen) say(text); else if (text !== null) ctrl.notify(text);
+        if (done.code === 'OTHER_WAY' && provider && said) { said.bad = false; through = otherWay(provider); }
       }
       update();
     });
@@ -88,10 +113,27 @@ export function accountPanel(ctrl: AppController): AccountPanel {
   const ready = (): boolean => ctrl.accounts?.phase === 'ready' && doing !== 'signOut' && doing !== 'replace' && doing !== 'keep';
 
   const doors = (): Child[] => PROVIDERS.map(p => h('button', {
-    class: 'btn door', disabled: !ready(), attrs: { 'data-provider': p },
+    class: `btn door${through === p ? ' next' : ''}`, disabled: !ready(), attrs: { 'data-provider': p },
     onclick: () => { const { sync } = ctrl.accounts!; act('signIn', () => sync.signIn(p), null, p); },
   }, providerMark(p), `Continue with ${PROVIDER_NAME[p]}`));
 
+  /** What there is to say about the last thing the player did. */
+  const note = (): HTMLElement | null => (said ? h('p', { class: `account-said${said.bad ? ' bad' : ''}`, attrs: { 'data-account-said': '', role: said.bad ? 'alert' : 'status' }, text: said.text }) : null);
+  /** The player's name in the game. (A redraw keeps the field and what is being typed; `showName` brings in a name from elsewhere.) */
+  const nameField = (): HTMLElement => h('label', { class: 'profile-name' }, h('span', { class: 'label', text: 'Your name in online games' }), h('input', {
+    class: 'name-input', type: 'text', value: ctrl.state.name, placeholder: ctrl.spareName,
+    attrs: { maxlength: String(NAME_MAX), autocomplete: 'nickname', enterkeyhint: 'done', spellcheck: 'false', 'data-account-do': 'name' },
+    oninput: (e) => { ctrl.setName((e.currentTarget as HTMLInputElement).value); },
+    onkeydown: (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); (e.currentTarget as HTMLInputElement).blur(); } },
+    onblur: () => { ctrl.sendName(); showName(); },
+  }));
+  const showName = (): void => {
+    const field = box?.querySelector<HTMLInputElement>('.profile-name input');
+    if (field && field.value !== ctrl.state.name) field.value = ctrl.state.name;
+  };
+  /** The cogs of each section of the campaign. */
+  const cogs = (): HTMLElement => h('ul', { class: 'profile-cogs', attrs: { 'aria-label': 'Cogs in the campaign' } }, ctrl.campaign.sections().map(s =>
+    h('li', { attrs: { 'data-profile-section': String(s.index) } }, h('span', { class: 'label', text: s.title }), h('span', { class: 'tally' }, art('cog', 'ic cog on'), h('b', { text: String(s.cogs) }), `/ ${s.most}`))));
   const privacy = (): HTMLElement => h('a', { class: 'account-link', text: 'What is stored, and where', attrs: { href: PRIVACY_PAGE, target: '_blank', rel: 'noopener' } });
   const saveFile = (): HTMLElement => button('save-file', [icon('download'), 'Save to file'], () => { ctrl.saveCampaign(); say('Your cogs and designs are in the file.', false); update(); });
   const signOut = (label: string, how: 'sign-out' | 'keep-here' | 'lose' = 'sign-out'): HTMLElement =>
@@ -170,8 +212,8 @@ export function accountPanel(ctrl: AppController): AccountPanel {
     }
     switch (s.status) {
       case 'out': return {
-        title: 'The same progress on every device', body: [
-          h('p', { text: 'Sign in, and your cogs, rigs and player name are on every device where you do the same. What you have here comes along. You can play everything without it.' }),
+        title: through ? 'One more step' : 'The same progress on every device', body: [
+          through ? note() : h('p', { text: 'Sign in, and your cogs, rigs and player name are on every device where you do the same. What you have here comes along. You can play everything without it.' }),
           h('div', { class: 'account-btns doors' }, doors()), service(), privacy(),
         ],
       };
@@ -206,7 +248,8 @@ export function accountPanel(ctrl: AppController): AccountPanel {
       default: {
         const waits = waitingText(s.waitingRigs), full = s.error?.code === 'FULL', { person } = s;
         return {
-          title: 'Your account', body: [
+          title: 'Your profile', body: [
+            h('div', { class: 'profile-top' }, nameField(), cogs()),
             h('p', { class: 'account-who' }, h('b', { text: who }), person?.name && person.email ? h('span', { class: 'hint', text: person.email }) : null),
             h('p', { attrs: { 'data-account-state': s.status, role: 'status' }, text: stateText(s, Date.now()) }),
             waits === null ? null : h('p', { class: 'hint', attrs: { 'data-waiting-rigs': String(s.waitingRigs) }, text: waits }),
@@ -229,7 +272,7 @@ export function accountPanel(ctrl: AppController): AccountPanel {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); return; }
     // Focus stays in the panel, and keys pressed there are not shortcuts for the screen behind it.
     if (e.key === 'Tab') {
-      const order = [...box.querySelectorAll<HTMLElement>('button:not(:disabled), a[href]')], at = order.indexOf(document.activeElement as HTMLElement);
+      const order = [...box.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input')], at = order.indexOf(document.activeElement as HTMLElement);
       e.preventDefault();
       order[at < 0 ? 0 : (at + (e.shiftKey ? order.length - 1 : 1)) % order.length]?.focus();
     }
@@ -266,14 +309,16 @@ export function accountPanel(ctrl: AppController): AccountPanel {
     const { status } = ctrl.accounts.state;
     if (ASKED_IN[step]?.includes(status) === false) step = 'main';
     drawn++;
-    const { title, body } = content();
+    const { title, body } = content(), s0 = since ?? status;
     const kind = `account-${step}-${status === 'syncing' || status === 'waiting' ? 'synced' : status}`;
     const next = h('section', { class: 'account-box panel', attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'account-title', tabindex: '-1' } },
       h('div', { class: 'account-head' }, h('b', { id: 'account-title', text: title }), h('button', { class: 'x', attrs: { 'aria-label': 'Close', 'data-account-do': 'close' }, onclick: close }, icon('cross'))),
       h('div', { class: 'account-body', attrs: { 'data-keep': `${kind}:${drawn}`, 'data-account-step': step } }, body,
-        said ? h('p', { class: `account-said${said.bad ? ' bad' : ''}`, attrs: { 'data-account-said': '', role: said.bad ? 'alert' : 'status' }, text: said.text })
+        // (With one more step to do it stands above the buttons already.)
+        said ? (through && step === 'main' && s0 === 'out' ? null : note())
           : doing === 'signIn' || doing === 'delete' ? h('p', { class: 'hint', attrs: { role: 'status' }, text: 'Go on in the window that has opened.' }) : null));
     morph(box!, next);
+    if (document.activeElement?.closest('.profile-name') == null) showName();
     if (fresh || (!box!.contains(document.activeElement) && !confirmOpen() && !ctrl.state.linkBox)) box!.focus({ preventScroll: true });
   };
 

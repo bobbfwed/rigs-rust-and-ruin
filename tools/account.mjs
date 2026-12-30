@@ -103,7 +103,17 @@ async function devices() {
   await a.check('the menu offers to sign in, and nothing of the service is loaded', async () => await a.text('[data-do="account"]') === 'Sign in' && !a.asked.some((u) => /firebase|:9399|:8399/.test(u)) || a.asked.filter((u) => /firebase|:9399|:8399/.test(u)));
   await a.pic('menu-out');
   const before = await a.ev(`(${won(0, [true, true, false, false])}).first&&${rig('Rollo')}&&__app.campaign.cogs.have`);
-  await a.press('#name'); await a.send('Input.insertText', { text: 'Wren' }); await a.ev('document.activeElement.blur()');
+  await a.check('the menu asks for no name, and signing in stands in a corner of its own', () => a.ev(`(()=>{const e=document.querySelector('.menu-corner button').getBoundingClientRect(),x=document.querySelector('.menu-box').getBoundingClientRect(),t=document.querySelector('.menu-title h1').getBoundingClientRect();
+    const over=q=>e.left<q.right&&e.right>q.left&&e.top<q.bottom&&e.bottom>q.top;return !document.querySelector('#name')&&!document.querySelector('.menu-tools [data-do=account]')&&e.top<30&&e.height>=44&&!over(x)&&!over(t)||[e.top,e.left,e.right,e.height,over(x),over(t)]})()`));
+  // A lobby between tabs of this browser: nothing here needs the internet.
+  await a.check('in the lobby one types a name, or signs in beside it', async () => {
+    await a.ev('__app.state={...__app.state,transportKind:"local"};1'); await a.press('[data-menu="host"]'); if (!await a.until('document.body.dataset.screen==="lobby"', 8000)) return a.text('.messages');
+    const spare = await a.text('.seatcard.mine .nm'); await a.press('#name'); await a.send('Input.insertText', { text: 'Wren' }); await sleep(100); const top = await a.ev('document.querySelector(".name-row").getBoundingClientRect().bottom<=innerHeight&&scrollY===0'); await a.pic('lobby-out');
+    const said = await a.until('document.querySelector(".seatcard.mine .nm").textContent==="Wren"', 4000), kept = await a.ev('document.activeElement.id+document.activeElement.value');
+    await a.press('.name-row [data-do="account"]'); const panel = await a.until('!!document.querySelector(".account-box")', 4000); await a.do('close'); await a.closed();
+    await a.press('.leave-btn'); const back = await a.until('document.body.dataset.screen==="menu"', 4000); await a.ev('__app.state={...__app.state,transportKind:"internet"};1');
+    return (/^Player \d{3}$/.test(spare) && top && said && kept === 'nameWren' && panel && back) || [top, spare, said, kept, panel, back];
+  });
   await a.check('the panel opens; the providers can be pressed once the service is there', async () => { await a.press('[data-do="account"]'); return await a.until('!!document.querySelector(".account-box")') && await a.until('[...document.querySelectorAll("[data-provider]")].length===2&&[...document.querySelectorAll("[data-provider]")].every(e=>!e.disabled)', 30000); });
   await a.pic('panel-out');
   await a.check('it fits', a.fits);
@@ -121,16 +131,30 @@ async function devices() {
     return (gone && await a.ev('!document.querySelector("[data-account-said]")&&!document.querySelector("[data-provider=google]").disabled')) || await a.text('.account-box');
   });
 
+  // ---------------------------------------------------------------- the offer above the missions
+  await a.check('the campaign offers to sign in, says that nobody has to, and it is in view', async () => {
+    await a.closePanel(); await a.press('[data-menu="campaign"]'); await a.until('document.body.dataset.screen==="campaign"'); await sleep(500); await a.pic('campaign-offer');
+    const s = await a.text('[data-sign-in-note]'), f = await a.ev(`(()=>{const n=document.querySelector('[data-sign-in-note]').getBoundingClientRect(),b=[...document.querySelectorAll('[data-sign-in-note] button')].map(e=>e.getBoundingClientRect());
+      return n.top>=0&&n.bottom<=innerHeight&&n.right<=innerWidth&&b.every(q=>q.height>=44&&q.width>=44)||[n.top,n.bottom,innerHeight,b.map(q=>q.height)]})()`);
+    return (/Sign in with Google or GitHub.*do not have to.*not guaranteed to be saved/.test(s) && f === true) || [s, f];
+  });
+  await a.check('its button opens the panel', async () => { await a.press('[data-do="note-sign-in"]'); const o = await a.until('!!document.querySelector(".account-box")', 3000); await a.do('close'); return o && a.closed(); });
+  await a.check('"Not now" puts it aside, and it stays so in the list', async () => {
+    await a.press('[data-do="note-not-now"]'); const x = await a.until('!document.querySelector("[data-sign-in-note]")', 2000);
+    await a.press('[data-do="to-menu"]'); await a.until('document.body.dataset.screen==="menu"'); await a.press('[data-menu="campaign"]'); await a.until('document.body.dataset.screen==="campaign"');
+    const y = await a.ev('!document.querySelector("[data-sign-in-note]")&&!!document.querySelector(".mission")'); await a.press('[data-do="to-menu"]'); return (x && y && await a.until('document.body.dataset.screen==="menu"')) || [x, y];
+  });
+
   // ---------------------------------------------------------------- the same on both
   await a.check('signing in on A, with what it has', async () => { await enter(a, wren); return await a.synced() && await a.is('Wren', before, 'Rollo'); });
   await sleep(300); await a.pic('panel-in');
-  await a.check('the panel says who and since when, and fits', async () => { const s = await a.text('.account-box'); return (/Wren Alder/.test(s) && /wren@example\.com/.test(s) && /Synced at \d/.test(s) && await a.fits()) || s; });
-  await a.check('the menu says so in a word', async () => { await a.closePanel(); return await a.text('[data-do="account"]') === 'Synced'; });
+  await a.check('the panel says who and since when, and fits', async () => { const s = await a.text('.account-box'); return (/Your profile/.test(s) && /Scrapyard.*\/ \d+Open Country.*\/ \d+The Ruin.*\/ \d+/.test(s) && await a.ev('document.querySelector(".profile-name input").value') === 'Wren' && /Wren Alder/.test(s) && /wren@example\.com/.test(s) && /Synced at \d/.test(s) && await a.fits()) || s; });
+  await a.check('the profile stands in the corner, with a green light', async () => { await a.closePanel(); return await a.ev('document.querySelector(".profile-btn").getAttribute("aria-label")+!!document.querySelector(".light.ok")') === 'Your profile: Syncedtrue'; });
   await a.pic('menu-in');
-  await b.check('signing in on B brings all of it, the name into its field, too', async () => { await enter(b, wren); const r = await b.is('Wren', before, 'Rollo'); await b.closePanel(); return (r === true && await b.ev('document.querySelector("#name").value') === 'Wren') || r; });
+  await b.check('signing in on B brings all of it, the name into the profile, too', async () => { await enter(b, wren); const r = await b.is('Wren', before, 'Rollo'); const n = await b.until('document.querySelector(".profile-name input")?.value==="Wren"', 4000); return (r === true && n) || [r, n]; });
   await b.synced();
   await b.check('changes on B are sent by themselves', async () => {
-    await b.press('#name'); await b.ev('document.querySelector("#name").select()'); await b.send('Input.insertText', { text: 'Wrenna' }); await b.ev('document.activeElement.blur()');
+    await b.press('.profile-name input'); await b.ev('document.querySelector(".profile-name input").select()'); await b.send('Input.insertText', { text: 'Wrenna' }); await b.ev('document.activeElement.blur()'); await b.closePanel();
     return b.sent(`${won(1, [true, false, false, false])};${rig('Bumper')}`);
   });
   await b.press('[data-menu="campaign"]'); await b.until('document.body.dataset.screen==="campaign"');
@@ -138,7 +162,7 @@ async function devices() {
   await a.check('A has them as soon as it is shown again (30 s after its last sync)', async () => {
     const wait = await a.ev('30500-(Date.now()-__app.accounts.state.syncedAt)'); if (wait > 0) await sleep(wait);
     await a.ev('document.dispatchEvent(new Event("visibilitychange"))');
-    return await a.is('Wrenna', before + 1, 'Bumper', 'Rollo') === true && await a.ev('document.querySelector("#name").value') === 'Wrenna' || [await a.all(), await a.ev('document.querySelector("#name").value')];
+    return await a.is('Wrenna', before + 1, 'Bumper', 'Rollo') === true || await a.all();
   });
   await a.check('a rig deleted on A goes from B with "Sync now"', async () => {
     await a.synced(); if (!await a.sent('__app.campaign.removeDesign("Rollo")')) return a.status();
@@ -215,7 +239,8 @@ async function devices() {
   await b.check('GitHub with an address that has a Google account: it says what to do, and that works', async () => {
     await b.do('sign-out'); await b.has('out'); await enter(b, wren, 'github');
     const said = await b.until('/already have an account with this address through Google/.test(document.querySelector("[data-account-said]")?.textContent)'); await b.pic('panel-otherway'); const f = await b.fits();
-    if (!said || f !== true) return [await b.text('.account-box'), f];
+    const look = await b.ev('!document.querySelector("[data-account-said].bad")&&document.querySelector(".door.next")?.dataset.provider==="google"');
+    if (!said || f !== true || !look) return [await b.text('.account-box'), f, look];
     // (That the two are joined then is checked by tools/account-rules.mjs: the stand-in's window hands out tokens for GitHub that it does not take itself.)
     await enter(b, wren); await b.synced(); return b.is('Wrenna', before + 1, 'Bumper', 'Late');
   });

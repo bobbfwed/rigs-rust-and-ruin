@@ -90,11 +90,8 @@ describe('full screen', () => {
 });
 
 describe('the taps that ask for it', () => {
-  it('Play solo, Join and Start, before anything is waited for; not without a name', async () => {
+  it('Play solo, Join and Start, before anything is waited for', async () => {
     const w = world(), a = browser(), b = browser();
-    const none = device(w, { fullScreen: a.fs });
-    void none.ctrl.solo();
-    expect(a.calls).toEqual([]);
     const host = device(w, { name: 'Ann', fullScreen: a.fs });
     await run(w, host.ctrl.host());
     expect(a.calls).toEqual([]);

@@ -9,6 +9,9 @@ What changed in each release, for players. Newest first.
 - Sign in with Google or GitHub if you like, and your cogs, best results, last builds, saved rigs and name are the same on every device. Nobody has to: without an account everything works as before and stays on your device.
 - What you have already done is added to your account the first time, never thrown away. If two devices know the same mission, the better result counts; of a rig you changed on both, the newer one.
 - It works offline, too, and catches up when you are back.
+- Once you are signed in there is a round button in the corner of the menu: your profile, with your name, the cogs of each section, and signing out. Its light is green when everything is in your account.
+- Nobody has to type a name before playing any more. Your name is only for online games, so it has moved to the lobby, where you can change it until the match starts. Without one you are called something like "Player 417".
+- The campaign tells you when your progress is only in this browser, and offers to sign in. "Not now" is always an answer.
 - "Delete my account" removes everything that is stored for you. A new page says in plain words what that is.
 
 ## 0.2.00 - 29 December 2026

@@ -1069,6 +1069,17 @@ export class HostSession implements LiveDesk {
         return done();
       }
 
+      case 'name': {
+        if (r.phase !== 'lobby') return err('NOT_IN_LOBBY', 'The match has already started.');
+        if (!mySeat || mySeat.kind !== 'human') return err('NO_SEAT', 'You do not have a seat.');
+        const name = cleanName(msg.name).slice(0, NAME_MAX).trim();
+        if (!name) return err('BAD_NAME', 'That name cannot be used.');
+        info.name = name;
+        // (Never the name of anybody else at the table, also not of one who is away: seats are given back by name.)
+        this.patchSeat(mySeat.index, { name: dedupeName(name, namesInUse(r, mySeat.index)) });
+        return done();
+      }
+
       case 'team': {
         if (r.phase !== 'lobby') return err('NOT_IN_LOBBY', 'The match has already started.');
         if (!r.settings.teams) return err('NO_TEAMS', 'There are no teams.');

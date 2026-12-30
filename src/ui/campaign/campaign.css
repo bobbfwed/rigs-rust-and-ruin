@@ -67,6 +67,12 @@
 .mission.locked .mission-name, .mission.locked .num { color: var(--text-3); }
 .mission .lock { grid-row: 2; width: 20px; height: 20px; margin-top: 5px; color: var(--text-3); }
 @media (hover: hover) { .mission:not(.locked):hover { transform: translateY(-2px); } }
+/* Signing in is offered, not asked for: a panel in the row of things, with the way past it as large as the way in. */
+.sign-in-note { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; padding: 10px 14px; border-radius: 12px; background: var(--panel-2); box-shadow: inset 0 0 0 2px var(--warm); }
+.sign-in-note > div:first-child { flex: 1 1 320px; }
+.sign-in-note b { display: block; font-size: 17px; }
+.sign-in-note p { margin: 2px 0 0; font-size: 14px; color: var(--text-2); }
+.sign-in-note .sign-in-btns { display: flex; gap: 8px; flex: 0 0 auto; }
 .keep { padding: 2px 0 8px; display: flex; flex-direction: column; gap: 8px; }
 .keep-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .keep .said { flex: 1 1 260px; font-size: 14px; color: var(--text-2); }

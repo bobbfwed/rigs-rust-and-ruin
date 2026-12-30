@@ -108,7 +108,7 @@ describe('messages of an unknown shape', () => {
     for (const m of [
       null, 7, { t: 'dance' }, { t: 'draft', round: 1 }, { t: 'draft', round: 1, plan: { build: [], orders: 'all' } }, { t: 'draft', round: 1, plan: { build: [1], orders: [] } },
       { t: 'ready', ready: 'yes' }, { t: 'result', battle: '', hash: null, ticks: 1 }, { t: 'result', battle: 'b', hash: 5, ticks: 1 }, { t: 'result', battle: 'b', hash: null, ticks: -1 },
-      { t: 'color', color: 'mauve' }, { t: 'botLevel', seat: 1, botId: 'genius' }, { t: 'kick' }, { t: 'sync', id: 5 },
+      { t: 'color', color: 'mauve' }, { t: 'name' }, { t: 'name', name: 'x'.repeat(101) }, { t: 'botLevel', seat: 1, botId: 'genius' }, { t: 'kick' }, { t: 'sync', id: 5 },
     ]) expect(parseClientMsg(m)).toBeNull();
     expect(parseClientMsg({ t: 'draft', round: 1, plan: planOf(1) })).not.toBeNull();
     for (const m of [null, { t: 'room', now: 1 }, { t: 'closed', why: 'bored' }, { t: 'nope', id: null, error: 'no' }, { t: 'fix', battle: 'b', state: 5 }]) expect(parseHostMsg(m)).toBeNull();

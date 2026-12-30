@@ -69,6 +69,9 @@ order. Read it first and update it first.
 | 2026-12-29 | (Because of that:) a mission of the kind "hold out" asks for the Core in its cradle, as "reach the flag" does: it is lost three seconds after the Core came out. Else throwing it out and hopping away won The Best Defense is Defense in 60% of the tries, for nothing. |
 | 2026-12-29 | **Accounts, if a player wants one:** sign in with Google or GitHub and find campaign progress, last builds, saved rigs and the name on every device. An unfinished solo match and all settings stay on their device. The game works as before without an account. How: `docs/accounts.md`. |
 | 2026-12-29 | **Firebase keeps the accounts,** on its free plan without a payment method: at its limit it stops until the next day instead of costing money. **Never link a billing account to that project.** Its library is the second runtime dependency (approved by the owner), downloaded only by players who use sign-in. Facebook and Microsoft can follow if players ask; Apple would cost a yearly fee. |
+| 2026-12-29 | **The campaign offers to sign in** as long as the progress goes into no account, and makes two things obvious: it is not required, and without it the progress is not guaranteed to be saved. |
+| 2026-12-29 | **The account sits in the corner of the menu,** not beside the volume: "Sign in", and then a round profile button. The profile has the player's name to change, the cogs of each section, and signing out. |
+| 2026-12-29 | **The name is asked for in the lobby,** not in the menu: only other players ever see it. Beside its field one can sign in instead. Nothing waits for a name: without one a player is "Player" with a number of their device. |
 
 ## 2. The game
 
