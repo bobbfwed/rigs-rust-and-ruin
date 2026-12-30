@@ -4,8 +4,10 @@ What changed in each release, for players. Newest first.
 
 ## 0.2.02 - 30 December 2026
 
-**The last mission shows whom you are fighting.**
+**Wheels no longer get caught at the edge of a gap, and the last mission shows whom you are fighting.**
 
+- Wheels, struts and the belly of a rig climb over the rim of a gap instead of hanging there, and wheels no longer sink into thin bridges. If you still get caught nose first in a narrow gap, hop back and try again.
+- Big wheels, giant wheels and tracks get up a wall about as high as your rig is long, if "Auto" is on.
 - "Last Core Standing": the picture shows your rig and the Warden together for as long as it lives, also when you shoot from behind the hill. Zoom by hand, and the view is yours again.
 - Small crumbs of ground that a shot cuts loose fall now, instead of hanging in the air and getting in your way.
 - On a phone the power of your shot is no longer hidden behind the bar at the top when you aim steeply.

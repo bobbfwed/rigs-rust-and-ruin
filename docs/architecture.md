@@ -123,6 +123,10 @@ for members who are out, until the whole team is. Shots hurt team-mates but earn
   grip per joint (`jSpeed`, `jPull`, `jGrip`), with `Rig.engine` and `Rig.tread` worked in. Two tracks whose joints share a beam are one belt:
   the points along that beam are as thick as the track and driven too. A tyre is a spring with a damper, the struts that carry a wheel are
   dampers, and the cradle takes up half of the engine's kick. Without these three a rig bounces out of every small hole and falls over.
+  A wheel feels the ground at eight points of its rim. Pressed in deeper than its tyre gives, or onto something thin like the plate of a bridge, it looks for the nearest ground
+  instead (`nearest` in `physics.ts`): away from that is out. There it pulls only where that does not lead down, so that a rig is not pressed into a gap. With the throttle on and the brakes
+  off, a wheel's pull works along the struts that carry it as well, and the weak drive of the cradle along its underside: so neither stays lying on a rim. (That also gets big wheels
+  and tracks up a wall about as high as the rig is long.)
 - **Level with the ground** (the order and the act `level`) is done by `Rig.gear` (row of `GEARS`; missing: the gyro). The gyro holds it
   (`holdLevel`) for nothing, the side jets the same way but faster, for a little fuel while they really push; in a plan for `GYRO_TICKS`. The legs have one go at a time (`levelOnce`), and by hand
   or by plan one that cannot start yet is kept for `LEAP_WAIT`. Level is the slope of the ground from one end of the rig to the other, at most 45 degrees; in the
@@ -146,6 +150,7 @@ for members who are out, until the whole team is. Shots hurt team-mates but earn
 
 ### Ground
 The ground of a state is the map, the seed and `carves`. `groundOf(state)` builds it once and keeps it: read only.
+What a hole cuts loose falls, unless there is ground close below much of it (the roof of a tunnel); a crumb of fewer than 400 cells (`CRUMB_CELLS`, 40 x 40 units) always falls.
 The carve shape `fall` is a whole side that has broken off (`x` to `x2`, all heights).
 
 **What a Core takes** (`damageCore` in `physics.ts`, numbers in `constants.ts`): shells and their blasts do `CORE_SHELLS` of their points to a Core (`CORE_SHELLS_LIVE` in a live battle, which is longer and hits far more often; a pellet half of that, `ShellRow.core`), knocks `CORE_KNOCKS`, no single hit takes more than `CORE_HIT_MOST`, and the more the Core has

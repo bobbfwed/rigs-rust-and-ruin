@@ -80,6 +80,7 @@
 // - A piece that has not moved for three quarters of a second sleeps until something disturbs it.
 // - Wheels touch the ground through a soft tyre with a shock absorber, so all of them carry weight, keep their
 //   grip, and run through a hole instead of bouncing out of it. Tracks whose joints share a beam are one belt.
+//   A wheel's pull works along its struts as well, and that of the cradle along its underside: neither stays lying on the rim of a gap.
 // - Shells are swept along their whole path of a tick, against beams as the beams moved.
 // - Thrusters push at their own joints in every small step, along the line from the bottom of the cradle to its top: a lopsided pair
 //   turns the rig and strains its beams. Gyro and jets turn the rig as one rigid thing and strain nothing.
@@ -1595,10 +1596,13 @@ function damagePart(w: World, j: number, damage: number, attacker: number): void
 
 let hitNx = 0;
 let hitNy = 0;
+/** The wheel asked about last is pressed further into the ground than its tyre gives, or onto something thin: `nearest` had to find the way out. */
+let hitDeep = false;
 
 /** How deep a circle is in the ground: above 0 with the way out in hitNx, hitNy; -1 if buried; 0 if clear. */
 function probeGround(w: World, x: number, y: number, r: number): number {
   let best = 0;
+  hitDeep = false;
   if (y + r > w.floorY) {
     best = y + r - w.floorY;
     hitNx = 0;
@@ -1615,15 +1619,21 @@ function probeGround(w: World, x: number, y: number, r: number): number {
     }
     if (bv <= 0) return best;
     let g = Math.sqrt(bgx * bgx + bgy * bgy);
-    if (g < 0.1) return deeper(w, x, y, r, best);
-    // The rim point that reaches furthest into the ground.
-    const v = density(t, x + (bgx / g) * r, y + (bgy / g) * r);
-    if (v <= 0) return best;
-    g = Math.sqrt(t.gx * t.gx + t.gy * t.gy);
-    if (g < 0.1) return deeper(w, x, y, r, best);
-    const d = (v - 12.5) / (g < 1.2 ? 1.2 : g);
-    if (d > best) { best = d; hitNx = -t.gx / g; hitNy = -t.gy / g; }
-    return best;
+    // (Deeper in than a tyre gives, 4 units or a density of 22.5, the slope at one point of the rim says too little.)
+    if (g >= 0.1 && bv < 22.5) {
+      // The rim point that reaches furthest into the ground.
+      const ux = bgx / g;
+      const uy = bgy / g;
+      const v = density(t, x + ux * r, y + uy * r);
+      g = Math.sqrt(t.gx * t.gx + t.gy * t.gy);
+      // (It only counts if the way out leads back to the wheel, within 45 degrees, and not out at the end or the far side of a thin plate.)
+      if (v > 12.5 && g >= 0.1 && t.gx * ux + t.gy * uy > 0.7 * g) {
+        const d = (v - 12.5) / (g < 1.2 ? 1.2 : g);
+        if (d > best) { best = d; hitNx = -t.gx / g; hitNy = -t.gy / g; }
+        return best;
+      }
+    }
+    return bv > 12.5 ? nearest(w, x, y, r, best) : best;
   }
   const v = density(t, x, y);
   if (v <= 0) return best;
@@ -1634,18 +1644,63 @@ function probeGround(w: World, x: number, y: number, r: number): number {
   if (d > best) { best = d; hitNx = -t.gx / g; hitNy = -t.gy / g; }
   return best;
 }
-/** The edge of the ground is so thick, in units: a rim further in than that no longer feels which way is out. */
-const EDGE = 5;
-/** For a wheel whose rim is that deep: the same question for the part of it further in. */
-function deeper(w: World, x: number, y: number, r: number, best: number): number {
-  if (density(w.terrain!, x, y) > 20) return -1;
-  const nx = hitNx;
-  const ny = hitNy;
-  const d = probeGround(w, x, y, r - EDGE);
-  if (d > 0 && d + EDGE > best) return d + EDGE;
+/** How far it is from a point in the air to the ground in a direction, up to `most`; `here`: the density at the point. */
+function clearTo(t: Terrain, x: number, y: number, ux: number, uy: number, most: number, here: number): number {
+  let before = here;
+  for (let d = 1; d < most + 1; d++) {
+    const v = density(t, x + ux * d, y + uy * d);
+    if (v > 12.5) return Math.min(most, d - (v - 12.5) / (v - before));
+    before = v;
+  }
+  return most;
+}
+/**
+ * For a wheel whose rim is in the ground where the rim cannot tell which way is out: deep in, or past the middle of something thin, like the
+ * plate of a bridge or the lip of a gap. There it felt no ground at all, sank in up to its axle and stayed. So the point of the ground that is
+ * nearest to its middle is looked for: away from that is out.
+ */
+function nearest(w: World, x: number, y: number, r: number, best: number): number {
+  const t = w.terrain!;
+  const v = density(t, x, y);
+  if (v > 20) return -1;
+  let nx = 0;
+  let ny = -1;
+  let depth = r;
+  if (v > 12.5) {
+    // Its middle is in already, but the way out can still be felt there. (Where it cannot: up.)
+    const g = Math.sqrt(t.gx * t.gx + t.gy * t.gy);
+    if (g >= 0.1) { nx = -t.gx / g; ny = -t.gy / g; depth = r + (v - 12.5) / (g < 1.2 ? 1.2 : g); }
+  } else {
+    let k = -1;
+    let near = r;
+    for (let i = 0; i < 8; i++) {
+      const d = clearTo(t, x, y, RIM_X[i]!, RIM_Y[i]!, near, v);
+      if (d < near) { near = d; k = i; }
+    }
+    if (k < 0) return best;
+    // Closer: between the directions beside it, half as far apart each time.
+    let ux = RIM_X[k]!, uy = RIM_Y[k]!;
+    let ax = RIM_X[(k + 7) & 7]!, ay = RIM_Y[(k + 7) & 7]!, bx = RIM_X[(k + 1) & 7]!, by = RIM_Y[(k + 1) & 7]!;
+    for (let i = 0; i < 4; i++) {
+      let s = 1 / Math.sqrt((ux + ax) * (ux + ax) + (uy + ay) * (uy + ay));
+      const px = (ux + ax) * s, py = (uy + ay) * s;
+      s = 1 / Math.sqrt((ux + bx) * (ux + bx) + (uy + by) * (uy + by));
+      const qx = (ux + bx) * s, qy = (uy + by) * s;
+      const dp = clearTo(t, x, y, px, py, near, v);
+      const dq = clearTo(t, x, y, qx, qy, Math.min(near, dp), v);
+      if (dq < near && dq < dp) { ax = ux; ay = uy; ux = qx; uy = qy; near = dq; }
+      else if (dp < near) { bx = ux; by = uy; ux = px; uy = py; near = dp; }
+      else { ax = px; ay = py; bx = qx; by = qy; }
+    }
+    nx = -ux;
+    ny = -uy;
+    depth = r - near;
+  }
+  if (depth <= best) return best;
   hitNx = nx;
   hitNy = ny;
-  return best;
+  hitDeep = true;
+  return depth;
 }
 /**
  * The same for a loose Core, that came from (fromX, fromY) in this small step. Being fast and alone it would find its way through whatever is
@@ -1832,7 +1887,11 @@ function substep(w: World, flip: boolean): void {
     let fix: number;
     const mine = rig >= 0 && (f & F_DEBRIS) === 0;
     const braced = mine && w.rigBrace[rig] !== 0;
-    const drive = mine && !braced ? w.rigThrottle[rig]! : 0;
+    let drive = mine && !braced ? w.rigThrottle[rig]! : 0;
+    // A wheel pressed into the edge behind the rig would pull downward there, and hold the rig fast between the two sides of a gap: the harder
+    // it pulled, the firmer. So it neither pulls nor grips, and slides off.
+    const slips = hitDeep && (f & F_WHEEL) !== 0 && drive * nx > 0;
+    if (slips) drive = 0;
     if ((f & F_WHEEL) !== 0 && drive !== 0) {
       // A driven wheel wants to move along the ground at its own speed, as hard as grip and engine allow.
       let lim = jGrip[j]! * depth;
@@ -1867,6 +1926,7 @@ function substep(w: World, flip: boolean): void {
       // A free Core rolls; everything else grips.
       let mu = (f & F_WHEEL) !== 0 ? jGrip[j]! : (f & F_CORE) !== 0 && mine && w.rigOut[rig] !== 0 ? 0.04 : FRICTION_GROUND;
       if (braced) mu *= BRACE_GRIP;
+      if (slips) mu = 0;
       const lim = mu * depth;
       fix = -slide;
       if (fix > lim) fix = lim;
@@ -1914,12 +1974,33 @@ function substep(w: World, flip: boolean): void {
     const slide = (mx0 + nx * depth) * tx + (my0 + ny * depth) * ty;
     const rig = jRig[a]!;
     const braced = rig >= 0 && w.rigBrace[rig] !== 0;
-    const grip = belt ? jGrip[a]! : FRICTION_GROUND;
-    const drive = belt && !braced && (jFlags[a]! & F_DEBRIS) === 0 ? w.rigThrottle[rig]! : 0;
-    let fix = drive * jSpeed[a]! * H - slide;
+    let grip = belt ? jGrip[a]! : FRICTION_GROUND;
+    let drive = belt && !braced && (jFlags[a]! & F_DEBRIS) === 0 ? w.rigThrottle[rig]! : 0;
+    let speed = jSpeed[a]!;
+    let pull = jPull[a]! * BELT_PULL;
+    // (Up a wall, too, but not along a ceiling: there it would push back.)
+    if (!belt && ny < 0.5 && rig >= 0 && !braced && w.rigThrottle[rig] !== 0 && (jFlags[a]! & F_DEBRIS) === 0) {
+      if ((bFlags[b]! & B_STRUT) !== 0) {
+        // The rim of a gap between a wheel and its strut was a hook: the harder the other wheels pulled, the firmer it held. So the pull of a
+        // wheel works along its strut as well, which climbs until the wheel is on the ground again.
+        const wheel = (jFlags[a]! & F_WHEEL) !== 0 ? a : c;
+        if ((jFlags[wheel]! & F_WHEEL) !== 0) {
+          grip = jGrip[wheel]!;
+          drive = w.rigThrottle[rig]!;
+          speed = jSpeed[wheel]!;
+          pull = jPull[wheel]!;
+        }
+      } else if ((jFlags[a]! & jFlags[c]! & F_FOOT) !== 0) {
+        // The weak drive of the cradle works along its whole underside, not only at the joints: it does not stay lying on a rim.
+        drive = w.rigThrottle[rig]!;
+        speed = CRADLE_SPEED;
+        pull = CRADLE_PULL;
+      }
+    }
+    let fix = drive * speed * H - slide;
     let lim = (braced ? grip * BRACE_GRIP : grip) * depth;
     if (drive !== 0) {
-      const engine = jPull[a]! * BELT_PULL * GRAVITY * den * H * H;
+      const engine = pull * GRAVITY * den * H * H;
       if (engine < lim) lim = engine;
     }
     if (fix > lim) fix = lim;

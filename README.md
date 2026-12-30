@@ -63,7 +63,8 @@ The most important changes of each release, newest first. Everything else is in 
 ### Version 0.2
 A campaign for one player, and progress that can follow you from one device to another.
 
-- **0.2.02** (30 December 2026): The last mission shows whom you are fighting.
+- **0.2.02** (30 December 2026): Wheels no longer get caught at the edge of a gap, and the last mission shows whom you are fighting.
+  - Rigs climb over the rim of a gap instead of hanging there, and big wheels and tracks even get up walls.
   - "Last Core Standing" keeps your rig and the Warden in the picture together for as long as it lives.
   - Small crumbs of ground that a shot cuts loose fall now, instead of hanging in the air and getting in your way.
   - On a phone the power of your shot stays readable when you aim steeply.

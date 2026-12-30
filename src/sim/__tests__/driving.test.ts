@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { shellIndex } from '../constants';
+import { GIRDER, ROCK, shellIndex } from '../constants';
 import { makeRng, rngRange } from '../fixed';
 import { MAPS } from '../maps';
-import { EV, addRig, createWorld, eject, explodeAt, hop, rigMass, setControls, step } from '../physics';
-import { crawlerRig, starterRig } from '../presets';
+import { EV, F_WHEEL, addRig, autoUpright, createWorld, eject, explodeAt, hop, rigMass, setControls, step } from '../physics';
+import type { World } from '../physics';
+import { RigDraft, crawlerRig, starterRig } from '../presets';
 import { buildTerrain, solidAt, surfaceBelow } from '../terrain';
+import type { MapPiece } from '../terrain';
+import type { PartId, Rig } from '../types';
 import { allFinite, countEvents, run } from './helpers';
 
 // The proving ground: flat at 700 up to x = 700, a 35 degree ramp up to 560 at x = 900, three
@@ -234,5 +237,151 @@ describe('a Core out of its cradle', () => {
     expect(lost).toBe(1);
     expect(w.rigAlive[r]).toBe(0);
     expect(allFinite(w)).toBe(true);
+  });
+});
+
+describe('the rim of a gap', () => {
+  const BANK = 600;
+  /** Two banks of rock at 700 with a gap from x = 600 on. `plate`: the banks end in a plate 10 units thick, like what is left of a bridge. */
+  const banks = (gap: number, plate: boolean): World => {
+    const back = plate ? 60 : 0;
+    const row = (mat: number, x0: number, x1: number, y1: number): MapPiece => ({ mat, top: [x0, 700, x1, 700], bottom: [x0, y1, x1, y1], rough: 0, skin: 0 });
+    const pieces = [row(ROCK, 0, BANK - back, 1100), row(ROCK, BANK + gap + back, 1600, 1100)];
+    if (plate) pieces.push(row(GIRDER, BANK - 100, BANK, 710), row(GIRDER, BANK + gap, BANK + gap + 100, 710));
+    return createWorld({ terrain: buildTerrain({ id: 'x', name: '', w: 1600, h: 1100, ruin: 'none', starts: [], pieces }, 1, []), seed: 1 });
+  };
+  /** The plain cart of the first missions, or one with a gun on top, which is heavier. */
+  const cart = (x: number, y: number, wheel: PartId, gun = false): Rig => {
+    const d = new RigDraft(0, x, y);
+    for (const s of [-1, 1]) d.beam(2 * s, 2, 4 * s, 3, 'steel').beam(2 * s, 0, 4 * s, 3, 'steel').part(4 * s, 3, wheel);
+    if (gun) d.beam(-2, -2, 0, -4).beam(2, -2, 0, -4).part(0, -4, 'cannon', 0);
+    return d.rig;
+  };
+  /** Where it comes down with its rear wheel over the gap, or on the rim behind it: 24 places. */
+  const place = (k: number): number => BANK + 170 + Math.round(k * 4.3);
+
+  it('does not hold a rig that comes down on it with its rear wheel over the gap', () => {
+    const held: string[] = [];
+    for (const plate of [false, true]) {
+      for (const wheel of ['wheel', 'bigwheel', 'giantwheel', 'track'] as const) {
+        for (const gun of [false, true]) {
+          for (let k = 1; k <= 24; k++) {
+            const w = banks(200, plate);
+            const r = addRig(w, cart(place(k), 590, wheel, gun));
+            for (let j = 0; j < w.nj; j++) w.jvx[j] = (k % 3) * 90;
+            setControls(w, r, 1, false);
+            // (With auto-upright, as in every battle.)
+            w.rigAuto[r] = 1;
+            const core = w.rigCore[r]!;
+            let ticks = 0;
+            // (Whoever comes down too short falls into the gap: that is no fault.)
+            while (w.jx[core]! < 1000 && w.jy[core]! < 760 && w.rigAlive[r] !== 0 && ticks++ < 600) { autoUpright(w, r, true, false); step(w); }
+            if (ticks >= 600) held.push(`${wheel}${gun ? ' with a gun' : ''} on ${plate ? 'a plate' : 'rock'} from ${place(k)}`);
+            expect(allFinite(w)).toBe(true);
+          }
+        }
+      }
+    }
+    expect(held).toEqual([]);
+  }, 60000);
+
+  it('is climbed by the pull of the struts, and of the underside of the cradle: only with the throttle, and never with the brakes on', () => {
+    // A cart that hangs on the plate by a strut, and a heavier one that lies on the rim with its belly.
+    for (const [what, plate, k, gun] of [['strut', true, 1, false], ['belly', false, 12, true]] as const) {
+      const go = (drive: number, brace: boolean): { x: number; crept: number } => {
+        const w = banks(200, plate);
+        const r = addRig(w, cart(place(k), 590, 'wheel', gun));
+        for (let j = 0; j < w.nj; j++) w.jvx[j] = (k % 3) * 90;
+        setControls(w, r, drive, brace);
+        const core = w.rigCore[r]!;
+        run(w, 300);
+        const x = w.jx[core]!;
+        run(w, 300);
+        return { x: w.jx[core]!, crept: Math.abs(w.jx[core]! - x) };
+      };
+      expect(go(1, false).x, what).toBeGreaterThan(1000);
+      for (const [drive, brace] of [[0, false], [1, true]] as const) {
+        const { x, crept } = go(drive, brace);
+        expect(x, `${what}, ${brace ? 'braced' : 'no throttle'}`).toBeLessThan(BANK + 300);
+        expect(crept, `${what}, ${brace ? 'braced' : 'no throttle'}`).toBeLessThan(0.5);
+      }
+    }
+  });
+
+  it('the pull of the struts moves a rig that lies on them with its wheels in the air: not without the throttle, and not with the brakes on', () => {
+    const row = (x0: number, x1: number, y0: number): MapPiece => ({ mat: ROCK, top: [x0, y0, x1, y0], bottom: [x0, 1100, x1, 1100], rough: 0, skin: 0 });
+    const go = (drive: number, brace: boolean): number => {
+      // Two posts, right under the struts.
+      const w = createWorld({ terrain: buildTerrain({ id: 'x', name: '', w: 1600, h: 1100, ruin: 'none', starts: [], pieces: [row(761, 770, 700), row(830, 839, 700), row(0, 1600, 900)] }, 1, []), seed: 1 });
+      const d = new RigDraft(0, 800, 660);
+      for (const s of [-1, 1]) d.beam(2 * s, 2, 6 * s, 2, 'steel').beam(2 * s, 0, 6 * s, 2, 'steel').part(6 * s, 2, 'wheel');
+      const r = addRig(w, d.rig);
+      setControls(w, r, 0, true);
+      run(w, 120);
+      const x = w.jx[w.rigCore[r]!]!;
+      setControls(w, r, drive, brace);
+      run(w, 60);
+      return Math.abs(w.jx[w.rigCore[r]!]! - x);
+    };
+    expect(go(1, false)).toBeGreaterThan(5);
+    expect(go(0, false)).toBeLessThan(0.1);
+    expect(go(1, true)).toBeLessThan(0.1);
+  });
+
+  it('does not wedge tracks between the end of a bridge and a slab beyond it: what is pressed into the edge behind slips off', () => {
+    const row = (mat: number, x0: number, x1: number, y0: number, y1: number): MapPiece => ({ mat, top: [x0, y0, x1, y0], bottom: [x0, y1, x1, y1], rough: 0, skin: 0 });
+    const pieces = [row(ROCK, 0, 540, 700, 1400), row(GIRDER, 500, 600, 700, 712), row(ROCK, 688, 758, 730, 780), row(ROCK, 1100, 2000, 900, 1400)];
+    const held: string[] = [];
+    for (const [ex, ey] of [[5, 4], [6, 3]] as const) {
+      for (let k = 0; k < 6; k++) {
+        const w = createWorld({ terrain: buildTerrain({ id: 'x', name: '', w: 2000, h: 1400, ruin: 'none', starts: [], pieces }, 1, []), seed: 1 });
+        const d = new RigDraft(0, 420 + k * 9, 674 - ey * 10);
+        for (const s of [-1, 1]) d.beam(2 * s, 2, ex * s, ey, 'steel').beam(2 * s, 0, ex * s, ey, 'steel').beam(2 * s, -2, ex * s, ey, 'steel').part(ex * s, ey, 'track');
+        const r = addRig(w, d.rig);
+        setControls(w, r, 1, false);
+        w.rigAuto[r] = 1;
+        const core = w.rigCore[r]!;
+        let ticks = 0;
+        while (w.jx[core]! < 788 && w.jy[core]! < 1100 && w.rigAlive[r] !== 0 && ticks++ < 900) { autoUpright(w, r, true, false); step(w); }
+        if (ticks >= 900) held.push(`tracks at ${ex}, ${ey} from ${420 + k * 9}`);
+      }
+    }
+    expect(held).toEqual([]);
+  });
+
+  it('is no place to sink into: a wheel stays outside a thin plate', () => {
+    const w = banks(200, true);
+    const r = addRig(w, cart(BANK + 200 - 30 + 65, 590, 'wheel'));
+    setControls(w, r, 1, false);
+    let inside = 0;
+    run(w, 240, () => {
+      for (let j = w.rigJ0[r]!; j < w.rigJ1[r]!; j++) if ((w.jFlags[j]! & F_WHEEL) !== 0 && solidAt(w.terrain!, w.jx[j]!, w.jy[j]!)) inside++;
+    });
+    expect(inside).toBe(0);
+  });
+
+  it('lets a rig stand that has stopped with a wheel over it, on a plate and on a slope as well: it does not creep or tremble', () => {
+    const still = (w: World, r: number): number => {
+      run(w, 240);
+      const x0 = w.jx.slice(0, w.nj);
+      const y0 = w.jy.slice(0, w.nj);
+      let most = 0;
+      run(w, 300, () => { for (let j = w.rigJ0[r]!; j < w.rigJ1[r]!; j++) most = Math.max(most, Math.abs(w.jx[j]! - x0[j]!) + Math.abs(w.jy[j]! - y0[j]!)); });
+      return most;
+    };
+    for (const wheel of ['wheel', 'bigwheel', 'giantwheel', 'track'] as const) {
+      // (On an edge the giant wheel trembles by less than a unit, as it always has: its rim is asked at eight points, and they lie far apart.)
+      const most = wheel === 'giantwheel' ? 1 : 0.5;
+      for (const plate of [false, true]) {
+        for (const over of [-52, -44, -38, -30, -24]) {
+          const w = banks(200, plate);
+          const r = addRig(w, cart(BANK + over, 640, wheel));
+          expect(still(w, r), `${wheel}, ${over}, ${plate ? 'plate' : 'rock'}`).toBeLessThan(most);
+        }
+      }
+      const w = createWorld({ map: 'proving', seed: 7 });
+      const r = addRig(w, cart(800, 560, wheel));
+      expect(still(w, r), `${wheel} on the ramp`).toBeLessThan(most);
+    }
   });
 });

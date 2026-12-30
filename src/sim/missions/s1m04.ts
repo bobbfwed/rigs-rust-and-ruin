@@ -11,8 +11,8 @@ const paved = (line: number[]): MapPiece => piece(ANCHOR, line, off(0, 16, line)
 
 /**
  * A leaf of a door: dirt that hangs free, a crack below the lintel. Whatever hits it anywhere, all of it comes down, and nothing stays behind that
- * could hold a rig. (Ground that hangs on nothing falls at the first hole near it, if there is more than 20 of air below or it is only a crumb: see PROP_CELLS in
- * terrain.ts. The leaf has to be thin: a hole gets narrower toward the back, and the upper half would stay propped on the lower one.)
+ * could hold a rig. (It has fewer cells than CRUMB_CELLS in terrain.ts: such a piece falls at the first hole near it, however close the ground is
+ * below it. The upper half of a thicker leaf would stay propped on the lower one.)
  */
 const leaf = (x0: number, x1: number, y0: number, y1: number): MapPiece => slab(DIRT, x0, x1, y0, y1 - y0);
 

@@ -7,7 +7,7 @@ export function* play(me) {
   for (let i = 0; i < 6; i++) {
     yield* me.driveTo(2200, { secs: 6, hops: false });
     if (me.see().me.lying) { me.level(); yield* me.wait(1.5); }
-    for (const y of i % 2 ? [760, 710] : [735, 700]) {
+    for (const y of i % 2 ? [760, 710] : [722, 700]) {
       if (me.see().clear(1920, 780, 1790, 780) && me.see().clear(1920, 740, 1790, 740)) break;
       yield* me.shootAt({ x: 1896, y }, { shots: 1, secs: 8, angle: 58 });
     }

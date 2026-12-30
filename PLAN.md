@@ -370,6 +370,24 @@ Thirty missions for one player; the rules and the code are in `docs/campaign.md`
 - So nothing changes where nobody steers the Core. Steered away from the nearest rig, jumping all the time, among Hard bots (72 live battles): it loses 2 / 8 / 17 points
   in a battle with 2 / 4 / 8 players instead of 11 / 20 / 41, and is lost in 10 of 72 battles (7 of them by falling) instead of 19 (all by falling).
 
+### Wheels at a rim and falling crumbs as measured for 0.2.2 (2026-12-30, Medium bots, the same matches with the old rules and the new)
+
+| | Before | Now |
+|---|---|---|
+| Live, 144 matches: median rounds (2 / 4 / 8 players) | 8 (7/9/9) | 8 (7/8/9) |
+| Planned, 108 matches | 9 (7/10/10) | 10 (7/10/11) |
+| Live in teams, 40 matches | 8 | 8 |
+| Knocked out in round 1 or 2, all three | 0% | 0% |
+| Live bots held fast, share of the time they drive (teams) | 20.1% (23.8%) | 18.0% (20.6%) |
+| Held for 20 s at a bank, a gap and a floating slab, of 320: wheel, big, giant, track | 108, 118, 121, 105 | 61, 82, 53, 70 |
+| Physics per tick, mean (worst second; the limit is 3 ms) | 1.13 ms (1.4) | 1.24 ms (1.5) |
+
+- Commands: `node tools/match.mjs 144 --live`, `108`, and `40 --live --teams --seats=4,8`.
+- Planned matches of 4 and 8 players last longer than the 5 to 8 rounds aimed at, before and now.
+- With auto-upright, big wheels, giant wheels and tracks now get up vertical walls of 120 to 220 units. No mission can be won without thinking because of it (each wheel its shop sells, old rules against new).
+- Tracks on the first rig of Leap of Faith (s2m01) hang in its gap more often than before; one hop back frees them.
+- Small changes of the physics move Look Out Below and Glass Cannon by 30 points and more: tune those last.
+
 ## 5. Open questions
 1. **Where does the aiming path start when a rig drives first and fires later?** Recommendation, and
    what is being built: from where the rig will be at that second, found by rehearsing its own plan.
@@ -382,8 +400,8 @@ Thirty missions for one player; the rules and the code are in `docs/campaign.md`
 5. **Live rounds:** 40 seconds and weaker shells were set by bot matches. "Good so far" (owner, 2026-12-23); more play to come.
 6. **How good are the tool's hands?** The missions were tuned with hands that see late and aim unsteadily, but no person has been compared with them yet. If the owner needs clearly more or fewer
    tries than the players in `.claude/playtests/`, the hands (`tools/playmission/hands.mjs`) should be set to that first, and the missions after them.
-7. **Wheels wedge at the rim of a gap, and crumbs of shot ground hang in the air** (pieces with less than about 22 units of air below them count as held). Both are old and in matches as well; missions
-   are built around them. Recommendation: look at both after 0.2.0, with the bot matches measured again.
+7. (Settled in 0.2.2, numbers in section 4: wheels no longer wedge at a rim, and crumbs of fewer than 400 cells always fall.) What is left: a rig that dives nose first under the lip of a gap of
+   30 to 50 units in a thin plate has to hop back once. Recommendation: leave it so.
 8. **Does the campaign get harder evenly?** Tries to the first win, blind players who knew no solution (2026-12-29, two for each mission of section 2 in its new form): section 1 1.6 on average, section 2 2.5 (1.3 before it was changed), section 3 3.3.
    Within section 2 it is 1 to 2 at first and 3 to 4 at the end; Right Behind You (17) swings most: 1 and 7. Section 1 and most of section 3 were played with a tool that was a little quicker than the page (see 10). Open: play Thread the Needle before Glass Cannon?
 9. (Settled in 0.2.2: the guardian of the last mission stays in the picture beside the own rig while it lives, `FoeDef.inView`.)
