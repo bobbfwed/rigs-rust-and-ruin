@@ -1,33 +1,37 @@
-// The first escort: a friend that drives on whatever happens and cannot be told anything, over mines and past two nests that care for nobody else.
-// Shooting at the nests from as far as the friend stays behind takes one gun longer than the storm allows, and a few more guns of the same kind only
-// make it a gamble. What helps is to notice that nobody shoots at the player.
+// The first escort: a friend that keeps behind the player and cannot be told anything, over mines and past two nests that care for nobody else.
+// With the gun one is given, from as far as the friend stays behind, the storm is quicker. More guns help, and most of all to go and stand below the nests.
 
 import { ANCHOR, DIRT, ROCK } from '../constants';
 import { boulder, piece, shape, slab } from '../pieces';
 import type { MapPiece } from '../terrain';
 import type { MissionDef, RigSpec } from './types';
 
+/** The road, from left to right. */
+const ROAD = [0, 690, 300, 700, 900, 700, 1180, 690, 1500, 704, 2100, 696, 2700, 704, 3100, 690, 3720, 690] as const;
+/** So far below it nothing digs any deeper: a friend that cannot get out of a hole by itself is not to find one. */
+const BED = 12;
 /** A nest with a gun hanging over each side of its perch, so that it can fire straight down. */
 const eye: RigSpec = {
-  mirror: true, ballast: 300,
-  beams: [[2, 0, 7, 0, 'steel'], [2, -2, 7, 0, 'steel']],
-  parts: [[7, 0, 'scatter', 300]],
+  ballast: 300,
+  beams: [[-2, 0, -7, 0, 'steel'], [-2, -2, -7, 0, 'steel'], [2, 0, 12, 0, 'steel'], [2, -2, 12, 0, 'steel']],
+  parts: [[-7, 0, 'scatter', 240], [12, 0, 'scatter', 300]],
 };
-/** A perch of rock in the air, hardly wider than what stands on it. */
-const perch = (x: number, y: number): MapPiece[] => [shape(ROCK, [x - 44, y, x + 44, y, x + 34, y + 34, x + 8, y + 62, x - 14, y + 56, x - 38, y + 30], 3, 0, 14), slab(ANCHOR, x - 20, x + 20, y + 16, 12)];
+/** A perch of rock in the air. Behind the nest it is wide enough that what is left of it stays up there: on the road below, the friend would get stuck on it. */
+const perch = (x: number, y: number): MapPiece[] => [shape(ROCK, [x - 44, y, x + 100, y, x + 88, y + 32, x + 30, y + 62, x - 14, y + 56, x - 38, y + 30], 3, 0, 14), slab(ANCHOR, x - 20, x + 70, y + 16, 12)];
 
 export const mission: MissionDef = {
   id: 's2m08',
   title: 'Right Behind You',
-  brief: 'Bring Pilgrim to the flag. It drives by itself. Stay ahead.',
-  hint: 'It walks into everything, and the Eyes never look at you. Go first.',
+  brief: 'Lead Pilgrim to the flag. The Eyes shoot only at Pilgrim.',
+  hint: 'Nobody shoots at you. Stand right below the Eyes.',
   map: {
     w: 3720,
     h: 1000,
     pieces: [
-      piece(DIRT, [0, 690, 300, 700, 900, 700, 1180, 690, 1500, 704, 2100, 696, 2700, 704, 3100, 690, 3720, 690], [0, 1000, 3720, 1000], 6, 90),
+      piece(DIRT, [...ROAD], [0, 1000, 3720, 1000], 6, 90),
       // (Trodden flat where the rig stands at the start.)
       slab(DIRT, 590, 710, 700, 30),
+      piece(ANCHOR, ROAD.map((v, i) => (i % 2 ? v + BED : v)), ROAD.map((v, i) => (i % 2 ? v + BED + 16 : v)), 0),
       boulder(1250, 690, 40),
       ...perch(1700, 500),
       ...perch(2600, 500),
@@ -44,7 +48,7 @@ export const mission: MissionDef = {
   light: 4,
   start: { x: 650, y: 640 },
   rig: 'starter',
-  money: 350,
+  money: 300,
   mats: ['timber', 'steel', 'plate'],
   parts: ['wheel', 'bigwheel', 'cannon', 'scatter', 'mortar'],
   tunes: true,
@@ -57,8 +61,8 @@ export const mission: MissionDef = {
       rig: { mirror: true, ballast: 200, tread: 3, beams: [[2, 2, 4, 3, 'steel'], [2, 0, 4, 3, 'steel']], parts: [[4, 3, 'track']] },
       x: 420, y: 640, mind: { t: 'traveller', x: 3450, wait: 3, keeps: 220 }, hits: 1,
     },
-    { name: 'Left Eye', rig: eye, x: 1700, y: 470, mind: { t: 'turret', range: 540, slack: 1, every: 1.3 }, hits: 2, aims: 'ward' },
-    { name: 'Right Eye', rig: eye, x: 2600, y: 470, mind: { t: 'turret', range: 540, slack: 1, every: 1.3 }, hits: 2, aims: 'ward' },
+    { name: 'Left Eye', rig: eye, x: 1700, y: 470, mind: { t: 'turret', range: 540, slack: 1, every: 1.3 }, hits: 3, aims: 'ward' },
+    { name: 'Right Eye', rig: eye, x: 2600, y: 470, mind: { t: 'turret', range: 540, slack: 1, every: 1.3 }, hits: 3, aims: 'ward' },
   ],
   things: [
     { t: 'mine', id: 'm1', x: 1000, y: 688, power: 3 },
