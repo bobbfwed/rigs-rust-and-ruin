@@ -1,15 +1,20 @@
-// Which Firebase project keeps the accounts. Without one the game knows no accounts and shows nothing of them.
+// Which Firebase project keeps the accounts. With null instead of one the game knows no accounts and shows nothing of them.
 
 export interface AccountConfig { apiKey: string; authDomain: string; projectId: string; appId: string }
 
 /**
- * To switch accounts on, paste the four values here that the Firebase console shows under Project settings, General, Your apps
+ * To use another project, put the four values here that the Firebase console shows under Project settings, General, Your apps
  * (there is more in `firebaseConfig` there; only these four are used):
  *   { apiKey: '...', authDomain: '....firebaseapp.com', projectId: '...', appId: '1:...:web:...' }
  * They are public by design: every player's browser gets them, and they only say which project is meant. What protects the saves are the
  * rules in firestore.rules and the list of addresses that may sign in (console, Authentication, Settings, Authorized domains).
  */
-export const ACCOUNT_CONFIG: AccountConfig | null = null;
+export const ACCOUNT_CONFIG: AccountConfig | null = {
+  apiKey: 'AIzaSyDjXAGc0WOpkh2hRLD0LtuQ87qYUnP3l0I',
+  authDomain: 'rigs-rust-and-ruin.firebaseapp.com',
+  projectId: 'rigs-rust-and-ruin',
+  appId: '1:488104695502:web:a88fa06a084c056f55a29f',
+};
 
 /** Where Firebase's stand-ins on this computer listen (tools/account-rules.mjs starts them). Not their usual ports, which other projects use. */
 export const EMULATORS = { host: '127.0.0.1', auth: 9399, firestore: 8399 } as const;
