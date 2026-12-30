@@ -391,3 +391,6 @@ Thirty missions for one player; the rules and the code are in `docs/campaign.md`
    and the two cogs of Things That Go Bump (10%). Recommendation: do these three next, Glass Cannon first.
 11. **Who can use up the free limits of the accounts?** The rules of the database keep every player to their own saves, but cannot count requests: one hostile player could use up a day, and nobody would sync until
    the next. It can never cost money. Recommendation: limit the project's key to the game's address in the Google console, and do more (App Check) only if it ever happens.
+12. **Public rooms?** (The owner asked on 2026-12-29 whether people could join the games of strangers.) It is possible with the same Firebase project: a switch "Open to everyone" in the lobby puts the room into a list,
+   and the menu shows that list; joining works as with a room code. Recommendation: the host has to be signed in, joining needs no account, the list is asked for only while it is open, and a removed player stays out of a public
+   room. To settle first: what strangers may write to each other, and the free relay, which strangers need more often and which all games share.
