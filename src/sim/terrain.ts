@@ -14,7 +14,7 @@
 // the map, and has open air under it, crumbles: its cells are removed and the physics lets a few
 // stones fall in its place. It is not put back down as ground, because then the ground would depend
 // on the physics and could no longer be rebuilt from the list of holes. A loose piece with ground
-// close below a good part of its underside (the roof of a tunnel) stays: in this flat picture it looks cut off, but
+// close below a good part of its underside (the roof of a tunnel) stays, unless it is a crumb: in this flat picture it looks cut off, but
 // it would be held from behind. Only pieces of fewer than LOOSE_LIMIT cells are found (the search
 // stops there to stay cheap); a bigger piece counts as held.
 
@@ -589,8 +589,10 @@ export function rayGround(t: Terrain, x0: number, y0: number, x1: number, y1: nu
   return -1;
 }
 
-/** A loose piece with ground this close below it (in cells) counts as held. */
+/** A loose piece with ground this close below it (in cells) counts as held, if it is no crumb. */
 const PROP_CELLS = 10;
+/** A loose piece of fewer cells is a crumb and always falls: as much as a cradle covers (40 x 40 units). Hanging in the air it only got in the way of rigs. */
+const CRUMB_CELLS = 400;
 
 // How ragged the edge of each shape is, as a share of its radius.
 const RAGGED = [0.12, 0.24, 0.14, 0.05];
@@ -922,11 +924,11 @@ function carveCells(t: Terrain, c: Carve): boolean {
       if (!held) {
         // Cut loose in this flat picture. But if there is ground close below much of it (the
         // roof of a tunnel, the top of a ridge with a slot shot through it), it is taken to be held
-        // from behind and stays; only what has open air under it comes down.
+        // from behind and stays; only what has open air under it comes down, and crumbs.
         for (let k = 0; k < tail; k++) mat[queue[k]!] = mat[queue[k]!]! | LOOSE;
         let under = 0;
         let propped = 0;
-        for (let k = 0; k < tail; k++) {
+        for (let k = 0; k < tail && tail >= CRUMB_CELLS; k++) {
           const i = queue[k]!;
           if (mat[i + w]! > LOOSE) continue;
           under++;
@@ -941,7 +943,7 @@ function carveCells(t: Terrain, c: Carve): boolean {
         }
         // Held if a third of its underside has ground close below; a couple of spikes that nearly
         // touch do not carry a roof.
-        held = propped * 3 >= under;
+        held = tail >= CRUMB_CELLS && propped * 3 >= under;
       }
       if (held) {
         for (let k = 0; k < tail; k++) mat[queue[k]!] = (mat[queue[k]!]! & MAT_BITS) | HELD;

@@ -214,6 +214,27 @@ describe('holes', () => {
     expect(materialAt(t, 300, 200)).toBe(AIR);
   });
 
+  it('a crumb falls although the ground is close below it; what is bigger than a cradle rests on it', () => {
+    // Walls on a floor, each shot through at its foot, so that hardly 20 units of air are left below what stood on it.
+    const cut = (wide: number, high: number): Terrain => {
+      const t = emptyTerrain(600, 400);
+      for (let y = 0; y < t.h; y++) for (let x = 0; x < t.w; x++) if (y >= 150) t.mat[y * t.w + x] = ANCHOR;
+      for (let y = 150 - high; y < 150; y++) for (let x = 100; x < 100 + wide; x++) t.mat[y * t.w + x] = DIRT;
+      finishTerrain(t);
+      carveTerrain(t, { shape: 'slot', x: 180, y: 292, r: 4, x2: 480, y2: 292, n: 5 });
+      return t;
+    };
+    // 10 units thick and 60 high, like what is left of a wall: nothing of it hangs in the air.
+    const crumb = cut(5, 30);
+    expect(crumb.fallCells).toBeGreaterThan(80);
+    expect(materialAt(crumb, 205, 270)).toBe(AIR);
+    // 80 wide and 60 high: that is a roof, and a rig can drive under it or shoot it down.
+    const block = cut(40, 30);
+    expect(block.fallCells).toBe(0);
+    expect(materialAt(block, 240, 292)).toBe(AIR);
+    expect(materialAt(block, 240, 270)).toBe(DIRT);
+  });
+
   it('a slab cut loose from its anchor crumbles, and one still held stays', () => {
     const t = emptyTerrain(600, 400);
     // Two slabs in the air: the left one hangs on an anchor at its left end, the right one in its middle.
