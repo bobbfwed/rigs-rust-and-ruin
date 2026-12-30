@@ -72,6 +72,9 @@ order. Read it first and update it first.
 | 2026-12-29 | **The campaign offers to sign in** as long as the progress goes into no account, and makes two things obvious: it is not required, and without it the progress is not guaranteed to be saved. |
 | 2026-12-29 | **The account sits in the corner of the menu,** not beside the volume: "Sign in", and then a round profile button. The profile has the player's name to change, the cogs of each section, and signing out. |
 | 2026-12-29 | **The name is asked for in the lobby,** not in the menu: only other players ever see it. Beside its field one can sign in instead. Nothing waits for a name: without one a player is "Player" with a number of their device. |
+| 2026-12-29 | **The README shows real play,** no concept pictures. Each release says there what players notice, in a sentence and a few points; the releases of older versions (0.1, 0.0) are folded away. |
+| 2026-12-30 | **Wheels that wedge at a rim and crumbs that hang in the air get fixed,** although missions were built around them: bot matches and all missions are measured before and after, and missions that got worse are repaired. A fix that harms the balance is taken out again. |
+| 2026-12-30 | **Section 3 of the campaign stays hard:** the best known solution of Glass Cannon and Look Out Below wins about 45 to 50% of the tool's tries (average hands), not the 60% asked of other missions. The two cogs of Things That Go Bump come in at least 20%. |
 
 ## 2. The game
 
@@ -275,22 +278,6 @@ Thirty missions for one player; the rules and the code are in `docs/campaign.md`
 | 12 | **0.2.0:** a campaign of thirty missions, designs, progress in a file; the aiming ring fires | Final version of every mission played blind by at least two players and won on the page with mouse and touch (`tools/playpage.mjs`), all checks pass. **Published 2026-12-29,** after the owner had played the first ten missions |
 
 2 and 4 do not depend on each other and run at the same time.
-
-### To do: update the README (asked for by the owner on 2026-12-29)
-
-- [ ] **Replace the concept picture with real play.** `docs/screens/battle.png` ("eight rigs on several levels") is a scene
-  staged for 0.1.0, not a match. Take a new one from a real or simulated match of the current version (`tools/playmatch.mjs` with
-  8 seats and `--picture`). Look at the other pictures too: they show the real game, but `building.png`, `live.png`,
-  `flying.png`, `planning.png` and `phone-route.png` date from 0.1.6 and 0.1.7; take again those that no longer match the game.
-- [ ] **Change the wording about "no account".** "There is no account and no server" is wrong since 0.2.1. Say instead that
-  nobody needs an account to play, that signing in with Google or GitHub is a choice which keeps progress and rigs the same
-  on every device, and that matches still need no game server: one player hosts, the others join with a room code.
-- [ ] **Collapse the release history of older versions.** 0.2 stays open; 0.1 and 0.0 each become a closed section
-  (`<details>`) with one sentence on what that version brought and the number of its releases. The owner named Factory
-  Spaghetti as the model, but its README still has a flat list (checked 2026-12-29); No Receipt No Mercy has this layout.
-- [ ] **Say more about each release.** The single lines sound as if almost nothing had changed. Give each release its most
-  important changes, taken from `CHANGELOG.md`, and link to that file for the rest. Only what players notice, no changes to
-  the code. Then change the rule in `CLAUDE.md` that asks for "one line in `README.md`" for each release, so later ones follow suit.
 
 ### Balance as measured on 2026-12-23 (144 matches of Medium bots; `tools/match.mjs`)
 - Knocked out in rounds 1 and 2: in 0.7% of matches (one, by 14 to 17 hits from close by). Median length 8 rounds;

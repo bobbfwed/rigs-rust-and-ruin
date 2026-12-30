@@ -111,7 +111,8 @@ and the players see different battles.
 - Every commit message ends with the number of the release in progress, for example `(0.0.01)`.
 - Tag each pushed release: `git tag -a v0.0.01 origin/main -m "Release 0.0.01"`. Before new work,
   tag the pushed commit if its tag is missing.
-- Each release gets a short entry in `CHANGELOG.md` and one line in `README.md`, "Release history",
+- Each release gets a short entry in `CHANGELOG.md` and one in `README.md`, "Release history" (a sentence and 2 to 6 points,
+  the most important changes; when a new middle number starts, the version before it is folded into a `<details>` section),
   in the commit that raises the number. Written for players: what they notice, no code words.
 
 ## Ownership
