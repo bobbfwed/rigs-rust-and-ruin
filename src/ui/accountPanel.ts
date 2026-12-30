@@ -214,7 +214,8 @@ export function accountPanel(ctrl: AppController): AccountPanel {
       case 'out': return {
         title: through ? 'One more step' : 'The same progress on every device', body: [
           through ? note() : h('p', { text: 'Sign in, and your cogs, rigs and player name are on every device where you do the same. What you have here comes along. You can play everything without it.' }),
-          h('div', { class: 'account-btns doors' }, doors()), service(), privacy(),
+          h('div', { class: 'account-btns doors' }, doors()), service(),
+          h('div', { class: 'account-row' }, h('p', { class: 'hint', attrs: { 'data-either': '' }, text: through ? '' : 'Either one is enough. Use the same one on your other devices.' }), privacy()),
         ],
       };
       case 'unknown': return {

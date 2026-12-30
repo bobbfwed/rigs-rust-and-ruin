@@ -53,7 +53,7 @@ The design and the build order are in [PLAN.md](PLAN.md).
 
 ## Release history
 
-- **0.2.01** (not yet published): sign in with Google or GitHub, if you like, and find your progress and your rigs on every device.
+- **0.2.01** (29 December 2026): sign in with Google or GitHub, if you like, and find your progress and your rigs on every device.
 - **0.2.00** (29 December 2026): a campaign of thirty missions for one player, designs to save, a file to keep your progress, a Core that can really escape once it is ejected, and phone controls that stay where they are.
 - **0.1.09** (26 December 2026): every hit on a Core counts, rigs right themselves, all weapons fire together while you hold Fire, and much faster online games on one wifi.
 - **0.1.08** (24 December 2026): made for real phones: full screen, a pause when you are called away, and matches against bots that can be continued.

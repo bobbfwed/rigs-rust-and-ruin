@@ -116,6 +116,7 @@ async function devices() {
   });
   await a.check('the panel opens; the providers can be pressed once the service is there', async () => { await a.press('[data-do="account"]'); return await a.until('!!document.querySelector(".account-box")') && await a.until('[...document.querySelectorAll("[data-provider]")].length===2&&[...document.querySelectorAll("[data-provider]")].every(e=>!e.disabled)', 30000); });
   await a.pic('panel-out');
+  await a.check('it says that one of the two is enough', async () => /^Either one is enough/.test(await a.text('[data-either]')));
   await a.check('it fits', a.fits);
   await a.check('Escape, the cross and the dark around it close it; the focus goes back', async () => {
     await a.key('Escape'); const x = await a.closed(), f = await a.ev('document.activeElement?.dataset.do');
