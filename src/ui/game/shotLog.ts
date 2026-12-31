@@ -282,7 +282,7 @@ export class ShotLog {
       // The shell that came nearest to somebody speaks for all of them.
       const targets = this.targets(), x0 = s.path[0] ?? 0, y0 = s.path[1] ?? 0;
       const wide = (w.terrain?.w ?? 1e6) * 4;
-      const kind = s.part === null ? undefined : this.c.rigs[this.seat]!.parts.find(p => p.at === s.part)?.kind, fly = kind && s.shells.length === 1 ? throwOf(kind, w.wind) : null;
+      const kind = s.part === null ? undefined : this.c.rigs[this.seat]!.parts.find(p => p.at === s.part)?.kind, fly = kind && s.shells.length === 1 ? throwOf(kind, w.wind, w.gravity) : null;
       let d = Infinity;
       for (const q of s.shells) {
         const gone = q.x < 0 || q.x > wide || q.y > w.killY;

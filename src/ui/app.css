@@ -204,7 +204,7 @@ h2 { margin-bottom: 8px; }
 .set small, .core small { font-size: 13px; color: var(--text-2); }
 .set .v { display: flex; flex-wrap: wrap; gap: 8px; }
 .kv { display: flex; justify-content: space-between; gap: 12px; }
-.kv dt { color: var(--text-2); }
+.kv dt { color: var(--text-2); flex-shrink: 0; max-width: 45%; }
 .kv dd { text-align: right; font-weight: 600; }
 .footer { position: sticky; bottom: 0; z-index: 20; display: flex; align-items: center; gap: 12px; padding: 6px 0; }
 .footer .status { flex: 1 1 auto; min-width: 0; font-size: 15px; }

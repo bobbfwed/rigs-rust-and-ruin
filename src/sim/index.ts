@@ -2,9 +2,12 @@
 // (drawing also reads the physics arrays of `Combat.world`, described at the top of physics.ts).
 
 // A match.
-export { createMatch, finishCombat, hashState, incomeForecast } from './match';
+export { createMatch, finishCombat, hashState, incomeForecast, roundPay } from './match';
 export type { Income } from './match';
 export { flies, fuelMost, fuelNow, startCombat, stepCombat, combatDone, combatTicks, standing } from './combat';
+
+// The gravity of a round.
+export { gravityOf, gravityRow, pullOf } from './gravity';
 
 // Missions of the campaign.
 export { MISSIONS, addMission, mapIdOf, missionById, missionOf, roundOf } from './missions/index';

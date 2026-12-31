@@ -10,7 +10,7 @@ import { isBotLevel } from './botLevels';
 import { normalizeChat } from './chat';
 import { isMapId } from './maps';
 import type { BattleInfo, LogEntry, Room, RoomSettings, Seat, SeatColor } from './room';
-import { LOG_CAP, LOG_TEXT_MAX, MAX_PLAYERS, MIN_PLAYERS, SEAT_COLORS, clipName } from './room';
+import { LOG_CAP, LOG_TEXT_MAX, MAX_PLAYERS, MIN_PLAYERS, SEAT_COLORS, clipName, isGravity, isPayout } from './room';
 
 type Obj = Record<string, unknown>;
 const isObj = (x: unknown): x is Obj => typeof x === 'object' && x !== null && !Array.isArray(x);
@@ -52,6 +52,7 @@ export function isMatchState(x: unknown, seats: number, own = false): x is Match
   if (!rigsOk || !x.carves.every(c => isObj(c) && numbers(c, ['x', 'y', 'r', 'x2', 'y2', 'n']))) return false;
   if (x.teams !== undefined && !(Array.isArray(x.teams) && x.teams.length === seats && x.teams.every(t => t === 0 || t === 1))) return false;
   if ((x.winnerTeam !== undefined && !isInt(x.winnerTeam)) || (x.live !== undefined && x.live !== true)) return false;
+  if ((x.gravity !== undefined && !isGravity(x.gravity)) || (x.payout !== undefined && !isPayout(x.payout))) return false;
   return isObj(x.ruin) && numbers(x.ruin, ['left', 'right', 'floor']) && isObj(x.ruin.next) && numbers(x.ruin.next, ['left', 'right', 'floor']);
 }
 
@@ -99,7 +100,7 @@ function seatsOf(raw: readonly unknown[]): Seat[] | null {
 function settingsOf(x: unknown, seats: number, own: boolean): RoomSettings | null {
   if (!isObj(x) || x.playerCount !== seats || !isStr(x.map, 40) || !(own || isMapId(x.map)) || !isNum(x.planMs) || !isNum(x.awayGraceMs)) return null;
   if (x.awayPolicy !== 'bot' && x.awayPolicy !== 'wait') return null;
-  return { playerCount: seats, map: x.map, planMs: x.planMs, awayPolicy: x.awayPolicy, awayGraceMs: x.awayGraceMs, teams: x.teams === true, live: x.live === true };
+  return { playerCount: seats, map: x.map, planMs: x.planMs, awayPolicy: x.awayPolicy, awayGraceMs: x.awayGraceMs, teams: x.teams === true, live: x.live === true, gravity: isGravity(x.gravity) ? x.gravity : 'normal', payout: isPayout(x.payout) ? x.payout : 1 };
 }
 
 function logOf(x: unknown, seats: number): LogEntry[] {

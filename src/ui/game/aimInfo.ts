@@ -1,7 +1,7 @@
 // What helps a player to aim, without aiming for them: how far others are, how far a gun can throw at all,
 // and by how much a path misses. Only from what the player knows; speeds and gravity are those of the rules.
 
-import { DOME_HALF, DOME_R, FLAK_RANGE, GRAVITY, SHELLS, TICK_RATE, partIndex, PARTS, shellIndex, turnBetween } from '../../sim/index';
+import { DOME_HALF, DOME_R, FLAK_RANGE, SHELLS, TICK_RATE, partIndex, PARTS, shellIndex, turnBetween } from '../../sim/index';
 import type { PartId, Rig, Whereabouts } from '../../sim/index';
 import { worldX, worldY } from './hit';
 
@@ -162,12 +162,12 @@ export function sameSpot(end: (power: number) => number | null, power: number, x
 }
 
 export interface Throw { v: number; ax: number; ay: number; life: number }
-/** What a weapon does at full power, or null for parts that do not shoot. */
-export function throwOf(kind: PartId, wind: number): Throw | null {
+/** What a weapon does at full power, or null for parts that do not shoot. `gravity`: that of the round (`gravityOf`). */
+export function throwOf(kind: PartId, wind: number, gravity: number): Throw | null {
   const shell = PARTS[partIndex(kind)]!.shell;
   if (!shell) return null;
   const s = SHELLS[shellIndex(shell)]!;
-  return { v: s.speed, ax: wind * s.drift, ay: GRAVITY * s.drop, life: s.life / TICK_RATE };
+  return { v: s.speed, ax: wind * s.drift, ay: gravity * s.drop, life: s.life / TICK_RATE };
 }
 
 /** Whether a point (from the gun, y down) can be reached at all in open air, whatever the angle. */

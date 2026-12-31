@@ -2,7 +2,7 @@
 // of the way between them, and the pale rig where it arrives. The way itself is worked out in way.ts.
 
 import type { Renderer } from '../../render/index';
-import { COMBAT_TICKS, STOPS_MAX, flightOf, groundOf } from '../../sim/index';
+import { COMBAT_TICKS, STOPS_MAX, flightOf, groundOf, pullOf } from '../../sim/index';
 import { solidAt, surfaceBelow } from '../../sim/terrain';
 import { shapeOf } from '../../sim/place';
 import type { Shape } from '../../sim/place';
@@ -55,7 +55,7 @@ export class Stops {
   get chosen(): StopItem | null { const s = this.ed.sel; return s?.t === 'stop' ? this.list.find(q => q.id === s.id) ?? null : null; }
   get flies(): boolean {
     const m = this.ed.model;
-    if (this.flying?.built !== m.built) this.flying = { built: m.built, yes: flightOf(m.rig).flies };
+    if (this.flying?.built !== m.built) this.flying = { built: m.built, yes: flightOf(m.rig, pullOf(this.ed.state)).flies };
     return this.flying.yes;
   }
 

@@ -39,17 +39,20 @@ describe('what the lobby still needs', () => {
 describe('settings in words', () => {
   it('lists every setting once with the host\'s own words', () => {
     const st = newLobbyRoom('ABCDE', 'Ann').settings;
-    expect(lobbySettingLines(st).map(l => l.name)).toEqual(['Live battle', 'Players', 'Sides', 'Map', 'Building time', 'If a player drops']);
+    expect(lobbySettingLines(st).map(l => l.name)).toEqual(['Live battle', 'Players', 'Sides', 'Map', 'Gravity', 'Pay per round', 'Building time', 'If a player drops']);
     const val = (p: Partial<typeof st>, i: number): string => lobbySettingLines({ ...st, ...p })[i]!.value;
     const planned = lobbySettingLines({ ...st, live: false });
-    expect([planned[0]!.name, planned[4]!.name]).toEqual(['Planned battle', 'Planning time']);
+    expect([planned[0]!.name, planned[6]!.name]).toEqual(['Planned battle', 'Planning time']);
     expect([val({}, 0), val({ live: false }, 0)]).toEqual(['Drive, aim and fire yourself', 'Plan 20 seconds, then watch']);
     expect([val({}, 2), val({ teams: true }, 2)]).toEqual(['Everyone for themselves', 'Two teams']);
-    expect(val({ planMs: 90_000 }, 4)).toBe('90 s (round 1 longer)');
-    expect(val({ planMs: 0 }, 4)).toBe('No limit');
-    expect(val({ awayPolicy: 'bot', awayGraceMs: 0 }, 5)).toBe('A bot takes over at once');
-    expect(val({ awayPolicy: 'bot', awayGraceMs: 60_000 }, 5)).toBe('A bot takes over after 1 min');
-    expect(val({ awayPolicy: 'wait' }, 5)).toBe('Wait for the player');
+    expect(val({ planMs: 90_000 }, 6)).toBe('90 s (round 1 longer)');
+    expect(val({ planMs: 0 }, 6)).toBe('No limit');
+    expect(val({ awayPolicy: 'bot', awayGraceMs: 0 }, 7)).toBe('A bot takes over at once');
+    expect(val({ awayPolicy: 'bot', awayGraceMs: 60_000 }, 7)).toBe('A bot takes over after 1 min');
+    expect(val({ awayPolicy: 'wait' }, 7)).toBe('Wait for the player');
+    expect([val({}, 4), val({}, 5)]).toEqual(['Normal', 'Normal']);
+    expect(val({ gravity: 'low' }, 4)).toMatch(/^Low\. Half the pull/);
+    expect([0.5, 1.5, 2, 3].map(payout => val({ payout }, 5).split(':')[0])).toEqual(['×0.5. Less money after every round', '×1.5. 1.5 times the money after every round', '×2. Twice the money after every round', '×3. Three times the money after every round']);
   });
   it('durations, steps, clocks and lists', () => {
     expect([45_000, 90_000, 180_000, 0].map(planTimeWords)).toEqual(['45 s', '90 s', '3 min', 'No limit']);

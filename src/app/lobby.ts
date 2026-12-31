@@ -3,6 +3,8 @@
 
 import { mapName } from '../session/maps';
 import type { Room, RoomSettings, Seat, SeatColor } from '../session/room';
+import { gravityRow } from '../sim/gravity';
+import type { GravityId } from '../sim/types';
 import { SEAT_COLORS, TEAM_NAMES, inMatch, onlyHostPlays, teamSeats } from '../session/room';
 
 export interface LobbyInfo {
@@ -101,6 +103,15 @@ export const BATTLE_NOTE = { live: 'Drive, aim and fire yourself', planned: 'Pla
 export const timeLabel = (st: Pick<RoomSettings, 'live'>): string => (st.live ? 'Building time' : 'Planning time');
 export const SIDES_LABEL = { alone: 'Everyone for themselves', teams: 'Two teams' } as const;
 
+/** The gravities to choose from are rows of `GRAVITIES`; what one does, in a sentence. */
+export const gravityNote = (id: GravityId): string => gravityRow(id).note;
+/** What a round pays, as the host's buttons show it and what it does to a match. */
+export const payoutLabel = (n: number): string => `×${n}`;
+export function payoutNote(n: number): string {
+  if (n === 1) return 'The usual money after every round';
+  return n < 1 ? 'Less money after every round: rigs stay small' : `${n === 2 ? 'Twice' : n === 3 ? 'Three times' : `${n} times`} the money after every round: big rigs sooner`;
+}
+
 /** One line of the settings as a player who cannot change them sees it. */
 export interface SettingLine { readonly name: string; readonly value: string }
 
@@ -111,6 +122,8 @@ export function lobbySettingLines(st: RoomSettings): SettingLine[] {
     { name: 'Players', value: String(st.playerCount) },
     { name: 'Sides', value: st.teams ? SIDES_LABEL.teams : SIDES_LABEL.alone },
     { name: 'Map', value: mapName(st.map) },
+    { name: 'Gravity', value: st.gravity === 'normal' ? gravityRow(st.gravity).name : `${gravityRow(st.gravity).name}. ${gravityNote(st.gravity)}` },
+    { name: 'Pay per round', value: st.payout === 1 ? 'Normal' : `${payoutLabel(st.payout)}. ${payoutNote(st.payout)}` },
     { name: timeLabel(st), value: st.planMs > 0 ? `${planTimeWords(st.planMs)} (round 1 longer)` : planTimeWords(0) },
     { name: 'If a player drops', value: st.awayPolicy === 'bot' ? `${AWAY_POLICY_LABEL.bot} ${graceWords(st.awayGraceMs).toLowerCase()}` : AWAY_POLICY_LABEL.wait },
   ];

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import type { BotLevel } from '../botLevels';
 import { PROTOCOL } from '../protocol';
 import type { HostMsg } from '../protocol';
+import { fakeRules } from '../fakeRules';
 import { LOBBY_HOLD_MS } from '../hostSession';
 import { SEAT_COLORS } from '../room';
 import { hostOn, join, link, newLobby, planOf, settle, table, tok, ManualScheduler, NAMES } from './helpers';
@@ -177,10 +178,31 @@ describe('lobby', () => {
     const { host, me } = await newLobby();
     expect(await me.configure({ awayGraceMs: 1e12 })).toEqual({ ok: true });
     expect(host.room.settings.awayGraceMs).toBe(3_600_000);
-    for (const bad of [{ planMs: 1234 }, { map: 'moon' }, { awayGraceMs: '10' as unknown as number }, { awayPolicy: 'never' as 'bot' }]) {
+    for (const bad of [{ planMs: 1234 }, { map: 'moon' }, { awayGraceMs: '10' as unknown as number }, { awayPolicy: 'never' as 'bot' }, { gravity: 'moon' as 'low' }, { gravity: null as never }, { payout: 4 }, { payout: '2' as unknown as number }, { payout: null as never }, { payout: NaN }]) {
       expect(await me.configure(bad)).toMatchObject({ ok: false, error: { code: 'BAD_SETTINGS' } });
     }
     expect(await me.setSeat(1, 'bot', 'genius' as BotLevel)).toMatchObject({ ok: false, error: { code: 'BAD_MESSAGE' } });
+    expect(host.room.settings).toMatchObject({ gravity: 'normal', payout: 1 });
+  });
+
+  it('takes a gravity and a payout, asks the others again, and gives both to the rules of the match', async () => {
+    const asked: Parameters<typeof fakeRules.createMatch>[0][] = [];
+    const rules = { ...fakeRules, createMatch: (setup: Parameters<typeof fakeRules.createMatch>[0]) => { asked.push(setup); return fakeRules.createMatch(setup); } };
+    const t = await table(2, {}, { rules, start: false });
+    const bea = t.p[0]!.client;
+    const isReady = (): boolean => t.host.room.seats[1]!.ready;
+    for (const change of [{ gravity: 'low' as const }, { payout: 2 }]) {
+      await bea.setReady(true);
+      expect(isReady()).toBe(true);
+      expect((await t.me.configure(change)).ok).toBe(true);
+      expect(isReady(), JSON.stringify(change)).toBe(false);
+    }
+    expect(await bea.configure({ gravity: 'heavy' })).toMatchObject({ ok: false, error: { code: 'NOT_HOST' } });
+    for (const c of [t.me, bea]) await c.setReady(true);
+    await settle();
+    expect(bea.room!.settings).toMatchObject({ gravity: 'low', payout: 2 });
+    expect((await t.me.start()).ok).toBe(true);
+    expect(asked.at(-1)).toMatchObject({ gravity: 'low', payout: 2 });
   });
 
   it('the host can leave the lobby and come back, still the host', async () => {

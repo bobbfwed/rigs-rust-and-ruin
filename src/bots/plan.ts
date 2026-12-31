@@ -3,7 +3,7 @@
 // at whom it knows of (gunner.ts). It uses only what a player can see and do, and the same state gives the same plan.
 
 import {
-  COMBAT_TICKS, DOME_TICKS, FLAK_TICKS, GRID, HOP_FULL_MASS, PARTS, checkPlan, cradleKeys, groundOf, jointX, jointY, mapById, partIndex, allied,
+  COMBAT_TICKS, DOME_TICKS, FLAK_TICKS, GRID, HOP_FULL_MASS, PARTS, checkPlan, cradleKeys, gravityOf, groundOf, jointX, jointY, mapById, partIndex, allied,
   SHELLS, safeArea, shellIndex, shellPath, standing, whereabouts,
 } from '../sim/index';
 import type { BuildOp, MatchState, Order, Plan, Rig } from '../sim/index';
@@ -237,7 +237,7 @@ function needsHops(state: MatchState, me: Rig, skill: Skill): boolean {
   const shape = shapeOf(me);
   const last = safeArea(mapById(state.map), state.round + 6);
   if (outside(last, me.x, me.y, MARGIN) === 0) return false;
-  const reach = reachFrom(groundOf(state), me.x, me.y + shape.bottom - 6, legsOf(me, shape));
+  const reach = reachFrom(groundOf(state), me.x, me.y + shape.bottom - 6, legsOf(me, shape, gravityOf(state)));
   let best = -1;
   for (let n = 0; n < reach.cost.length; n++) {
     if (reach.cost[n]! < Infinity && outside(last, reach.floors.x[n]!, reach.floors.y[n]!, MARGIN) === 0 && (best < 0 || reach.cost[n]! < reach.cost[best]!)) best = n;
@@ -253,7 +253,7 @@ function calling(state: MatchState, rig: Rig, at: Pose, still: number, mates: re
     if (row.shell === undefined || p.kind === 'emp') continue;
     const x = at.x + jointX(p.at) * GRID;
     const y = at.y + jointY(p.at) * GRID;
-    const { points } = shellPath(groundOf(state), state.wind, shellIndex(row.shell), x + cosDeg(p.facing) * (row.r + 3), y - sinDeg(p.facing) * (row.r + 3), p.facing, 90);
+    const { points } = shellPath(groundOf(state), state.wind, gravityOf(state), shellIndex(row.shell), x + cosDeg(p.facing) * (row.r + 3), y - sinDeg(p.facing) * (row.r + 3), p.facing, 90);
     if (meets(points, mates, SHELLS[shellIndex(row.shell)]!.blastR)) continue;
     const dx = points.at(-2)! - at.x;
     const dy = points.at(-1)! - at.y;
@@ -305,7 +305,7 @@ export function* planSteps(state: MatchState, seat: number, level: BotLevel): Ge
   const at = standing(state, rig);
   yield;
   const shape = shapeOf(rig);
-  const legs = legsOf(rig, shape);
+  const legs = legsOf(rig, shape, gravityOf(state));
   let reach = reachFrom(groundOf(state), at.x, at.y + shape.bottom - 6, legs);
   const foe = foes[0];
   const away = foe ? Math.sqrt((foe.x - at.x) * (foe.x - at.x) + (foe.y - at.y) * (foe.y - at.y)) : Infinity;

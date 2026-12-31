@@ -9,7 +9,7 @@ import type { Rng } from './fixed';
 import { createMatch, finishCombat, hashState } from './match';
 import { checkPlan } from './plan';
 import { jointKey, jointX, jointY } from './types';
-import type { BuildOp, GearId, LiveAct, LiveInput, MatchState, MaterialId, Order, PartId, Plan, Rig } from './types';
+import type { BuildOp, GearId, LiveAct, LiveInput, MatchSetup, MatchState, MaterialId, Order, PartId, Plan, Rig } from './types';
 
 const pick = <T>(rng: Rng, l: readonly T[]): T => l[rngRange(rng, 0, l.length - 1)]!;
 
@@ -155,13 +155,13 @@ export function checkState(s: MatchState): void {
 }
 
 /** Plays a match of random plans for up to `rounds` rounds. Every battle is run twice and must end the same. */
-export function fuzzMatch(seed: number, map: string, seats: number, rounds: number, ticks = Infinity): { battles: number; refused: number; hash: string } {
+export function fuzzMatch(seed: number, map: string, seats: number, rounds: number, ticks = Infinity, rules: Pick<MatchSetup, 'gravity' | 'payout'> = {}): { battles: number; refused: number; hash: string } {
   const rng = makeRng(hash3(seed, 17, 3));
   const startCredits = 600 + rngRange(rng, 0, 3) * 1500;
   // Some matches are live, some are played in teams.
   const kind = hash3(seed, 17, 4) % 6;
   const teams = kind % 3 === 1 ? Array.from({ length: seats }, (_, i) => (i === 0 ? 0 : i === 1 ? 1 : hash3(seed, i, 5) % 2)) : undefined;
-  let s = createMatch({ map, seed, seats, startCredits, ...(teams ? { teams } : {}), ...(kind < 2 ? { live: true } : {}) });
+  let s = createMatch({ map, seed, seats, startCredits, ...(teams ? { teams } : {}), ...(kind < 2 ? { live: true } : {}), ...rules });
   // Start later now and then, so that every weapon turns up.
   if (rngFloat(rng) < 0.6) s = { ...s, round: rngRange(rng, 2, 7) };
   let battles = 0;

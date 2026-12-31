@@ -2,7 +2,7 @@
 // railgun's beam, pulses, shields. Fed by the events of each tick and a little by the state. All of it
 // lives in pools of fixed size, and all chance comes from the renderer's own random numbers.
 
-import { DOME_HALF, DOME_R, DOME_SOAK, EMP_TICKS, GEAR_JETS, GEAR_LEGS, MATERIALS, MAT_TIMBER, PARTS, PART_TANK, SHELLS } from '../sim/constants';
+import { DOME_HALF, DOME_R, DOME_SOAK, EMP_TICKS, GEAR_JETS, GEAR_LEGS, GRAVITY, MATERIALS, MAT_TIMBER, PARTS, PART_TANK, SHELLS } from '../sim/constants';
 import { EV, EV_STRIDE, F_DEAD, F_DEBRIS, F_WHEEL } from '../sim/physics';
 import type { World } from '../sim/physics';
 import type { Camera } from './camera';
@@ -87,6 +87,8 @@ export class Effects {
   private readonly camera: Camera;
   private ground: Ground | null = null;
   private wind = 0;
+  /** What pulls clods and drops down, beside the normal gravity. */
+  private pull = 1;
   private clock = 0;
 
   readonly flares = new Pool(260, ['x', 'y', 'vx', 'vy', 'r', 'grow', 'flat', 'a', 'c', 'wait']);
@@ -133,6 +135,7 @@ export class Effects {
   attach(w: World, ground: Ground | null): void {
     this.ground = ground;
     this.wind = w.wind;
+    this.pull = w.gravity / GRAVITY;
     this.seen = w.shSerial;
     for (const p of [this.flares, this.puffs, this.sparks, this.clods, this.pieces, this.rings, this.rays, this.bolts, this.flashes, this.smokers, this.hits, this.far, this.drops]) p.clear();
     this.tId.fill(-1);
@@ -510,6 +513,7 @@ export class Effects {
   /** Takes in what happened in the tick that has just been made. */
   tick(w: World): void {
     this.wind = w.wind;
+    this.pull = w.gravity / GRAVITY;
     const ev = w.events;
     for (let d = 0; d < DOMES; d++) {
       const v = this.domes[d]!;
@@ -959,9 +963,9 @@ export class Effects {
         y[i] = y[i]! + vy[i]! * dt;
       }
     }
-    this.falling(this.clods, dt, 330);
-    this.falling(this.pieces, dt, 330);
-    if (this.drops.n > 0) this.falling(this.drops, dt, 330);
+    this.falling(this.clods, dt, 330 * this.pull);
+    this.falling(this.pieces, dt, 330 * this.pull);
+    if (this.drops.n > 0) this.falling(this.drops, dt, 330 * this.pull);
     this.smokers.advance(dt);
     {
       const { x, y, r, rate, due, warm, joint } = this.smokers.col;

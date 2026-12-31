@@ -50,34 +50,35 @@ export interface RideOptions {
   again: (x: number, y: number) => Way | null;
 }
 
-/** What lifts a rig: its weight, and which way its thrusters push. */
-export interface Jets { mass: number; facing: number[] }
+/** What lifts a rig: its mass, which way its thrusters push, and what pulls it down (missing: the normal gravity). */
+export interface Jets { mass: number; facing: number[]; g?: number }
 
 /** The hop that lands on a place: the one that takes the least fuel, or null. */
 export function hopTo(dx: number, dy: number, dir: number, vx: number, jets: Jets, fuel: number): { angle: number; power: number } | null {
   const lift = jets.mass > HOP_FULL_MASS ? HOP_FULL_MASS / jets.mass : 1;
+  const pull = jets.g ?? GRAVITY;
   let best: { angle: number; power: number } | null = null;
   let bestScore = Infinity;
-  for (let power = 40; power <= Math.min(100, fuel); power += 10) {
+  for (let power = pull < 0.8 * GRAVITY ? 20 : 40; power <= Math.min(100, fuel); power += 10) {
     for (let angle = 40; angle <= 85; angle += 5) {
       const v = (HOP_SPEED * lift * power) / 100;
       let ux = vx * dir + cosDeg(angle) * v;
       // The jets burn for some ticks while gravity already pulls.
-      let uy = sinDeg(angle) * v - GRAVITY * 0.07;
+      let uy = sinDeg(angle) * v - pull * 0.07;
       for (const f of jets.facing) {
         const g = dir > 0 ? f : 180 - f;
         const push = (THRUSTER_PUSH * power * Math.max(0, cosDeg(angle - g))) / jets.mass;
         ux += cosDeg(g) * push;
         uy += sinDeg(g) * push;
       }
-      const under = uy * uy - 2 * GRAVITY * -dy;
+      const under = uy * uy - 2 * pull * -dy;
       if (uy <= 0 || under <= 0 || ux <= 5) continue;
-      const time = (uy + Math.sqrt(under)) / GRAVITY;
+      const time = (uy + Math.sqrt(under)) / pull;
       const land = ux * time - dx * dir;
       if (land < 10 || land > 130) continue;
       // Over the lip with some air.
       const lipT = Math.max(0, dx * dir - 12) / ux;
-      const lipUp = uy * lipT - (GRAVITY * lipT * lipT) / 2 + dy;
+      const lipUp = uy * lipT - (pull * lipT * lipT) / 2 + dy;
       if (dy < -10 && lipUp < 6) continue;
       const score = power + Math.abs(land - 45) * 0.4;
       if (score < bestScore) { bestScore = score; best = { angle: dir > 0 ? angle : 180 - angle, power }; }
@@ -112,7 +113,7 @@ export function* ride(state: MatchState, seat: number, build: BuildOp[], first: 
   const run = c.runs[0]!;
   // It does not end before the pilot says so.
   run.lastEnd = Infinity;
-  const jets: Jets = { mass: rigMass(w, r), facing: c.rigs[seat]!.parts.filter((p) => p.kind === 'thruster').map(() => 90) };
+  const jets: Jets = { mass: rigMass(w, r), facing: c.rigs[seat]!.parts.filter((p) => p.kind === 'thruster').map(() => 90), g: w.gravity };
   const orders: Order[] = [];
   const give = (o: Order): void => { run.orders.push({ ...o }); orders.push(o); };
   const out: Ride = { rig: c.rigs[seat]!, orders, x: [w.jx[core]!], y: [w.jy[core]!], tilt: [0], air: [false], still: 0, alive: true, bad: false, broken: 0, badAt: -1, leapt: -1 };

@@ -2,7 +2,7 @@
 // brakes, and sets the rig down softly or keeps it hanging over a place. It has what a player has: thrusters that are on or off, and an
 // angle to turn to. The way comes from air.ts, the hands are those of autopilot.ts.
 
-import { COMBAT_TICKS, flightOf, fuelTank } from '../sim/index';
+import { COMBAT_TICKS, GRAVITY, flightOf, fuelTank } from '../sim/index';
 import { cosDeg, sinDeg } from '../sim/fixed';
 import { rigMass } from '../sim/physics';
 import type { Shape } from '../sim/place';
@@ -49,7 +49,7 @@ export const flightTicks = (cost: number): number => (cost / PACE) * 60 + UP_DOW
 
 /** What it burns in a second in the air, about. */
 export function thirst(t: Trial): number {
-  const f = flightOf(t.rig);
+  const f = flightOf(t.rig, t.c.world.gravity / GRAVITY);
   return f.seconds > 0 ? (fuelTank(t.rig) / f.seconds) * 1.12 : Infinity;
 }
 
@@ -79,7 +79,7 @@ export class Flyer {
 
   constructor(private readonly t: Trial, private readonly air: Air, private readonly opt: FlyOptions) {
     this.body = bodyOf(t.shape);
-    this.lift = flightOf(t.rig).lift / rigMass(t.c.world, t.r);
+    this.lift = flightOf(t.rig, t.c.world.gravity / GRAVITY).lift / rigMass(t.c.world, t.r);
   }
 
   /** The middle of the rig as it lies now. */
@@ -88,7 +88,7 @@ export class Flyer {
   /** As the autopilot sees it, by the middle of the rig. */
   private get craft(): Craft {
     const { t } = this;
-    return { x: this.x, y: this.y, vx: t.vx, vy: t.vy, lift: this.lift, burning: this.burning };
+    return { x: this.x, y: this.y, vx: t.vx, vy: t.vy, lift: this.lift, g: t.c.world.gravity, burning: this.burning };
   }
 
   /** Flies there, in one style after the other. True: it stands, or hangs, there. */

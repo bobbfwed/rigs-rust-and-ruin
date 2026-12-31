@@ -2,7 +2,7 @@
 // try the result under its own weight before it is handed in.
 
 import {
-  Draft, GEARS, MATERIALS, PARTS, REFUND, THRUST_MASS, beamLength, beamPrice, coreMendCost, flightOf, gearOf, isWheel, jointX, jointY, materialIndex, partIndex, partPrice, restLoads, tuneCost,
+  Draft, GEARS, GRAVITY, MATERIALS, PARTS, REFUND, THRUST_MASS, beamLength, beamPrice, coreMendCost, flightOf, gearOf, isWheel, jointX, jointY, materialIndex, partIndex, partPrice, pullOf, restLoads, tuneCost,
 } from '../sim/index';
 import type { Beam, BuildOp, JointKey, MatchState, MaterialId, PartId, Rig } from '../sim/index';
 import { rngFloat } from '../sim/fixed';
@@ -65,6 +65,8 @@ export function* buildRig(state: MatchState, seat: number, plan: Drawing, thrift
   const round = state.round;
   let draft = new Draft(old, round);
   const ops: BuildOp[] = [];
+  /** What it reckons with when it asks what it can lift and what its frame carries: the coming round and the one after, whichever pulls harder. */
+  const pull = Math.max(pullOf(state), pullOf(state, round + 1));
   const purse = old.credits;
   /** What it may not go below: easy ones forget to spend, and a big gun is worth saving for. */
   let keep = Math.round(purse * (1 - thrift.spend));
@@ -106,20 +108,20 @@ export function* buildRig(state: MatchState, seat: number, plan: Drawing, thrift
   /** Whether a flier can carry so much more. Before it has its thrusters: whether the first pair could. */
   const light = (more: number): boolean => {
     if (!plan.flies) return true;
-    const { mass, lift } = flightOf(draft.rig);
-    return (round < FLIES_FROM ? 2 * THRUST_MASS : lift) >= (mass + more) * LIFT_LEAST;
+    const { mass, lift } = flightOf(draft.rig, pull);
+    return (round < FLIES_FROM ? (2 * THRUST_MASS) / pull : lift) >= (mass + more) * LIFT_LEAST;
   };
   /** Thrusters, all that it needs or none, then tanks. False: it cannot fly like this. */
   const wings = (): boolean => {
     if (!plan.flies) return true;
     if (round < FLIES_FROM) return light(0);
     const buy: JointKey[] = [];
-    let { mass, lift } = flightOf(draft.rig);
+    let { mass, lift } = flightOf(draft.rig, pull);
     for (const p of pairs('thruster')) {
       // (The other one of a pair of which one is lost always: with one side stronger it turns over.)
       if (lift >= mass * LIFT && p.length === 2) continue;
       buy.push(...p);
-      lift += THRUST_MASS * p.length;
+      lift += (THRUST_MASS * p.length) / pull;
       mass += PARTS[partIndex('thruster')]!.mass * p.length;
     }
     if (lift < mass * LIFT_LEAST || buy.length * partPrice('thruster') > draft.rig.credits) return light(0);
@@ -130,7 +132,7 @@ export function* buildRig(state: MatchState, seat: number, plan: Drawing, thrift
       add({ t: 'gear', to: 'jets' });
     }
     for (const p of pairs('tank')) {
-      if (flightOf(draft.rig).seconds >= HOVER + HOVER_STEP * round || p.length * partPrice('tank') > left() * (gunsOf(draft.rig) < 2 ? 0.5 : 0.8) || !light(24)) break;
+      if (flightOf(draft.rig, pull).seconds >= HOVER + HOVER_STEP * round || p.length * partPrice('tank') > left() * (gunsOf(draft.rig) < 2 ? 0.5 : 0.8) || !light(24)) break;
       for (const at of p) add({ t: 'part', at, kind: 'tank', facing: 90 });
     }
     return true;
@@ -232,7 +234,7 @@ export function* buildRig(state: MatchState, seat: number, plan: Drawing, thrift
   // Under its own weight: what is overloaded is made of steel; if it still folds, the last things built come off again.
   for (let n = 0; n < thrift.tests && ops.length > before; n++) {
     yield;
-    const rest = restLoads(draft.rig);
+    const rest = restLoads(draft.rig, GRAVITY * pull);
     let bad = false;
     draft.rig.beams.forEach((b, i) => {
       if (Math.abs(rest.load[i]!) < 0.72) return;

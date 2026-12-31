@@ -35,8 +35,10 @@
 | `standUp(state, seat, plan, at)` | The `tilt` order that puts a rig lying on its side at that moment back on its wheels, with the right length; or null. |
 | `gearOf(rig)`, `tuned(rig, what)`, `tuneCost(rig, what)` | The device that sets a rig level, the steps of engine and tread and what the next one costs. |
 | `fuelTank(rig)`, `fuelCost(order)`, `fuelNow(combat, seat)`, `fuelMost(combat, seat)` | Jump fuel: what a rig as built can hold, what a hop costs, and in a running battle what is there and what there is room for. |
-| `flightOf(rig)` | For the building screen: mass, what the thrusters lift (as a mass), whether it flies, and for how many seconds it can hover on a full tank. |
+| `flightOf(rig, pull = 1)` | For the building screen: mass, what the thrusters lift (as a mass), whether it flies, and for how many seconds it can hover on a full tank, against that share of the normal gravity. |
 | `incomeForecast(state, seat)` | What comes in after the round if the rigs stay as they are. What came is in `Rig.earned`. |
+| `roundPay(state)` | What everybody gets after the round: the base of all other pay. Multiplied by `state.payout` (one of `PAYOUTS`; missing: 1). |
+| `pullOf(state, round?)`, `gravityOf(state, round?)` | The gravity of a round, as a share of the normal one and as an acceleration. It follows from `state.gravity` (a row of `GRAVITIES`; missing: normal), the seed and the round, like the wind, and does not change during a battle. A battle has it in `World.gravity`: whatever predicts a fall or a flight takes it from there, never from `GRAVITY`. |
 | `seesNow(state or combat, viewer, seat)` | Whether a seat sees a rig at this moment. Viewer -1 (no rig) sees all. |
 | `whereabouts(state, viewer)` | While planning: every other rig the seat knows of, where it is or where it was last seen. |
 | `safeArea(map, round)` | Where the ruin will stand in any round. |
@@ -268,6 +270,9 @@ table has that name already, also somebody who is away, because seats are given 
 belongs to the device. It is never stored as the player's own name.
 
 ## Teams
+`RoomSettings.gravity` and `.payout` go into the match when it starts; `MatchState` has them only if they are not the usual, so that all other
+matches keep the state and the hash they always had. An unknown value is refused by the host, and read as the usual by a guest. Missions never have them.
+
 `RoomSettings.teams` and `Seat.team` (0 or 1, shown as Team A and Team B) go into the match when it starts. A seat keeps its
 team when who sits there changes. Who has won is asked with `wonBy`. A chat message to the team stays with
 the host (`ChatEntry.team`), which remembers which seats got it (`TeamMail`), so changing sides shows nobody older

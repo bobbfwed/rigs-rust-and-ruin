@@ -1,7 +1,7 @@
 // From one stop to the next: which way to try first, on wheels or through the air, what to try when that does not work
 // out, and where to leave the rig when it does not get there at all.
 
-import { COMBAT_TICKS, flies, fuelMost, gearOf, groundOf } from '../sim/index';
+import { COMBAT_TICKS, flies, fuelMost, gearOf, groundOf, pullOf } from '../sim/index';
 import type { Stop } from '../sim/index';
 import type { Shape } from '../sim/place';
 import { solidAt, surfaceBelow } from '../sim/terrain';
@@ -180,7 +180,7 @@ function* closest(trip: Trip, stop: Stop, start: Safe['m'], limit: number): Gene
   const { t, floors: f, legs, speed, keep } = trip;
   t.back(start);
   const reach = yield* floodSteps(groundOf(t.state), t.px, t.foot - 6, legs, new Set(), PLACES);
-  const time = ticksTo(reach, speed);
+  const time = ticksTo(reach, speed, pullOf(t.state));
   const half = Math.max(t.shape.right, -t.shape.left);
   const far = (x: number, y: number): number => Math.sqrt((x - stop.x) * (x - stop.x) + 2 * (y - stop.y) * (y - stop.y));
   let best = -1;
@@ -254,7 +254,7 @@ function* byAir(trip: Trip, stop: Stop, last: boolean, node: number, limit: numb
   if (!hover && t.on) {
     const reach = yield* floodSteps(ground, t.px, t.foot - 6, { ...legs, most: 1800 }, new Set(), PLACES);
     roll = wayTo(reach, node);
-    if (roll) rollTicks = ticksTo(reach, speed)[node]!;
+    if (roll) rollTicks = ticksTo(reach, speed, pullOf(t.state))[node]!;
   }
   const flat = Math.sqrt((aim.x - t.px) * (aim.x - t.px) + (aim.y - t.py) * (aim.y - t.py));
   const tries = rollTicks < flightTicks(flat) ? ['roll', 'fly'] : rollTicks < Infinity ? ['fly', 'roll'] : ['fly'];

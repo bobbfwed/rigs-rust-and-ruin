@@ -107,12 +107,12 @@ export class Wings {
     for (const p of c.runs.find((q) => c.rigOf[q.seat] === this.r)!.thrusters) if (w.jPart[p] === PART_THRUSTER && (w.jFlags[p]! & (F_DEAD | F_DEBRIS)) === 0) n++;
     return {
       x: w.jx[j]! + mx * cosDeg(t) - my * sinDeg(t), y: w.jy[j]! + mx * sinDeg(t) + my * cosDeg(t),
-      vx: w.jvx[j]!, vy: w.jvy[j]!, lift: (n * THRUST_MASS) / rigMass(w, this.r), burning,
+      vx: w.jvx[j]!, vy: w.jvy[j]!, lift: (n * THRUST_MASS) / (rigMass(w, this.r) * (w.gravity / GRAVITY)), g: w.gravity, burning,
     };
   }
 
   /** Fuel it takes to hang in the air for a tick. */
-  private thirst(c: Combat): number { return ((rigMass(c.world, this.r) / THRUST_MASS) * THRUST_FUEL * 1.12) / 60; }
+  private thirst(c: Combat): number { return (((rigMass(c.world, this.r) * (c.world.gravity / GRAVITY)) / THRUST_MASS) * THRUST_FUEL * 1.12) / 60; }
 
   /** All places that it can fly to from here with the fuel it has, some at a time. */
   *look(c: Combat, seat: number): Generator<void, Sky> {
@@ -172,7 +172,7 @@ export class Wings {
       const near = s.blastR * 0.8 + 30;
       for (let t = 0; t < SOON; t += 3) {
         vx += (c.before.wind * s.drift) / 20;
-        vy += (GRAVITY * s.drop) / 20;
+        vy += (w.gravity * s.drop) / 20;
         x += vx / 20;
         y += vy / 20;
         const dx = x - px, dy = y - py;
@@ -284,7 +284,7 @@ export class Wings {
     const high = t.floor - (c.world.jy[core]! + this.low);
     if (t.forced && high > DEEP) {
       const way = t.x - c.world.jx[core]!;
-      return { burn: fire(me, Math.min(DROP_SPEED, Math.sqrt(1.1 * brakes(me.lift) * (high - DEEP * 0.5))), 14), lean: leanFor(me, Math.max(-style.speed, Math.min(style.speed, way * 0.9)), style.lean) };
+      return { burn: fire(me, Math.min(DROP_SPEED, Math.sqrt(1.1 * brakes(me.lift, me.g) * (high - DEEP * 0.5))), 14), lean: leanFor(me, Math.max(-style.speed, Math.min(style.speed, way * 0.9)), style.lean) };
     }
     if (t.sinks) return setDown({ ...me, x: c.world.jx[core]! }, t.x, high);
     while (t.k < last && air && openAir(air, me.x, me.y, t.way[2 * t.k + 2]!, t.way[2 * t.k + 3]!, body.need * 0.96)) { t.k++; t.sx = me.x; t.sy = me.y; }
@@ -305,7 +305,7 @@ export class Wings {
     const col = Math.max(0, Math.min(f.cols - 1, Math.floor(me.x / COL)));
     let deep = 700;
     for (let n = f.first[col]!; n < f.first[col + 1]!; n++) if (f.y[n]! > foot - 20) { deep = f.y[n]! - foot; break; }
-    return this.thirst(c) * (15 + 4.2 * Math.sqrt(Math.max(0, deep)));
+    return this.thirst(c) * (15 + 4.2 * Math.sqrt(Math.max(0, deep) / (c.world.gravity / GRAVITY)));
   }
 
   private dread(node: number): void { if (node >= 0) this.toll.set(node, (this.toll.get(node) ?? 0) + 700); }

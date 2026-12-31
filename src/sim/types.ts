@@ -162,6 +162,9 @@ export interface Ruin {
   next: { left: number; right: number; floor: number };
 }
 
+/** The gravity of a match: a row of `GRAVITIES` in constants.ts. */
+export type GravityId = 'normal' | 'low' | 'heavy' | 'fickle' | 'fading';
+
 export interface MatchState {
   v: 1;
   map: string;
@@ -177,6 +180,10 @@ export interface MatchState {
   winnerTeam?: number;
   /** Live rounds: planning is only for building, and everybody drives and fires by hand in the battle (`LiveAct`). */
   live?: true;
+  /** Which gravity the host has chosen. Missing: the normal one. What pulls in a round says `pullOf` (gravity.ts). */
+  gravity?: GravityId;
+  /** What a round pays is multiplied by this (one of `PAYOUTS`). Missing: 1. */
+  payout?: number;
   /** Wind during the coming combat, shown to everyone while planning. Positive blows right. */
   wind: number;
   rigs: Rig[];
@@ -206,6 +213,10 @@ export interface MatchSetup {
   teams?: number[];
   /** Live rounds instead of planned ones. */
   live?: true;
+  /** Missing: the normal gravity. */
+  gravity?: GravityId;
+  /** One of `PAYOUTS`. Missing: 1. */
+  payout?: number;
 }
 
 /** One change to a rig in the planning phase. A plan holds them in order; undo drops the last one. */

@@ -3,7 +3,8 @@
 // possible. Host-private data (tokens, connections, timers, and above all the plans of a round that
 // is still being planned) never goes in here.
 
-import type { LiveInput, MatchState, Plan } from '../sim/types';
+import { GRAVITIES, PAYOUTS } from '../sim/constants';
+import type { GravityId, LiveInput, MatchState, Plan } from '../sim/types';
 import { MAX_SEATS } from '../sim/types';
 import type { BotLevel } from './botLevels';
 import { STAND_IN_BOT } from './botLevels';
@@ -50,7 +51,12 @@ export interface RoomSettings {
   awayGraceMs: number;          // how long an away seat waits before a bot plans for it
   teams: boolean;               // two teams instead of everybody for themselves
   live: boolean;                // live rounds: planning is only building, and everybody drives and fires by hand
+  gravity: GravityId;           // one of GRAVITIES
+  payout: number;               // one of PAYOUTS: what a round pays is multiplied by it
 }
+
+export const isGravity = (x: unknown): x is GravityId => GRAVITIES.some(g => g.id === x);
+export const isPayout = (x: unknown): x is number => typeof x === 'number' && PAYOUTS.includes(x);
 
 /** The planning time of a round, in ms; 0 is no limit. */
 export function planTimeOf(settings: Pick<RoomSettings, 'planMs'>, round: number): number {
@@ -163,7 +169,7 @@ export function seatBotLevel(seat: Seat): BotLevel {
 export const AWAY_GRACE_RANGE = [0, 3_600_000] as const;
 
 export function defaultSettings(): RoomSettings {
-  return { playerCount: DEFAULT_PLAYER_COUNT, map: MAPS[0]!.id, planMs: DEFAULT_PLAN_MS, awayPolicy: 'bot', awayGraceMs: 90_000, teams: false, live: true };
+  return { playerCount: DEFAULT_PLAYER_COUNT, map: MAPS[0]!.id, planMs: DEFAULT_PLAN_MS, awayPolicy: 'bot', awayGraceMs: 90_000, teams: false, live: true, gravity: 'normal', payout: 1 };
 }
 
 export function openSeat(index: number, color: SeatColor, team: Team): Seat {

@@ -3,7 +3,7 @@
 // does and use it. They aim at where somebody is, not where they will be (unless `slack` is under 2), and err by as much as the mission says.
 
 import {
-  CELL, GRAVITY, HOP_FULL_MASS, HOP_RELOAD, HOP_SPEED, PARTS, PLAYER, SHELLS, allied, combatTicks, coreState, flies, fuelMost, fuelNow, guardLeft, loaded, mindOf, missionOf, partIndex, shellIndex, shellPath, swungOver, turnBetween, wholeAngle,
+  CELL, HOP_FULL_MASS, HOP_RELOAD, HOP_SPEED, PARTS, PLAYER, SHELLS, allied, combatTicks, coreState, flies, fuelMost, fuelNow, guardLeft, loaded, mindOf, missionOf, partIndex, shellIndex, shellPath, swungOver, turnBetween, wholeAngle,
 } from '../sim/index';
 import type { Combat, LiveAct, MatchState, Mind } from '../sim/index';
 import { atan2Deg, cosDeg, hash3, sinDeg } from '../sim/fixed';
@@ -149,11 +149,11 @@ class Guns {
         const straight = atan2Deg(y - ty, tx - x);
         const angle = wholeAngle(straight + (flat ? 0 : tx >= x ? LOBS[this.lob]! : -LOBS[this.lob]!));
         if (Math.abs(turnBetween(swungOver(gun.facing, tilt, angle), angle)) > row.arc) return null;
-        const power = flat ? 100 : Math.round(powerFor(angle, tx - x, ty - y, c.before.wind * s.drift, GRAVITY * s.drop, s.speed, s.life, muzzle));
+        const power = flat ? 100 : Math.round(powerFor(angle, tx - x, ty - y, c.before.wind * s.drift, c.world.gravity * s.drop, s.speed, s.life, muzzle));
         if (power < 8 || power > 100) return null;
         flights++;
         // (The ground of this moment, holes and all.)
-        const path = shellPath(w.terrain!, c.before.wind, kind, x + cosDeg(angle) * muzzle, y - sinDeg(angle) * muzzle, angle, power).points;
+        const path = shellPath(w.terrain!, c.before.wind, w.gravity, kind, x + cosDeg(angle) * muzzle, y - sinDeg(angle) * muzzle, angle, power).points;
         const { miss, ticks } = nearest(path, tx, ty);
         return miss <= good ? { angle, power, ticks } : null;
       };
@@ -428,8 +428,8 @@ class Driver extends Pilot {
       const v = (HOP_SPEED * lift * power) / 100;
       const ux = speed + cosDeg(angle) * v;
       // (While the jets burn gravity pulls already.)
-      const uy = sinDeg(angle) * v - GRAVITY * 0.07;
-      const over = (d: number): number => { const t = d / ux; return uy * t - (GRAVITY * t * t) / 2 - up; };
+      const uy = sinDeg(angle) * v - w.gravity * 0.07;
+      const over = (d: number): number => { const t = d / ux; return uy * t - (w.gravity * t * t) / 2 - up; };
       if (over(gap) > 8 && over((wall.x - x) * dir + 8) > 2) return { angle, power };
     }
     return null;

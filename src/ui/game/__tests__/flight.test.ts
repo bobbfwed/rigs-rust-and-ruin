@@ -235,6 +235,10 @@ describe('what the building screen says about flying', () => {
     const heavy = rigWith(at(2, -2, 'thruster')); for (let i = 0; i < 9; i++) heavy.parts.push({ at: jointKey(i, -9), kind: 'giantwheel', facing: 0, wear: 0 });
     expect(flightWords(heavy)!.text).toMatch(/^Too heavy to fly: lifts \d+ of \d+$/);
     // It says what to do about it, and that is true.
+    // Under half the gravity the same thrusters lift twice as much and burn half as long; under a stronger one they may not do.
+    expect(flightWords(two, 0.5)!.text).toBe(`Flies: ${Math.round(flightOf(two).seconds * 2)} s on a full tank`);
+    expect(flightWords(heavy, 0.1)!.tone).toBe('good');
+    expect(flightWords(two, 3)!.text).toMatch(/^Too heavy to fly/);
     const n = Number(/^(\d+) more thrusters would do it$/.exec(flightWords(heavy)!.side!)![1]);
     for (let i = 1; i <= n; i++) { heavy.parts.push(at(-9, -i, 'thruster')); if (i < n) expect(flightWords(heavy)!.tone).toBe('warn'); }
     expect(flightWords(heavy)!.text).toMatch(/^Flies/);

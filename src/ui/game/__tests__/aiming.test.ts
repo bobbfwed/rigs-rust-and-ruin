@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PARTS, SHELLS, combatDone, finishCombat, jointKey, shellIndex, shellPath, groundOf, startCombat, stepCombat } from '../../../sim/index';
+import { GRAVITY, PARTS, SHELLS, combatDone, finishCombat, jointKey, shellIndex, shellPath, groundOf, startCombat, stepCombat } from '../../../sim/index';
 import type { MatchState, Order } from '../../../sim/index';
 import { inReach, missOf, outOfReach, reachLine, targetText, threatOf, throwAt, throwOf } from '../aimInfo';
 import type { Target } from '../aimInfo';
@@ -45,13 +45,13 @@ describe('how a shot misses', () => {
   });
 
   it('knows how far a gun can throw at all, like the real flight', () => {
-    const state = testMatch(2), wind = 20, t = throwOf('cannon', wind)!;
-    expect(throwOf('wheel', 0)).toBeNull();
+    const state = testMatch(2), wind = 20, t = throwOf('cannon', wind, GRAVITY)!;
+    expect(throwOf('wheel', 0, GRAVITY)).toBeNull();
     // Whatever the angle, no shell of the rules leaves the reach, and the best one touches its edge.
     let far = 0;
     const y0 = -20000; // high above the ground
     for (let a = 5; a < 180; a += 5) {
-      const p = shellPath(groundOf(state), wind, shellIndex('cannon'), 0, y0, a, 100).points;
+      const p = shellPath(groundOf(state), wind, GRAVITY, shellIndex('cannon'), 0, y0, a, 100).points;
       for (let i = 2; i < p.length; i += 40) { expect(inReach({ ...t, v: t.v * 1.01 }, p[i]!, p[i + 1]! - y0)).toBe(true); if (Math.abs(p[i + 1]! - y0) < 40) far = Math.max(far, p[i]!); }
     }
     expect(inReach(t, 100000, 0)).toBe(false);
@@ -68,15 +68,15 @@ describe('how a shot misses', () => {
   it('finds the aim that brings the shell to a place, as near to the aim there is as possible', () => {
     const state = testMatch(2), x0 = 5000, y0 = -20000, out = 14;
     for (const [kind, wind] of [['cannon', 20], ['mortar', -15], ['howitzer', 0]] as const) for (const [dx, dy, now] of [[600, 0, 45], [-900, 150, 130], [400, -200, 70], [700, 0, 20]] as const) {
-      const t = throwOf(kind, wind)!, a = throwAt(t, dx, dy, out, now);
+      const t = throwOf(kind, wind, GRAVITY)!, a = throwAt(t, dx, dy, out, now);
       if (!a) { expect([kind, inReach(t, dx, dy)]).toEqual([kind, false]); continue; }
-      const r = (a.angle * Math.PI) / 180, p = shellPath(groundOf(state), wind, shellIndex(PARTS.find(q => q.id === kind)!.shell!), x0 + Math.cos(r) * out, y0 - Math.sin(r) * out, a.angle, a.power).points;
+      const r = (a.angle * Math.PI) / 180, p = shellPath(groundOf(state), wind, GRAVITY, shellIndex(PARTS.find(q => q.id === kind)!.shell!), x0 + Math.cos(r) * out, y0 - Math.sin(r) * out, a.angle, a.power).points;
       let near = Infinity;
       for (let i = 0; i < p.length; i += 2) near = Math.min(near, Math.hypot(p[i]! - x0 - dx, p[i + 1]! - y0 - dy));
       expect([kind, dx, dy, a, near < 45], String(near)).toEqual([kind, dx, dy, a, true]);
     }
     // A place that the angle there is can reach keeps the angle: only the power changes.
-    const t = throwOf('cannon', 0)!;
+    const t = throwOf('cannon', 0, GRAVITY)!;
     expect(throwAt(t, 600, 0, out, 45)!.angle).toBe(45);
     expect(throwAt(t, 700, 0, out, 45)!.power).toBeGreaterThan(throwAt(t, 600, 0, out, 45)!.power);
     expect(throwAt(t, 90000, 0, out, 45)).toBeNull();

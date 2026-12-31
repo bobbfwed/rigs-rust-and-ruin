@@ -7,7 +7,7 @@ import { Renderer } from '../../render/index';
 import { QUALITY } from '../../render/quality';
 import type { Frame } from '../../render/rigs';
 import { Sprites } from '../../render/sprites';
-import { groundOf, missionOf } from '../../sim/index';
+import { gravityOf, groundOf, missionOf } from '../../sim/index';
 import type { Combat, MatchState, MissionRun, Ruin } from '../../sim/index';
 import { addRig, createWorld } from '../../sim/physics';
 import type { World } from '../../sim/physics';
@@ -50,7 +50,7 @@ export class Picture {
   /** The ground as it is now, with the rigs of the seats that `shows` says. */
   loadPlan(state: MatchState, shows: (seat: number) => boolean, who: Who): void {
     // (Never stepped, so it may use the ground everybody shares.)
-    const world = createWorld({ terrain: groundOf(state), seed: state.seed, wind: state.wind });
+    const world = createWorld({ terrain: groundOf(state), seed: state.seed, wind: state.wind, gravity: gravityOf(state) });
     for (const rig of state.rigs) if (rig.alive && shows(rig.seat)) addRig(world, rig);
     this.load(world, state, who);
     this.scene = 'plan';

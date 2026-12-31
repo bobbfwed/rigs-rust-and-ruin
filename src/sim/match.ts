@@ -4,7 +4,7 @@ import { rigWorth, startingRig } from './build';
 import { crumbleTo } from './combat';
 import type { Combat } from './combat';
 import {
-  CARRY_ROUNDS, CRATES, CRATE_WORTH, DAMAGE_PAY, DAMAGE_PAY_MAX, EXTRA_ROUNDS, HAUL_COST, HAUL_ROUNDS, INCOME_START, INCOME_STEP, LAST_ROUND, REACTIVE_SPENT, REPAIR_R, REPAIR_WEAR, SALVAGE,
+  CARRY_ROUNDS, CRATES, CRATE_WORTH, DAMAGE_PAY, DAMAGE_PAY_MAX, EXTRA_ROUNDS, HAUL_COST, GRAVITIES, HAUL_ROUNDS, INCOME_START, INCOME_STEP, LAST_ROUND, PAYOUTS, REACTIVE_SPENT, REPAIR_R, REPAIR_WEAR, SALVAGE,
   START_CREDITS, UNDERDOG, UPKEEP, WINCH_FAR, WINCH_STUCK, WINCH_TICKS, WINCH_UP, WIND_MAX, WIND_START, WIND_STEP,
 } from './constants';
 import { hash3, hashArray, hashHex, hashInt, makeHasher, makeRng, rngRange } from './fixed';
@@ -42,6 +42,15 @@ export function createMatch(setup: MatchSetup): MatchState {
     v: 1, map: map.id, seed, round: 1, over: false, winner: -1, wind: windFor(seed, 1), rigs: [], carves: [], ruin: ruinFor(map, 1),
   };
   if (setup.live) state.live = true;
+  // (Stored only if it is not the usual: every other match stays as it always was, to the last bit.)
+  if (setup.gravity !== undefined && setup.gravity !== 'normal') {
+    if (!GRAVITIES.some((g) => g.id === setup.gravity)) throw new Error('No such gravity.');
+    state.gravity = setup.gravity;
+  }
+  if (setup.payout !== undefined && setup.payout !== 1) {
+    if (!PAYOUTS.includes(setup.payout)) throw new Error('No such payout.');
+    state.payout = setup.payout;
+  }
   if (setup.teams) {
     if (setup.teams.length !== seats || setup.teams.some((t) => t !== 0 && t !== 1) || !setup.teams.includes(0) || !setup.teams.includes(1)) throw new Error('Two teams, each with at least one player.');
     state.teams = [...setup.teams];
@@ -101,7 +110,7 @@ function dropCrates(state: MatchState): Crate[] {
       const top = surfaceBelow(ground, x, rngRange(rng, 0, Math.round(map.h * 0.7)));
       const at = top < 0 ? null : findPlace(ground, crate, x, top - crate.bottom, []);
       if (!at || Math.abs(at.x - x) > 150 || state.rigs.some((r) => Math.abs(r.x - at.x) < 400 && Math.abs(r.y - at.y) < 300)) continue;
-      out.push({ x: at.x, y: at.y, worth: CRATE_WORTH });
+      out.push({ x: at.x, y: at.y, worth: whole(CRATE_WORTH * (state.payout ?? 1)) });
       break;
     }
   }
@@ -124,6 +133,11 @@ function carryOf(rig: Rig, round: number, base: number): number {
   return CARRY_ROUNDS * base + (round <= EXTRA_ROUNDS ? rig.extra ?? 0 : 0);
 }
 
+/** What everybody gets after a round. The pay for damage, the extra for the weak, the upkeep and the limit of the savings are shares of it. */
+export function roundPay(state: Pick<MatchState, 'round' | 'payout'>): number {
+  return whole((INCOME_START + INCOME_STEP * (state.round - 1)) * (state.payout ?? 1));
+}
+
 export interface Income {
   /** Everybody gets this after the round. */
   base: number;
@@ -135,7 +149,7 @@ export interface Income {
 
 /** What a seat earns after the coming battle if every rig stays as it is; damage done and scrap come on top. */
 export function incomeForecast(state: MatchState, seat: number): Income {
-  const base = INCOME_START + INCOME_STEP * (state.round - 1);
+  const base = roundPay(state);
   const up = state.rigs.filter((r) => r.alive);
   const mine = state.rigs[seat]!;
   let sum = 0;
@@ -197,7 +211,8 @@ export function finishCombat(c: Combat): MatchState {
   next.carves = before.carves.concat(w.newCarves.map((h) => ({ ...h })));
   keepGround(next, w.terrain!);
 
-  const base = INCOME_START + INCOME_STEP * (round - 1);
+  const base = roundPay(before);
+  const times = before.payout ?? 1;
   const outcomes: (RigOutcome | null)[] = [];
   next.rigs = before.rigs.map((old, seat) => {
     const built = c.rigs[seat];
@@ -211,7 +226,7 @@ export function finishCombat(c: Combat): MatchState {
         // Nobody is out this early for one wrong turn: back up it goes, as it was built.
         Object.assign(rig, { x: built.x, y: built.y, core: milli(built.core - HAUL_COST), winched: true });
         // What it earned before it fell is its own.
-        pay(rig, built.credits, carryOf(built, round, base), base, o.dealt, 0, c.found[seat]!);
+        pay(rig, built.credits, carryOf(built, round, base), base, o.dealt * times, 0, c.found[seat]!);
         return rig;
       }
       const by = w.rigLostBy[r]!;
@@ -224,7 +239,7 @@ export function finishCombat(c: Combat): MatchState {
     rig.parts = o.parts;
     // Scrap for what was lost, pay for damage done, and only so much of the savings is kept.
     const lost = Math.max(0, rigWorth({ ...rig, beams: built.beams, parts: built.parts }) - rigWorth(rig));
-    pay(rig, built.credits, carryOf(built, round, base), base, o.dealt, whole(lost * SALVAGE), c.found[seat]!);
+    pay(rig, built.credits, carryOf(built, round, base), base, o.dealt * times, whole(lost * SALVAGE), c.found[seat]!);
     repairBays(rig);
     return rig;
   });
@@ -254,7 +269,7 @@ function finishTry(c: Combat): MatchState {
   return next;
 }
 
-/** What a rig gets after a battle, and what it keeps of its savings. */
+/** What a rig gets after a battle, and what it keeps of its savings. `dealt`: the damage it did, times the payout of the match. */
 function pay(rig: Rig, saved: number, carry: number, base: number, dealt: number, scrap: number, crates: number): void {
   const damage = whole(Math.min(DAMAGE_PAY_MAX * base, DAMAGE_PAY * dealt));
   rig.earned = { base, balance: 0, damage, scrap, crates };
@@ -412,6 +427,8 @@ export function hashState(s: MatchState): string {
   // (Only if there: a match without them has the hash it always had.)
   if (s.teams) { for (const t of s.teams) num(h, t); num(h, s.winnerTeam ?? -2); }
   if (s.live) num(h, 1);
+  if (s.gravity) { text(h, 'gravity'); text(h, s.gravity); }
+  if (s.payout !== undefined) { text(h, 'payout'); num(h, s.payout); }
   if (s.mission !== undefined) {
     text(h, s.mission);
     const { last } = s;

@@ -4,7 +4,7 @@
 // done before, by the bot's plan (plan.ts). A Core that is torn out looks after itself (sim/live.ts).
 
 import {
-  GEAR_LEGS, GRAVITY, HOP_FULL_MASS, HOP_RELOAD, HOP_SPEED, HOP_SPIN, HOP_SPIN_MASS, PARTS, SHELLS, allied, autoOn, combatTicks, coreState, flies, fuelMost, fuelNow, groundOf, guardLeft, inArc, levelReady, loaded, partIndex, roundOf, seesNow, shellIndex, shellPath, swungOver, turnBetween, wholeAngle,
+  GEAR_LEGS, HOP_FULL_MASS, HOP_RELOAD, HOP_SPEED, HOP_SPIN, HOP_SPIN_MASS, PARTS, SHELLS, allied, autoOn, combatTicks, coreState, flies, fuelMost, fuelNow, groundOf, guardLeft, inArc, levelReady, loaded, partIndex, roundOf, seesNow, shellIndex, shellPath, swungOver, turnBetween, wholeAngle,
 } from '../sim/index';
 import { GRID, jointX, jointY } from '../sim/index';
 import type { Combat, LiveAct, Part } from '../sim/index';
@@ -166,9 +166,9 @@ export class LiveBot {
     const rig = c.rigs[this.seat];
     if (rig) {
       const shape = shapeOf(rig);
-      this.legs = { ...legsOf(rig, shape, true), toll: this.toll };
+      this.legs = { ...legsOf(rig, shape, c.world.gravity, true), toll: this.toll };
       this.low = shape.bottom;
-      this.jets = { mass: rigMass(c.world, c.rigOf[this.seat]!), facing: rig.parts.filter((p) => p.kind === 'thruster').map(() => 90) };
+      this.jets = { mass: rigMass(c.world, c.rigOf[this.seat]!), facing: rig.parts.filter((p) => p.kind === 'thruster').map(() => 90), g: c.world.gravity };
       if (rig.parts.some((p) => p.kind === 'thruster')) this.wings = new Wings(shape, c.rigOf[this.seat]!, this.skill.wings, rig.gear === 'jets');
     }
     this.way = null; this.search = null; this.at = 0; this.wayAt = -RETHINK; this.hopAt = -HOP_RELOAD; this.dir = 0; this.braced = false;
@@ -279,9 +279,9 @@ export class LiveBot {
         for (const lob of s.drop < 0.1 ? [0] : LOBS) {
           const angle = wholeAngle(straight + (dx >= 0 ? lob : -lob));
           if (Math.abs(turnBetween(swungOver(gun.facing, 0, angle), angle)) > row.arc) continue;
-          const power = s.drop < 0.1 ? 100 : powerFor(angle, dx, dy, c.before.wind * s.drift, GRAVITY * s.drop, s.speed, s.life, row.r + 3);
+          const power = s.drop < 0.1 ? 100 : powerFor(angle, dx, dy, c.before.wind * s.drift, c.world.gravity * s.drop, s.speed, s.life, row.r + 3);
           if (power < 8 || power > 100.5) continue;
-          const p = shellPath(w.terrain!, c.before.wind, kind, gx + cosDeg(angle) * (row.r + 3), gy - sinDeg(angle) * (row.r + 3), angle, Math.min(100, power)).points;
+          const p = shellPath(w.terrain!, c.before.wind, w.gravity, kind, gx + cosDeg(angle) * (row.r + 3), gy - sinDeg(angle) * (row.r + 3), angle, Math.min(100, power)).points;
           if (nearest(p, foe.x, foe.y).miss < good) return true;
           if (++flights % 2 === 0) yield;
         }
@@ -473,7 +473,7 @@ export class LiveBot {
     if (w.rigGear[r] === GEAR_LEGS) {
       const lift = this.jets.mass > HOP_FULL_MASS ? HOP_FULL_MASS / this.jets.mass : 1;
       const v = ((HOP_SPEED * lift * power) / 100) * sinDeg(angle);
-      const time = (v + Math.sqrt(Math.max(0, v * v + 2 * GRAVITY * down))) / GRAVITY;
+      const time = (v + Math.sqrt(Math.max(0, v * v + 2 * w.gravity * down))) / w.gravity;
       const turn = (HOP_SPIN * power * Math.min(1, HOP_SPIN_MASS / this.jets.mass)) / 100;
       // (`rigTilt` counts the other way round than the spin, and what turns it already goes on.)
       const want = (rigTilt(w, r) * 0.01745) / Math.max(0.2, time) - w.bodySpin[w.jBody[w.rigCore[r]!]!]!;
@@ -564,10 +564,10 @@ export class LiveBot {
       const ready = c.tick >= aim.from + aim.wait && loaded(c, this.seat, gun.at) >= 1;
       const attempt = (angle: number): void => {
         if (Math.abs(turnBetween(facing(angle), angle)) > row.arc) return;
-        const power = s.drop < 0.1 ? 100 : powerFor(angle, tx - x, ty - y, c.before.wind * s.drift, GRAVITY * s.drop, s.speed, s.life, row.r + 3);
+        const power = s.drop < 0.1 ? 100 : powerFor(angle, tx - x, ty - y, c.before.wind * s.drift, c.world.gravity * s.drop, s.speed, s.life, row.r + 3);
         if (power < 8 || power > 100.5) return;
         tries--;
-        const p = shellPath(w.terrain!, c.before.wind, kind, x + cosDeg(angle) * (row.r + 3), y - sinDeg(angle) * (row.r + 3), angle, Math.min(100, Math.round(power))).points;
+        const p = shellPath(w.terrain!, c.before.wind, w.gravity, kind, x + cosDeg(angle) * (row.r + 3), y - sinDeg(angle) * (row.r + 3), angle, Math.min(100, Math.round(power))).points;
         const got = nearest(p, tx, ty);
         const ex = p[p.length - 2]! - x, ey = p[p.length - 1]! - y;
         const own = s.blastR > 0 && ex * ex + ey * ey < (s.blastR + 70) * (s.blastR + 70);
@@ -618,7 +618,7 @@ export class LiveBot {
     const kind = shellIndex(row.shell!);
     const j = jointOf(w, c.rigOf[this.seat]!, gun.at);
     const angle = wholeAngle(gun.facing + rigTilt(w, c.rigOf[this.seat]!));
-    const p = shellPath(w.terrain!, c.before.wind, kind, w.jx[j]! + cosDeg(angle) * (row.r + 3), w.jy[j]! - sinDeg(angle) * (row.r + 3), angle, 90).points;
+    const p = shellPath(w.terrain!, c.before.wind, w.gravity, kind, w.jx[j]! + cosDeg(angle) * (row.r + 3), w.jy[j]! - sinDeg(angle) * (row.r + 3), angle, 90).points;
     const dx = p[p.length - 2]! - w.jx[j]!, dy = p[p.length - 1]! - w.jy[j]!;
     if (dx * dx + dy * dy > 350 * 350 && !meets(p, this.mates, SHELLS[kind]!.blastR)) acts.push({ t: 'fire', part: gun.at, angle, power: 90 });
   }

@@ -8,7 +8,8 @@ import { planningWaitsFor, stillIn } from '../../session/room';
 import type { Room } from '../../session/room';
 import type { BattleRunner } from '../../session/battleRun';
 import { shorten } from '../../campaign';
-import { CELL, CORE_MEND_MAX, MATERIALS, PARTS, SHELLS, allied, buildRules, combatTicks, coreMendCost, flies, forSale, incomeForecast, loaded, materialIndex, missionOf, partIndex, seesNow, shellIndex, shellPath, teamOf, whereabouts } from '../../sim/index';
+import { gravityWords } from '../gameText';
+import { CELL, CORE_MEND_MAX, MATERIALS, PARTS, SHELLS, allied, buildRules, combatTicks, coreMendCost, flies, forSale, incomeForecast, loaded, materialIndex, missionOf, partIndex, pullOf, seesNow, shellIndex, shellPath, teamOf, whereabouts } from '../../sim/index';
 import type { BuildOp, Combat, MatchState, MaterialId, MissionDef, Order, PartId, Plan, Rig, Ruin } from '../../sim/index';
 import { noShop } from '../campaign/goals';
 import { MissionSide } from '../campaign/missionSide';
@@ -883,7 +884,7 @@ export class GameScreen {
       this.pic.r.aimGun(r, k, q.angle, 0.3);
       drawLoading(g, cam.toScreenX(q.x), cam.toScreenY(q.y), loaded(c, seat, k), this.small());
       if (paths++ >= 4) continue;
-      const a = (q.angle * Math.PI) / 180, kind = shellIndex(shell), path = shellPath(w.terrain!, w.wind, kind, q.x + Math.cos(a) * (q.r + 3), q.y - Math.sin(a) * (q.r + 3), q.angle, Math.round(p.aim.power), SHELLS[kind]!.split > 0 ? 70 : 0).points;
+      const a = (q.angle * Math.PI) / 180, kind = shellIndex(shell), path = shellPath(w.terrain!, w.wind, w.gravity, kind, q.x + Math.cos(a) * (q.r + 3), q.y - Math.sin(a) * (q.r + 3), q.angle, Math.round(p.aim.power), SHELLS[kind]!.split > 0 ? 70 : 0).points;
       drawStretch(g, path, x => cam.toScreenX(x), y => cam.toScreenY(y), k === first);
     }
     const q = first === undefined ? null : gunNow(c, seat, first, p.aim.angle), words = this.limitWord.say(performance.now(), q !== null && beyond(p.aim.angle, q.angle));
@@ -905,7 +906,7 @@ export class GameScreen {
     const h = p.charge;
     if (h) {
       const j = w.rigCore[r]!, path: number[] = [w.jx[j]!, w.jy[j]!];
-      fly(w.terrain, bodyOf(c.rigs[seat]!, rigMass(w, r)), { x: w.jx[j]!, y: w.jy[j]!, vx: w.jvx[j]!, vy: 0, tilt: rigTilt(w, r) }, h.angle, h.power, path);
+      fly(w.terrain, bodyOf(c.rigs[seat]!, rigMass(w, r)), { x: w.jx[j]!, y: w.jy[j]!, vx: w.jvx[j]!, vy: 0, tilt: rigTilt(w, r), g: w.gravity }, h.angle, h.power, path);
       dots(path, 'rgba(190,240,150,.95)', 1);
     }
   }
@@ -1392,6 +1393,9 @@ export class GameScreen {
     const planning = room.phase === 'planning';
     const wind = h('span', { class: 'pill panel wind', attrs: { 'data-panel': 'wind', 'aria-label': m.wind === 0 ? 'No wind' : `Wind ${Math.abs(m.wind)} to the ${m.wind > 0 ? 'right' : 'left'}` } },
       h('small', { text: 'Wind' }), h('b', null, m.wind === 0 ? '0' : [art(m.wind > 0 ? 'right' : 'left'), String(Math.abs(m.wind))]));
+    const g = gravityWords(m);
+    const pull = g && h('span', { class: 'pill panel wind pull', attrs: { 'data-panel': 'gravity', 'data-pull': g.pulls, 'aria-label': g.label } },
+      h('small', { text: !g.next ? 'Gravity' : this.W < 760 ? `Then ${g.next}` : `Gravity, then ${g.next}` }), h('b', null, art(`pull-${g.pulls}`), g.now));
     const clock = h('span', { class: 'pill panel clock-pill', attrs: { 'data-panel': 'clock', role: 'timer' } },
       h('small', { attrs: { 'data-kind': m.live ? 'live' : 'planned' }, text: planning ? `Round ${m.round}${m.live ? ', live' : small ? '' : ', planned'}` : `Battle ${room.phase === 'finished' ? this.battleBefore?.round ?? m.round : m.round}` }), h('b', { attrs: { 'data-clock': '' }, text: this.clockShown }));
     const chat = this.ctrl.chatAvailable ? chatSlot('game') : null;
@@ -1408,7 +1412,7 @@ export class GameScreen {
       const extra = m.round === 1 ? m.rigs[ed.seat]!.extra ?? 0 : 0;
       put(this.top,
         h('button', { class: 'pill panel money', attrs: { 'data-panel': 'money', 'data-do': 'money', 'aria-label': `Money: ${ed.model.rig.credits}` }, onclick: () => this.say(extra ? `${extra} of this is extra for a poor start. The players' list shows who else got some. At most ${f.carry} can be saved; whatever is above that is lost after this round.` : `You can save at most two rounds' pay: ${f.carry} now. Money above that is lost after this round, so better spend it.`) }, extra ? h('small', { text: small ? `${extra} extra` : `Money, ${extra} extra for a poor start` }) : over ? h('small', { class: 'over-carry', text: small ? (this.W < 760 ? `Money, keeps ${f.carry}` : `Money: over ${f.carry} is lost`) : `Money. Above ${f.carry} is lost after this round` }) : h('small', { text: small ? 'Money' : `Money, +${f.base + f.balance} after this round` }), h('b', { attrs: { 'data-money': '' }, text: String(ed.model.rig.credits) })),
-        clock, wind,
+        clock, wind, pull,
         small ? null : h('span', { class: 'pill panel legend', attrs: { 'data-panel': 'legend' } }, h('small', { text: 'Load on the beams' }), h('i', { class: 'scale' }), h('span', { class: 'ends' }, h('small', { text: 'calm' }), h('small', { text: 'snaps' }))),
         h('span', { class: 'gap' }),
         small ? null : playerStrip(room, this.ctrl.mySeat, m.rigs.map(r => (r.alive ? r.core : -1)), [], [], null, this.W - 1070, s => this.look(s)),
@@ -1424,7 +1428,7 @@ export class GameScreen {
     const w = fight ? c.world : null;
     const core = m.rigs.map((r, s) => { const i = w ? c!.rigOf[s] ?? -1 : -1; return w ? (i >= 0 && w.rigAlive[i] !== 0 ? w.rigHp[i]! : -1) : r.alive ? r.core : -1; });
     const bare = m.rigs.map((_, s) => { const i = w ? c!.rigOf[s] ?? -1 : -1; return i >= 0 && w!.rigOut[i] !== 0 && w!.rigAlive[i] !== 0; });
-    put(this.top, clock, wind, h('span', { class: 'gap' }),
+    put(this.top, clock, wind, pull, h('span', { class: 'gap' }),
       this.summary ? null : playerStrip(room, this.ctrl.mySeat, core, bare, this.coreHits.map(q => q.flash), typeof this.cam.follow === 'number' ? this.cam.follow : null, small ? 9999 : this.W - 430, s => this.look(s)),
       h('span', { class: 'gap' }),
       this.outTools(room),
@@ -1595,7 +1599,7 @@ export class GameScreen {
       if (last.length) items.push(this.button('copy', 'Copy last round\'s orders', () => { const n = ed.model.takeOrders(last); this.say(n === last.length ? 'Last round\'s orders are back' : n ? `${n} of ${last.length} orders still fit` : 'None of them fits any more'); ed.refresh(); this.changed(); }, { id: 'copy', text: small ? 'Last orders' : 'Copy last round\'s orders' }));
     }
     // Whether it flies, from the first thruster or tank on.
-    const fly = ed && !this.battleShown() ? flightWords(ed.rig) : null;
+    const fly = ed && !this.battleShown() ? flightWords(ed.rig, pullOf(ed.state)) : null;
     if (fly) items.push(h('span', { class: `btn fly-word ${fly.side ? 'warn' : fly.tone}`, attrs: { role: 'status', 'data-fly': fly.tone } }, flightArt(fly.tone === 'info' ? 'fuel' : 'thrust'), h('span', null, h('b', { text: fly.text }), fly.side ? h('small', { text: fly.side }) : null)));
     // What the plan does to the rig, to be read without playing it.
     const words = ed && !this.battleShown() && (ed.model.items.length || ed.model.moves.length) ? filmWords(ed.track.film(0)?.film.marks ?? []) : null;

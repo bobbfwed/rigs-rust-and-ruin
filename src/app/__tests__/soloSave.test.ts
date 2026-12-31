@@ -50,6 +50,20 @@ describe('a solo match that outlives its page', () => {
     await until(w2, () => round(b) === 3 || b.ctrl.room!.phase === 'finished');
   });
 
+  it('keeps the gravity and the payout of the match', async () => {
+    const w = world();
+    const a = device(w, { name: 'Ann', identity: memoryStore() });
+    await run(w, a.ctrl.solo());
+    await run(w, a.ctrl.configure({ playerCount: 2, planMs: 0, gravity: 'fading', payout: 3 }));
+    await run(w, a.ctrl.start());
+    await until(w, () => a.ctrl.screen === 'game');
+    a.ctrl.pageVisibility(true);
+    const { w: w2, b } = reopen(a);
+    await run(w2, b.ctrl.continueSolo());
+    expect(b.ctrl.room!.settings).toMatchObject({ gravity: 'fading', payout: 3 });
+    expect(b.ctrl.room!.match).toEqual(a.ctrl.room!.match);
+  });
+
   it('a battle cut short is played again from its planning phase, with the full time', async () => {
     const { w, a } = await solo(memoryStore(), 90_000);
     a.ctrl.setDraft(planOf(4));

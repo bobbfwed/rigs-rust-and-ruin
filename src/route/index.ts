@@ -2,7 +2,7 @@
 // bring the rig to them, by driving it in a rehearsal, and says why if that cannot be done. The battle repeats those orders
 // exactly as long as nobody interferes. Pure like src/sim, and in steps of a few milliseconds: call `next` until it is done.
 
-import { COMBAT_TICKS, STOPS_MAX, applyBuild, checkPlan, flies, flightOf, groundOf, standing } from '../sim/index';
+import { COMBAT_TICKS, STOPS_MAX, applyBuild, checkPlan, flies, flightOf, gravityOf, groundOf, pullOf, standing } from '../sim/index';
 import type { BuildOp, MatchState, Order, Plan, Rig, Stop } from '../sim/index';
 import { shapeOf } from '../sim/place';
 import type { Shape } from '../sim/place';
@@ -62,9 +62,9 @@ export function* routeSteps(state: MatchState, seat: number, plan: Pick<Plan, 'b
   t.cap = HARD;
   yield;
   const next = state.ruin.next;
-  const up = list.length > 0 ? yield* climbSteps(t.rig, t.shape) : UPHILL;
+  const up = list.length > 0 ? yield* climbSteps(t.rig, t.shape, t.c.world.gravity) : UPHILL;
   const trip: Trip = {
-    t, floors: floorsOf(groundOf(state)), legs: { ...legsFor(t.rig, t.shape, flies(t.c, seat), 0), up }, speed: speedOf(t.rig), there: 0, propped: false,
+    t, floors: floorsOf(groundOf(state)), legs: { ...legsFor(t.rig, t.shape, t.c.world.gravity, flies(t.c, seat), 0), up }, speed: speedOf(t.rig), there: 0, propped: false,
     keep: (x, y) => x > next.left + 20 && x < next.right - 20 && y < next.floor - 20,
   };
   yield;
@@ -117,8 +117,8 @@ export function* routeSteps(state: MatchState, seat: number, plan: Pick<Plan, 'b
 }
 
 /** What it can do on the ground in this one battle. A rig that flies does not hop. `slower`: it counts on so much less than its speed for a leap. */
-function legsFor(rig: Rig, shape: Shape, wings: boolean, slower: number): Legs {
-  return { ...legsOf(rig, shape, true, Math.min(RUN_UP, speedOf(rig)) - slower), alone: true, most: 20000, ...(wings ? { hop: () => false } : {}) };
+function legsFor(rig: Rig, shape: Shape, g: number, wings: boolean, slower: number): Legs {
+  return { ...legsOf(rig, shape, g, true, Math.min(RUN_UP, speedOf(rig)) - slower), alone: true, most: 20000, ...(wings ? { hop: () => false } : {}) };
 }
 
 /** What it does when: drives, hops, flies, falls. */
@@ -155,10 +155,11 @@ export function* reachSteps(state: MatchState, seat: number, build: BuildOp[]): 
   const ground = groundOf(state);
   const f = floorsOf(ground);
   yield;
-  const flight = flightOf(rig);
-  const legs = { ...legsFor(rig, shape, flight.flies, 40), up: yield* climbSteps(rig, shape) };
+  const pull = pullOf(state);
+  const flight = flightOf(rig, pull);
+  const legs = { ...legsFor(rig, shape, gravityOf(state), flight.flies, 40), up: yield* climbSteps(rig, shape, gravityOf(state)) };
   const reach = yield* floodSteps(ground, at.x, at.y + shape.bottom - 6, legs, new Set(), PLACES);
-  const time = ticksTo(reach, speedOf(rig));
+  const time = ticksTo(reach, speedOf(rig), pull);
   yield;
   const half = Math.max(shape.right, -shape.left);
   const good = new Uint8Array(f.x.length);

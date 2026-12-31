@@ -6,7 +6,7 @@ import type { Renderer } from '../../render/index';
 import type { UiSound } from '../../audio/index';
 import type { BuildView } from '../../render/build';
 import {
-  COMBAT_TICKS, allied, cradleKeys, GRID, MATERIALS, PARTS, SHELLS, aimPath, beamLength, beamPrice, buildRules, dearness, groundOf, inArc, isWheel, materialIndex, partIndex, restLoads, shellIndex, shellPath, standing, turnBetween, whereabouts, wholeAngle,
+  COMBAT_TICKS, allied, cradleKeys, GRID, MATERIALS, PARTS, SHELLS, aimPath, beamLength, beamPrice, buildRules, dearness, gravityOf, groundOf, inArc, isWheel, materialIndex, partIndex, restLoads, shellIndex, shellPath, standing, turnBetween, whereabouts, wholeAngle,
 } from '../../sim/index';
 import { solidAt, surfaceBelow } from '../../sim/terrain';
 import type { BuildOp, JointKey, MatchState, MaterialId, Order, PartId, Plan, Refusal, Rig } from '../../sim/index';
@@ -222,7 +222,7 @@ export class Editor {
       // A rig that got longer legs is lifted; the picture goes along, so nothing slips from under the hand.
       // (Far away: it glides there, or nobody would know where they are.)
       if (!first && (dx || dy)) { const c = this.cam; c.lookAt(c.tx + dx, c.ty + dy); if (!away) c.snap(); }
-      const rest = restLoads(this.rig);
+      const rest = restLoads(this.rig, gravityOf(this.state));
       this.loads = rest.load;
       this.stable = rest.stable;
       this.moved = rest.moved;
@@ -911,7 +911,7 @@ export class Editor {
           const off = [-15, 15].map((d) => { const q = aimPath(this.state, this.seat, null, { ...aim, at: Math.max(0, at + d) }, from)?.points; return q ? Math.hypot(q[q.length - 2]! - s.points[s.points.length - 2]!, q[q.length - 1]! - s.points[s.points.length - 1]!) : 0; });
           this.spread = Math.min(400, Math.max(...off) + (at / 60) * 2.5);
         } else if (!from) this.spread = 0;
-        this.arrive = (at + s.points.length / 2) / 60; this.path = s.points; this.pathSplit = s.splitAt; this.pathAngle = s.angle; const a = throwOf(p.kind, this.state.wind)!; this.miss = missOf(s.points, this.targets(), s.splitAt < 0 ? { ticks: 1, ax: a.ax, ay: a.ay, solid: (x, y): boolean => solidAt(groundOf(this.state), x, y) } : null);
+        this.arrive = (at + s.points.length / 2) / 60; this.path = s.points; this.pathSplit = s.splitAt; this.pathAngle = s.angle; const a = throwOf(p.kind, this.state.wind, gravityOf(this.state))!; this.miss = missOf(s.points, this.targets(), s.splitAt < 0 ? { ticks: 1, ax: a.ax, ay: a.ay, solid: (x, y): boolean => solidAt(groundOf(this.state), x, y) } : null);
         const m = this.miss, row = SHELLS[shellIndex(PARTS[partIndex(p.kind)]!.shell!)]!;
         this.friend = strikesMate(s.points, this.others(true), row.blastR);
         if (m?.hit && m.now) this.guards = guardsOn(s.points, m.x, m.y, p.kind, this.targets().filter(q => q.now).map(q => ({ seat: q.seat, name: q.name, rig: this.state.rigs[q.seat]! })));
@@ -919,7 +919,7 @@ export class Editor {
       }
     } else if (o?.t === 'overcharge') {
       const c = this.track.place(null, at) ?? this.rig;
-      this.path = shellPath(groundOf(this.state), this.state.wind, shellIndex('surge'), c.x, c.y, t.angle, 100).points;
+      this.path = shellPath(groundOf(this.state), this.state.wind, gravityOf(this.state), shellIndex('surge'), c.x, c.y, t.angle, 100).points;
     }
   }
 
@@ -962,7 +962,7 @@ export class Editor {
   }
   /** The aim that brings the shell to a point of the screen, as near to the aim there is as possible; null: nothing does. */
   private aimAt(t: AimTarget, x: number, y: number): { angle: number; power: number } | null {
-    const p = this.path, kind = t.part === null ? undefined : this.part(t.part)?.kind, shot = kind && throwOf(kind, this.state.wind);
+    const p = this.path, kind = t.part === null ? undefined : this.part(t.part)?.kind, shot = kind && throwOf(kind, this.state.wind, gravityOf(this.state));
     if (!p || !shot) return null;
     // (The path begins at the muzzle, that far from the middle of the gun.)
     const out = PARTS[partIndex(kind)]!.r + 3, a = (this.pathAngle * Math.PI) / 180;
@@ -1126,7 +1126,7 @@ export class Editor {
     let x0 = bx0, y0 = by0, x1 = bx1, y1 = by1;
     const p = this.path;
     if (t.part !== null && isWeapon(this.part(t.part)?.kind ?? 'wheel')) {
-      const reach = throwOf(this.part(t.part)!.kind, this.state.wind), gx = worldX(this.rig, t.part), gy = worldY(this.rig, t.part);
+      const reach = throwOf(this.part(t.part)!.kind, this.state.wind, gravityOf(this.state)), gx = worldX(this.rig, t.part), gy = worldY(this.rig, t.part);
       const who = this.targets().find(q => reach && inReach(reach, q.x - gx, q.y - gy));
       if (who) { x0 = Math.min(x0, who.x - 70); x1 = Math.max(x1, who.x + 70); y0 = Math.min(y0, who.y - 90); y1 = Math.max(y1, who.y + 60); }
     }
@@ -1697,7 +1697,7 @@ export class Editor {
     // (In a mission the sign over each rig is enough: nobody is lost out of sight, and the battle is driven by hand.)
     if (this.state.mission !== undefined) return;
     const c = this.cam, gun = this.gun, { w, h } = this.host.size();
-    const reach = gun ? throwOf(gun.kind, this.state.wind) : null, from = gun ? { x: worldX(this.rig, gun.at), y: worldY(this.rig, gun.at) } : this.rig;
+    const reach = gun ? throwOf(gun.kind, this.state.wind, gravityOf(this.state)) : null, from = gun ? { x: worldX(this.rig, gun.at), y: worldY(this.rig, gun.at) } : this.rig;
     // On a small screen only the nearest: more words than that would hide the picture. (Team-mates have their signs.)
     this.targets().slice(0, gun ? (this.host.small() ? 1 : 3) : 8).forEach((t, i) => {
       const x = c.toScreenX(t.x), y = c.toScreenY(t.y), inside = x > 0 && x < w && y > 0 && y < h;
@@ -1714,7 +1714,7 @@ export class Editor {
 
   /** How far the gun throws at full power, and what its shell leaves where it comes down. */
   private drawReach(g: CanvasRenderingContext2D, at: JointKey): void {
-    const c = this.cam, p = this.part(at)!, t = throwOf(p.kind, this.state.wind)!;
+    const c = this.cam, p = this.part(at)!, t = throwOf(p.kind, this.state.wind, gravityOf(this.state))!;
     const x0 = worldX(this.rig, at), y0 = worldY(this.rig, at), line = reachLine(t, 3000);
     g.strokeStyle = 'rgba(160,228,232,.34)'; g.lineWidth = 1.4; g.setLineDash([10, 8]);
     g.beginPath();
@@ -1763,7 +1763,7 @@ export class Editor {
       const rig = t?.now ? this.state.rigs[t.seat] ?? null : null, blocked = this.miss?.blocked;
       this.inset.draw(g, b, {
         end, hole, spread: this.spread, path, target: t && { x: t.x, y: t.y, name: t.name, color: this.host.colorOf(t.seat), rig },
-        title: t ? targetText(t, this.rig, throwOf(this.part(at)!.kind, this.state.wind)) : 'Nobody is known near here',
+        title: t ? targetText(t, this.rig, throwOf(this.part(at)!.kind, this.state.wind, gravityOf(this.state))) : 'Nobody is known near here',
         words: this.friend ? this.words() : this.miss ? `${aimShort(this.miss, this.arrive, this.spread, this.guards)}${blocked ? `, ${blocked === 'hill' ? 'ground' : 'rock'} in the way` : ''}` : 'where it comes down', good: this.miss?.hit === true && !this.guards.length && !this.friend, bad: !!blocked || this.friend !== null,
       }, groundOf(this.state));
       this.labels.wall(b);
@@ -1801,7 +1801,7 @@ export class Editor {
       if (t) this.computePath(t);
       if (this.friend) return { text: `Hits your team-mate ${this.friend}!`, bad: true };
       if (!this.targets().length) return { text: NOBODY, bad: false };
-      const p = this.part(o.part), reach = p && throwOf(p.kind, this.state.wind), near = this.targets()[0]!;
+      const p = this.part(o.part), reach = p && throwOf(p.kind, this.state.wind, gravityOf(this.state)), near = this.targets()[0]!;
       if (reach && !this.targets().some(q => inReach(reach, q.x - this.rig.x, q.y - this.rig.y))) return { text: outOfReach(reach, near.x - this.rig.x, near.y - this.rig.y) === 'high' ? `${near.name} is too high up for this gun: climb first` : `${near.name} is too far away for this gun: drive closer`, bad: true };
       const say = this.words();
       return this.miss ? { text: `${say.charAt(0).toUpperCase()}${say.slice(1)}${this.miss.blocked ? `: ${BLOCKED[this.miss.blocked]}` : ''}`, bad: this.miss.blocked !== null } : null;

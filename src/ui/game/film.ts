@@ -2,7 +2,7 @@
 // forwards and backwards. The background run (track.ts) records it; `FilmStage` puts one moment of it into a world
 // of its own, which the renderer draws like any other. The ground is not copied: the holes are made again.
 
-import { groundOf } from '../../sim/index';
+import { gravityOf, groundOf } from '../../sim/index';
 import type { Combat, MatchState, Rig } from '../../sim/index';
 import { carveTerrain } from '../../sim/terrain';
 import { copyGround, fallAway } from '../../sim/ground';
@@ -128,7 +128,7 @@ export class FilmStage {
 
   constructor(private readonly state: MatchState, film: Film, others: readonly Rig[]) {
     this.film = film;
-    const w = this.world = createWorld({ terrain: copyGround(groundOf(state)), seed: state.seed, wind: state.wind });
+    const w = this.world = createWorld({ terrain: copyGround(groundOf(state)), seed: state.seed, wind: state.wind, gravity: gravityOf(state) });
     addRig(w, film.rig);
     this.own = w.nj;
     for (const p of film.rig.parts) if (p.kind === 'dome') addDome(w, 0, w.rigKeys[0]!.get(p.at)!);

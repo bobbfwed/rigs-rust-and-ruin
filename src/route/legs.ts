@@ -1,6 +1,6 @@
 // What a rig can do on its way, worked out from how it is built.
 
-import { CRADLE_SPEED, ENGINE_SPEED, GRID, MATERIALS, PARTS, isWheel, jointX, jointY, materialIndex, partIndex } from '../sim/index';
+import { CRADLE_SPEED, ENGINE_SPEED, GRAVITY, GRID, MATERIALS, PARTS, isWheel, jointX, jointY, materialIndex, partIndex } from '../sim/index';
 import type { Rig } from '../sim/index';
 import { DIRT } from '../sim/constants';
 import { cosDeg, sinDeg } from '../sim/fixed';
@@ -23,10 +23,10 @@ export function massOf(rig: Rig): number {
   return m;
 }
 
-/** `whole`: with its outline, for a way that nobody tries out before it is driven. `run`: the speed it counts on for a leap. */
-export function legsOf(rig: Rig, shape: Shape, whole = false, run = RUN_UP): Legs {
+/** `g`: what pulls it down (`gravityOf`). `whole`: with its outline, for a way that nobody tries out before it is driven. `run`: the speed it counts on for a leap. */
+export function legsOf(rig: Rig, shape: Shape, g: number, whole = false, run = RUN_UP): Legs {
   const mass = massOf(rig);
-  const jets = { mass, facing: rig.parts.filter((p) => p.kind === 'thruster').map(() => 90) };
+  const jets = { mass, facing: rig.parts.filter((p) => p.kind === 'thruster').map(() => 90), g };
   const known = new Map<number, boolean>();
   const hop = (dx: number, up: number): boolean => {
     const key = dx * 64 + Math.floor(up / 8);
@@ -37,7 +37,7 @@ export function legsOf(rig: Rig, shape: Shape, whole = false, run = RUN_UP): Leg
     }
     return can;
   };
-  return { tall: shape.bottom - shape.top, half: Math.max(shape.right, -shape.left), hop, drop: mass > 900 ? 170 : 260, ...(whole ? { outline: outlineOf(shape) } : {}) };
+  return { tall: shape.bottom - shape.top, half: Math.max(shape.right, -shape.left), hop, drop: ((mass > 900 ? 170 : 260) * GRAVITY) / g, ...(g < GRAVITY ? { leap: { cols: Math.min(20, Math.round((12 * GRAVITY) / g)), up: Math.min(160, (90 * GRAVITY) / g) } } : {}), ...(whole ? { outline: outlineOf(shape) } : {}) };
 }
 
 /** How fast it drives on the flat, units per second: as fast as the slowest of its wheels. */
@@ -61,8 +61,8 @@ const measured: { key: string; up: readonly [number, number] }[] = [];
  * The steepest ground that a rig drives up to the left and to the right, as height per width: tried out on slopes. What its wheels
  * pull is only half of it; the other half is which of them carry the weight when it leans back.
  */
-export function* climbSteps(rig: Rig, shape: Shape): Generator<void, readonly [number, number]> {
-  const key = JSON.stringify([rig.beams.map((b) => [b.a, b.b, b.mat, b.wear]), rig.parts.map((p) => [p.at, p.kind, p.wear]), rig.gear, rig.engine, rig.tread]);
+export function* climbSteps(rig: Rig, shape: Shape, g = GRAVITY): Generator<void, readonly [number, number]> {
+  const key = JSON.stringify([rig.beams.map((b) => [b.a, b.b, b.mat, b.wear]), rig.parts.map((p) => [p.at, p.kind, p.wear]), rig.gear, rig.engine, rig.tread, g]);
   const old = measured.find((m) => m.key === key);
   if (old) return old.up;
   const out: [number, number] = [LEAST, LEAST];
@@ -77,7 +77,7 @@ export function* climbSteps(rig: Rig, shape: Shape): Generator<void, readonly [n
       const mid = wide / 2;
       const base = Math.round(rise + 260 + shape.bottom - shape.top);
       const t = buildTerrain({ id: 'slope', name: '', w: wide, h: base + 80, ruin: 'none', starts: [], pieces: [{ mat: DIRT, top: [0, base - rise, mid - RUN, base, mid + RUN, base, wide, base - rise], bottom: [0, base + 80, wide, base + 80], rough: 0, skin: 0 }] }, 1, []);
-      const w = createWorld({ terrain: t, seed: 1 });
+      const w = createWorld({ terrain: t, seed: 1, gravity: g });
       const x0 = mid - dir * Math.max(0, RUN - Math.max(shape.right, -shape.left) - 10);
       const r = addRig(w, { ...rig, x: x0, y: surfaceBelow(t, x0, base - 100) - shape.bottom - 1 });
       const core = w.rigCore[r]!;

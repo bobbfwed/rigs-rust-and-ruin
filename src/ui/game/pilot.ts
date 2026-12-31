@@ -175,7 +175,7 @@ export class Pilot {
     this.push(c, r >= 0 ? w.jx[w.rigCore[r]!]! : null);
     // It may change in the middle of the battle: a thruster is shot off, or so much of the rig that the rest is light enough.
     this.flies = r >= 0 && flies(c, seat);
-    if (this.flies) { this.chargeFrom = null; this.steep = steepest((thrustersLeft(c, seat) * THRUST_MASS) / rigMass(w, r)); }
+    if (this.flies) { this.chargeFrom = null; this.steep = steepest((thrustersLeft(c, seat) * THRUST_MASS) / (rigMass(w, r) * (w.gravity / GRAVITY))); }
     if (r < 0 || w.bodyTouch[root] !== 0 || w.bodyAwake[root] === 0) this.touched = c.tick;
     this.air = c.tick - this.touched > AIR_TICKS;
     this.drift = r >= 0 ? w.bodyVx[root]! : 0;
@@ -260,10 +260,10 @@ export class Pilot {
     const c = this.c, w = c?.world, r = c?.rigOf[this.seat] ?? -1, rig = c?.rigs[this.seat];
     if (!c || !w || r < 0 || !rig) return 0;
     const j = w.rigCore[r]!, root = w.jBody[j]!, mass = w.bodyMass[root]!, b = bodyOf(rig, mass), tilt = rigTilt(w, r);
-    const at = { x: w.jx[j]!, y: w.jy[j]!, vx: w.bodyVx[root]!, vy: w.bodyVy[root]!, tilt };
+    const at = { x: w.jx[j]!, y: w.jy[j]!, vx: w.bodyVx[root]!, vy: w.bodyVy[root]!, tilt, g: w.gravity };
     // (Where the simple flight finds no way: as over level ground.)
     const up = (Math.sin((angle * Math.PI) / 180) * HOP_SPEED * power * Math.min(1, HOP_FULL_MASS / mass)) / 100;
-    const ticks = (w.terrain ? fly(w.terrain, b, at, angle, power) : null) ?? Math.max(20, ((2 * up) / GRAVITY) * TICK_RATE);
+    const ticks = (w.terrain ? fly(w.terrain, b, at, angle, power) : null) ?? Math.max(20, ((2 * up) / w.gravity) * TICK_RATE);
     const stands = Math.abs(tilt) < LIES && Math.abs(at.vy) < LIES_STILL, shove = stands ? -SHOVE * Math.cos((angle * Math.PI) / 180) : 0;
     return levelSpin(b, { power, ticks }, tilt, (-w.bodySpin[root]! * 180) / Math.PI + shove, -(this.leaning ?? 0));
   }
@@ -485,7 +485,7 @@ export function gauges(c: Combat, seat: number): Gauges {
   let guard = 0;
   for (const p of c.rigs[seat]?.parts ?? []) if (isGuard(p.kind)) guard = Math.max(guard, guardLeft(c, seat, p.at));
   return {
-    fuel: Math.floor(fuel), most: fuelMost(c, seat), tank: fuelTank(c.rigs[seat] ?? { parts: [] }), dry: r >= 0 && c.world.rigDry[r] !== 0, seconds: r >= 0 && flies(c, seat) ? (fuel * THRUST_MASS) / (THRUST_FUEL * rigMass(c.world, r)) : null,
+    fuel: Math.floor(fuel), most: fuelMost(c, seat), tank: fuelTank(c.rigs[seat] ?? { parts: [] }), dry: r >= 0 && c.world.rigDry[r] !== 0, seconds: r >= 0 && flies(c, seat) ? (fuel * THRUST_MASS) / (THRUST_FUEL * rigMass(c.world, r) * (c.world.gravity / GRAVITY)) : null,
     core: r >= 0 ? c.world.rigHp[r]! : 0, jump: jumpReady(c, seat), hop: run ? Math.max(0, Math.min(1, (c.tick - run.hopAt) / HOP_RELOAD)) : 1, guard, level: levelReady(c, seat), levelling: levelling(c, seat),
     righting: r >= 0 && c.world.rigAuto[r] === 2,
   };

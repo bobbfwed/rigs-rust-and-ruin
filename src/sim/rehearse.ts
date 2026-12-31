@@ -4,9 +4,10 @@
 import { applyBuild } from './build';
 import { startCombat, stepCombat, standing } from './combat';
 import type { Combat } from './combat';
-import { BAR_MIN, COMBAT_TICKS, GRAVITY, PARTS, SHELLS, partIndex, shellIndex } from './constants';
+import { BAR_MIN, COMBAT_TICKS, PARTS, SHELLS, partIndex, shellIndex } from './constants';
 import { cosDeg, sinDeg } from './fixed';
 import { groundOf } from './ground';
+import { gravityOf } from './gravity';
 import { jointOf, rigTilt } from './physics';
 import { inArc } from './plan';
 import { rayGround } from './terrain';
@@ -122,8 +123,8 @@ export interface ShotPath {
   angle: number;
 }
 
-/** The path of a shell from a point, exactly as the physics flies it, up to the ground. */
-export function shellPath(t: Terrain, wind: number, kind: number, x: number, y: number, angle: number, power: number, fuse = 0): Omit<ShotPath, 'angle' | 'pose'> {
+/** The path of a shell from a point, exactly as the physics flies it, up to the ground. `gravity`: that of the round (`gravityOf`). */
+export function shellPath(t: Terrain, wind: number, gravity: number, kind: number, x: number, y: number, angle: number, power: number, fuse = 0): Omit<ShotPath, 'angle' | 'pose'> {
   let row = SHELLS[kind]!;
   const speed = row.speed * (Math.max(1, Math.min(100, power)) / 100);
   const dt = 1 / TICK_RATE;
@@ -141,7 +142,7 @@ export function shellPath(t: Terrain, wind: number, kind: number, x: number, y: 
       life = row.life;
     }
     vx += wind * row.drift * dt;
-    vy += GRAVITY * row.drop * dt;
+    vy += gravity * row.drop * dt;
     const nx = x + vx * dt;
     const ny = y + vy * dt;
     const u = rayGround(t, x, y, nx, ny);
@@ -194,5 +195,5 @@ export function aimPath(state: MatchState, seat: number, plan: Plan | null, aim:
   }
   const angle = inArc(aim.angle, part.facing + pose.tilt, row.arc);
   const muzzle = row.r + 3;
-  return { ...shellPath(groundOf(state), state.wind, shellIndex(row.shell), x + cosDeg(angle) * muzzle, y - sinDeg(angle) * muzzle, angle, aim.power, aim.fuse), angle, pose };
+  return { ...shellPath(groundOf(state), state.wind, gravityOf(state), shellIndex(row.shell), x + cosDeg(angle) * muzzle, y - sinDeg(angle) * muzzle, angle, aim.power, aim.fuse), angle, pose };
 }

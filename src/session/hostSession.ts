@@ -20,7 +20,7 @@ import { PROTOCOL, parseClientMsg } from './protocol';
 import type { BattleInfo, ChatEntry, Room, RoomSettings, Seat } from './room';
 import {
   AWAY_GRACE_RANGE, MAX_PLAYERS, MIN_PLAYERS, NAME_MAX, PLAN_TIMES, SEAT_COLORS, TEAM_NAMES, appendLog, battleWaitsFor, botRoleOf, cleanName, clipName, dealtTeam, defaultSettings, inMatch,
-  isHumanControlled, newLobbyRoom, onlyHostPlays, openSeat, planTimeOf, planningWaitsFor, sameName, seatBotLevel, stillIn, teamSeats, withoutPause,
+  isHumanControlled, newLobbyRoom, onlyHostPlays, openSeat, planTimeOf, planningWaitsFor, sameName, seatBotLevel, stillIn, teamSeats, withoutPause, isGravity, isPayout,
 } from './room';
 import type { BattleResult, GameRules } from './rules';
 import { MAX_BATTLE_TICKS, runBattle } from './rules';
@@ -1122,10 +1122,10 @@ export class HostSession implements LiveDesk {
           if (!seats) return err('SEAT_OCCUPIED', 'A player is sitting in a seat that would be removed.');
         }
         // Ready means "I agree to play this match". A change to the match itself (the number of
-        // players, the map, teams, the kind of rounds) asks the other players again; the time limits and the away rule do not.
+        // players, the map, teams, the kind of rounds, gravity, pay) asks the other players again; the time limits and the away rule do not.
         // The host, who made the change, stays ready.
         if (next.teams && !r.settings.teams) seats = seats.map(s => ({ ...s, team: dealtTeam(s.index) }));
-        const changesMatch = (['playerCount', 'map', 'teams', 'live'] as const).some(k => next[k] !== r.settings[k]);
+        const changesMatch = (['playerCount', 'map', 'teams', 'live', 'gravity', 'payout'] as const).some(k => next[k] !== r.settings[k]);
         this.room = { ...r, settings: next, seats: changesMatch ? unreadyOthers(seats, r.hostSeat) : seats };
         this.seatWaiting();
         return done();
@@ -1167,6 +1167,7 @@ export class HostSession implements LiveDesk {
         this.beginPlanning(this.rules.createMatch({
           map: r.settings.map, seed: this.randomSeed() >>> 0, seats: r.settings.playerCount,
           ...(r.settings.teams ? { teams: r.seats.map(s => s.team) } : {}), ...(r.settings.live ? { live: true as const } : {}),
+          gravity: r.settings.gravity, payout: r.settings.payout,
         }));
         this.note(null, 'The match begins.');
         return done();
@@ -1599,7 +1600,7 @@ function unreadyOthers(seats: readonly Seat[], hostSeat: number, by: number | nu
 /** Apply a partial settings change, the grace time clamped to its range; null if a value is not usable. */
 function mergeSettings(cur: RoomSettings, patch: Partial<RoomSettings>): RoomSettings | null {
   const next: RoomSettings = { ...cur };
-  const { playerCount, map, planMs, awayPolicy, awayGraceMs } = patch;
+  const { playerCount, map, planMs, awayPolicy, awayGraceMs, gravity, payout } = patch;
   for (const k of ['teams', 'live'] as const) {
     const v: unknown = patch[k];
     if (v === undefined) continue;
@@ -1613,6 +1614,14 @@ function mergeSettings(cur: RoomSettings, patch: Partial<RoomSettings>): RoomSet
   if (map !== undefined) {
     if (!isMapId(map)) return null;
     next.map = map;
+  }
+  if (gravity !== undefined) {
+    if (!isGravity(gravity)) return null;
+    next.gravity = gravity;
+  }
+  if (payout !== undefined) {
+    if (!isPayout(payout)) return null;
+    next.payout = payout;
   }
   if (planMs !== undefined) {
     if (!PLAN_TIMES.includes(planMs)) return null;

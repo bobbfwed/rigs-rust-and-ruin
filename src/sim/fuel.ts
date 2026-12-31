@@ -15,12 +15,12 @@ export function fuelCost(o: Order): number {
   return o.t === 'hop' ? Math.max(FUEL_HOP_MIN, o.power) : 0;
 }
 
-/** Whether thrusters that lift so much carry a rig of this mass. */
+/** Whether thrusters that lift so much carry a rig of this mass (under another gravity than the normal one: of this mass times its share). */
 export const carries = (lift: number, mass: number): boolean => lift > 0 && lift >= mass * FLY_LEAST;
 
 export interface FlightOf {
   mass: number;
-  /** The mass that all its thrusters together can just hold in the air. */
+  /** The mass that all its thrusters together can just hold in the air under the gravity asked for. */
   lift: number;
   flies: boolean;
   /** How long it can hover on a full tank; 0 if it does not fly. */
@@ -53,11 +53,11 @@ export function massOf(rig: Pick<Rig, 'beams' | 'parts' | 'gear' | 'ballast'>): 
   return mass + joints.size * JOINT_MASS + (rig.ballast ?? 0);
 }
 
-/** What the building screen says about flying. */
-export function flightOf(rig: Rig): FlightOf {
+/** What the building screen says about flying. `pull`: the share of the normal gravity that it has to fly against (`pullOf`). */
+export function flightOf(rig: Rig, pull = 1): FlightOf {
   const mass = massOf(rig);
-  const lift = THRUST_MASS * rig.parts.filter((p) => p.kind === 'thruster').length;
+  const lift = (THRUST_MASS * rig.parts.filter((p) => p.kind === 'thruster').length) / pull;
   const flies = carries(lift, mass);
   // (Hovering takes as much thrust as the rig weighs, and thrust costs the same however many thrusters share it.)
-  return { mass, lift, flies, seconds: flies ? (fuelTank(rig) * THRUST_MASS) / (THRUST_FUEL * mass) : 0 };
+  return { mass, lift, flies, seconds: flies ? (fuelTank(rig) * THRUST_MASS) / (THRUST_FUEL * mass * pull) : 0 };
 }

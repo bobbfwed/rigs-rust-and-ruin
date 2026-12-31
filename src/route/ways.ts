@@ -96,6 +96,8 @@ export interface Legs {
   half: number;
   /** Whether it can hop this far to the side and this far up. */
   hop: (dx: number, up: number) => boolean;
+  /** How many columns ahead and how far up leaps are looked for. Missing: as far as the longest go under the normal gravity. */
+  leap?: { cols: number; up: number };
   /** The deepest drop it takes. */
   drop: number;
   /**
@@ -222,6 +224,7 @@ export function* reachSteps(t: Terrain, x: number, y: number, legs: Legs, shut: 
     return top;
   };
   const outline = legs.outline;
+  const leap = legs.leap ?? { cols: 12, up: 90 };
   const most = legs.most ?? Infinity;
   const toll = legs.toll;
   const foot = Math.max(1, Math.round((legs.half * 0.7) / COL));
@@ -326,13 +329,13 @@ export function* reachSteps(t: Terrain, x: number, y: number, legs: Legs, shut: 
       }
       // A hop: over a gap, or up onto something. Also from the middle of a slope.
       if (!shut.has(a)) {
-        for (let k = 2; k <= 12; k++) {
+        for (let k = 2; k <= leap.cols; k++) {
           const c = col + dir * k;
           if (c < 0 || c >= f.cols) break;
           for (let b = f.first[c]!; b < f.first[c + 1]!; b++) {
             const up = ay - f.y[b]!;
             const add = k * COL + COST_HOP + Math.max(0, up) * 2 + Math.max(0, -up - 120) * 1.5;
-            if (cost[a]! + add >= cost[b]! || up > 90 || up < -260 || f.room[b]! < tall) continue;
+            if (cost[a]! + add >= cost[b]! || up > leap.up || up < -260 || f.room[b]! < tall) continue;
             if (!legs.hop(k * COL, up)) continue;
             if (legs.alone) {
               if (!arc(ax, ay - 12, f.x[b]!, f.y[b]! - 12)) continue;
@@ -382,8 +385,8 @@ export function* reachSteps(t: Terrain, x: number, y: number, legs: Legs, shut: 
   return out;
 }
 
-/** About how many ticks it takes to every node, for a rig that drives so many units a second. */
-export function ticksTo(r: Reach, speed: number): Float32Array {
+/** About how many ticks it takes to every node, for a rig that drives so many units a second. `pull`: the share of the normal gravity, for leaps and drops. */
+export function ticksTo(r: Reach, speed: number, pull = 1): Float32Array {
   const { floors: f, cost, prev, how } = r;
   const out = new Float32Array(cost.length).fill(Infinity);
   const order = Array.from(cost.keys()).filter((n) => cost[n]! < Infinity).sort((a, b) => cost[a]! - cost[b]! || a - b);
@@ -392,7 +395,7 @@ export function ticksTo(r: Reach, speed: number): Float32Array {
     if (p < 0) { out[n] = 0; continue; }
     const wide = Math.abs(f.x[n]! - f.x[p]!);
     const up = f.y[p]! - f.y[n]!;
-    out[n] = out[p]! + (how[n] === HOP ? 110 : how[n] === DROP ? 50 + Math.sqrt(Math.max(0, -up)) * 3 : how[n] === PUSH ? Infinity : ((wide + Math.max(0, up) * 1.5) / speed) * 60);
+    out[n] = out[p]! + (how[n] === HOP ? 110 / pull : how[n] === DROP ? 50 + Math.sqrt(Math.max(0, -up) / pull) * 3 : how[n] === PUSH ? Infinity : ((wide + Math.max(0, up) * 1.5) / speed) * 60);
   }
   return out;
 }

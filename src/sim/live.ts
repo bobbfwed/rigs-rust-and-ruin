@@ -1,11 +1,12 @@
 // Live acts: what comes from outside is read here, and a Core that is out of its cradle and whose player does
 // nothing looks after itself. The acts themselves are carried out in combat.ts.
 
-import { CORE_AIR_PUSH, CORE_JUMP_SPEED, CORE_R, CORE_ROLL_SPEED, FUSE_MAX, GRAVITY } from './constants';
+import { CORE_JUMP_SPEED, CORE_R, CORE_ROLL_SPEED, FUSE_MAX } from './constants';
 import type { Combat, SeatRun } from './combat';
 import { grounded, rollCore } from './physics';
 import { isJointKey } from './build';
 import { cosDeg, sinDeg } from './fixed';
+import { corePush } from './gravity';
 import { solidAt, surfaceBelow } from './terrain';
 import type { Terrain } from './terrain';
 import { TICK_RATE } from './types';
@@ -77,15 +78,15 @@ export interface Pilot {
 export const newPilot = (): Pilot => ({ dir: 0, x: 0, stuck: 0, tries: 0, backUntil: 0 });
 
 /** How far along a jump from here comes down on something, or -1 if it hits a wall, a roof or nothing at all. `dir`: the way it steers meanwhile. */
-function leapTo(t: Terrain, x0: number, y0: number, v: number, dir: number, angle: number, power: number): number {
+function leapTo(t: Terrain, x0: number, y0: number, v: number, dir: number, angle: number, power: number, gravity: number): number {
   const jump = (CORE_JUMP_SPEED * power) / 100;
   let vx = Math.max(v * dir, cosDeg(angle) * jump);
   let vy = -sinDeg(angle) * jump;
   let x = 0;
   let y = y0;
   for (let i = 0; i < FLIGHT; i++) {
-    if (vx < CORE_ROLL_SPEED) vx = Math.min(CORE_ROLL_SPEED, vx + CORE_AIR_PUSH * DT);
-    vy += GRAVITY * DT;
+    if (vx < CORE_ROLL_SPEED) vx = Math.min(CORE_ROLL_SPEED, vx + corePush(gravity) * DT);
+    vy += gravity * DT;
     x += vx * DT;
     y += vy * DT;
     if (vy < 0) { if (solidAt(t, x0 + dir * (x + CORE_R), y) || solidAt(t, x0 + dir * x, y - CORE_R)) return -1; continue; }
@@ -150,7 +151,7 @@ export function autopilot(c: Combat, run: SeatRun, r: number, jump: (angle: numb
       let over = false;
       for (let i = 0; i < LEAPS.length && !over; i += 2) {
         const angle = LEAPS[i]!;
-        const to = leapTo(t, x, y, v, want, angle, LEAPS[i + 1]!);
+        const to = leapTo(t, x, y, v, want, angle, LEAPS[i + 1]!, w.gravity);
         if (to < 0) continue;
         const g = ground(want * (to + LANDING), y - 2 * LANDS_DEEP);
         if (to < far || g === null || g > y + 2 * LANDS_DEEP) continue;

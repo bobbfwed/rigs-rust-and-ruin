@@ -7,8 +7,8 @@ import { solidAt } from '../../sim/terrain';
 import type { Terrain } from '../../sim/terrain';
 import { jointsOf, worldX, worldY } from './hit';
 
-/** How the rig stands and moves at the moment of the hop. */
-export interface Start { x: number; y: number; vx: number; vy: number; tilt: number }
+/** How the rig stands and moves at the moment of the hop, and what pulls it down (`World.gravity`). */
+export interface Start { x: number; y: number; vx: number; vy: number; tilt: number; g: number }
 
 /** The outline of a rig as a few points from its Core: enough to tell where it touches. */
 export interface Body { points: readonly { x: number; y: number }[]; low: number; high: number; wide: number; mass: number; /** How many thrusters it has. */ jets: number }
@@ -39,9 +39,11 @@ export function fly(t: Terrain, b: Body, s: Start, angle: number, power: number,
   ax += cos(f) * push; ay -= sin(f) * push;
   const dt = 1 / TICK_RATE;
   let x = s.x, y = s.y, vx = s.vx, vy = s.vy, top = s.y;
-  for (let i = 1; i <= 420; i++) {
+  // (Under little gravity a hop takes longer.)
+  const long = 420 * Math.max(1, GRAVITY / s.g);
+  for (let i = 1; i <= long; i++) {
     if (i <= HOP_TICKS) { vx += ax / HOP_TICKS; vy += ay / HOP_TICKS; }
-    vy += GRAVITY * dt;
+    vy += s.g * dt;
     // (On the ground it is carried until the jets win.)
     if (i <= HOP_TICKS && vy > 0) vy = 0;
     x += vx * dt; y += vy * dt;

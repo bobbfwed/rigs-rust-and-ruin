@@ -28,6 +28,9 @@ const ART = {
   lock: `<rect x="6" y="11" width="12" height="9" rx="2" fill="currentColor"/>${line('M8.5 11V8a3.5 3.5 0 0 1 7 0v3')}`, cross: line('M6.5 6.5l11 11M17.5 6.5l-11 11', 2.6), check: line('M5 12.5l4.5 4.5L19 7.5', 3),
   salvo: `<circle cx="6" cy="6" r="3" fill="currentColor"/><circle cx="6" cy="18" r="3" fill="currentColor"/>${line('M12 6l7 5M12 18l7-5')}<circle cx="20" cy="12" r="2.4" fill="currentColor"/>`, again: line('M19 12a7 7 0 1 1-2.2-5.1M19 3.5V8h-4.5', 2.2),
   wind: line('M3 9h11a2.5 2.5 0 1 0-2.5-2.5M3 13h15a2.5 2.5 0 1 1-2.5 2.5M3 17h7', 1.9), skip: '<path d="M5 6v12l7-6zM12.5 6v12l7-6z" fill="currentColor"/>',
+  // Gravity: weak lets a thing hang over the ground, strong presses it down.
+  'pull-less': `<circle cx="12" cy="6.5" r="3.500" fill="currentColor"/>${line('M12 12.500v3M4 20.500h16', 2.2)}`, 'pull-same': `<circle cx="12" cy="5" r="3" fill="currentColor"/>${line('M12 10v7M8.500 14l3.500 3.500 3.500-3.500M4 21h16', 2.2)}`,
+  'pull-more': `<circle cx="12" cy="4" r="3" fill="currentColor"/>${line('M12 8.500v8M7 9l5 4.500L17 9M7 13.500l5 4.500 5-4.500M4 21.500h16', 2.4)}`,
   // While building: off the ground on a crane, down again, both sides at once.
   lift: `${line('M12 2v5M9.4 11.2a2.7 2.7 0 1 0 2.6-4.2', 1.9)}${line('M4 21h16M7.5 17.5 12 13l4.5 4.5', 2.1)}`, lower: line('M12 3v11M7 9.5l5 5 5-5M4 20h16', 2.2),
   mirror: `${line('M12 3v2.5M12 8v2.5M12 13v2.5M12 18v2.5', 1.8)}${full('M9.4 6v12H2.6z')}${line('M14.8 7.4v9.9l5.6-.1z', 1.7)}`,

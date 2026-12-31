@@ -78,7 +78,7 @@ order. Read it first and update it first.
 | 2026-12-30 | (By measurement, as the owner asked:) **Thread the Needle comes directly before Glass Cannon.** Its best solution wins 81%, that of Glass Cannon 44 to 45%. Look Out Below stays after Glass Cannon, which teaches the Overcharge it needs. |
 | 2026-12-30 | (Maintainer, after blind players missed it:) on a phone **Overcharge stands at the edge above "Rim fires"**, not at the end of the row behind all the guns, where no finger could get while another one aimed. If the Core is too weak for it (19% or less), the button says so instead of "Used up". |
 | 2026-12-31 | **Balancing is one button.** Level and Auto become one switch, "Auto": it balances the rig all the time, in missions and matches, and is on when a mission starts. In the air it holds the rig upright, on the ground at the angle of the ground under it, and between the two it turns gradually, so that a rig does not come down on one wheel. (Replaces "Rigs right themselves beyond 45 degrees" and the Level button of 2026-12-23.) |
-| 2026-12-31 | **The host chooses the payout** (a multiplier for what the rounds pay) **and the gravity** in the lobby. |
+| 2026-12-31 | **The host chooses the payout** (a multiplier for what the rounds pay) **and the gravity** in the lobby. (By the maintainer, as asked:) the gravities are normal, low (half), heavy (one and a half), fickle (another one every round) and fading (from 1.3 down to 0.4); the payouts 0.5, 1, 1.5, 2 and 3 times. |
 | 2026-12-31 | **Public rooms** that strangers can join, beside the rooms with a code, which stay as they are (typed chat, near relay). In a public room all traffic goes through the relay with the larger allowance (ExpressTURN) and never directly, so nobody learns the internet address of a stranger. |
 | 2026-12-31 | **In a public room nobody can type:** players choose from fixed phrases and a few emoji. They appear under their own names. |
 
@@ -214,6 +214,9 @@ and tell apart in the wide view (thicker beams when zoomed out, stronger rims, t
 - Rubber band, gentler than in the specification: an upkeep share for the heaviest rigs and up to
   +35% for a player with almost nothing left. It may slow a leader's growth, never reverse it.
 - Unspent money carries over up to two rounds' income.
+- **The host's payout** multiplies the income, the pay for damage and its limit, crates, and with the income the extra for small rigs, the upkeep and the savings limit. It does not multiply the starting money, the extra
+  for a poor start, scrap or what is sold. Missions always pay as usual.
+- **Gravity** (`GRAVITIES` in `constants.ts`) changes only what pulls: beams, engines, jets and thrusters stay as strong as they are. So low gravity means long hops and cheap flight, heavy gravity means that structure counts.
 
 ### 2.6 No early knock-outs
 Four things together, none of which looks at the number of the round when a Core is hit:

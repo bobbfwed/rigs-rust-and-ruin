@@ -4,7 +4,7 @@
 // ---------------------------------------------------------------------------------------------
 // INTERFACE (everything else in this file is internal)
 //
-//   createWorld({ map, seed, carves, wind })   a world on a map with all holes made so far
+//   createWorld({ map, seed, carves, wind })   a world on a map with all holes made so far (`gravity` too, if it is not the normal one)
 //   createWorld({ floorY })                    a world with only a flat floor (tests, build screen)
 //   addRig(world, rig) -> rig index            joints and beams from a `Rig` of types.ts
 //   setControls(world, rig, drive, brace)      drive -1 / 0 / 1 and brace, kept until changed
@@ -87,7 +87,7 @@
 // - A fuel tank that is destroyed goes up after the shells of the tick, through the same blast code, a few per tick.
 
 import {
-  BEAM_HALF, BOUNCE, BRACE_GRIP, BRACE_PUSH, CORE_AIR_PUSH, CORE_BOUNCE, CORE_EJECT_SPEED, CORE_HARDENS, CORE_HIT_MOST, CORE_SHELLS, CORE_JUMP_SPEED, CORE_KNOCKS, CORE_MASS, CORE_R, CORE_ROLL_GRIP, CORE_ROLL_PUSH, CORE_ROLL_SPEED, CORE_TOUGH,
+  BEAM_HALF, BOUNCE, BRACE_GRIP, BRACE_PUSH, CORE_BOUNCE, CORE_EJECT_SPEED, CORE_HARDENS, CORE_HIT_MOST, CORE_SHELLS, CORE_JUMP_SPEED, CORE_KNOCKS, CORE_MASS, CORE_R, CORE_ROLL_GRIP, CORE_ROLL_PUSH, CORE_ROLL_SPEED, CORE_TOUGH,
   CRACK_CAP, CRACK_RATE, DOME_HALF, DOME_R, DOME_SOAK, DROWN_DEPTH, DROWN_FACTOR, SHOCK_FREE, SHOCK_RECOVER, CRADLE_HALF, CRADLE_PULL, CRADLE_SPEED, FRICTION_GROUND, FRICTION_RIGS, GRAVITY, GROUND_MASS,
   AUTO_AIR, AUTO_LEAN, CEILING_FROM, CEILING_TO, GYRO_AIR, GYRO_AIR_RATE, GYRO_BRAKE, HOP_FULL_MASS, HOP_SPEED, HOP_SPIN, HOP_SPIN_MASS, HOP_TICKS, IMPACT_DAMAGE, IMPACT_SPEED, JOINT_MASS, JOINT_R, MATERIALS, MAT_CABLE,
   MAT_CRADLE, MAT_REACTIVE, MAX_SPEED, PARTS, PART_THRUSTER, REACTIVE_SPENT, SAMPLE_SPACING, SHELLS,
@@ -97,6 +97,7 @@ import {
 } from './constants';
 import { atan2Deg, cosDeg, hash3, hashArray, hashHex, hashInt, makeHasher, makeRng, rngInt, sinDeg } from './fixed';
 import type { Rng } from './fixed';
+import { corePush } from './gravity';
 import { fallAway } from './ground';
 import { mapById } from './maps';
 import { buildTerrain, carveTerrain, density, groundGap, rayGround, surfaceBelow } from './terrain';
@@ -210,6 +211,8 @@ export interface WorldSetup {
   seed?: number;
   carves?: readonly Carve[];
   wind?: number;
+  /** What pulls everything down, units per second squared. Missing: `GRAVITY`. */
+  gravity?: number;
   /** A flat floor at this height, instead of or as well as a map. */
   floorY?: number;
   /** Ground that is already built (it will be changed by holes). */
@@ -222,6 +225,8 @@ export interface World {
   /** Below this height everything is lost. */
   killY: number;
   wind: number;
+  /** What pulls everything down, units per second squared. The same all through a battle; strength is reckoned with `GRAVITY`, whatever pulls. */
+  gravity: number;
   tick: number;
   rng: Rng;
   /** Build screen test: no breaking, no sleeping, extra damping. */
@@ -527,6 +532,7 @@ export function createWorld(setup: WorldSetup): World {
     terrain, floorY,
     killY: terrain ? terrain.h * CELL + 60 : floorY + 2000,
     wind: setup.wind ?? 0,
+    gravity: setup.gravity ?? GRAVITY,
     tick: 0,
     rng: makeRng(seed ^ 0x51ed270b),
     calm: false,
@@ -950,7 +956,7 @@ export function setDown(w: World, rig: number, x: number | null = null): void {
   const want = high === Infinity ? 0 : Math.min(DOWN_MOST, (there ? DOWN_SOFT : -DOWN_SOFT) + high * DOWN_GAIN);
   const over = Math.max(-SIDE_MOST, Math.min(SIDE_MOST, side * SIDE_GAIN));
   const step = (v: number): number => (v > DOWN_STEP ? DOWN_STEP : v < -DOWN_STEP ? -DOWN_STEP : v);
-  push(w, rig, step(over - w.bodyVx[root]!), step(want - w.bodyVy[root]! - GRAVITY * DT));
+  push(w, rig, step(over - w.bodyVx[root]!), step(want - w.bodyVy[root]! - w.gravity * DT));
   wake(w, w.rigCore[rig]!);
 }
 
@@ -1046,7 +1052,7 @@ function driftCore(w: World, rig: number): void {
   if (roll === 0 || w.rigSteered[rig] === 0 || w.rigAlive[rig] === 0 || w.bodyTouch[core] !== 0 || w.bodyAwake[core] === 0) return;
   const to = roll * CORE_ROLL_SPEED;
   const v = w.jvx[core]!;
-  const by = CORE_AIR_PUSH * DT;
+  const by = corePush(w.gravity) * DT;
   // (Whoever flies faster than that already is not slowed down.)
   if (roll > 0) { if (v < to) w.jvx[core] = v + by > to ? to : v + by; } else if (v > to) w.jvx[core] = v - by < to ? to : v - by;
 }
@@ -1753,7 +1759,7 @@ function substep(w: World, flip: boolean): void {
   const { jx, jy, jsx, jsy, jvx, jvy, jw, jr, jFlags, jRig, bA, bB, bLen, bMat, bLam, bAlpha, bGive, bBroken, bFlags, jBody, bodyAwake, bodyTouch, jSpeed, jPull, jGrip } = w;
   const actJ = w.actJ;
   const nActJ = w.nActJ;
-  const gh = GRAVITY * H;
+  const gh = w.gravity * H;
   const max2 = MAX_SPEED * MAX_SPEED;
   for (let k = 0; k < w.nThr; k++) {
     const j = w.thrJ[k]!;
@@ -2704,7 +2710,7 @@ function shellPass(w: World): void {
     const owner = w.shOwner[i]!;
     w.atWork = kind;
     let vx = w.shVX[i]! + w.wind * row.drift * DT;
-    let vy = w.shVY[i]! + GRAVITY * row.drop * DT;
+    let vy = w.shVY[i]! + w.gravity * row.drop * DT;
     w.shVX[i] = vx;
     w.shVY[i] = vy;
     let x0 = w.shX[i]!;
@@ -3186,7 +3192,7 @@ function slopeUnder(w: World, rig: number): number {
     let vy = w.bodyVy[root]!;
     let k = 0;
     for (; k < 45; k++) {
-      vy += GRAVITY / 15;
+      vy += w.gravity / 15;
       const ny = y + vy / 15;
       const nx = x + w.bodyVx[root]! / 15;
       if (ny + deep > w.floorY || (t !== null && density(t, nx, ny + deep) > 12.5)) break;
@@ -3504,7 +3510,7 @@ function legsGo(w: World, rig: number, tick: number): boolean {
   else if (up >= 0 && rise > LEGS_SPEED) rise = LEGS_SPEED;
   else if (rise < -LEGS_SPEED) rise = -LEGS_SPEED;
   // They push, they do not pull. (Gravity takes its share of the speed within the tick.)
-  let dy = -rise - w.bodyVy[root]! - GRAVITY * DT;
+  let dy = -rise - w.bodyVy[root]! - w.gravity * DT;
   if (dy > 0) dy = 0;
   else if (dy < -force) dy = -force;
   let dx = 0;
@@ -3547,7 +3553,7 @@ function thrustPass(w: World, r: number): void {
   if (w.rigCling[r]! > CLING_TICKS) {
     let n = 0;
     for (let j = w.rigJ0[r]!; j < w.rigJ1[r]!; j++) if (w.jLit[j] !== 0) n++;
-    fade = Math.min(fade, (CLING_LIFT * w.bodyMass[root]!) / Math.max(1, n * THRUST_MASS));
+    fade = Math.min(fade, (CLING_LIFT * w.bodyMass[root]! * (w.gravity / GRAVITY)) / Math.max(1, n * THRUST_MASS));
   }
   let any = 0;
   for (let j = w.rigJ0[r]!; j < w.rigJ1[r]!; j++) {
@@ -3929,8 +3935,8 @@ const REST_FOLDED = 14;
  * load colours of the build screen: cheap enough to call after every change (a stiff rig settles in
  * about twenty ticks; a soft or a folding one is cut off).
  */
-export function restLoads(rig: Rig): RestResult {
-  const w = createWorld({ floorY: 0 });
+export function restLoads(rig: Rig, gravity = GRAVITY): RestResult {
+  const w = createWorld({ floorY: 0, gravity });
   w.calm = true;
   const r = addRig(w, { ...rig, x: 0, y: 0, alive: true, core: rig.core > 0 ? rig.core : 1 });
   let low = -Infinity;

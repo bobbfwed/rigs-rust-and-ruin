@@ -2,7 +2,7 @@
 // and a volley each time it is loaded, from wherever the rig will be at that moment.
 
 import {
-  COMBAT_TICKS, Draft, GRAVITY, GRID, PARTS, SHELLS, WHEEL_SPEED, groundOf, inArc, jointX, jointY, partIndex, shellIndex, shellPath, turnBetween, wholeAngle,
+  COMBAT_TICKS, Draft, GRID, PARTS, SHELLS, WHEEL_SPEED, gravityOf, groundOf, inArc, jointX, jointY, partIndex, shellIndex, shellPath, turnBetween, wholeAngle,
 } from '../sim/index';
 import type { BuildOp, MatchState, Order, Part, PartId, Rig } from '../sim/index';
 import { atan2Deg, cosDeg, rngFloat, rngRange, sinDeg } from '../sim/fixed';
@@ -81,6 +81,7 @@ export function* volley(
   if (foes.length === 0) return orders;
   const ground = groundOf(state);
   const floors = floorsOf(ground);
+  const pull = gravityOf(state);
   let tries = skill.tries;
   // Nobody knows where their mates will drive in the coming battle, so they get a wide berth.
   const BERTH = 130;
@@ -127,7 +128,7 @@ export function* volley(
   /** Follows one shell and notes how near it gets to a point. */
   const fly = (kind: number, muzzle: number, x: number, y: number, tx: number, ty: number, angle: number, power: number, foe: Foe, dx: number, dy: number): Shot => {
     tries--;
-    const p = shellPath(ground, state.wind, kind, x + cosDeg(angle) * muzzle, y - sinDeg(angle) * muzzle, angle, power).points;
+    const p = shellPath(ground, state.wind, pull, kind, x + cosDeg(angle) * muzzle, y - sinDeg(angle) * muzzle, angle, power).points;
     let miss = Infinity;
     let at = 0;
     // (Between two ticks a fast shell is far from both: the distance is that to the line.)
@@ -169,7 +170,7 @@ export function* volley(
       return best;
     }
     const ax = state.wind * s.drift;
-    const ay = GRAVITY * s.drop;
+    const ay = pull * s.drop;
     const powerAt = (angle: number): number => {
       const ux = cosDeg(angle);
       const uy = -sinDeg(angle);

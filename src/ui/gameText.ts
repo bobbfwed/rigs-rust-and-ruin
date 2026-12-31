@@ -1,6 +1,8 @@
 // The words of the stand-in game screen: which phase it is and what the player can do in it.
 
+import { pullOf } from '../sim/gravity';
 import { wonBy } from '../sim/teams';
+import type { MatchState } from '../sim/types';
 import type { Room, Seat, Team } from '../session/room';
 import { TEAM_NAMES, botRoleOf, planningWaitsFor, stillIn } from '../session/room';
 import { listNames } from '../app/lobby';
@@ -65,6 +67,17 @@ export function afterMatchLine(room: Room, isHost: boolean, solo = false): strin
   if (solo) return 'Play again takes you back to the lobby, with the same bots and settings.';
   if (isHost) return 'Play again takes everyone who is still here back to the lobby.';
   return `Waiting for ${room.seats[room.hostSeat]?.name ?? 'the host'} to go back to the lobby for another match.`;
+}
+
+/**
+ * What pulls in the coming battle, for the sign beside the wind: as a multiple of the normal gravity, and that of the round after if it
+ * is another one. Null: the normal gravity, of which nobody has to be told.
+ */
+export function gravityWords(m: MatchState): { now: string; next: string | null; pulls: 'less' | 'more' | 'same'; label: string } | null {
+  if (m.gravity === undefined || m.mission !== undefined) return null;
+  const now = pullOf(m), then = pullOf(m, m.round + 1);
+  const next = then === now || m.over ? null : `×${then}`;
+  return { now: `×${now}`, next, pulls: now < 1 ? 'less' : now > 1 ? 'more' : 'same', label: `Gravity: ${now === 1 ? 'normal' : `${now} times the normal`}${next ? `. In the next round ${then === 1 ? 'normal' : `${then} times`}` : ''}` };
 }
 
 /** The state in numbers (the stand-in for the picture). */

@@ -145,30 +145,30 @@ export function thrustOff(rig: Rig): number | null {
  * over, short bursts do not, 2 it tips over within a second or two. The cradle's gyro always pushes with the same force; up to
  * that the rig stays upright. Side jets hold whatever one can build. (Tried with rigs of 190 to 970, in an empty sky.)
  */
-function tips(rig: Rig, f: FlightOf, off: number): 0 | 1 | 2 {
-  const turns = gearOf(rig).id === 'jets' ? 0 : (f.lift * GRAVITY * Math.abs(off)) / GYRO_AIR;
+function tips(rig: Rig, thrust: number, off: number): 0 | 1 | 2 {
+  const turns = gearOf(rig).id === 'jets' ? 0 : (thrust * GRAVITY * Math.abs(off)) / GYRO_AIR;
   return turns > 1.75 ? 2 : turns > 1 ? 1 : 0;
 }
 
 /** How many more thrusters would lift it, each with its own weight. Null: more than a rig has room for. */
-function missing(rig: Rig, f: FlightOf): number | null {
+function missing(rig: Rig, f: FlightOf, pull: number): number | null {
   const own = PARTS[partIndex('thruster')]!.mass;
-  for (let n = 1; rig.parts.length + n <= PARTS_MAX; n++) if (f.lift + n * THRUST_MASS >= (f.mass + n * own) * FLY_LEAST) return n;
+  for (let n = 1; rig.parts.length + n <= PARTS_MAX; n++) if (f.lift + (n * THRUST_MASS) / pull >= (f.mass + n * own) * FLY_LEAST) return n;
   return null;
 }
 
-/** What the building screen says about flying, as soon as there is a thruster or a tank. `side`: a second line, about thrusters that stand to one side. */
-export function flightWords(rig: Rig): { text: string; tone: 'good' | 'info' | 'warn'; side: string | null } | null {
+/** What the building screen says about flying, as soon as there is a thruster or a tank. `side`: a second line, about thrusters that stand to one side. `pull`: the share of the normal gravity that it flies against (`pullOf`). */
+export function flightWords(rig: Rig, pull = 1): { text: string; tone: 'good' | 'info' | 'warn'; side: string | null } | null {
   const jets = rig.parts.some(p => p.kind === 'thruster');
   if (!jets && !rig.parts.some(p => p.kind === 'tank')) return null;
-  const f = flightOf(rig), off = thrustOff(rig) ?? 0;
+  const f = flightOf(rig, pull), off = thrustOff(rig) ?? 0;
   if (!jets) return { text: `Fuel for ${Math.floor(fuelTank(rig) / 100)} full hops`, tone: 'info', side: null };
   if (!f.flies) {
-    const n = missing(rig, f);
+    const n = missing(rig, f, pull);
     return { text: `Too heavy to fly: lifts ${Math.round(f.lift)} of ${Math.ceil(f.mass * FLY_LEAST)}`, tone: 'warn', side: n === null ? null : n === 1 ? 'One more thruster would do it' : `${n} more thrusters would do it` };
   }
   // (They push up the side they are on.)
-  const how = tips(rig, f, off), at = off > 0 ? 'right' : 'left', to = off > 0 ? 'left' : 'right';
+  const how = tips(rig, f.lift * pull, off), at = off > 0 ? 'right' : 'left', to = off > 0 ? 'left' : 'right';
   return { text: `Flies: ${Math.round(f.seconds)} s on a full tank`, tone: 'good', side: how === 0 ? null : how === 1 ? `Thrusters a bit ${at}: long thrust tips it ${to}` : `Thrusters too far ${at}: it tips over to the ${to}` };
 }
 

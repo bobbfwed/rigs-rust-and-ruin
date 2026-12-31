@@ -5,8 +5,8 @@ import { fire, leanMost, setDown, steer, takeOff } from '../autopilot';
 import type { Craft, Hands } from '../autopilot';
 
 /** A rig as a point: the thrusters take some ticks to light, and it turns at a certain rate. */
-function flying(lift: number): { c: Craft; go: (h: Hands) => void } {
-  const c: Craft = { x: 0, y: 0, vx: 0, vy: 0, lift, burning: false };
+function flying(lift: number, g = GRAVITY): { c: Craft; go: (h: Hands) => void } {
+  const c: Craft = { x: 0, y: 0, vx: 0, vy: 0, lift, burning: false, ...(g === GRAVITY ? {} : { g }) };
   let level = 0;
   let lean = 0;
   return {
@@ -16,8 +16,8 @@ function flying(lift: number): { c: Craft; go: (h: Hands) => void } {
       for (let k = 0; k < 6; k++) {
         level = Math.max(0, Math.min(1, level + (h.burn ? 0.1 : -0.2)));
         lean += Math.max(-1.5, Math.min(1.5, h.lean - lean));
-        c.vx += (sinDeg(Math.round(lean)) * lift * level * GRAVITY) / 60 - (c.vx * 0.35) / 60;
-        c.vy += (GRAVITY - cosDeg(Math.round(lean)) * lift * level * GRAVITY) / 60;
+        c.vx += (sinDeg(Math.round(lean)) * lift * level * g) / 60 - (c.vx * 0.35) / 60;
+        c.vy += (g - cosDeg(Math.round(lean)) * lift * level * g) / 60;
         c.x += c.vx / 60;
         c.y += c.vy / 60;
       }
@@ -40,14 +40,14 @@ describe('the autopilot', () => {
   });
 
   it('brings weak and strong rigs to a place, holds them there, and sets them down softly', () => {
-    for (const lift of [1.18, 1.5, 2.6]) for (const [x, y] of [[900, -150], [-700, 260], [60, -90]] as const) {
-      const { c, go } = flying(lift);
+    for (const [lift, pull] of [[1.18, 1], [1.5, 1], [2.6, 1], [1.18, 1.5], [2, 1.5], [1.5, 0.5], [4, 0.5]] as const) for (const [x, y] of [[900, -150], [-700, 260], [60, -90]] as const) {
+      const { c, go } = flying(lift, GRAVITY * pull);
       let there = -1;
       for (let k = 0; k < 200 && there < 0; k++) {
         go(steer(c, { x, y, stops: true, speed: 270, lean: 28, from: { x: 0, y: 0 } }));
         if (Math.abs(c.x - x) < 20 && Math.abs(c.y - y) < 20 && Math.abs(c.vx) < 30) there = k;
       }
-      expect(there, `${lift} to ${x},${y}`).toBeGreaterThan(0);
+      expect(there, `${lift} under ${pull} to ${x},${y}`).toBeGreaterThan(0);
       for (let k = 0; k < 40; k++) {
         go(steer(c, { x, y, stops: true, speed: 270, lean: 28 }));
         expect(Math.abs(c.x - x) + Math.abs(c.y - y)).toBeLessThan(60);
@@ -56,7 +56,8 @@ describe('the autopilot', () => {
       let k = 0;
       while (c.y < floor && k++ < 120) go(setDown(c, x, floor - c.y));
       expect(k).toBeLessThan(120);
-      expect(c.vy).toBeLessThan(75);
+      // (Heavier, it touches down a little harder; a landing hurts from about 190 on.)
+      expect(c.vy).toBeLessThan(pull > 1 ? 110 : 75);
       expect(Math.abs(c.x - x)).toBeLessThan(25);
     }
   });

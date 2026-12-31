@@ -30,10 +30,10 @@ export const HARD = 400;
 const SOON = 1.5;
 /** Slower than this it does not fall, it sinks. */
 const SINKS = 150;
-/** With what speed something hits the ground `h` units below, if nothing is done, and after how many seconds. */
-export function impact(h: number, vy: number): { speed: number; after: number } {
-  const speed = Math.sqrt(Math.max(0, vy * vy + 2 * GRAVITY * Math.max(0, h)));
-  return { speed, after: (speed - vy) / GRAVITY };
+/** With what speed something hits the ground `h` units below, if nothing is done, and after how many seconds. `g`: what pulls it (`World.gravity`). */
+export function impact(h: number, vy: number, g = GRAVITY): { speed: number; after: number } {
+  const speed = Math.sqrt(Math.max(0, vy * vy + 2 * g * Math.max(0, h)));
+  return { speed, after: (speed - vy) / g };
 }
 /** How fast a rig comes down, and how far it still is to the ground (infinite: there is none). Null: it does not come down. Only reads the battle. */
 export function descent(c: Combat, seat: number): { h: number; vy: number } | null {
@@ -44,14 +44,14 @@ export function descent(c: Combat, seat: number): { h: number; vy: number } | nu
   const x = w.jx[j]!, low = w.rigY1[r]!, g = surfaceBelow(t, x, low);
   if (g < 0) return { h: Infinity, vy };
   // (Also where it will come down, which is not what lies right below it now.)
-  const there = surfaceBelow(t, x + w.bodyVx[w.jBody[j]!]! * Math.min(1, impact(g - low, vy).after), low);
+  const there = surfaceBelow(t, x + w.bodyVx[w.jBody[j]!]! * Math.min(1, impact(g - low, vy, w.gravity).after), low);
   return { h: (there < 0 ? g : Math.min(g, there)) - low, vy };
 }
 /** Whether a rig will hit the ground too hard in a moment. */
 export function fallsHard(c: Combat, seat: number): boolean {
   const d = descent(c, seat);
   if (!d || d.vy < SINKS) return false;
-  const hit = impact(d.h, d.vy);
+  const hit = impact(d.h, d.vy, c.world.gravity);
   return d.h === Infinity || (hit.speed >= HARD && hit.after < SOON);
 }
 
@@ -66,7 +66,7 @@ export function comesDown(c: Combat, seat: number): { x: number; y: number; spee
   let x = (w.rigX0[r]! + w.rigX1[r]!) / 2, y = w.rigY1[r]!, vy = w.bodyVy[root]!;
   const vx = w.bodyVx[root]!;
   for (let i = 0; i < 150; i++) {
-    vy += GRAVITY * dt; x += vx * dt; y += vy * dt;
+    vy += w.gravity * dt; x += vx * dt; y += vy * dt;
     if (vy > 0 && (solidAt(t, x, y) || solidAt(t, x - half, y) || solidAt(t, x + half, y))) return { x, y, speed: vy };
   }
   return null;

@@ -4,12 +4,13 @@
 import type { AppController } from '../app/controller';
 import type { LobbyInfo } from '../app/lobby';
 import {
-  AWAY_POLICY_LABEL, BATTLE_LABEL, BATTLE_NOTE, GRACE_STEPS, SIDES_LABEL, colorChoices, durationWords, graceWords, lobbyInfo, lobbySettingLines, planTimeWords, stepValue, timeLabel,
+  AWAY_POLICY_LABEL, BATTLE_LABEL, BATTLE_NOTE, GRACE_STEPS, SIDES_LABEL, colorChoices, durationWords, graceWords, gravityNote, lobbyInfo, lobbySettingLines, payoutLabel, payoutNote, planTimeWords, stepValue, timeLabel,
 } from '../app/lobby';
 import { botLabel } from '../session/botLevels';
 import { MAPS } from '../session/maps';
 import type { Room, Seat } from '../session/room';
 import { MAX_PLAYERS, MIN_PLAYERS, NAME_MAX, PLAN_TIMES, TEAM_NAMES, planTimeOf, seatBotLevel } from '../session/room';
+import { GRAVITIES, PAYOUTS } from '../sim/constants';
 import { accountButton } from './accountPanel';
 import { battleSketch } from './battleSketch';
 import { chatHome } from './chat/chatDock';
@@ -159,6 +160,8 @@ function settings(ctrl: AppController, room: Room, isHost: boolean): HTMLElement
     set('Sides', st.teams ? 'The button beside a name changes sides' : 'The last one standing wins',
       choices('Sides', (['alone', 'teams'] as const).map(v => ({ v, label: SIDES_LABEL[v] })), st.teams ? 'teams' : 'alone', v => ctrl.configure({ teams: v === 'teams' })))),
     set('Map', 'Where it happens, and how the place shrinks', choices('Map', MAPS.map(m => ({ v: m.id, label: m.name, note: m.note, picture: mapSketch(m.id) })), st.map, v => ctrl.configure({ map: v }))),
+    set('Gravity', gravityNote(st.gravity), choices('Gravity', GRAVITIES.map(g => ({ v: g.id, label: g.name })), st.gravity, v => ctrl.configure({ gravity: v }))),
+    set('Pay per round', payoutNote(st.payout), choices('Pay per round', PAYOUTS.map(v => ({ v, label: payoutLabel(v) })), st.payout, v => ctrl.configure({ payout: v }))),
     set(timeLabel(st), st.planMs > 0 ? `Round 1: ${durationWords(planTimeOf(st, 1))}` : 'Each round waits until everyone is ready',
       choices(timeLabel(st), PLAN_TIMES.map(v => ({ v, label: planTimeWords(v) })), st.planMs, v => ctrl.configure({ planMs: v }))),
     ctrl.state.solo ? null : set('If a player drops', st.awayPolicy === 'bot' ? 'Until they are back' : 'The match stands still until they are back',

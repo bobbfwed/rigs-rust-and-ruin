@@ -5,10 +5,32 @@
 // "mass units". Strength is given as the mass a beam can carry under gravity, which is easy to
 // picture; the physics multiplies it by GRAVITY to get a force.
 
-import type { GearId, MaterialId, PartId } from './types';
+import type { GearId, GravityId, MaterialId, PartId } from './types';
 
-/** Downward acceleration, units per second squared. */
+/**
+ * Downward acceleration, units per second squared, and the unit of force: beams, engines and thrusters are as strong as this says in every
+ * match. What pulls things down in a match with another gravity is `World.gravity` (see `GRAVITIES`).
+ */
 export const GRAVITY = 360;
+
+export interface GravityRow {
+  id: GravityId;
+  name: string;
+  /** For the lobby: what it does to a match, in one sentence. */
+  note: string;
+  /** What pulls, as shares of the normal gravity. */
+  shares: readonly number[];
+  /** Which share a round has: the next one every round, the last one from then on; or one drawn from the seed of the match, never the same twice running. */
+  by: 'round' | 'draw';
+}
+/** The gravities a host can choose from. */
+export const GRAVITIES: readonly GravityRow[] = [
+  { id: 'normal', name: 'Normal', note: 'Things fall as they always do', shares: [1], by: 'round' },
+  { id: 'low', name: 'Low', note: 'Half the pull: long hops, slow falls, shells that carry far, and few thrusters are enough to fly', shares: [0.5], by: 'round' },
+  { id: 'heavy', name: 'Heavy', note: 'Half as much again: weak rigs fold under their own weight, hops are short, shells drop early', shares: [1.5], by: 'round' },
+  { id: 'fickle', name: 'Fickle', note: 'Another pull every round, from half to half as much again. You see the coming one and the next while you build', shares: [0.5, 0.75, 1, 1.25, 1.5], by: 'draw' },
+  { id: 'fading', name: 'Fading', note: 'Heavy at the start and less every round, until everything nearly floats', shares: [1.3, 1.2, 1.1, 1, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4], by: 'round' },
+];
 /** Small steps per tick. More steps make structures stiffer and cost more. */
 export const SUBSTEPS = 16;
 /** Nothing moves faster than this (units per second); keeps fast debris from passing through ground. */
@@ -442,6 +464,8 @@ export const CORE_MEND_MAX = 5;
 export const CORE_MEND_PRICE = 12;
 
 // --- money ------------------------------------------------------------------------------------
+/** What a round pays can be multiplied by one of these (`MatchState.payout`): income, pay for damage and crates, and with the income all that is a share of it. */
+export const PAYOUTS: readonly number[] = [0.5, 1, 1.5, 2, 3];
 export const START_CREDITS = 600;
 /** Income after round 1, and how much it grows with every further round. */
 export const INCOME_START = 300;

@@ -63,6 +63,17 @@ describe('a room from the host', () => {
     expect(isMatchState(copy(bad[1]!.match), match.rigs.length)).toBe(false);
   });
 
+  it('gets the usual gravity and payout for settings that nobody knows; a match under one that nobody knows is refused', async () => {
+    const { planning } = await live();
+    const rules = (gravity: unknown, payout: unknown): Room => ({ ...planning, settings: { ...planning.settings, gravity, payout } } as Room);
+    expect(acceptRoom(copy(rules('heavy', 3)))!.settings).toMatchObject({ gravity: 'heavy', payout: 3 });
+    // (A host of an older version sends none at all.)
+    for (const [g, p] of [['moon', 7], [undefined, undefined], [3, '2'], [null, null], [['low'], -1], ['toString', 1e9]]) expect(acceptRoom(copy(rules(g, p)))!.settings, String(g)).toMatchObject({ gravity: 'normal', payout: 1 });
+    const match = createMatch({ map: 'quarry', seed: 4, seats: 3, gravity: 'fickle', payout: 2 });
+    expect(isMatchState(copy(match), 3)).toBe(true);
+    for (const bad of [{ gravity: 'moon' }, { gravity: 1 }, { gravity: null }, { payout: 7 }, { payout: '2' }, { payout: null }, { payout: -1 }]) expect(isMatchState({ ...copy(match), ...bad }, 3), JSON.stringify(bad)).toBe(false);
+  });
+
   it('is refused when its shape is wrong, without throwing', async () => {
     const { planning, battle } = await live();
     const bad: unknown[] = [

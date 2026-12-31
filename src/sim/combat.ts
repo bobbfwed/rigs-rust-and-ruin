@@ -2,11 +2,12 @@
 // defences and the ruin, and knows when it is over. What comes after is in match.ts.
 
 import {
-  AUTO_FUEL, CALM_TICKS, COMBAT_TICKS, CORE_JUMP_WAIT, CORE_LEAVES, CORE_SHELLS_LIVE, CORE_TOUGH, CRATE_REACH, CRUMBLE_TICKS, DOME_TICKS, EMP_TICKS, FLAK_RANGE, FLAK_RELOAD, FLAK_SHOTS, FLAK_TICKS, FUEL_PER_TANK, FUEL_REGEN, FUEL_RELIGHT, FUEL_REST, FUEL_TANK, GEARS, GEAR_JETS, GEAR_LEGS, GLOW_TICKS, GYRO_TICKS, HOP_RELOAD, LANDING_LEAN, LANDING_TICKS, LEAP_WAIT, LIVE_HARM, LIVE_TICKS, PARTS, RUIN_BEAM, RUIN_BEAM_STEP,
+  AUTO_FUEL, CALM_TICKS, COMBAT_TICKS, CORE_JUMP_WAIT, CORE_LEAVES, CORE_SHELLS_LIVE, CORE_TOUGH, CRATE_REACH, CRUMBLE_TICKS, DOME_TICKS, EMP_TICKS, FLAK_RANGE, FLAK_RELOAD, FLAK_SHOTS, FLAK_TICKS, FUEL_PER_TANK, FUEL_REGEN, FUEL_RELIGHT, FUEL_REST, FUEL_TANK, GRAVITY, GEARS, GEAR_JETS, GEAR_LEGS, GLOW_TICKS, GYRO_TICKS, HOP_RELOAD, LANDING_LEAN, LANDING_TICKS, LEAP_WAIT, LIVE_HARM, LIVE_TICKS, PARTS, RUIN_BEAM, RUIN_BEAM_STEP,
   RUIN_CORE, RUIN_CORE_STEP, SHELLS, SURGE_COST, THRUST_FUEL, THRUST_MASS, VICTORY_TICKS, shellIndex,
 } from './constants';
 import { applyBuild, copyRig } from './build';
 import { cosDeg, hash3, sinDeg } from './fixed';
+import { gravityOf } from './gravity';
 import { copyGround, groundOf } from './ground';
 import { mapById } from './maps';
 import { PLAYER, RUIN_ROUND, afterStep, beforeStep, missionOver, missionTicks, startMission } from './mission';
@@ -216,7 +217,7 @@ export interface CombatOptions {
 export function startCombat(state: MatchState, plans: readonly (Plan | null)[], options: CombatOptions = {}): Combat {
   const before = JSON.parse(JSON.stringify(state)) as MatchState;
   const n = before.rigs.length;
-  const world = createWorld({ terrain: copyGround(groundOf(before)), seed: hash3(before.seed, roundOf(before), 5), wind: before.wind });
+  const world = createWorld({ terrain: copyGround(groundOf(before)), seed: hash3(before.seed, roundOf(before), 5), wind: before.wind, gravity: gravityOf(before) });
   if (before.live) { world.harm = LIVE_HARM; world.coreHarm = CORE_SHELLS_LIVE; }
   const known = before.rigs.map((_, v) => before.rigs.map((_r, s) => before.known?.[v]?.[s] ?? null));
   const c: Combat = {
@@ -357,7 +358,7 @@ function lifted(c: Combat, run: SeatRun, r: number): boolean {
   if (run.thrusters.length === 0 || c.world.rigOut[r] !== 0 || c.world.rigAlive[r] === 0) return false;
   let n = 0;
   for (const j of run.thrusters) if (works(c, j)) n++;
-  return carries(n * THRUST_MASS, rigMass(c.world, r));
+  return carries(n * THRUST_MASS, rigMass(c.world, r) * (c.world.gravity / GRAVITY));
 }
 /** Whether the rig of a seat flies right now: the button of the hop then burns its thrusters instead. */
 export function flies(c: Combat, seat: number): boolean {

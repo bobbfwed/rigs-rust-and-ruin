@@ -2,6 +2,7 @@
 // Usage: node tools/match.mjs [matches=200] [--seats=2,4,8] [--maps=terraces,shelf,quarry,longgorge]
 //        [--where] (live: the places where bots are held fast or wait)
 //        [--live] [--teams] (seats take turns: 0 1 0 1 ...; --teams=3 gives team 0 three seats)
+//        [--gravity=normal|low|heavy|fickle|fading] [--payout=0.5|1|1.5|2|3] (the settings of the lobby)
 //        [--level=medium|easy|hard|mix, or one per seat: easy,medium,medium] [--duel=hard,medium] [--seed=1] [--jobs=N] [--fuzz=N]
 // --duel=a,b lets two levels play each other, every match also with the seats swapped.
 // --old=folder lets half of the seats play with the bots of other sources (the folder that holds their src), to see whether new ones are better.
@@ -39,7 +40,7 @@ export function play(job, others) {
   const of = (seat) => (others && job.old && job.old[seat] ? others : bots);
   const t0 = performance.now();
   const teams = job.teams ? Array.from({ length: job.seats }, (_, i) => (job.teams > 0 ? (i < job.teams ? 0 : 1) : i % 2)) : undefined;
-  let s = createMatch({ map: job.map, seed: job.seed, seats: job.seats, ...(teams ? { teams } : {}), ...(job.live ? { live: true } : {}) });
+  let s = createMatch({ map: job.map, seed: job.seed, seats: job.seats, ...(teams ? { teams } : {}), ...(job.live ? { live: true } : {}), gravity: job.gravity, payout: job.payout });
   const byX = s.rigs.map((r) => r.seat).sort((a, b) => s.rigs[a].x - s.rigs[b].x);
   const levels = s.rigs.map((r) => job.level === 'mix' ? LEVELS[(r.seat + job.seed) % 3] : job.levels ? job.levels[r.seat % job.levels.length] : job.level);
   const out = { rounds: 0, outs: [], winner: -1, winnerStart: -1, winnerLevel: '', dealt: {}, guns: {}, gunsOf: s.rigs.map(() => ({})), beams: [], worth: [], credits: [], idle: 0, plans: 0, noShot: 0, mute: 0, chances: 0, saw: s.rigs.map(() => 0), knows: [], income: [], lost: [], characters: s.rigs.map((r) => (isFlier(s, r.seat) ? 'flier' : characterOf(job.seed, r.seat))), botWorst: 0, ticks: 0, botMs: 0, stepMs: 0, met: 0, hurt: 0, crates: 0, mateHits: 0, foeHits: 0, matePoints: 0, foePoints: 0, thinkMs: 0, thinkWorst: 0, acts: 0, loose: 0, west: '', hands: { n: 0, drives: 0, held: 0, lies: 0, waits: 0, battles: 0, mute: 0, way: 0 }, heldAt: {}, waitsAt: {} };
@@ -149,18 +150,19 @@ async function main() {
   const duel = opt('duel', '');
   const live = args.includes('--live');
   const teams = args.includes('--teams') ? -1 : Number(opt('teams', '0'));
+  const rules = { gravity: opt('gravity', 'normal'), payout: Number(opt('payout', '1')) };
   const fuzz = Number(opt('fuzz', '0'));
   const cores = Number(opt('jobs', String(Math.max(1, cpus().length - 1))));
   const jobs = [];
   for (let i = 0; i < (fuzz || matches); i++) {
     if (duel) {
       const two = duel.split(',');
-      jobs.push({ map: maps[(i >> 1) % maps.length], seats: 2, seed: seed * 100003 + (i >> 1), live, teams, levels: i % 2 ? [two[1], two[0]] : two });
+      jobs.push({ map: maps[(i >> 1) % maps.length], seats: 2, seed: seed * 100003 + (i >> 1), live, teams, ...rules, levels: i % 2 ? [two[1], two[0]] : two });
       continue;
     }
     const n = seats[i % seats.length];
     const map = maps[Math.floor(i / seats.length) % maps.length];
-    jobs.push(fuzz ? { fuzz: true, map, seats: n, seed: seed * 100003 + i, rounds: 4 } : { map, seats: n, seed: seed * 100003 + i, live, teams, ...(level.includes(',') ? { levels: level.split(',') } : { level }) });
+    jobs.push(fuzz ? { fuzz: true, map, seats: n, seed: seed * 100003 + i, rounds: 4 } : { map, seats: n, seed: seed * 100003 + i, live, teams, ...rules, ...(level.includes(',') ? { levels: level.split(',') } : { level }) });
   }
   // Half of the seats play the bots of the other sources, and in the next match the other half.
   if (opt('old', '')) jobs.forEach((j, i) => { j.old = Array.from({ length: j.seats }, (_, k) => (j.teams ? (k % 2) : ((k >> 1) + k) % 2) === (i >> 1) % 2); });

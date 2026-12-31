@@ -4,13 +4,27 @@ import { describe, expect, it } from 'vitest';
 import { fakeRules } from '../../session/fakeRules';
 import type { Room } from '../../session/room';
 import { newLobbyRoom } from '../../session/room';
-import { afterMatchLine, phaseLine, phaseTitle, seatLine, standings, stateLines } from '../gameText';
+import { createMatch } from '../../sim/index';
+import { afterMatchLine, gravityWords, phaseLine, phaseTitle, seatLine, standings, stateLines } from '../gameText';
 
 function room(patch: Partial<Room> = {}): Room {
   const r = newLobbyRoom('ROOMA', 'Ann');
   const seats = r.seats.map((s, i) => ({ ...s, kind: i < 3 ? 'human' as const : 'bot' as const, name: ['Ann', 'Bea', 'Cy', 'Easy Bot'][i]!, connected: i < 3 }));
   return { ...r, phase: 'planning', match: fakeRules.createMatch({ map: 'dunes', seats: seats.length, seed: 1 }), seats, ...patch } as Room;
 }
+
+describe('the sign of the gravity', () => {
+  const words = (gravity: 'normal' | 'low' | 'heavy' | 'fickle' | 'fading', round = 1): ReturnType<typeof gravityWords> => gravityWords({ ...createMatch({ map: 'quarry', seed: 4, seats: 2, gravity }), round });
+  it('is only there if it is another one than the normal, and names the next round if that has another', () => {
+    expect(words('normal')).toBeNull();
+    expect(words('low')).toEqual({ now: '×0.5', next: null, pulls: 'less', label: 'Gravity: 0.5 times the normal' });
+    expect(words('heavy')).toMatchObject({ now: '×1.5', next: null, pulls: 'more' });
+    expect(words('fading')).toEqual({ now: '×1.3', next: '×1.2', pulls: 'more', label: 'Gravity: 1.3 times the normal. In the next round 1.2 times' });
+    expect(words('fading', 4)).toMatchObject({ now: '×1', next: '×0.9', pulls: 'same' });
+    expect(words('fading', 10)).toMatchObject({ now: '×0.4', next: null, pulls: 'less' });
+    for (let r = 1; r < 9; r++) expect(words('fickle', r)!.next).toBe(words('fickle', r + 1)!.now);
+  });
+});
 
 describe('the stand-in game screen', () => {
   it('says what the player can do, and who is waited for', () => {

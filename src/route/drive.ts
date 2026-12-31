@@ -608,21 +608,22 @@ export class Driver {
 /** Hops from here to a place so far ahead and so far down (below 0: up), at a speed ahead: the best first. */
 export function hopsTo(t: Trial, ahead: number, dy: number, v: number, most: number, all = false): Leap[] {
   const w = t.c.world;
+  const g = w.gravity;
   const mass = rigMass(w, t.r);
   const lift = mass > HOP_FULL_MASS ? HOP_FULL_MASS / mass : 1;
   const found: { angle: number; power: number; score: number }[] = [];
-  for (let power = 25; power <= most; power += 5) {
+  for (let power = g < 0.8 * GRAVITY ? 15 : 25; power <= most; power += 5) {
     for (let angle = 40; angle <= 88; angle += 4) {
       const push = (HOP_SPEED * lift * power) / 100;
       const ux = v + cosDeg(angle) * push;
-      const uy = sinDeg(angle) * push - GRAVITY * 0.07;
-      const under = uy * uy + 2 * GRAVITY * dy;
+      const uy = sinDeg(angle) * push - g * 0.07;
+      const under = uy * uy + 2 * g * dy;
       if (uy <= 0 || under <= 0 || ux <= 5) continue;
-      const time = (uy + Math.sqrt(under)) / GRAVITY;
+      const time = (uy + Math.sqrt(under)) / g;
       const land = ux * time - ahead;
       if (land < 0 || land > 140) continue;
       const lipT = Math.max(0, ahead - 12) / ux;
-      const lipUp = uy * lipT - (GRAVITY * lipT * lipT) / 2 + dy;
+      const lipUp = uy * lipT - (g * lipT * lipT) / 2 + dy;
       if (dy < -10 && lipUp < 6) continue;
       found.push({ angle, power, score: power * 0.6 + Math.abs(land - 40) * 0.5 + Math.max(0, 14 - lipUp) });
     }

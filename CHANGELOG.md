@@ -10,6 +10,8 @@ What changed in each release, for players. Newest first.
 - "Level" and "Auto" have become one button. It is on by default, and on again at the start of every mission. Your own Lean goes first. Push-off legs keep a button of their own, "Push up".
 - Small steps no longer stop you: the first rig climbs over edges that it used to stand in front of.
 - Thrusters that sit to one side still tip a flying rig over, and a long nose over an abyss still tips the way its weight wants.
+- The host can choose the gravity of a match: normal, low, heavy, another one every round, or heavy at first and fading until everything nearly floats. A sign beside the wind shows it, and that of the next round, so you can build for it.
+- The host can also choose what a round pays, from half to three times the usual: small rigs for longer, or giants early.
 - "Leap of Faith": the stone in the gap is bigger, because a balanced rig slipped past it. "Special Delivery" gives you 27 seconds instead of 22 for its clock. What you have won stays won.
 
 ## 0.2.02 - 30 December 2026

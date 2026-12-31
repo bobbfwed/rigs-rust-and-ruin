@@ -11,8 +11,10 @@ export interface Craft {
   y: number;
   vx: number;
   vy: number;
-  /** What its thrusters lift, as a share of its mass (above 1.15 for all that fly): `flightOf(rig).lift / rigMass(world, r)`. */
+  /** What its thrusters lift, as a share of what it weighs (above 1.15 for all that fly). Under half the gravity it weighs half as much. */
   lift: number;
+  /** What pulls it down, units per second squared (`World.gravity`). Missing: the normal gravity. */
+  g?: number;
   /** Whether they burn now. */
   burning: boolean;
 }
@@ -38,7 +40,7 @@ export interface Hands {
 }
 
 /** How hard it can brake a fall, units per second squared. */
-export const brakes = (lift: number): number => Math.max(0.12, lift - 1) * GRAVITY;
+export const brakes = (lift: number, g = GRAVITY): number => Math.max(0.12, lift - 1) * g;
 
 /** As far as a rig can lean without sinking, up to `most`. */
 export function leanMost(lift: number, most: number): number {
@@ -48,24 +50,26 @@ export function leanMost(lift: number, most: number): number {
 }
 
 /** How hard it can brake to the side at a lean, with some to spare. */
-const sideways = (lean: number): number => (GRAVITY * sinDeg(lean) * 0.5) / cosDeg(lean);
+const sideways = (lean: number, g: number): number => (g * sinDeg(lean) * 0.5) / cosDeg(lean);
 
 /** Whether the thrusters are to burn, to sink at a speed (below 0: to rise). They take a moment to light and to go out: what gravity does meanwhile counts already. */
 export function fire(c: Craft, sink: number, band: number): boolean {
-  return c.burning ? c.vy - brakes(c.lift) * 0.05 > sink - band : c.vy + GRAVITY * 0.11 > sink + band;
+  const g = c.g ?? GRAVITY;
+  return c.burning ? c.vy - brakes(c.lift, g) * 0.05 > sink - band : c.vy + g * 0.11 > sink + band;
 }
 
 /** The angle that brings its speed to the side to what is wanted. */
 export function leanFor(c: Craft, vx: number, most: number): number {
-  const a = atan2Deg((vx - c.vx) * 1.7, GRAVITY);
+  const a = atan2Deg((vx - c.vx) * 1.7, c.g ?? GRAVITY);
   const angle = a > 180 ? a - 360 : a;
   return Math.max(-most, Math.min(most, Math.abs(angle) < 3 ? 0 : angle));
 }
 
 /** Toward a place in the air. */
 export function steer(c: Craft, to: Course): Hands {
+  const g = c.g ?? GRAVITY;
   const most = leanMost(c.lift, to.lean);
-  const stop = sideways(most);
+  const stop = sideways(most, g);
   const dx = to.x - c.x;
   const dy = to.y - c.y;
   const d = Math.sqrt(dx * dx + dy * dy);
@@ -85,14 +89,14 @@ export function steer(c: Craft, to: Course): Hands {
   const side = Math.sqrt(1.3 * stop * Math.max(0, Math.abs(dx) - Math.abs(c.vx) * 0.22)) + 4;
   const vx = d > 0 ? Math.max(-side, Math.min(side, (dx / d) * v)) : 0;
   let vy = (d > 0 ? (dy / d) * v : 0) - Math.max(-50, Math.min(90, under * 1.4));
-  vy = vy < 0 ? -Math.min(-vy, 190, Math.sqrt(300 * Math.max(-dy, under, 0)) + 6) : Math.min(vy, 170, Math.sqrt(1.1 * brakes(c.lift) * Math.max(dy, -under, 0)) + 6);
+  vy = vy < 0 ? -Math.min(-vy, 190, Math.sqrt(300 * (g / GRAVITY) * Math.max(-dy, under, 0)) + 6) : Math.min(vy, 170, Math.sqrt(1.1 * brakes(c.lift, g) * Math.max(dy, -under, 0)) + 6);
   return { burn: fire(c, vy, to.band ?? 14), lean: leanFor(c, vx, most) };
 }
 
 /** Straight down onto a place, softly. `high`: how far its lowest point is above the ground there, once it is over it (so 30 to 170 at first). */
 export function setDown(c: Craft, x: number, high: number): Hands {
   const vx = Math.max(-34, Math.min(34, (x - c.x) * 0.9));
-  const sink = Math.min(120, Math.sqrt(0.9 * brakes(c.lift) * Math.max(0, high - Math.max(0, c.vy) * 0.25)) + 13);
+  const sink = Math.min(120, Math.sqrt(0.9 * brakes(c.lift, c.g) * Math.max(0, high - Math.max(0, c.vy) * 0.25)) + 13);
   return { burn: fire(c, sink, 12), lean: high < 14 ? 0 : leanFor(c, vx, high < 40 ? 6 : 12) };
 }
 
