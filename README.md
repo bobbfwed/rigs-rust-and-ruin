@@ -67,7 +67,8 @@ A campaign for one player, and progress that can follow you from one device to a
   - Rigs climb over the rim of a gap instead of hanging there, and big wheels and tracks even get up walls.
   - "Last Core Standing" keeps your rig and the Warden in the picture together for as long as it lives.
   - Small crumbs of ground that a shot cuts loose fall now, instead of hanging in the air and getting in your way.
-  - On a phone the power of your shot stays readable when you aim steeply.
+  - "Glass Cannon" and "Look Out Below" are largely new: one shot across an abyss, and a quicker, fairer fight at the bottom of the well.
+  - On a phone "Overcharge" has a place of its own in reach of your aiming thumb, and the power of your shot stays readable when you aim steeply.
 - **0.2.01** (29 December 2026): Start on one device, go on with another.
   - Sign in with Google or GitHub if you like, and your cogs, best results, saved rigs and name are the same on every device.
   - Nobody has to: without an account everything works as before and stays on your device.

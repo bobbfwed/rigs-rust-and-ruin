@@ -1,5 +1,7 @@
 // The foe sits at the bottom of a well and looks up. What comes in a bow from afar lands on the rim, or is shot down by its flak: the way to it
-// is straight down, by whatever means.
+// is straight down, by whatever means. Down there it shoots faster than anybody can chip at it: who wins has thought of something over his head, or went in just
+// after a shot, or both. (The money is for two more guns and a roof of timber. With 20 more there was a third gun
+// instead of the roof, and that won every second try, straight in and without a thought.)
 
 import { AIR, ANCHOR, DIRT, GIRDER, ROCK } from '../constants';
 import { piece, shape, slab } from '../pieces';
@@ -8,7 +10,7 @@ import type { MissionDef } from './types';
 export const mission: MissionDef = {
   id: 's3m04',
   title: 'Look Out Below',
-  hint: 'It only looks up. So come down to it.',
+  hint: 'What goes up comes back down. Mind your timing, and your head.',
   map: {
     w: 2700,
     h: 1400,
@@ -32,12 +34,15 @@ export const mission: MissionDef = {
   light: 6,
   start: { x: 420, y: 640 },
   rig: 'starter',
-  money: 600,
+  money: 220,
   mats: ['timber', 'steel', 'plate'],
   parts: ['wheel', 'bigwheel', 'cannon', 'scatter', 'mortar', 'cluster', 'thruster', 'tank'],
   gears: ['jets'],
-  hits: 9,
-  secs: 90,
+  // (One of its shells into the open underside, on the way down, costs about half and never more than two thirds: at 5 it left 15%, and with so little a Core
+  // refuses to be overcharged, so that the first shell took away the very thing that wins.)
+  hits: 7,
+  // (Down there it is decided soon. What comes after that is standing still.)
+  secs: 35,
   foes: [
     {
       name: 'Mole',
@@ -51,15 +56,17 @@ export const mission: MissionDef = {
       },
       x: 1610,
       y: 1100,
-      mind: { t: 'turret', range: 900, slack: 3, every: 7 },
-      // (So many that the beam of a Core alone does not end it. It has little around it instead.)
+      // (As fast as a mortar loads.)
+      mind: { t: 'turret', range: 900, slack: 3, every: 4.5 },
+      // (So many that the beam of a Core alone does not end it: it takes about two thirds. It has little around it instead.)
       hits: 6,
     },
   ],
   things: [
-    { t: 'lamp', id: 'l1', x: 1555, y: 770 },
-    { t: 'lamp', id: 'l2', x: 1705, y: 940 },
-    { t: 'cog', id: 'c1', x: 1750, y: 1115 },
+    { t: 'lamp', id: 'l1', x: 1555, y: 770, r: 20 },
+    { t: 'lamp', id: 'l2', x: 1705, y: 940, r: 20 },
+    // On the far rim: nobody rolls over it, one has to jump the mouth of the well for it and go in from the other side. (Down in the chamber it came by itself.)
+    { t: 'cog', id: 'c1', x: 1850, y: 650 },
   ],
   goal: { t: 'destroy' },
   cogs: [{ t: 'shoot', ids: ['l1', 'l2'] }, { t: 'money', most: 160 }, { t: 'fetch', ids: ['c1'] }],

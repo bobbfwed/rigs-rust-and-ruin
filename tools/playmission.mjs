@@ -136,6 +136,8 @@ async function tryIt(team) {
 
 /** The rules of quality: so many solutions, one that wins so often, every challenge earned so often by one, and what wins without thinking only this rarely. */
 const TWO = 2, WINS = 0.6, EARNED = 0.2, BY_LUCK = 0.1;
+/** ... unless the mission says otherwise in `rules.json` beside its solutions: { "wins": [0.4, 0.6] } is the least and the most that its best solution is to win. */
+const winsOf = (rules) => (Array.isArray(rules.wins) ? rules.wins : [WINS, 1]);
 const solutionsOf = (mission) => { const dir = join(SOLUTIONS, mission); return existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.mjs')).sort().map((f) => ({ name: f.slice(0, -4), text: readFileSync(join(dir, f), 'utf8') })) : []; };
 const rulesOf = (mission) => { const f = join(SOLUTIONS, mission, 'rules.json'); return existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : {}; };
 /** Changes when the mission or one of its solutions does. */
@@ -166,12 +168,14 @@ async function solve(team) {
   if (flag('list')) for (const r of rows) for (const q of r.list) print(`  ${r.name}, hands ${q.seed}: ${q.result?.won ? `won ${(q.result.ticks / 60).toFixed(1)} s ${q.result.cogs.map((c) => (c ? 'x' : '.')).join('')}` : lostBy(q)}`);
   if (only) return;
 
-  const good = rows.filter((r) => !r.trivial), faults = [], ok = rulesOf(id)['trivial-ok'];
+  const good = rows.filter((r) => !r.trivial), faults = [], rules = rulesOf(id), ok = rules['trivial-ok'], [least, most] = winsOf(rules), best = Math.max(0, ...good.map((r) => r.won / r.n));
   if (good.length < TWO) faults.push(`${good.length} solutions in tools/missions/${id}: at least ${TWO} are needed`);
-  if (!good.some((r) => r.won / r.n >= WINS)) faults.push(`no solution wins ${WINS * 100}% of the time`);
+  if (best < least) faults.push(`no solution wins ${share(least, 1)} of the time`);
+  if (best > most) faults.push(`the best solution wins ${share(best, 1)} of the time: at most ${share(most, 1)} is wanted here`);
   for (const r of good) if (r.won === 0) faults.push(`the solution ${r.name} never wins`);
   def.cogs.forEach((k, i) => { if (!good.some((r) => r.cogs[i] / r.n >= EARNED)) faults.push(`no solution earns "${cogSign(k, 0, def)}" ${EARNED * 100}% of the time`); });
   for (const r of rows) if (r.trivial && r.won / r.n >= BY_LUCK && !(ok === true || (Array.isArray(ok) && ok.includes(r.name)))) faults.push(`"${r.name}" wins without thinking (${share(r.won, r.n)})`);
+  if (rules.wins) print(`(Wanted here: the best solution wins ${share(least, 1)} to ${share(most, 1)}.)`);
   print(...(faults.length ? ['NOT GOOD:', ...faults.map((f) => `  ${f}`)] : ['ALL GOOD']));
   // (The table shows average hands with all solutions; other runs are only looked at.)
   if (skill === 'average' && by === 'mouse') save(solvedOf(id), JSON.stringify({ stamp: stampOf(m), n, faults, rows: rows.map((r) => ({ ...r, list: undefined })) }));

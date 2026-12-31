@@ -11,6 +11,10 @@ What changed in each release, for players. Newest first.
 - "Last Core Standing": the picture shows your rig and the Warden together for as long as it lives, also when you shoot from behind the hill. Zoom by hand, and the view is yours again.
 - Small crumbs of ground that a shot cuts loose fall now, instead of hanging in the air and getting in your way.
 - On a phone the power of your shot is no longer hidden behind the bar at the top when you aim steeply.
+- On a phone "Overcharge" has a place of its own at the right edge, always in reach of your aiming thumb. It used to stand behind all your guns. And if your Core is too weak for it, the button says so.
+- "Glass Cannon" is new in large parts: the Anvil now waits on the far side of an abyss, and your one shot has to cross it. Pushing alone no longer wins it, and a hit on its Core nearly always ends it.
+- "Look Out Below" is quicker and fairer: less money, less time, a Mole that shoots faster, and a rig that survives its first hit on the way down. One of its cogs now lies across the well.
+- "Thread the Needle" comes before "Glass Cannon" now. What you have won stays won.
 
 ## 0.2.01 - 29 December 2026
 

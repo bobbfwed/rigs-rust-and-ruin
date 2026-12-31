@@ -1,14 +1,31 @@
-// Simply rolled in, and one gun more: beside it for as long as it takes, with a step away now and then.
-export const build = (b) => { b.part(4, -1, 'scatter', 0); b.part(-4, -1, 'scatter', 180); };
+// Only two guns and no roof, but down right after one of its shells has gone up, and then the beam at once.
+export const build = (b) => {
+  b.part(4, -1, 'scatter'); b.part(-4, -1, 'scatter');
+};
 export function* play(me) {
+  // (Nobody sets off at the same moment every time.)
+  yield* me.wait(Math.random());
+  yield* me.driveTo(1380, { hops: false, secs: 14 });
+  yield* me.until((v) => !v.shells.some((s) => !s.mine), 4);
+  yield* me.until((v) => v.shells.some((s) => !s.mine), 9);
+  // (Some go at once, some look after the shell for a moment.)
+  yield* me.wait(Math.random() * 0.5);
   me.hold('right');
   yield* me.until((v) => v.me.y > 740, 14);
   me.release();
   yield* me.until((v) => v.me.onGround && v.me.y > 1000, 5);
-  for (let i = 0; i < 40 && me.see().rig('Mole'); i++) {
-    const v = me.see(), m = v.rig('Mole'); if (!m) break;
-    if (i % 3 === 0) { me.hold(m.x < v.me.x ? 'right' : 'left'); yield* me.wait(0.6); me.release(); }
+  yield* me.wait(0.3);
+  for (let i = 0; i < 2; i++) {
+    const v = me.see(), m = v.rig('Mole');
+    if (m) me.aim(Math.atan2(v.me.y - m.y, m.x - v.me.x) * 180 / Math.PI, 95);
+    yield* me.wait(0.6);
+  }
+  me.overcharge();
+  yield* me.wait(0.5);
+  while (me.see().rig('Mole')) {
+    const v = me.see(), m = v.rig('Mole');
     me.aim(Math.atan2(v.me.y - 15 - m.y, m.x - v.me.x) * 180 / Math.PI, 95);
-    yield* me.wait(0.5); yield* me.until((v) => v.me.ready >= 1, 6); yield* me.tap('fire'); yield* me.wait(0.4);
+    yield* me.wait(0.1);
+    if (me.see().me.ready >= 1) yield* me.tap('fire');
   }
 }

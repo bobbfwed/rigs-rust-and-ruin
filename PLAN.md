@@ -75,6 +75,8 @@ order. Read it first and update it first.
 | 2026-12-29 | **The README shows real play,** no concept pictures. Each release says there what players notice, in a sentence and a few points; the releases of older versions (0.1, 0.0) are folded away. |
 | 2026-12-30 | **Wheels that wedge at a rim and crumbs that hang in the air get fixed,** although missions were built around them: bot matches and all missions are measured before and after, and missions that got worse are repaired. A fix that harms the balance is taken out again. |
 | 2026-12-30 | **Section 3 of the campaign stays hard:** the best known solution of Glass Cannon and Look Out Below wins about 45 to 50% of the tool's tries (average hands), not the 60% asked of other missions. The two cogs of Things That Go Bump come in at least 20%. |
+| 2026-12-30 | (By measurement, as the owner asked:) **Thread the Needle comes directly before Glass Cannon.** Its best solution wins 81%, that of Glass Cannon 44 to 45%. Look Out Below stays after Glass Cannon, which teaches the Overcharge it needs. |
+| 2026-12-30 | (Maintainer, after blind players missed it:) on a phone **Overcharge stands at the edge above "Rim fires"**, not at the end of the row behind all the guns, where no finger could get while another one aimed. If the Core is too weak for it (19% or less), the button says so instead of "Used up". |
 
 ## 2. The game
 
@@ -386,7 +388,19 @@ Thirty missions for one player; the rules and the code are in `docs/campaign.md`
 - Planned matches of 4 and 8 players last longer than the 5 to 8 rounds aimed at, before and now.
 - With auto-upright, big wheels, giant wheels and tracks now get up vertical walls of 120 to 220 units. No mission can be won without thinking because of it (each wheel its shop sells, old rules against new).
 - Tracks on the first rig of Leap of Faith (s2m01) hang in its gap more often than before; one hop back frees them.
-- Small changes of the physics move Look Out Below and Glass Cannon by 30 points and more: tune those last.
+- Small changes of the physics moved Look Out Below and Glass Cannon by 30 points and more, so they were tuned last, and each was measured with the start or a foe shifted by 1 to 3 units as well.
+
+### The three weak missions of section 3 as measured for 0.2.2 (2026-12-30, average hands with the mouse, 200 tries; touch 60)
+
+| | Best solution before | Now (touch) | Challenges now |
+|---|---|---|---|
+| Glass Cannon (s3m05) | 35% (72% after the wheels were changed) | 45% (50%) | 36 to 44% |
+| Look Out Below (s3m04) | 98%, with an Overcharge nobody had tried | 54% (52%) | 27 to 48% |
+| Things That Go Bump (s3m06), only the stored solution is new | 90%, both cogs 10% | 88% (93%), both cogs 72% | 49 to 72% |
+
+- `rules.json` beside the solutions of the first two asks for 40 to 60% instead of at least 60%.
+- Good hands win hardly more often than average ones there: what decides is the idea and the timing.
+- In Look Out Below most tries that fail now end by the clock (0:35).
 
 ## 5. Open questions
 1. **Where does the aiming path start when a rig drives first and fires later?** Recommendation, and
@@ -403,15 +417,17 @@ Thirty missions for one player; the rules and the code are in `docs/campaign.md`
 7. (Settled in 0.2.2, numbers in section 4: wheels no longer wedge at a rim, and crumbs of fewer than 400 cells always fall.) What is left: a rig that dives nose first under the lip of a gap of
    30 to 50 units in a thin plate has to hop back once. Recommendation: leave it so.
 8. **Does the campaign get harder evenly?** Tries to the first win, blind players who knew no solution (2026-12-29, two for each mission of section 2 in its new form): section 1 1.6 on average, section 2 2.5 (1.3 before it was changed), section 3 3.3.
-   Within section 2 it is 1 to 2 at first and 3 to 4 at the end; Right Behind You (17) swings most: 1 and 7. Section 1 and most of section 3 were played with a tool that was a little quicker than the page (see 10). Open: play Thread the Needle before Glass Cannon?
+   Within section 2 it is 1 to 2 at first and 3 to 4 at the end; Right Behind You (17) swings most: 1 and 7. Section 1 and most of section 3 were played with a tool that was a little quicker than the page (see 10). Glass Cannon and Look Out Below were changed on 2026-12-30: Glass Cannon was then won at try 1 and 5, Look Out Below at try 2 and 5 by two new players (its first new form at try 2, and not at all in 8: one shell in the shaft left too little Core for an Overcharge). (Settled: Thread the Needle comes before Glass Cannon.)
 9. (Settled in 0.2.2: the guardian of the last mission stays in the picture beside the own rig while it lives, `FoeDef.inView`.)
-10. **The test tool is a little kinder than the page.** In `playmission.mjs` an action counts at the next tick; on the page it counts 35 to 50 ms later with a mouse and 70 to 85 ms later with touch (measured 2026-12-29).
+10. (Settled.) **The test tool was a little kinder than the page.** In `playmission.mjs` an action counts at the next tick; on the page it counts 35 to 50 ms later with a mouse and 70 to 85 ms later with touch (measured 2026-12-29).
    With that delay the best solution for a challenge earns it in 71% (mouse) and 67% (touch) of 20 tries on average, not 78%. All 90 challenge cogs were earned on the page with the mouse, and 89 with touch: the clock of 0:22 in
    Don't Look Down (s3m09) came only when the hands were made 50 ms quicker. The win in Glass Cannon (s3m05) falls from 90% to 35 to 45%.
-   The tool counts actions as late as the page since then (3 ticks, with `--touch` 5), and Don't Look Down is rebuilt. Still below the limits of the tool, all in section 3 and tuned without the delay: Glass Cannon (best solution 35%), Look Out Below (50%)
-   and the two cogs of Things That Go Bump (10%). Recommendation: do these three next, Glass Cannon first.
+   The tool counts actions as late as the page since then (3 ticks, with `--touch` 5), and Don't Look Down is rebuilt. The three missions that were still below the limits of the tool (Glass Cannon, Look Out Below,
+   Things That Go Bump) were done on 2026-12-30; numbers in section 4.
 11. **Who can use up the free limits of the accounts?** The rules of the database keep every player to their own saves, but cannot count requests: one hostile player could use up a day, and nobody would sync until
    the next. It can never cost money. Recommendation: limit the project's key to the game's address in the Google console, and do more (App Check) only if it ever happens.
 12. **Public rooms?** (The owner asked on 2026-12-29 whether people could join the games of strangers.) It is possible with the same Firebase project: a switch "Open to everyone" in the lobby puts the room into a list,
    and the menu shows that list; joining works as with a room code. Recommendation: the host has to be signed in, joining needs no account, the list is asked for only while it is open, and a removed player stays out of a public
    room. To settle first: what strangers may write to each other, and the free relay, which strangers need more often and which all games share.
+13. **The groove of the beam behind solid ground.** A beam (Overcharge) that strikes an anchor still cuts its groove, 180 long, into the rock behind it: seen under the floor of Look Out Below. It can only be seen, nobody gets there.
+   Recommendation: end the groove at the first anchor, together with the next change of the physics, because all missions are measured again then.
