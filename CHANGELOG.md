@@ -15,7 +15,9 @@ What changed in each release, for players. Newest first.
 - Public rooms: find a game with other players in a list and join it, without a room code or an account. To open one yourself, sign in.
 - In a public room nobody types: you talk with ready-made phrases and emoji, which appear over the rig of whoever sent them. You can mute them. Whoever the host removes stays out.
 - Public rooms run over a relay, so the other players do not learn your internet address. The game may react a little later there. Rooms with a code work as before.
-- "Leap of Faith": the stone in the gap is bigger, because a balanced rig slipped past it. "Special Delivery" gives you 27 seconds instead of 22 for its clock. What you have won stays won.
+- "Leap of Faith": the stone in the gap is bigger, because a balanced rig slipped past it. "Special Delivery" gives you 27 seconds instead of 22 for its clock.
+- "Look Out Below": the Mole takes more punishment and the clock is a little shorter, so a roof alone no longer wins. The second lamp hangs in the shaft below the first, and the cog is closer to the edge of the well.
+- "What Goes Up": the Buzzard shoots more often, and the clock now asks for a win within 20 seconds. What you have won stays won.
 
 ## 0.2.02 - 30 December 2026
 

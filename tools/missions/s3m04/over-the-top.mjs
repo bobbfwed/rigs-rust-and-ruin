@@ -1,4 +1,5 @@
 // With the roof, but first in one jump over the mouth of the well, for the cog on the far rim, and down from there.
+// (At rest is enough: on top of the Mole no wheel ever touches the ground.)
 export const build = (b) => {
   b.part(4, -1, 'scatter'); b.part(-4, -1, 'scatter');
   // A roof on both shoulders, of timber: a shell that comes down goes off up there.
@@ -16,8 +17,8 @@ export function* play(me) {
   me.hold('left');
   yield* me.until((v) => v.me.y > 740, 8);
   me.release();
-  yield* me.until((v) => v.me.onGround && v.me.y > 1000, 5);
-  yield* me.wait(0.3);
+  yield* me.until((v) => v.me.y > 980 && Math.abs(v.me.vy) < 60, 5);
+  yield* me.wait(0.7);
   for (let i = 0; i < 2; i++) {
     const v = me.see(), m = v.rig('Mole');
     if (m) me.aim(Math.atan2(v.me.y - m.y, m.x - v.me.x) * 180 / Math.PI, 95);

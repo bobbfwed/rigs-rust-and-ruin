@@ -1,4 +1,5 @@
-// A roof over the guns, down right after one of its shells has gone up, the beam of the Core at once, and then whatever is loaded.
+// A roof over the guns, down right after one of its shells has gone up, the beam of the Core once the rig lies still, and then whatever is loaded.
+// (At rest is enough: on top of the Mole no wheel ever touches the ground.)
 export const build = (b) => {
   b.part(4, -1, 'scatter'); b.part(-4, -1, 'scatter');
   // A roof on both shoulders, of timber: a shell that comes down goes off up there.
@@ -15,9 +16,9 @@ export function* play(me) {
   me.hold('right');
   yield* me.until((v) => v.me.y > 740, 14);
   me.release();
-  yield* me.until((v) => v.me.onGround && v.me.y > 1000, 5);
-  yield* me.wait(0.3);
-  for (let i = 0; i < 2; i++) {
+  yield* me.until((v) => v.me.y > 980 && Math.abs(v.me.vy) < 60, 5);
+  yield* me.wait(0.7);
+  for (let i = 0; i < 3; i++) {
     const v = me.see(), m = v.rig('Mole');
     if (m) me.aim(Math.atan2(v.me.y - m.y, m.x - v.me.x) * 180 / Math.PI, 95);
     yield* me.wait(0.6);

@@ -1,11 +1,12 @@
-// The lamps while the Buzzard is still far or turns its back, with two mortars from where one begins; then the Buzzard.
-export const build = (b) => b.mirror((m) => m.part(2, -4, 'mortar'));
+// Two mortars on the bluff: at the lamps while the Buzzard is far, at the Buzzard when it is near.
+export const build = (b) => { b.mirror((m) => m.part(2, -4, 'mortar')); };
 export function* play(me) {
-  for (const n of ['lamp1', 'lamp2']) yield* me.shootAt(n, { shots: 4, secs: 16 });
+  yield* me.driveTo(500);
   for (;;) {
-    const v = me.see(), left = ['lamp1', 'lamp2'].filter((n) => !v.gone(n)), r = v.rig('Buzzard');
-    if (left.length && (!r || r.hurt !== 'hurt' || r.y > 900)) yield* me.shootAt(left[0], { shots: 1, secs: 6 });
-    yield* me.shootAt('Buzzard', { shots: 1, secs: 6 });
+    const v = me.see(), r = v.rig('Buzzard'), left = ['lamp1', 'lamp2'].filter((n) => !v.gone(n));
+    if (!r) return;
+    if (left.length && Math.hypot(r.x - v.me.x, r.y - v.me.y) > 700) yield* me.shootAt(left[0], { shots: 1, secs: 6 });
+    else yield* me.shootAt('Buzzard', { shots: 1, secs: 6 });
     yield* me.wait(0.05);
   }
 }

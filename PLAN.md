@@ -407,7 +407,7 @@ Thirty missions for one player; the rules and the code are in `docs/campaign.md`
 
 - `rules.json` beside the solutions of the first two asks for 40 to 60% instead of at least 60%.
 - Good hands win hardly more often than average ones there: what decides is the idea and the timing.
-- In Look Out Below most tries that fail now end by the clock (0:35).
+- In Look Out Below most tries that fail end by the clock (0:35, since 0.2.3 0:33).
 
 ### Balancing all the time, gravity and payout as measured for 0.2.3 (2026-12-31, Medium bots)
 
@@ -428,7 +428,9 @@ Thirty missions for one player; the rules and the code are in `docs/campaign.md`
 | Payout 0.5 / 2 / 3 (with the old balancing) | 48 each | 9 / 8 / 8 | 25% / 13% / 12% |
 
 - Nobody is knocked out in rounds 1 and 2 under any gravity or payout. Under heavy gravity players meet less often (The Shelf with 2 players above all); under low gravity flying bots win 1.7 times their share.
-- All thirty missions were measured before and after. Adjusted: Leap of Faith (a larger stone: a balanced rig slipped past it without a run-up) and Special Delivery (clock 0:27 instead of 0:22, earned in 50%, before 60%).
+- All thirty missions were measured before and after. Adjusted: Leap of Faith (a larger stone: a balanced rig slipped past it without a run-up) and Special Delivery (clock 0:27 instead of 0:22, earned in 50%, before 60%),
+  Look Out Below (a roofed rig won 90%: Mole 7 hits, 0:33, lamp and cog moved; best way now 53%, 60 tries, touch 57%, 30 tries; challenges 27 to 53%) and What Goes Up (Buzzard shoots every 2 s, clock 0:20; best way 85%, clock 50%).
+- **Look Out Below stays sensitive:** the foe moved by 2 units or the start by 3 changes its ways by up to 23 points, and one second more on the clock lifts one of them from 47 to 73%. Measure it after every change of the physics.
 
 ## 5. Open questions
 1. **Where does the aiming path start when a rig drives first and fires later?** Recommendation, and

@@ -42,7 +42,8 @@ export const mission: MissionDef = {
   // refuses to be overcharged, so that the first shell took away the very thing that wins.)
   hits: 7,
   // (Down there it is decided soon. What comes after that is standing still.)
-  secs: 35,
+  // (With 34 s a rig with a roof that only chips away at the Mole wins three times in four, with 33 every second time.)
+  secs: 33,
   foes: [
     {
       name: 'Mole',
@@ -58,15 +59,17 @@ export const mission: MissionDef = {
       y: 1100,
       // (As fast as a mortar loads.)
       mind: { t: 'turret', range: 900, slack: 3, every: 4.5 },
-      // (So many that the beam of a Core alone does not end it: it takes about two thirds. It has little around it instead.)
-      hits: 6,
+      // (So many that the beam of a Core alone does not end it: it takes about two thirds, and more from
+      // the side. At 6 two guns and the beam won four times in five, straight in.)
+      hits: 7,
     },
   ],
   things: [
     { t: 'lamp', id: 'l1', x: 1555, y: 770, r: 20 },
-    { t: 'lamp', id: 'l2', x: 1705, y: 940, r: 20 },
+    // Below the first one: from down there one good shot can take both. (Under the shoulder it cost a second one, and that time nobody has.)
+    { t: 'lamp', id: 'l2', x: 1600, y: 860, r: 20 },
     // On the far rim: nobody rolls over it, one has to jump the mouth of the well for it and go in from the other side. (Down in the chamber it came by itself.)
-    { t: 'cog', id: 'c1', x: 1850, y: 650 },
+    { t: 'cog', id: 'c1', x: 1790, y: 650 },
   ],
   goal: { t: 'destroy' },
   cogs: [{ t: 'shoot', ids: ['l1', 'l2'] }, { t: 'money', most: 160 }, { t: 'fetch', ids: ['c1'] }],

@@ -1,17 +1,17 @@
-// With the roof, and without waiting for anything.
+// Two guns and no roof, straight in without waiting: one comes down beside the Mole, and the beam goes through all of it. Then what is loaded.
+// (At rest is enough: on top of the Mole no wheel ever touches the ground.)
 export const build = (b) => {
   b.part(4, -1, 'scatter'); b.part(-4, -1, 'scatter');
   // A roof on both shoulders, of timber: a shell that comes down goes off up there.
-  b.mirror((m) => { m.beam(4, -1, 5, -5); m.beam(2, -4, 5, -5); });
 };
 export function* play(me) {
   yield* me.wait(Math.random());
   me.hold('right');
   yield* me.until((v) => v.me.y > 740, 14);
   me.release();
-  yield* me.until((v) => v.me.onGround && v.me.y > 1000, 5);
+  yield* me.until((v) => v.me.y > 980 && Math.abs(v.me.vy) < 60, 5);
   yield* me.wait(0.3);
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < 3; i++) {
     const v = me.see(), m = v.rig('Mole');
     if (m) me.aim(Math.atan2(v.me.y - m.y, m.x - v.me.x) * 180 / Math.PI, 95);
     yield* me.wait(0.6);

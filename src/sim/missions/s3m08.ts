@@ -44,7 +44,7 @@ export const mission: MissionDef = {
       },
       // On the roof, out of reach of a first volley.
       x: 2560, y: 800,
-      mind: { t: 'flier', stops: [[2250, 480], [1500, 740], [800, 740], [1200, 470], [1700, 560], [900, 600], [1350, 760], [2200, 500]], range: 950, slack: 6, every: 2.5 },
+      mind: { t: 'flier', stops: [[2250, 480], [1500, 740], [800, 740], [1200, 470], [1700, 560], [900, 600], [1350, 760], [2200, 500]], range: 950, slack: 6, every: 2 },
       hits: 4,
       tireless: true,
     },
@@ -55,5 +55,5 @@ export const mission: MissionDef = {
     { t: 'lamp', id: 'l2', x: 1050, y: 380, r: 22, path: { x: 1450, y: 380, secs: 8 } },
   ],
   goal: { t: 'destroy' },
-  cogs: [{ t: 'shoot', ids: ['l1', 'l2'] }, { t: 'money', most: 120 }, { t: 'time', secs: 24 }],
+  cogs: [{ t: 'shoot', ids: ['l1', 'l2'] }, { t: 'money', most: 120 }, { t: 'time', secs: 20 }],
 };

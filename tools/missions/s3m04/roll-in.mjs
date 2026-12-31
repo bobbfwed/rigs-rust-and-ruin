@@ -1,6 +1,7 @@
-// Only two guns and no roof, but down right after one of its shells has gone up, and then the beam at once.
+// Two guns and a small cap of timber, but down right after one of its shells has gone up, and then the beam.
+// (At rest is enough: on top of the Mole no wheel ever touches the ground.)
 export const build = (b) => {
-  b.part(4, -1, 'scatter'); b.part(-4, -1, 'scatter');
+  b.part(4, -1, 'scatter'); b.part(-4, -1, 'scatter'); b.beam(-2, -4, 0, -7); b.beam(2, -4, 0, -7);
 };
 export function* play(me) {
   // (Nobody sets off at the same moment every time.)
@@ -13,9 +14,9 @@ export function* play(me) {
   me.hold('right');
   yield* me.until((v) => v.me.y > 740, 14);
   me.release();
-  yield* me.until((v) => v.me.onGround && v.me.y > 1000, 5);
-  yield* me.wait(0.3);
-  for (let i = 0; i < 2; i++) {
+  yield* me.until((v) => v.me.y > 980 && Math.abs(v.me.vy) < 60, 5);
+  yield* me.wait(0.7);
+  for (let i = 0; i < 3; i++) {
     const v = me.see(), m = v.rig('Mole');
     if (m) me.aim(Math.atan2(v.me.y - m.y, m.x - v.me.x) * 180 / Math.PI, 95);
     yield* me.wait(0.6);
