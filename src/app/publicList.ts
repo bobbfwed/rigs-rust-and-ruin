@@ -24,6 +24,8 @@ export const PUT_GAP_MS = 5_000;
 /** After a failure the own room is tried again: soon if the network was away, later if the service refuses. */
 export const RETRY_MS = 30_000;
 export const REFUSED_MS = 10 * 60_000;
+/** A lobby in which nothing has changed for this long is taken out of the list: its page may be forgotten, and would write all day. */
+export const IDLE_MS = 60 * 60_000;
 
 const codeOf = (e: unknown): AccountErrorCode => (e instanceof AccountError ? e.code : 'FAILED');
 
@@ -105,10 +107,11 @@ export class RoomFinder {
       const [now] = await Promise.all([this.deps.serverNow(), this.deps.ready()]);
       if (round !== this.round) return;
       const all = (await this.deps.list.find(now - STALE_MS)).map(readRoom).filter((r): r is FoundRoom => r !== null && now - r.at < STALE_MS);
-      // (After a hand-over a room may stand there twice, once for each host.)
-      const once = all.filter((r, i) => all.findIndex(o => o.code === r.code) === i);
-      const rooms = once.filter(r => r.app === this.deps.app);
-      next = { rooms, others: once.length - rooms.length, error: null };
+      // (Two entries with one code both stay: after a hand-over there is one of each host, and somebody may have written down another's room
+      // falsely. Which one is right cannot be told from here, and both lead into the real room; to leave one out could hide it.)
+      const rooms = all.filter(r => r.app === this.deps.app);
+      const others = new Set(all.filter(r => r.app !== this.deps.app && !rooms.some(o => o.code === r.code)).map(r => r.code)).size;
+      next = { rooms, others, error: null };
     } catch (e) { next = { rooms: [], others: 0, error: codeOf(e) }; }
     if (round !== this.round) return;
     this.looks++;
@@ -122,8 +125,8 @@ export class RoomFinder {
 
 // ── The own room ───────────────────────────────────────────────────────────────
 
-/** Null: no public room of this page that belongs in the list. signed-out: it would, but there the host needs an account. */
-export type ListingState = 'listed' | 'sending' | 'signed-out' | 'full' | 'failed' | null;
+/** Null: no public room of this page that belongs in the list. signed-out: it would, but there the host needs an account. idle: taken out after IDLE_MS. */
+export type ListingState = 'listed' | 'idle' | 'sending' | 'signed-out' | 'full' | 'failed' | null;
 
 export interface ListingDeps {
   list: RoomList;
@@ -144,6 +147,12 @@ export function entryOf(room: Room | null, app: string): ListedRoom | null {
   return { code: room.code, host: room.seats[room.hostSeat]!.name, app, map, live, teams, gravity, payout, seats: room.seats.length, taken: room.seats.length - free };
 }
 
+/** What shows that somebody is in a public lobby: another text than before. (Not whether links are up: those come and go by themselves.) Null: no such lobby. */
+export function stirOf(room: Room | null): string | null {
+  if (!room?.public || room.phase !== 'lobby') return null;
+  return JSON.stringify([room.code, room.settings, room.seats.map(s => [s.kind, s.name, s.color, s.team, s.ready]), room.chat.at(-1)?.id ?? 0]);
+}
+
 export class Listing {
   /** Why the last try failed. */
   error: AccountErrorCode | null = null;
@@ -153,8 +162,14 @@ export class Listing {
   private there: { uid: string; text: string; at: number } | null = null;
   private busy = false;
   private lastUid: string | null = null;
+  /** After a failure: not before this. For the whole page, not for one room: a limit that is used up is so for the next room, too. */
   private notBefore = -Infinity;
+  /** When something was last written down, also if it was taken out since. */
+  private lastPut = -Infinity;
   private timer: unknown = null;
+  private stir: string | null = null;
+  private stirred = 0;
+  private idle = false;
 
   /** What an older page of this device may have left in the list: "<whose> <when>". */
   private left: string | null;
@@ -165,20 +180,36 @@ export class Listing {
     if (this.full) return 'full';
     if (!this.wanted) return null;
     if (this.deps.uid() === null) return 'signed-out';
+    if (this.idle) return 'idle';
     if (this.error) return 'failed';
     return this.there?.text ? 'listed' : 'sending';
   }
 
-  /** Called after every change: what belongs in the list now. "full": it is in the lobby, but nobody else fits in. */
-  follow(entry: ListedRoom | null, full = false): void {
+  /** Called after every change: what belongs in the list now. "full": it is in the lobby, but nobody else fits in. `stir`: see stirOf. */
+  follow(entry: ListedRoom | null, full = false, stir: string | null = null): void {
     const uid = this.deps.uid();
+    if (stir !== this.stir || uid !== this.lastUid) {
+      // (A room that has been taken out stays out until somebody presses the button, or there is another lobby.)
+      if (stir === null || this.stir === null || uid !== this.lastUid) this.idle = false;
+      this.stir = stir;
+      this.stirred = this.deps.sched.now();
+    }
     const same = JSON.stringify(entry) === JSON.stringify(this.wanted) && uid === this.lastUid;
+    // (A sign-in that had run out says nothing about the next one. Every other wait stays, also for another room.)
+    if (uid !== this.lastUid && this.error === 'EXPIRED') { this.error = null; this.notBefore = -Infinity; }
     this.lastUid = uid;
-    // (Another room, or one that is new in the list: an old failure says nothing about it.)
-    if (entry && entry.code !== this.wanted?.code) { this.error = null; this.notBefore = -Infinity; }
     this.wanted = entry;
     this.full = full;
     if (!same || this.timer === null) this.go();
+  }
+
+  /** The button: into the list again, after it had been taken out because nothing happened. */
+  again(): void {
+    if (!this.idle) return;
+    this.idle = false;
+    this.stirred = this.deps.sched.now();
+    this.go();
+    this.deps.changed();
   }
 
   /** An older page of this device went without taking its room out: that is done now. (Another tab that hosts at this moment gives its signs of life.) */
@@ -193,41 +224,52 @@ export class Listing {
     if (this.busy) return; // (looks again when that is done)
     sched.clearTimeout(this.timer);
     this.timer = null;
-    if (!this.wanted) {
+    const idleAt = this.stirred + IDLE_MS;
+    if (this.wanted && now >= idleAt) this.idle = true;
+    if (!this.wanted || this.idle) {
       if (!this.there) {
-        if (now >= this.notBefore && this.leftOver(uid)) void this.run(() => this.deps.list.remove(uid!), () => this.out());
+        if (now >= this.notBefore && this.leftOver(uid)) void this.run(() => this.deps.list.remove(uid!), () => this.out(), false);
         return;
       }
       // Out at once. Without an answer, or signed out meanwhile, it is gone from the list when no more signs of life come.
       const { uid: whose } = this.there;
       this.there = null;
-      if (whose === uid) void this.run(() => this.deps.list.remove(whose), () => this.out());
+      if (whose === uid) void this.run(() => this.deps.list.remove(whose), () => this.out(), false);
       return;
     }
     if (uid === null) { this.there = null; return; }
-    const text = JSON.stringify(this.wanted), at = this.there?.uid === uid ? this.there.at : -Infinity;
-    const due = Math.max(this.notBefore, this.there?.text === text && this.there.uid === uid ? at + SIGN_MS : at + PUT_GAP_MS);
-    if (due > now) { this.timer = sched.setTimeout(() => { this.timer = null; this.go(); }, due - now); return; }
+    const text = JSON.stringify(this.wanted), stands = this.there?.text === text && this.there.uid === uid;
+    const due = Math.max(this.notBefore, this.lastPut + PUT_GAP_MS, stands ? this.there!.at + SIGN_MS : -Infinity);
+    if (due > now) {
+      this.timer = sched.setTimeout(() => {
+        const was = this.idle;
+        this.timer = null;
+        this.go();
+        if (this.idle !== was) this.deps.changed();
+      }, Math.min(due, idleAt) - now);
+      return;
+    }
     const entry = this.wanted;
     // (Written down as there before the answer: if that gets lost, the room may stand there all the same.)
     this.there = { uid, text: '', at: now };
+    this.lastPut = now;
     this.left = `${uid} ${now}`;
     this.deps.store.set(LISTED_KEY, this.left);
-    void this.run(() => this.deps.list.put(uid, entry), () => { this.there = { uid, text, at: now }; });
+    void this.run(() => this.deps.list.put(uid, entry), () => { this.there = { uid, text, at: now }; }, true);
   }
 
   private out(): void { this.left = null; this.deps.store.remove(LISTED_KEY); }
 
-  private async run(work: () => Promise<void>, good: () => void): Promise<void> {
+  /** `put`: only that something could be written down shows that the wait is over; taking out has a limit of its own. */
+  private async run(work: () => Promise<void>, good: () => void, put: boolean): Promise<void> {
     this.busy = true;
     try {
       await work();
-      this.error = null;
-      this.notBefore = -Infinity;
+      if (put) { this.error = null; this.notBefore = -Infinity; }
       good();
     } catch (e) {
-      this.error = codeOf(e);
-      this.notBefore = this.deps.sched.now() + (this.error === 'OFFLINE' || this.error === 'EXPIRED' ? RETRY_MS : REFUSED_MS);
+      const why = codeOf(e), until = this.deps.sched.now() + (why === 'OFFLINE' || why === 'EXPIRED' ? RETRY_MS : REFUSED_MS);
+      if (until >= this.notBefore) { this.error = why; this.notBefore = until; }
     }
     this.busy = false;
     this.go();

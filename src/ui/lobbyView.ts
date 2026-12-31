@@ -94,9 +94,10 @@ function codeBlock(ctrl: AppController, room: Room): Child {
 
 /** Where the room stands with the list of public rooms. */
 function publicNote(ctrl: AppController, isHost: boolean): HTMLElement {
-  const l = isHost ? ctrl.listing : null, state = l?.state ?? null, trouble = isHost && (state === 'signed-out' || state === 'failed' || state === null);
+  const l = isHost ? ctrl.listing : null, state = l?.state ?? null, trouble = isHost && (state === 'signed-out' || state === 'failed' || state === 'idle' || state === null);
   return h('section', { class: `panel public-note${trouble ? ' warn' : ''}`, attrs: { role: 'status', 'data-listing': state ?? '' } },
-    h('p', { text: publicNoteText(isHost, state, l?.error ?? null) }), state === 'signed-out' ? accountButton(ctrl) : null);
+    h('p', { text: publicNoteText(isHost, state, l?.error ?? null) }), state === 'signed-out' ? accountButton(ctrl)
+      : state === 'idle' ? h('button', { class: 'btn btn-quiet', attrs: { 'data-do': 'list-again' }, onclick: () => ctrl.listAgain() }, 'List it again') : null);
 }
 
 function seatCard(ctrl: AppController, room: Room, s: Seat, isHost: boolean): HTMLElement {

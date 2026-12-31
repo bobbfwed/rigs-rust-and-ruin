@@ -26,8 +26,17 @@ A page sends the id of a phrase or an emoji (`{ t: 'say' }`), never text. The ho
 a stranger, too, a page takes no words from it: `acceptRoom` puts in its own words for the ids, and drops everything else, also sentences of the log that the game does not write.
 Names are the one thing that players write. Direction controls, characters that cannot be seen and towers of accents are taken out of them (`cleanPublicName`), by the host and by every page.
 
-A removed player is known by the token of the device. What goes with the room, so that the next host knows it as well, is only a mark made from it, because a token would give away the seat.
-Who clears the storage of the browser is somebody new.
+## Who is who
+A device has a token (`rrr.token`) that opens its player's seats, in rooms with a code as well. In a public room it never leaves the page. The page sends a hash (SHA-256) of the token and
+the room code instead (`roomToken`): the same at every return into this room, and of no use anywhere else. A host does learn the ones of its own room, so after a hand-over it could
+take another player's seat there; it could have done anything to that room before as well.
+
+Each taken seat carries a mark, a hash of that room token (`Seat.mark`, `seatMark`), which goes with the room to everybody. By it the next host knows whose seat it is. Nobody can work out a token that fits a
+mark: it has 160 bits. A seat is given back by its mark alone, never by the name, because anybody can call themselves anything. Who comes back from another device or has cleared the storage of the
+browser waits until the host gives them the seat. `Room.barred` holds the marks of removed players: exactly the device that had the seat, also if it was away.
+
+Who clears the storage of the browser is somebody new, also after having been removed. The same goes for a room that somebody hosts again from a copy under a new code; that happens only if the old code
+is taken, because the marks belong to the code.
 
 ## The list
 Firestore, in the project of the accounts, one document `rooms/{uid}` for each host. **Never link a billing account to that project.**
@@ -40,7 +49,11 @@ Firestore, in the project of the accounts, one document `rooms/{uid}` for each h
 | `at` | the last sign of life, by the clock of the service |
 
 - A room is in it only in the lobby and with a free seat. It goes out when it is full, started, closed or left, and comes back when a seat is free again.
-- The host writes when something changes (at most every 5 s) and as a sign of life every 90 s. After 4 minutes without one nobody is shown the room.
+- The host writes when something changes (at most every 5 s, also if the room was taken out in between) and as a sign of life every 90 s. After 4 minutes without one nobody is shown the room.
+- When the service refuses or the limit is used up, the page waits 10 minutes, whatever happens to the room meanwhile.
+- When nothing has changed in the lobby for an hour, the page takes the room out and says so, with a button to list it again: a forgotten page would write all day.
+- Two entries with one code are both shown. After a hand-over there may be one of each host for a few minutes, and somebody may have written down another's room falsely: which one is right
+  cannot be told, both lead into the real room, and to leave one out could hide it.
 - Looking and joining need no account. The list is asked for while it is on the screen: at once, by the button, and every 20 s by itself, 15 times. Then it rests until
   somebody presses the button. At most 30 rooms at a time.
 - Firebase is downloaded only by players who sign in or open the list. An invite link does without.
@@ -50,7 +63,12 @@ Firestore, in the project of the accounts, one document `rooms/{uid}` for each h
 
 The free plan has 50,000 reads and 20,000 writes a day for all players together, accounts included. Looking at a list of 10 rooms for five minutes takes about 150 reads, a lobby open for
 an hour about 40 writes. When it is used up the list says that it is closed until tomorrow; open rooms, invite links and rooms with a code go on working. The rules (`firestore.rules`) check every field, let a
-host write only its own document, not more often than every 2 s, and give out at most 30 at a time.
+host write only its own document, and give out at most 30 at a time.
+
+**What the rules cannot prevent.** The 2 s between two writes hold only for changing an entry: somebody with a program of their own can delete and create theirs as often as they like. And anybody, also
+without an account, can ask for the list again and again and so use up the free reads of the day. Then the list is closed until the next day, and **the accounts do not sync until then either**, because they share
+the limit. The saves on each device stay, and sync later. It never costs money, as long as no billing account is linked. If somebody does it on purpose, close the list (below), so that
+a request no longer reads up to 30 documents.
 
 ## Putting the rules in force (for the owner, by hand)
 Until this is done, the list says that it is not available, and everything else works as before. Nothing else has to be set up: no index, no new service, no payment method.

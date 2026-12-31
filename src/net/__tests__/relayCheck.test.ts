@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { iceServers, peerTransport } from '../peer';
 import type { RelayCheckDeps } from '../relayCheck';
-import { ANSWER_LASTS_MS, DOUBT_MS, FRESH_MS, NO_ANSWER_LASTS_MS, RELAY_WAIT_MS, RelayCheck } from '../relayCheck';
+import { ANSWER_LASTS_MS, ANSWER_MS, DOUBT_MS, FRESH_MS, NO_ANSWER_LASTS_MS, RELAY_WAIT_MS, RelayCheck, publicRelayCheck } from '../relayCheck';
 
 function setup(over: Partial<RelayCheckDeps> = {}): { relay: RelayCheck; ask: ReturnType<typeof vi.fn>; set(up: boolean): void } {
   let up = true;
@@ -13,6 +13,41 @@ const later = (ms: number): Promise<unknown> => vi.advanceTimersByTimeAsync(ms);
 
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
+
+describe('whether the relay of public rooms answers', () => {
+  it('is asked again soon after a silence, so that a short one does not cost a player the room', async () => {
+    let up = false, asked = 0;
+    // A browser that finds an address on the relay only while it is up.
+    vi.stubGlobal('RTCPeerConnection', class {
+      iceGatheringState = 'new';
+      onicecandidate: ((e: object) => void) | null = null;
+      constructor() { asked++; if (up) setTimeout(() => this.onicecandidate?.({ candidate: { candidate: 'x typ relay' } }), 100); }
+      createDataChannel(): void { /* nothing */ }
+      createOffer(): Promise<object> { return Promise.resolve({}); }
+      setLocalDescription(): Promise<void> { return Promise.resolve(); }
+      close(): void { /* nothing */ }
+    });
+    try {
+      // What a player does who has lost the link: a try, and 2 s after each failure the next one.
+      const tries: boolean[] = [], t0 = Date.now();
+      let back = -1;
+      void (async (): Promise<void> => {
+        while (back < 0) {
+          await publicRelayCheck.ready(ANSWER_MS);
+          tries.push(publicRelayCheck.answers());
+          if (tries.at(-1)) back = Date.now() - t0; else await new Promise(r => { setTimeout(r, 2000); });
+        }
+      })();
+      await later(ANSWER_MS);
+      up = true;
+      await later(60_000);
+      expect(back).toBeGreaterThan(0);
+      expect(back).toBeLessThan(ANSWER_MS + 6000);
+      expect(tries.length).toBeLessThan(5);
+      expect(asked).toBeLessThan(5);
+    } finally { publicRelayCheck.forget(); vi.unstubAllGlobals(); }
+  });
+});
 
 describe('whether our own relay answers', () => {
   it('counts only once it has answered, and is asked again in the background', async () => {

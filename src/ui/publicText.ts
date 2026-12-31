@@ -31,6 +31,7 @@ export function publicNoteText(isHost: boolean, state: ListingState, error: Acco
   switch (state) {
     case 'listed': return 'Your room is in the list of public rooms until every seat is taken or you start.';
     case 'sending': return 'Putting your room in the list of public rooms…';
+    case 'idle': return 'Nothing has changed here for an hour, so your room was taken out of the list of public rooms. Players can still join by its invite link.';
     case 'full': return 'No seat is open, so your room is not in the list of public rooms.';
     case 'signed-out': return 'You are the host now, but you are not signed in, so this room is not in the list of public rooms. Players can still join by its invite link.';
     case 'failed': return `Your room is not in the list. ${listTrouble(error ?? 'FAILED')} Players can still join by its invite link.`;

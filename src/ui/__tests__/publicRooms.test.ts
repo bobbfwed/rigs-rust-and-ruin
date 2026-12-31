@@ -24,6 +24,7 @@ describe('the words above the list of public rooms', () => {
   it('tell the host, and only the host, how the room stands in the list', () => {
     expect(publicNoteText(true, 'listed', null)).toContain('is in the list');
     expect(publicNoteText(true, 'signed-out', null)).toContain('not signed in');
+    expect(publicNoteText(true, 'idle', null)).toContain('taken out of the list');
     expect(publicNoteText(true, 'failed', 'DENIED')).toContain(listTrouble('DENIED'));
     expect(publicNoteText(false, null, null)).not.toContain('list');
   });

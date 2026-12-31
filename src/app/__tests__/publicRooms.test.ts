@@ -8,7 +8,7 @@ import { REMOVED_PUBLIC_TEXT } from '../../online/onlineRoom';
 import type { KeyStore } from '../../session/store';
 import { memoryStore } from '../../session/store';
 import { NO_RELAY_TEXT, ROOM_GONE_TEXT } from '../controller';
-import { LISTED_KEY, LOOKS_MOST, LOOK_MS, PUT_GAP_MS, REFUSED_MS, RETRY_MS, SIGN_MS, STALE_MS } from '../publicList';
+import { IDLE_MS, LISTED_KEY, LOOKS_MOST, LOOK_MS, PUT_GAP_MS, REFUSED_MS, RETRY_MS, SIGN_MS, STALE_MS } from '../publicList';
 import type { AppWorld, Device } from './helpers';
 import { device, run, until, world } from './helpers';
 
@@ -169,6 +169,77 @@ describe('a public room in the list', () => {
   });
 });
 
+describe('how often a room is written down', () => {
+  const calls = (p: Page, what: string): number => p.service.rooms.calls.filter(c => c === what).length;
+
+  it('is limited also when it fills and empties all the time', async () => {
+    const t = table(), ann = await hosting(t);
+    await run(t.w, ann.ctrl.configure({ playerCount: 2, planMs: 0 }));
+    await t.wait(PUT_GAP_MS + 100);
+    const before = calls(ann, 'put') + calls(ann, 'remove'), t0 = t.w.clock.now();
+    while (t.w.clock.now() - t0 < 60_000) {
+      await run(t.w, ann.ctrl.seatToBot(1));
+      await t.wait(500);
+      await run(t.w, ann.ctrl.openSeat(1));
+      await t.wait(500);
+    }
+    expect(calls(ann, 'put') + calls(ann, 'remove') - before).toBeLessThanOrEqual(2 * (60_000 / PUT_GAP_MS + 1));
+    await t.wait(PUT_GAP_MS + 100);
+    expect(ann.ctrl.listing!.state).toBe('listed');
+  });
+
+  it('a refusal or a used-up limit is waited out, also when the room was full meanwhile or is another one', async () => {
+    for (const why of ['FULL', 'DENIED'] as const) {
+      const t = table(), ann = await hosting(t);
+      await run(t.w, ann.ctrl.configure({ playerCount: 2, planMs: 0 }));
+      ann.service.rooms.fail = why;
+      await t.wait(PUT_GAP_MS + 100);
+      expect(ann.ctrl.listing!).toMatchObject({ state: 'failed', error: why });
+      const before = calls(ann, 'put');
+      for (let i = 0; i < 5; i++) {
+        // (To take something out has a limit of its own and may work all the while: that does not end the wait.)
+        ann.service.rooms.fail = null;
+        await run(t.w, ann.ctrl.seatToBot(1));
+        await t.wait(PUT_GAP_MS);
+        ann.service.rooms.fail = why;
+        await run(t.w, ann.ctrl.openSeat(1));
+        await t.wait(PUT_GAP_MS);
+      }
+      ann.ctrl.leave();
+      ann.ctrl.openPublic();
+      await run(t.w, ann.ctrl.hostPublic());
+      await t.wait(PUT_GAP_MS + 100);
+      expect(calls(ann, 'put')).toBe(before);
+      expect(ann.ctrl.listing!).toMatchObject({ state: 'failed', error: why });
+      ann.service.rooms.fail = null;
+      await t.wait(REFUSED_MS);
+      expect(ann.ctrl.listing!.state).toBe('listed');
+    }
+  });
+
+  it('ends when nothing has changed for an hour, until the host presses the button', async () => {
+    const t = table(), ann = await hosting(t);
+    // (In steps: the tests' clock allows half an hour at a time.)
+    const wait = async (ms: number): Promise<void> => { for (let left = ms; left > 0; left -= IDLE_MS / 4) await t.wait(Math.min(left, IDLE_MS / 4)); };
+    await wait(IDLE_MS / 2);
+    await run(t.w, ann.ctrl.configure({ live: !ann.ctrl.room!.settings.live })); // (somebody is there)
+    await wait(IDLE_MS - 1000);
+    expect(ann.ctrl.listing!.state).toBe('listed');
+    await t.wait(2000);
+    expect(ann.ctrl.listing!.state).toBe('idle');
+    expect(t.cloud.rooms.size).toBe(0);
+    const before = ann.service.rooms.calls.length;
+    await wait(4 * IDLE_MS);
+    expect(ann.service.rooms.calls.length).toBe(before);
+    ann.ctrl.listAgain();
+    await t.wait(100);
+    expect(ann.ctrl.listing!.state).toBe('listed');
+    expect(t.cloud.rooms.size).toBe(1);
+    await wait(IDLE_MS + 1000);
+    expect(ann.ctrl.listing!.state).toBe('idle');
+  });
+});
+
 describe('looking at the list', () => {
   it('asks only while it is on the screen and the page can be seen, and not for ever', async () => {
     const t = table(), bob = t.page('Bob', null), asked = (): number => bob.service.rooms.calls.length;
@@ -205,12 +276,22 @@ describe('looking at the list', () => {
     t.cloud.rooms.set('gone', { data: { ...(base.data as object), code: 'GGGGG' }, at: t.w.clock.now() - STALE_MS - 1 });
     t.cloud.rooms.set('full', { data: { ...(base.data as object), code: 'FFFFF', taken: 8, seats: 8 }, at: t.w.clock.now() });
     t.cloud.rooms.set('odd', { data: { code: '<b>', host: 5 }, at: t.w.clock.now() });
-    t.cloud.rooms.set('twice', { data: base.data, at: t.w.clock.now() });
     const bob = t.page('Bob', null);
     bob.ctrl.openPublic();
     await t.wait(100);
     expect(bob.ctrl.found!.rooms.map(r => r.code)).toEqual([code(ann)]);
     expect(bob.ctrl.found!.others).toBe(1);
+  });
+
+  it('a false entry with the code of a room does not hide that room, whatever version it names', async () => {
+    const t = table(), ann = await hosting(t), base = t.cloud.rooms.get('ann')!;
+    const bob = t.page('Bob', null), seen = async (): Promise<string[]> => { await t.wait(LOOK_MS + 100); return bob.ctrl.found!.rooms.map(r => `${r.code} ${r.host}`).sort(); };
+    bob.ctrl.openPublic();
+    t.cloud.rooms.set('false', { data: { ...(base.data as object), app: 'another', host: 'Eve' }, at: t.w.clock.now() + LOOK_MS });
+    expect(await seen()).toEqual([`${code(ann)} Ann`]);
+    expect(bob.ctrl.found!.others).toBe(0);
+    t.cloud.rooms.set('false', { data: { ...(base.data as object), host: 'Eve' }, at: t.w.clock.now() + LOOK_MS });
+    expect(await seen()).toEqual([`${code(ann)} Ann`, `${code(ann)} Eve`]);
   });
 
   it('takes a limited number at a time', async () => {
@@ -294,6 +375,20 @@ describe('getting into a public room', () => {
     expect(bob.ctrl.state).toMatchObject({ error: ROOM_GONE_TEXT, relayDown: false });
     await t.wait(100);
     expect(bob.ctrl.found!.rooms).toEqual([]);
+  });
+
+  it('goes on under its old code when somebody hosts it from their copy, so that the others get their seats back', async () => {
+    const t = table(), ann = await hosting(t), bob = t.page('Bob', null), cat = t.page('Cat', null), old = code(ann);
+    for (const p of [bob, cat]) await run(t.w, p.ctrl.joinPublic(old));
+    for (const p of [ann, bob, cat]) for (const x of p.transports) if (p !== cat) t.w.hub.kill(x);
+    ann.ctrl.leave();
+    bob.ctrl.leave();
+    await run(t.w, cat.ctrl.hostFromMyCopy());
+    expect(cat.ctrl.isPublic).toBe(true);
+    expect(code(cat)).toBe(old);
+    const back = t.page('Bobby', null, { identity: bob.identity });
+    await run(t.w, back.ctrl.joinPublic(old));
+    expect(back.ctrl.mySeat).toBe(1);
   });
 
   it('is over for a player whom the host has removed', async () => {

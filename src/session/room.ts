@@ -29,6 +29,8 @@ export interface Seat {
   autopilot: boolean;        // a bot is currently planning for this human's seat
   /** Its side when the room plays in teams (`RoomSettings.teams`); stays with the seat, like its colour. */
   team: Team;
+  /** Public rooms only: who has this seat (publicRoom.ts seatMark). Whoever sits there gets it back by this, never by the name. */
+  mark?: string;
 }
 
 export type Team = 0 | 1;
@@ -96,7 +98,7 @@ export interface Room {
   code: string;
   /** A public room (publicRoom.ts): decided when it is made, and the same for as long as it lives. */
   public?: true;
-  /** With `public`: whom a host removed, so that they stay out after a hand-over too (publicRoom.ts tokenMark). */
+  /** With `public`: whom a host removed, so that they stay out after a hand-over too (publicRoom.ts seatMark). */
   barred?: string[];
   phase: 'lobby' | 'planning' | 'battle' | 'finished';
   hostSeat: number;

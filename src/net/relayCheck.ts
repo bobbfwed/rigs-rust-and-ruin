@@ -14,6 +14,8 @@ export const ANSWER_MS = 7_000;
 /** The background asks again when an answer is this old, and when no answer came this long ago. */
 export const ANSWER_LASTS_MS = 30 * 60_000;
 export const NO_ANSWER_LASTS_MS = 60_000;
+/** The same for public rooms, which have no other relay: a "no" that lasted longer would use up the tries of a player who wants back into the room. */
+export const PUBLIC_NO_ANSWER_LASTS_MS = 2_500;
 /** Whoever hosts or joins wants to know it no older than this. */
 export const FRESH_MS = 60_000;
 /** After a link through the relay failed although it answers, the spare ones are used for this long. */
@@ -26,6 +28,8 @@ export interface RelayCheckDeps {
   ask: (() => Promise<boolean>) | null;
   now(): number;
   offline(): boolean;
+  /** How long a "no" counts; without it NO_ANSWER_LASTS_MS. */
+  noLastsMs?: number;
 }
 
 export class RelayCheck {
@@ -90,7 +94,7 @@ export class RelayCheck {
     if (this.asking) return this.asking.done;
     const round = this.round;
     const done = this.deps.ask!().catch(() => false).then(yes => {
-      if (round === this.round) this.note(yes, yes ? ANSWER_LASTS_MS : NO_ANSWER_LASTS_MS);
+      if (round === this.round) this.note(yes, yes ? ANSWER_LASTS_MS : this.deps.noLastsMs ?? NO_ANSWER_LASTS_MS);
     });
     this.asking = { done, since: this.deps.now() };
     return done;
@@ -131,6 +135,7 @@ export const relayCheck = new RelayCheck({
  */
 export const publicRelayCheck = new RelayCheck({
   ask: SPARE ? (): Promise<boolean> => relayAnswers(SPARE!) : null,
+  noLastsMs: PUBLIC_NO_ANSWER_LASTS_MS,
   now: (): number => Date.now(),
   offline: (): boolean => globalThis.navigator?.onLine === false,
 });

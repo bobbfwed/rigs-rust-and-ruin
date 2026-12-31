@@ -9,7 +9,7 @@ import { betsOf } from './bets';
 import { isBotLevel } from './botLevels';
 import { normalizeChat } from './chat';
 import { isRoomCode } from '../net/roomCode';
-import { barredOf, cleanPublicName, knownLines } from './publicRoom';
+import { barredOf, cleanPublicName, isMark, knownLines } from './publicRoom';
 import { isMapId } from './maps';
 import type { BattleInfo, LogEntry, Room, RoomSettings, Seat, SeatColor } from './room';
 import { LOG_CAP, LOG_TEXT_MAX, MAX_PLAYERS, MIN_PLAYERS, SEAT_COLORS, clipName, isGravity, isPayout } from './room';
@@ -94,6 +94,7 @@ function seatsOf(raw: readonly unknown[], pub: boolean): Seat[] | null {
       index: i, kind: s.kind, color, name: s.kind === 'open' ? '' : clipName(pub ? cleanPublicName(s.name) : s.name, `Seat ${i + 1}`),
       botId: isBotLevel(s.botId) ? s.botId : null, connected: s.connected === true, ready: s.ready === true,
       awaySince: isNum(s.awaySince) ? s.awaySince : null, autopilot: s.autopilot === true, team: s.team === 1 ? 1 : 0,
+      ...(pub && s.kind === 'human' && isMark(s.mark) ? { mark: s.mark } : {}),
     });
   }
   return out;

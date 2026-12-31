@@ -33,7 +33,7 @@ import type { FullScreen } from './fullScreen';
 import type { Tried } from './missionDesk';
 import { MissionDesk } from './missionDesk';
 import type { Found } from './publicList';
-import { Listing, RoomFinder, entryOf } from './publicList';
+import { Listing, RoomFinder, entryOf, stirOf } from './publicList';
 import type { SoloSummary } from './soloSave';
 import { SoloSave } from './soloSave';
 
@@ -586,6 +586,8 @@ export class AppController {
   openPublic(): void { if (!this.state.busy && !this.room && this.finder) this.set({ publicOpen: true, invite: null, error: null, relayDown: false, focus: null }); }
   closePublic(): void { if (!this.state.busy) this.set({ publicOpen: false, invite: null, error: null, relayDown: false }); }
   refreshPublic(): void { this.finder?.press(); }
+  /** The own room had been taken out of the list because nothing happened in it. */
+  listAgain(): void { this.lister?.again(); }
 
   async hostPublic(): Promise<void> {
     if (!this.signedIn) { this.openAccount(); return; }
@@ -607,7 +609,7 @@ export class AppController {
     if (!this.finder) return;
     if (this.screen === 'public' && this.state.invite === null) this.finder.start(); else this.finder.stop();
     const room = this.isHost && !this.gone && this.state.online?.status === 'online' ? this.room : null, entry = entryOf(room, this.deps.appVersion);
-    this.lister!.follow(entry, !entry && room?.public === true && room.phase === 'lobby');
+    this.lister!.follow(entry, !entry && room?.public === true && room.phase === 'lobby', stirOf(room));
   }
 
   /** A match against bots on this device only: the same host session on an in-memory link, bots in every other seat. */
@@ -768,7 +770,11 @@ export class AppController {
     const kind = room.public ? 'public' : this.state.transportKind;
     if (this.needsConnection('Hosting a game', kind)) return;
     this.fullScreen?.begin();
-    await this.connect('Opening a room…', null, () => OnlineRoom.host({ ...this.options(kind, name), copy: { room, seat } }));
+    const host = (o: { code?: string }): Promise<OnlineRoom> => OnlineRoom.host({ ...this.options(kind, name), ...o, copy: { room, seat } });
+    // (In a public room the players are known by marks that belong to its code: with another one nobody would get their seat back by themselves.
+    // So the old code is tried first; a fresh one only when somebody else has it.)
+    await this.connect('Opening a room…', null, () => kind !== 'public' ? host({})
+      : host({ code: online.code }).catch((e: unknown) => { if (e instanceof JoinError && e.kind === 'code-taken') return host({}); throw e; }));
   }
 
   /** True (with the error shown) when the room needs the internet and this device is offline. */

@@ -24,6 +24,7 @@ import type { HostOptions } from '../session/hostSession';
 import { HostSession } from '../session/hostSession';
 import { ClientSession, chooseSuccessor, promoteToHost } from '../session/clientSession';
 import { versionMismatchText } from '../session/versionText';
+import { roomToken } from '../session/publicRoom';
 import { HostGuard } from '../session/wakeHold';
 
 export interface OnlineOptions {
@@ -105,6 +106,9 @@ function settingsFrom(o: OnlineOptions): Settings {
     publicRoom: o.publicRoom === true,
   };
 }
+
+/** From here on the settings are for this room. In a public one the token of the device stays on this page: strangers get one that is good for this room only. */
+function forRoom(s: Settings, code: string): Settings { return s.publicRoom ? { ...s, token: roomToken(s.token, code) } : s; }
 
 function clientSession(conn: Conn, s: Settings, local: boolean, mission = false): ClientSession {
   return new ClientSession(conn, {
@@ -274,7 +278,7 @@ export class OnlineRoom {
    * `mission`: one of the campaign, for this page alone (the controller only does that on the in-memory link).
    */
   static async host(opts: OnlineOptions & { code?: string; mission?: string; copy?: { room: Room; seat: number; kept?: boolean } }): Promise<OnlineRoom> {
-    const s = settingsFrom(opts);
+    let s = settingsFrom(opts);
     const fixed = opts.code !== undefined;
     let code = fixed ? normalizeCode(opts.code!) : makeRoomCode();
     if (code === null) throw new JoinError('other', 'A room code is five letters (no I or O).');
@@ -291,6 +295,7 @@ export class OnlineRoom {
         throw e;
       }
     }
+    s = forRoom(s, code);
     let session: HostSession;
     try {
       const hostOpts: HostOptions = {
@@ -317,9 +322,9 @@ export class OnlineRoom {
 
   /** Join a room by code. Rejects with JoinError (transport failures, or the host turning us away). */
   static async join(opts: OnlineOptions & { code: string }): Promise<OnlineRoom> {
-    const s = settingsFrom(opts);
     const code = normalizeCode(opts.code);
     if (code === null) throw new JoinError('no-room', 'A room code is five letters (no I or O).');
+    const s = forRoom(settingsFrom(opts), code);
     const conn = await s.transport.join(code);
     const client = clientSession(conn, s, false);
     const room = new OnlineRoom(s, code, client, { conn });

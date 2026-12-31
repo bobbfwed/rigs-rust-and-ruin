@@ -2,6 +2,7 @@
 // that somebody else has written, except the players' names.
 
 import type { LogEntry } from './room';
+import { sha256 } from './sha256';
 import { LOG_TEXT_MAX, NAME_MAX, TEAM_NAMES, cleanName } from './room';
 
 // Format characters (direction controls, zero-width ones, tags) and letters that show nothing: with them two different names look the same,
@@ -19,23 +20,22 @@ export function cleanPublicName(raw: unknown): string {
   return seen.slice(0, NAME_MAX).replace(LONE_SURROGATE, '').trim();
 }
 
-/** The device tokens of removed players go with the room when another player takes it over, but nobody may learn a token from it: so only this much of each. */
-export function tokenMark(token: string): string {
-  // Two numbers of 32 bits, of which 53 are kept. A token has 128 random bits: it cannot be told from this.
-  let a = 0xdeadbeef, b = 0x41c6ce57;
-  for (let i = 0; i < token.length; i++) {
-    const c = token.charCodeAt(i);
-    a = Math.imul(a ^ c, 2654435761);
-    b = Math.imul(b ^ c, 1597334677);
-  }
-  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
-  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
-  return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
-}
+/**
+ * What a page says about its device in a public room instead of the device's token (which opens the seats of this player in every room):
+ * the same whenever it comes back into this room, and of no use in any other.
+ */
+export function roomToken(token: string, code: string): string { return sha256(`rrr-public-token|${code}|${token}`); }
+
+/**
+ * Whose seat it is, for everybody to read: so whoever takes the room over knows it as well, and knows whom the host before removed. It must be
+ * impossible to find a token that fits a mark, or anybody could take any seat; so 160 bits of a real hash.
+ */
+export function seatMark(roomsToken: string): string { return sha256(`rrr-public-seat|${roomsToken}`).slice(0, 40); }
+export const isMark = (x: unknown): x is string => typeof x === 'string' && /^[0-9a-f]{40}$/.test(x);
 /** So many removed players are remembered. */
 export const BARRED_MAX = 100;
 export function barredOf(x: unknown): string[] {
-  return Array.isArray(x) ? x.filter((m): m is string => typeof m === 'string' && /^[0-9a-z]{1,11}$/.test(m)).slice(-BARRED_MAX) : [];
+  return Array.isArray(x) ? x.filter(isMark).slice(-BARRED_MAX) : [];
 }
 
 // ── The log ────────────────────────────────────────────────────────────────────

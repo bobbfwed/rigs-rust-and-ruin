@@ -45,7 +45,7 @@ service cloud.firestore {
       // Anybody may look, also without an account, but only at a page at a time: every document counts against the free limit.
       allow list: if request.query.limit <= 30;
       allow create: if request.auth != null && request.auth.uid == uid && sound(request.resource.data);
-      // Not in quick succession, for the same reason. (The game leaves five seconds.)
+      // Not in quick succession, for the same reason. (The game leaves five seconds. This holds only for changing: who deletes and creates anew is not held up.)
       allow update: if request.auth != null && request.auth.uid == uid && sound(request.resource.data)
         && request.time > resource.data.at + duration.value(2, 's');
       allow delete: if request.auth != null && request.auth.uid == uid;

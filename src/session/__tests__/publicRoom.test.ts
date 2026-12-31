@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { acceptRoom } from '../acceptRoom';
 import { CHAT_RATE_COUNT, normalizeChat } from '../chat';
 import { EMOJI, PHRASES, isEmoji, isSay, sayText } from '../phrases';
-import { cleanPublicName, isKnownLine, plainVersion, refusalText, tokenMark } from '../publicRoom';
+import { cleanPublicName, isKnownLine, plainVersion, refusalText, seatMark } from '../publicRoom';
+import { VERSION_NOTICE_MS } from '../hostSession';
 import type { Room } from '../room';
 import { newLobbyRoom } from '../room';
 import type { Joined, Table } from './helpers';
@@ -220,9 +221,104 @@ describe('a player the host of a public room removes', () => {
   it('nobody can read a device token out of the room', async () => {
     const t = await open(3);
     must(await t.me.kick(1));
-    expect(t.host.room.barred).toEqual([tokenMark(tok('Bea'))]);
-    expect(JSON.stringify(t.host.room)).not.toContain(tok('Bea'));
-    expect(tokenMark(tok('Bea'))).not.toBe(tokenMark(tok('Cy')));
+    expect(t.host.room.barred).toEqual([seatMark(tok('Bea'))]);
+    expect(t.host.room.seats.map(s => s.mark)).toEqual([seatMark(tok('ann')), undefined, seatMark(tok('Cy'))]);
+    for (const n of ['ann', 'Bea', 'Cy']) expect(JSON.stringify(t.host.room)).not.toContain(tok(n));
+    // Everybody sees the marks, so nobody may be able to work out a token that fits one: at least 128 bits of a real hash.
+    expect(seatMark(tok('Bea'))).toMatch(/^[0-9a-f]{32,}$/);
+    expect(acceptRoom(JSON.parse(JSON.stringify(t.host.room)), false, true)!.seats).toEqual(t.host.room.seats);
+    expect(acceptRoom(JSON.parse(JSON.stringify(t.host.room)))!.seats.some(s => 'mark' in s)).toBe(false);
+    t.host.dispose();
+  });
+});
+
+describe('whose seat it is in a public room', () => {
+  const PLAYER = { publicRoom: true };
+
+  it('nobody gets the seat of an away player by the name, and removing a stranger does not bar the player', async () => {
+    const t = await table(3, {}, PUB), bea = t.p[0]!;
+    bea.clientEnd.close();
+    await settle();
+    const thief = join(t.host, 'Bea', tok('Thief'), PLAYER);
+    await settle();
+    expect(thief.client.seat).toBeNull();
+    // Even if the host gives it the seat and removes it again: that device is out, Bea is not.
+    must(await t.me.assign(t.host.room.waiting[0]!.id, 1));
+    expect(thief.client.seat).toBe(1);
+    must(await t.me.kick(1));
+    await t.sched.advance(100);
+    expect(t.host.room.barred).toEqual([seatMark(tok('Thief'))]);
+    rejoin(t.host, bea);
+    await settle();
+    expect(bea.client.closedWhy).toBeNull();
+    t.host.dispose();
+  });
+
+  it('nor does somebody who waited under that name when the player lost the connection; the player does', async () => {
+    const t = await table(3, {}, PUB), [bea, cy] = t.p as [Joined, Joined];
+    cy.clientEnd.close();
+    await settle();
+    const thief = join(t.host, 'Bea', tok('Thief'), PLAYER);
+    await settle();
+    bea.clientEnd.close();
+    await settle();
+    expect(thief.client.seat).toBeNull();
+    rejoin(t.host, bea);
+    await settle();
+    expect(bea.client.seat).toBe(1);
+    t.host.dispose();
+  });
+
+  it('after a hand-over each seat goes back to its device, whatever it is called now, and to nobody else', async () => {
+    const t = await table(4, {}, PUB), [bea, cy, dee] = t.p as [Joined, Joined, Joined];
+    const next = await takeOver(t.host, bea, [cy]);
+    const thief = join(next, 'Dee', tok('Thief'), PLAYER);
+    await settle();
+    expect(thief.client.seat).toBeNull();
+    expect(cy.client.seat).toBe(2);
+    const back = join(next, 'Somebody', tok('Dee'), PLAYER);
+    await settle();
+    expect(back.client.seat).toBe(3);
+    void dee;
+    next.dispose();
+  });
+
+  it('a player who was away at the hand-over and is removed by the new host stays out', async () => {
+    const t = await table(4, {}, PUB), [bea, cy, dee] = t.p as [Joined, Joined, Joined];
+    dee.clientEnd.close();
+    await settle();
+    const next = await takeOver(t.host, bea, [cy]);
+    must(await bea.client.kick(3));
+    const back = join(next, 'Dee', tok('Dee'), PLAYER);
+    await settle();
+    expect(back.client.closedWhy).toBe('kicked');
+    next.dispose();
+  });
+});
+
+describe('a player with another version who comes to a public room', () => {
+  const said = (t: { host: Table['host'] }): { name: string; app: string | null }[] => { const all: { name: string; app: string | null }[] = []; t.host.onVersionRefused(r => all.push(r)); return all; };
+
+  it('is told to the host without any words of theirs, and not again and again', async () => {
+    const t = await open(2), heard = said(t);
+    const knock = async (name: string, appVersion: string): Promise<void> => { join(t.host, name, tok(name), { publicRoom: true, appVersion }); await settle(); };
+    await knock('Eve', 'come to my site');
+    await knock('Eve', '9.9.9');
+    await knock('Fay', '9.9.9');
+    expect(heard).toEqual([{ name: 'Eve', app: null }]);
+    await t.sched.advance(VERSION_NOTICE_MS);
+    await knock('Fay', '9.9.9');
+    expect(heard.slice(1)).toEqual([{ name: 'Fay', app: '9.9.9' }]);
+    t.host.dispose();
+  });
+
+  it('is not mentioned at all after having been removed', async () => {
+    const t = await open(3), heard = said(t);
+    must(await t.me.kick(1));
+    const again = join(t.host, 'Bea', tok('Bea'), { publicRoom: true, appVersion: '9.9.9' });
+    await settle();
+    expect(again.client.closedWhy).toBe('kicked');
+    expect(heard).toEqual([]);
     t.host.dispose();
   });
 });

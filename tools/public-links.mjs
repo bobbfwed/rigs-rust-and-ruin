@@ -18,7 +18,8 @@ const ok = (name, good, why = '') => { if (!good) failed++; console.log(`${good 
 // Before the page runs: every connection and everything that goes to the matchmaking service is written down.
 const WATCH = `window.__pcs=[];window.__sent=[];
 { const R=RTCPeerConnection; window.RTCPeerConnection=class extends R{constructor(c){super(c);this.__c=JSON.parse(JSON.stringify(c??null));window.__pcs.push(this)}setRemoteDescription(d){this.__met=true;return super.setRemoteDescription(d)}};
-  const s=WebSocket.prototype.send; WebSocket.prototype.send=function(d){if(typeof d==='string'&&/peerjs/i.test(this.url))window.__sent.push(d);return s.call(this,d)} }`;
+  const s=WebSocket.prototype.send; WebSocket.prototype.send=function(d){if(typeof d==='string'&&/peerjs/i.test(this.url))window.__sent.push(d);return s.call(this,d)};
+  window.__out=[]; const o=RTCDataChannel.prototype.send; RTCDataChannel.prototype.send=function(d){window.__out.push(typeof d==='string'?d:new TextDecoder().decode(d));return o.call(this,d)} }`;
 /** The connections that are open: which way each goes, and how long a message takes there and back. */
 const WAYS = `(async()=>{const out=[];for(const pc of __pcs){if(pc.connectionState!=='connected')continue;const s=[...(await pc.getStats()).values()];const t=s.find(x=>x.type==='transport'&&x.selectedCandidatePairId);const p=s.find(x=>x.id===t?.selectedCandidatePairId);const g=id=>s.find(x=>x.id===id);
   const l=g(p?.localCandidateId);out.push({local:l?.candidateType,by:l?.relayProtocol,remote:g(p?.remoteCandidateId)?.candidateType,rtt:p?.currentRoundTripTime,all:s.filter(x=>x.type==='local-candidate').map(x=>x.candidateType)})}return out})()`;
@@ -46,6 +47,19 @@ async function way(label, t) {
   for (let i = 0; i < 20 && !ways.some((w) => w.rtt); i++) { ways = await t.ev(WAYS); await sleep(500); }
   ok(`${label}: ${ways.length} open, there and back ${ways.map((w) => `${Math.round((w.rtt ?? 0) * 1000)} ms over ${w.by}`).join(', ')}`, ways.length > 0 && ways.every((w) => w.local === 'relay' && w.remote === 'relay' && w.all.every((c) => c === 'relay')), ways);
 }
+async function secret(t) {
+  const own = await t.ev('localStorage.getItem("rrr.token")'), hello = await t.ev('[...new Set(__out.flatMap(d=>[...d.matchAll(/"token":"([^"]*)"/g)].map(m=>m[1])))]');
+  ok(t.name + ': its device token went nowhere; what went out instead: ' + hello.map(h => h.slice(0, 8) + '... (' + h.length + ')').join(' '), !!own && !await t.ev('[...__out,...__sent].some(d=>d.includes(JSON.parse(JSON.stringify(localStorage.getItem("rrr.token"))).replace(/"/g,"")))') && await t.ev('__out.length>0') && (await t.ev('__app.isHost') ? hello.every(h => h.length === 64) : hello.length === 1 && hello[0].length === 64), [own?.length, hello]);
+}
+/** The page is loaded anew, under another name, and gets its own seat back. */
+async function again(label, t, code) {
+  const seat = await t.ev('__app.mySeat');
+  await t.send('Page.navigate', { url: 'about:blank' }); await sleep(1500);
+  await t.send('Page.navigate', { url });
+  await t.until('!!window.__app && !!document.querySelector("[data-menu=public]")', 40000);
+  await t.ev(`__app.joinPublic(${JSON.stringify(code)})`);
+  ok(label, await t.until(`__app.room && __app.mySeat===${seat} && __app.state.online.status==="online"`, 40000), await t.ev('({seat:__app.mySeat,e:__app.state.error,s:__app.state.online?.status})'));
+}
 async function clean(t) {
   const configs = JSON.parse(await t.ev(CONFIGS)), all = configs.every(([p, u]) => p === 'relay' && u.length > 0 && u.every((x) => /expressturn/.test(x)));
   ok(`${t.name}: every connection to a player was made with the one relay and nothing else (${configs.length})`, configs.length > 0 && all, configs);
@@ -71,6 +85,12 @@ try {
   await click(a, 'Open a public room');
   ok(`a public room opens (${((Date.now() - t0) / 1000).toFixed(1)} s)`, await a.until('__app.screen==="lobby" && __app.isPublic', 25000), await a.ev('__app.state.error'));
   ok('and stands in the list', await a.until('__app.listing.state==="listed"', 8000), await a.ev('__app.listing'));
+  await a.ev('__app.listing.stirred=-1e15;__app.listing.go()');
+  ok('an hour without a change (the clock set on): out of the list, with a button', await a.until('__app.listing.state==="idle" && !!document.querySelector("[data-do=list-again]")', 5000), await a.ev('__app.listing'));
+  await sleep(300); await picture(a, '2b-idle');
+  if (touch) ok('that lobby: large enough for a finger', (await small(a)).length === 0, await small(a));
+  await click(a, 'List it again');
+  ok('and in it again', await a.until('__app.listing.state==="listed" && !document.querySelector("[data-do=list-again]")', 12000), await a.ev('__app.listing'));
   await sleep(2200);
   await b.press('[data-do="refresh"]');
   ok('another player sees it', await b.until(`__app.found.rooms[0]?.code===${JSON.stringify(await a.ev('__app.room.code'))} && !!document.querySelector(".room-row")`, 8000), await b.ev('__app.found'));
@@ -82,6 +102,13 @@ try {
   await c.ev(`__app.joinPublic(${JSON.stringify(await a.ev('__app.room.code'))})`);
   ok('a third one, by the code of an invite link', await c.until('__app.screen==="lobby" && __app.mySeat!==null', 30000), await c.ev('__app.state.error'));
   await way('host', a); await way('player', b);
+  const code = await a.ev('__app.room.code'), seat = await c.ev('__app.mySeat');
+  await c.ev('__pcs.filter(p=>p.__met).forEach(p=>p.close())');
+  ok('a cut line is noticed', await a.until(`__app.room.seats[${seat}].connected===false`, 40000));
+  ok('and the player is back in the same seat by itself', await a.until(`__app.room.seats[${seat}].connected===true`, 60000) && await c.until(`__app.mySeat===${seat} && __app.state.online.status==="online"`, 10000), await c.ev('({seat:__app.mySeat,s:__app.state.online?.status,e:__app.state.error})'));
+  await again('a page loaded anew gets its seat back in the lobby', b, code);
+  ok('the marks go with the room, 160 bits each', await b.ev('__app.room.seats.filter(s=>s.kind==="human").every(s=>/^[0-9a-f]{40}$/.test(s.mark))'), await b.ev('__app.room.seats'));
+  await secret(a); await secret(b); await secret(c);
 
   // Phrases and emoji; no field to type in.
   const openChat = async (t) => { if (await t.ev('document.querySelector(".chat-panel").hidden')) await t.press('.chat-btn'); };
@@ -124,6 +151,10 @@ try {
   ok('and it is still a public one', await b.ev('__app.isPublic') && await c.ev('__app.isPublic'));
   await way('after the hand-over', b); await way('after the hand-over', c);
   for (const t of [b, c]) await clean(t);
+  for (const t of [b, c]) await secret(t);
+  const guest = await b.ev('__app.isHost') ? c : b;
+  await again(`${guest.name}: loaded anew after the hand-over, its seat back from the new host`, guest, code);
+  await secret(guest);
 } catch (e) { ok('the script ran to its end', false, String(e?.stack ?? e)); for (const t of aOpen ? [a, b, c] : [b, c]) console.log(t.name, await t.ev('JSON.stringify({s:__app.screen,e:__app.state.error,b:__app.state.busy,l:__app.listing})').catch(() => '?'), t.errors); } finally { await Promise.all([...(aOpen ? [a.close()] : []), b.close(), c.close()]); }
 console.log(failed ? `${failed} failed` : 'all well');
 process.exit(failed ? 1 : 0);

@@ -28,7 +28,7 @@ import type { Scheduler } from './scheduler';
 import { cryptoUint32, randomId, realScheduler } from './scheduler';
 import { isSay, sayText } from './phrases';
 import type { SayId } from './phrases';
-import { BARRED_MAX, cleanPublicName, tokenMark } from './publicRoom';
+import { BARRED_MAX, cleanPublicName, plainVersion, seatMark } from './publicRoom';
 import { dedupeName, firstOpenSeat, hasAwayHumanSeat, namesInUse, resizeSeats } from './seating';
 import { sameBuild } from './versionText';
 import { HostClock } from './wakeHold';
@@ -122,6 +122,8 @@ export const BATTLE_GRACE_MS = 10_000;
 export const HANDOVER_PLAN_MIN_MS = 30_000;
 /** At the reveal the bots may think this long in one go; if that is not enough, it waits for them (botPlanner.ts). */
 const REVEAL_WORK_MS = 30;
+/** In a public room the host hears of a player with another version at most this often: anybody can knock there, as often as they like. */
+export const VERSION_NOTICE_MS = 60_000;
 /** Differences kept for the host to save. */
 export const RECORDS_MAX = 5;
 const TOKEN_MIN = 16;
@@ -205,6 +207,7 @@ export class HostSession implements LiveDesk {
    * device token that held it before. Only that device's "play here" takes it back by its token.
    */
   private readonly nameTakenFrom = new Map<number, string>();
+  private versionSaid = -Infinity;
   private readonly versionListeners = new Set<(r: { name: string; app: string | null }) => void>();
   /** Whether the host's page is hidden, as last told to the players (setHidden). */
   private hidden = false;
@@ -262,6 +265,7 @@ export class HostSession implements LiveDesk {
     if (!opts.room) {
       this.room = opts.publicRoom ? { ...newLobbyRoom(opts.code, cleanPublicName(hostName) || 'Host'), public: true, barred: [] } : newLobbyRoom(opts.code, hostName);
       this.tokens.set(opts.hostToken, 0);
+      this.setMark(0, opts.hostToken);
       return;
     }
 
@@ -290,6 +294,7 @@ export class HostSession implements LiveDesk {
       gen: base.gen + 1,
     };
     this.tokens.set(opts.hostToken, hostSeat);
+    this.setMark(hostSeat, opts.hostToken);
     if (!opts.kept) this.note(hostSeat, `${this.seatName(hostSeat)} took over as host.`);
     for (const s of this.room.seats) if (s.kind === 'human' && !s.connected) this.armAway(s.index);
     this.mail.taken(this.room, hostSeat);
@@ -644,21 +649,28 @@ export class HostSession implements LiveDesk {
 
   private onHello(conn: Conn, info: ConnInfo, msg: Extract<ClientMsg, { t: 'hello' }>): void {
     const pub = this.room.public === true, name = pub ? cleanPublicName(msg.name) || 'Player' : cleanName(msg.name);
+    const lengthOk = msg.token.length >= TOKEN_MIN && msg.token.length <= TOKEN_MAX;
+    // Removed from a public room: for good, also from a new page, and nothing this page says is looked at any more.
+    if (pub && lengthOk && info.token === null && this.room.barred?.includes(seatMark(msg.token))) { this.closeWith(conn, 'kicked'); return; }
     // Another protocol or another build: the page does not play (each browser runs the battles itself,
     // so only equal builds agree). It is told the host's version; the host hears who must refresh.
     if (msg.v !== PROTOCOL || msg.app === undefined || !sameBuild(msg.app, this.app)) {
       this.closeWith(conn, 'version');
+      const now = this.realClock.now();
+      if (pub && now - this.versionSaid < VERSION_NOTICE_MS) return;
+      this.versionSaid = now;
+      // (A stranger's page may say anything about its version.)
+      const app = pub ? plainVersion(msg.app ?? null) : msg.app ?? null;
       for (const fn of [...this.versionListeners]) {
-        try { fn({ name: name || 'Someone', app: msg.app ?? null }); } catch { /* the interface's problem */ }
+        try { fn({ name: name || 'Someone', app }); } catch { /* the interface's problem */ }
       }
       return;
     }
-    if (msg.token.length < TOKEN_MIN || msg.token.length > TOKEN_MAX || name.length < 1 || name.length > NAME_MAX) {
+    if (!lengthOk || name.length < 1 || name.length > NAME_MAX) {
       this.closeWith(conn, 'invalid');
       return;
     }
     if (info.token !== null) { this.welcomes.add(conn); this.afterChange(); return; } // repeated hello: re-welcome
-    if (pub && this.room.barred?.includes(tokenMark(msg.token))) { this.closeWith(conn, 'kicked'); return; } // (for good, also from a new page)
     // Another tab of the host's own device (the host opened the invite link): the host already
     // plays on this device, so no second player is seated and the host's own page stays connected.
     // (A host player whose own link dropped comes back as before.)
@@ -705,10 +717,15 @@ export class HostSession implements LiveDesk {
    * away player seat with that name; (3) any away player seat with that name; (4) a seat with that
    * name whose link has been silent for NAME_TAKEOVER_SILENT_MS; (5) in the lobby, the first open
    * seat. The host's own seat is never taken by name. A player the host removed is not barred: they
-   * come back like anyone returning (by token or by name). In a public room they are, and nobody else gets their seat by its name.
+   * come back like anyone returning (by token or by name).
+   * In a public room anybody can call themselves anything: a seat is given back by its mark alone, and removed players are barred.
    */
   private findSeat(token: string, hint: number | undefined, name: string, playHere = false): number | null {
     const r = this.room;
+    if (r.public) {
+      const mark = seatMark(token), own = r.seats.find(s => s.kind === 'human' && s.mark === mark);
+      return own ? own.index : r.phase === 'lobby' ? firstOpenSeat(r) : null;
+    }
     const known = this.tokens.get(token);
     if (known !== undefined) {
       const s = r.seats[known];
@@ -722,7 +739,7 @@ export class HostSession implements LiveDesk {
     }
     const awayMatch = (i: number): boolean => {
       const s = r.seats[i];
-      return !!s && s.kind === 'human' && !s.connected && i !== r.hostSeat && sameName(s.name, name) && !(r.public && this.removedSeats.has(i));
+      return !!s && s.kind === 'human' && !s.connected && i !== r.hostSeat && sameName(s.name, name);
     };
     if (hint !== undefined && awayMatch(hint)) return hint;
     const byName = r.seats.find(s => awayMatch(s.index));
@@ -1311,7 +1328,7 @@ export class HostSession implements LiveDesk {
     this.removedSeats.delete(seat); // (a removed player who joined again counts again)
     info.seat = seat;
     if (info.page !== null) this.seatPages.set(seat, info.page);
-    if (info.token !== null) this.tokens.set(info.token, seat);
+    if (info.token !== null) { this.tokens.set(info.token, seat); this.setMark(seat, info.token); }
     this.clearAway(seat);
     this.clearHold(seat);
     this.welcomes.add(conn);
@@ -1396,8 +1413,8 @@ export class HostSession implements LiveDesk {
     if (s.kind !== 'human') return;
     this.patchSeat(seat, { connected: false, awaySince: s.awaySince ?? this.wake.now() });
     this.note(seat, onPurpose ? `${s.name} left the table.` : `${s.name} lost the connection.`);
-    // Someone already waiting under this seat's name (a second device) takes it at once.
-    const visitor = seat === r.hostSeat ? null : this.waitingConn(n => sameName(n, s.name));
+    // Someone already waiting under this seat's name (a second device) takes it at once. (Not in a public room: there a name proves nothing.)
+    const visitor = seat === r.hostSeat || r.public ? null : this.waitingConn(n => sameName(n, s.name));
     if (visitor) { this.seatVisitor(visitor[0], visitor[1], seat, true); return; }
     this.armAway(seat);
   }
@@ -1428,16 +1445,32 @@ export class HostSession implements LiveDesk {
     this.seatWaiting();
   }
 
-  /** A public room: the devices that had this seat stay out for good. */
+  /** A public room: the device that has this seat stays out for good, also when it is away or never came to this host. */
   private bar(seat: number): void {
-    const conn = this.seatConn.get(seat), holds = conn && this.conns.get(conn)?.token;
-    const tokens = [...[...this.tokens].filter(([, s]) => s === seat).map(([t]) => t), ...(holds ? [holds] : [])].filter(t => t !== this.hostToken);
-    this.room = { ...this.room, barred: [...new Set([...(this.room.barred ?? []), ...tokens.map(tokenMark)])].slice(-BARRED_MAX) };
+    const mark = this.room.seats[seat]?.mark;
+    if (mark === undefined) return;
+    this.room = { ...this.room, barred: [...new Set([...(this.room.barred ?? []), mark])].slice(-BARRED_MAX) };
+    this.setMark(seat, null); // (and the seat is nobody's until the host gives it to somebody)
+  }
+
+  /** A public room: this device has the seat now, and no other one; null: nobody has. */
+  private setMark(seat: number, token: string | null): void {
+    if (!this.room.public) return;
+    const mark = token === null ? null : seatMark(token);
+    this.room = {
+      ...this.room, seats: this.room.seats.map((s): Seat => {
+        if (s.index !== seat && (mark === null || s.mark !== mark)) return s;
+        const rest: Seat = { ...s };
+        delete rest.mark;
+        return s.index === seat && mark !== null ? { ...rest, mark } : rest;
+      }),
+    };
   }
 
   /** Forget every token pointing at a seat (except the host's own). */
   private forgetSeatTokens(seat: number, samePerson = false): void {
     if (!samePerson) this.mail.forgetSeat(seat);
+    if (seat !== this.room.hostSeat) this.setMark(seat, null);
     for (const [token, s] of [...this.tokens]) if (s === seat && token !== this.hostToken) this.tokens.delete(token);
   }
 
