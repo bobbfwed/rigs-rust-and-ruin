@@ -295,6 +295,9 @@ export class HostSession implements LiveDesk {
     };
     this.tokens.set(opts.hostToken, hostSeat);
     this.setMark(hostSeat, opts.hostToken);
+    // (The host before may have barred whoever would follow: then nobody could host the room.)
+    const own = this.room.public ? seatMark(opts.hostToken) : null;
+    if (own !== null && this.room.barred?.includes(own)) this.room = { ...this.room, barred: this.room.barred.filter(m => m !== own) };
     if (!opts.kept) this.note(hostSeat, `${this.seatName(hostSeat)} took over as host.`);
     for (const s of this.room.seats) if (s.kind === 'human' && !s.connected) this.armAway(s.index);
     this.mail.taken(this.room, hostSeat);
@@ -1451,6 +1454,13 @@ export class HostSession implements LiveDesk {
     if (mark === undefined) return;
     this.room = { ...this.room, barred: [...new Set([...(this.room.barred ?? []), mark])].slice(-BARRED_MAX) };
     this.setMark(seat, null); // (and the seat is nobody's until the host gives it to somebody)
+    // The same device may be here a second time, waiting in another tab for a seat.
+    for (const [conn, info] of [...this.conns]) {
+      if (info.token === null || conn === this.seatConn.get(seat) || this.localConns.has(conn) || seatMark(info.token) !== mark) continue;
+      const id = info.waitingId;
+      if (id !== null) this.room = { ...this.room, waiting: this.room.waiting.filter(w => w.id !== id) };
+      this.closeWith(conn, 'kicked');
+    }
   }
 
   /** A public room: this device has the seat now, and no other one; null: nobody has. */

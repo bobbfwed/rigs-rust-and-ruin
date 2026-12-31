@@ -294,6 +294,32 @@ describe('whose seat it is in a public room', () => {
     expect(back.client.closedWhy).toBe('kicked');
     next.dispose();
   });
+
+  it('a removed player who waits in a second tab as well is out there, too, and gets no seat after the match', async () => {
+    const t = await table(3, {}, PUB), cy = t.p[1]!;
+    cy.clientEnd.close();
+    await settle();
+    const tabs = [join(t.host, 'Zed', tok('Zed'), PLAYER), join(t.host, 'Zed', tok('Zed'), PLAYER)];
+    await settle();
+    expect(t.host.room.waiting.length).toBeGreaterThan(0);
+    must(await t.me.assign(t.host.room.waiting[0]!.id, 2));
+    await settle();
+    expect(tabs.filter(z => z.client.seat === 2)).toHaveLength(1);
+    must(await t.me.kick(2));
+    await settle();
+    for (const z of tabs) expect(z.client.closedWhy).not.toBeNull();
+    expect(t.host.room.waiting).toEqual([]);
+    t.host.dispose();
+  });
+
+  it('a host who leaves cannot bar the one who follows', async () => {
+    const t = await table(3, {}, PUB), [bea, cy] = t.p as [Joined, Joined], mark = t.host.room.seats[1]!.mark!;
+    expect(mark).toMatch(/^[0-9a-f]{40}$/);
+    const next = await takeOver(t.host, bea, [cy], { room: { ...structuredClone(bea.client.room!), barred: [mark] } });
+    expect(next.room.barred).toEqual([]);
+    expect([bea.client.closedWhy, bea.client.seat, cy.client.seat]).toEqual([null, 1, 2]);
+    next.dispose();
+  });
 });
 
 describe('a player with another version who comes to a public room', () => {
