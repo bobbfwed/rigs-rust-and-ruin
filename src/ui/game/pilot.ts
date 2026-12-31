@@ -419,13 +419,14 @@ export const takesRepeat = (what: Hold, jumps: boolean): boolean => what === 'le
 
 export const kindOf = (c: Combat, seat: number, part: JointKey): PartId | null => c.rigs[seat]?.parts.find(p => p.at === part)?.kind ?? null;
 
-/** Whether the Core still has its one beam (Overcharge): not used yet, and it would survive it. */
-export function surgeReady(c: Combat, seat: number): boolean {
+/** The Core's one beam (Overcharge): there to be fired, fired already, or the Core would not survive its price. */
+export function surgeOf(c: Combat, seat: number): 'ready' | 'used' | 'weak' {
   const r = c.rigOf[seat] ?? -1;
-  if (r < 0 || c.world.rigAlive[r] === 0 || c.world.rigOut[r] !== 0 || c.world.rigHp[r]! * CORE_TOUGH <= SURGE_COST + 1) return false;
-  for (let i = 0; i < c.runs.length; i++) if (c.runs[i]!.seat === seat) return !c.runs[i]!.surged;
-  return false;
+  if (r < 0 || c.world.rigAlive[r] === 0 || c.world.rigOut[r] !== 0) return 'used';
+  for (let i = 0; i < c.runs.length; i++) if (c.runs[i]!.seat === seat) return c.runs[i]!.surged ? 'used' : c.world.rigHp[r]! * CORE_TOUGH <= SURGE_COST + 1 ? 'weak' : 'ready';
+  return 'used';
 }
+export const surgeReady = (c: Combat, seat: number): boolean => surgeOf(c, seat) === 'ready';
 
 /** Whether there is anything to shoot: always in a match; in a mission foes or lamps. (Where one only drives or flies, the beam's arrow would be in the way.) */
 export function targets(c: Combat): boolean {

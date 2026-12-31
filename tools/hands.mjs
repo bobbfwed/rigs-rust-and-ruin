@@ -401,7 +401,14 @@ async function many() {
       if (r.over < 4) return true;
       const guns = await t.ev('__game.pilot.guns.join()'); const far = Math.min(24, (r.w - 60) / 14); for (let n = 0; n < 3; n++) { await T('touchStart', [[r.x + r.w - 40, r.y]]); for (let i = 1; i <= 14; i++) { await T('touchMove', [[r.x + r.w - 40 - i * far, r.y]]); await sleep(16); } await T('touchEnd', []); await sleep(500); }
       const s = await t.ev('(()=>{const e=document.querySelector(".pilot-tools");return {left:e.scrollLeft,l:e.classList.contains("more-l"),r:e.classList.contains("more-r")}})()');
-      return (r.more && s.left > 20 && s.l && await free('[data-do="surge"]') && await t.ev('__game.pilot.guns.join()') === guns) || { r, s };
+      return (r.more && s.left > 20 && s.l && await free('[data-hold="leanr"]') && await t.ev('__game.pilot.guns.join()') === guns) || { r, s };
+    });
+    await t.check('Overcharge and Eject are there however many guns there are, also while a thumb lies on the aiming ring', async () => {
+      const ring = await t.at('.pilot-pad'), b = await t.at('[data-do="surge"]'), near = await free('[data-do="surge"]') && await free('[data-do="eject"]');
+      await T('touchStart', [ring]); await sleep(60); await T('touchStart', [ring, b]); await sleep(60);
+      await t.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [{ x: b[0], y: b[1], id: 1 }] }); await sleep(120);
+      const armed = await t.ev('__game.pilot.armed("surge")'); await T('touchEnd', []); await sleep(1600);
+      return (near && armed) || { near, armed };
     });
     await t.pic('live-guns-end');
     await t.check('while one thumb drives, the other hand reaches every button', async () => {

@@ -6,7 +6,7 @@ import * as sim from '../../src/sim/index';
 import * as phys from '../../src/sim/physics';
 import * as terrain from '../../src/sim/terrain';
 import { hash3, makeRng, rngFloat } from '../../src/sim/fixed';
-import { gauges, gunNow } from '../../src/ui/game/pilot';
+import { gauges, gunNow, surgeOf } from '../../src/ui/game/pilot';
 import { beamOps, braced, flightWords, mirrorKey, partOps, placeOn, placesOf } from '../../src/ui/game/building';
 import { comesDown, fallsHard } from '../../src/ui/game/flightSigns';
 import { bodyOf, fly } from '../../src/ui/game/hopAim';
@@ -21,7 +21,7 @@ import { SKILLS, makeHands } from '../playmission/hands.mjs';
 import { makeMe } from '../playmission/me.mjs';
 import { makeStory } from '../playmission/story.mjs';
 
-const S = { sim, phys, terrain, hash3, makeRng, rngFloat, gauges, gunNow, beamOps, partOps, mirrorKey, braced, flightWords, comesDown, fallsHard, fly, bodyOf, AIM_SECONDS, isGuard, isWeapon };
+const S = { sim, phys, terrain, hash3, makeRng, rngFloat, gauges, gunNow, surgeOf, beamOps, partOps, mirrorKey, braced, flightWords, comesDown, fallsHard, fly, bodyOf, AIM_SECONDS, isGuard, isWeapon };
 const game = () => window.__game, act = (a) => window.__act(JSON.stringify(a));
 
 // --- building ---------------------------------------------------------------------------------------

@@ -201,7 +201,11 @@ export function makeStory(S, c, pilot, names, shots) {
       else { say(`you hop (power ${a.power}${a.power < 100 && a.power >= fuel ? ', there is no more fuel' : ''})`); moment(20, 'hop'); }
     }
     if (a.t === 'eject') { say('you eject the Core'); moment(80, 'eject'); }
-    if (a.t === 'surge') { say('you overcharge the Core'); moment(60, 'overcharge'); }
+    if (a.t === 'surge') {
+      const beam = S.surgeOf(c, 0);
+      if (beam === 'ready') { say('you overcharge the Core'); moment(60, 'overcharge'); }
+      else say(`you press Overcharge, and nothing happens: ${beam === 'weak' ? 'the Core is too weak for it' : 'it is used up'}`);
+    }
     if (a.t === 'level' && a.on) say('you press Level');
   };
   return { tick, act, say, aimAt: (what) => { meant = what; }, lines: () => lines.sort((a, b) => a.tick - b.tick), moments, tracks, flying };

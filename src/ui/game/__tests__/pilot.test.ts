@@ -5,7 +5,7 @@ import type { Combat, LiveAct } from '../../../sim/index';
 import { F_DEBRIS, jointOf, rigTilt } from '../../../sim/physics';
 import type { PartId } from '../../../sim/index';
 import { RingThumb } from '../ring';
-import { ARM_MS, Pilot, gauges, gunNow, nextShot, takesRepeat } from '../pilot';
+import { ARM_MS, Pilot, gauges, gunNow, nextShot, surgeOf, takesRepeat } from '../pilot';
 import type { Hold } from '../pilot';
 
 let clock = 0, sent: LiveAct[] = [], c: Combat, p: Pilot;
@@ -441,5 +441,22 @@ describe('a whole rig in a live round', () => {
     const g = gunNow(c, 0, jointKey(-2, -4), 0)!;
     expect(g.angle).toBeGreaterThan(0);
     expect(gunNow(c, 0, jointKey(9, 9), 0)).toBeNull();
+  });
+});
+
+describe('the beam of the Core', () => {
+  it('is ready, then used up; a Core that would not survive it is called too weak, and the battle refuses it as well', () => {
+    begin(true);
+    const r = c.rigOf[0]!, hp = c.world.rigHp[r]!;
+    expect(surgeOf(c, 0)).toBe('ready');
+    c.world.rigHp[r] = 0.15;
+    expect(surgeOf(c, 0)).toBe('weak');
+    giveLive(c, { tick: c.tick, seat: 0, act: { t: 'surge', angle: 90 } });
+    run(2);
+    expect(c.runs.find(q => q.seat === 0)!.surged).toBe(false);
+    c.world.rigHp[r] = hp;
+    giveLive(c, { tick: c.tick, seat: 0, act: { t: 'surge', angle: 90 } });
+    run(2);
+    expect(surgeOf(c, 0)).toBe('used');
   });
 });

@@ -9,7 +9,7 @@ import { GEAR_TITLE } from './fitPanel';
 import type { Combat, JointKey, PartId } from '../../sim/index';
 import { art } from './pictures';
 import type { Art } from './pictures';
-import { HOP_LEAST, gauges, hasGun, kindOf, nextShot, surgeReady, takesRepeat, targets } from './pilot';
+import { HOP_LEAST, gauges, hasGun, kindOf, nextShot, surgeOf, takesRepeat, targets } from './pilot';
 import type { Gauges, Hold, Pilot } from './pilot';
 import { RING_R, RingThumb, ringRadius } from './ring';
 import { STICK_R, Thumb } from './stick';
@@ -149,7 +149,7 @@ export class PilotPanel {
     this.hits.look(g.core);
     const next = p.mode === 'rig' ? nextShot(c, seat, p.guns) : null, shot = next === 'off' ? null : next, none = next === 'off' ? 'Off' : 'No gun';
     const near = this.host.danger(), lesson = p.mode === 'rig' ? this.host.lesson() : null;
-    const beam = surgeReady(c, seat);
+    const beam = surgeOf(c, seat);
     const key = [beam, near ? `${near.text}${near.dir}` : '', p.mode, small, [...p.held].join(), p.levelOn, p.lying || p.stuck, Math.round(g.level * 20), g.levelling, p.auto, g.righting, lesson, p.guards, p.stopped, p.guns.join(), p.armed('eject'), p.armed('surge'), g.jump, Math.round(g.hop * 20), Math.round(g.guard / 30), g.fuel, g.dry, g.most, p.flies, p.air, p.coming, load.join(), shot ? Math.ceil(shot.ticks / 6) : none, p.allGuns, this.hits.count, corePoints(g.core)].join('|');
     const aims = p.mode === 'rig' && this.host.touch;
     this.pad.hidden = this.rim.hidden = !aims;
@@ -187,6 +187,9 @@ export class PilotPanel {
     const shield = rig.parts.some(q => isGuard(q.kind)) ? wide(press('guards', 'guard', g.guard > 0 ? `Shield ${Math.ceil(g.guard / 60)} s` : 'Used up', 'F', () => p.setGuards(c, seat, !p.guards), g.guard > 0 ? '' : 'wait', p.guards), 'Shield 20 s', 'Used up') : null;
     // How many shells they have stopped so far: one has to know whether they are worth their money.
     if (shield && p.stopped > 0) { shield.append(h('b', { class: 'stopped', attrs: { 'data-stopped': String(p.stopped) }, text: String(p.stopped) })); shield.setAttribute('aria-label', `${shield.getAttribute('aria-label') ?? ''}, ${p.stopped} ${p.stopped === 1 ? 'shell' : 'shells'} stopped`); }
+    const armed = p.armed('surge');
+    const surge = wide(press('surge', 'overcharge', beam === 'used' ? 'Used up' : beam === 'weak' ? 'Too weak' : armed ? AGAIN : 'Overcharge', c.mission ? 'C' : 'R', () => this.host.surge(), `beam ${beam !== 'ready' ? 'wait' : armed ? 'armed' : `charged${load.every(n => n < 0) && targets(c) ? ' only' : ''}`}`), 'Overcharge', AGAIN);
+    if (beam === 'weak') surge.setAttribute('aria-label', 'Overcharge: the Core is too weak for it');
     put(this.row,
       lesson && h('p', { class: 'lesson', attrs: { role: 'status' }, text: lesson }),
       h('div', { class: 'bars' }, this.warn(near), this.coreBar(g.core), this.fuel(g)),
@@ -197,13 +200,14 @@ export class PilotPanel {
         // (On the ground push-off legs cannot lean it, in the air every rig can.)
         hold('leanl', 'leanl', 'Lean', 'Q', 'p-small'), hold('leanr', 'leanr', 'Lean', 'E', 'p-small'),
         small ? null : shield,
-        wide(press('surge', 'overcharge', !beam ? 'Used up' : p.armed('surge') ? AGAIN : 'Overcharge', c.mission ? 'C' : 'R', () => this.host.surge(), !beam ? 'wait' : p.armed('surge') ? 'armed' : `charged${load.every(n => n < 0) && targets(c) ? ' only' : ''}`), 'Overcharge', AGAIN)));
+        small ? null : surge));
     this.more();
     // (Eject has a place of its own: it must be there however many guns there are.)
     // The ring around Fire fills until the next gun is ready, and the words count down to it: holding goes on, also while nothing can be seen to happen.
     const fire = hold('fire', 'fire', !shot ? none : shot.ticks > 0 ? `${(Math.ceil(shot.ticks / 6) / 10).toFixed(1)} s` : 'Fire', 'Space', `big fire${!shot ? ' wait' : shot.ticks > 0 ? ' loading' : ''}`, shot ? shot.ready : 0);
     fire.setAttribute('aria-label', 'Fire');
-    put(this.act, eject, fire);
+    // (On a phone it stands at the edge, above the ring: in the row it was behind all the guns, and no finger can pull the row along while another one aims.)
+    put(this.act, small ? surge : null, eject, fire);
   }
 
   /** Level with the ground, by the device of this rig: whether it is held, and for legs how far they have loaded. It calls when the rig lies or is stuck. */
