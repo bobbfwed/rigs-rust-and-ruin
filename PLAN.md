@@ -409,6 +409,27 @@ Thirty missions for one player; the rules and the code are in `docs/campaign.md`
 - Good hands win hardly more often than average ones there: what decides is the idea and the timing.
 - In Look Out Below most tries that fail now end by the clock (0:35).
 
+### Balancing all the time, gravity and payout as measured for 0.2.3 (2026-12-31, Medium bots)
+
+| | Released (0.2.2) | Now |
+|---|---|---|
+| First rig, a wheel in the air on slopes of 12 to 45 degrees: held level / held upright / balanced | 16% / 46% | 3% |
+| Off ledges, 288 rigs: end on their side; beams broken by landing | 1.0%; 3.6% | 0%; 1.7% |
+| Steps the first rig climbs; big wheels | 8; 40 (7 of 8 tries) | 32; 40 (all) |
+| Live, 144 matches: median rounds; share of driving time held fast | 8; 18.0% | 8; 15.9% |
+| Planned, 108 matches; live in teams, 40 matches: median rounds | 10; 8 | 9; 8 |
+| Knocked out in round 1 or 2, all of them | 0% | 0% |
+| Physics per tick, mean | 1.10 to 1.16 ms | 1.11 to 1.12 ms |
+
+| Live, a third each with 2, 4 and 8 players | Matches | Median rounds | Battles without a shot |
+|---|---|---|---|
+| Low / heavy (after the balancing was merged) | 48 each | 8 / 8 | 10% / 24% |
+| Fickle / fading (with the old balancing) | 96 each | 8 / 9 | 15% / 18% |
+| Payout 0.5 / 2 / 3 (with the old balancing) | 48 each | 9 / 8 / 8 | 25% / 13% / 12% |
+
+- Nobody is knocked out in rounds 1 and 2 under any gravity or payout. Under heavy gravity players meet less often (The Shelf with 2 players above all); under low gravity flying bots win 1.7 times their share.
+- All thirty missions were measured before and after. Adjusted: Leap of Faith (a larger stone: a balanced rig slipped past it without a run-up) and Special Delivery (clock 0:27 instead of 0:22, earned in 50%, before 60%).
+
 ## 5. Open questions
 1. **Where does the aiming path start when a rig drives first and fires later?** Recommendation, and
    what is being built: from where the rig will be at that second, found by rehearsing its own plan.

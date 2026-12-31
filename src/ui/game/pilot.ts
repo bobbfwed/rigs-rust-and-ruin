@@ -168,10 +168,12 @@ export class Pilot {
     if (this.mode === 'none') this.drop();
     const r = this.mode === 'rig' ? c.rigOf[seat]! : -1, w = c.world;
     const root = r >= 0 ? w.jBody[w.rigCore[r]!]! : 0;
-    const over = r >= 0 && Math.abs(rigTilt(w, r)) > LIES && Math.abs(w.bodyVy[root]!) < LIES_STILL;
+    // (Balanced, it stands along the ground: on a steep slope that is no lying.)
+    const askew = r < 0 ? 0 : Math.abs(rigTilt(w, r) + (c.runs.find(q => q.seat === seat)?.auto ? w.rigSlope[r]! : 0));
+    const over = r >= 0 && askew > LIES && Math.abs(w.bodyVy[root]!) < LIES_STILL;
     if (!over) this.lyingFrom = -1; else if (this.lyingFrom < 0) this.lyingFrom = c.tick;
     // (Once it is seen to lie, a little rocking does not take the word back; standing does.)
-    this.lying = r >= 0 && (this.lying ? Math.abs(rigTilt(w, r)) > LIES / 2 : over && c.tick - this.lyingFrom >= LIES_TICKS);
+    this.lying = r >= 0 && (this.lying ? askew > LIES / 2 : over && c.tick - this.lyingFrom >= LIES_TICKS);
     this.push(c, r >= 0 ? w.jx[w.rigCore[r]!]! : null);
     // It may change in the middle of the battle: a thruster is shot off, or so much of the rig that the rest is light enough.
     this.flies = r >= 0 && flies(c, seat);
