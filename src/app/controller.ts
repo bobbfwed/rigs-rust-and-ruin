@@ -8,13 +8,14 @@
 
 import type { JoinErrorKind, Transport } from '../net/conn';
 import { JoinError } from '../net/conn';
-import { CODE_LETTERS, codeFromLocation, inviteLink, normalizeCode } from '../net/roomCode';
+import { CODE_LETTERS, codeFromLocation, inviteLink, normalizeCode, openCodeFromLocation, openLink } from '../net/roomCode';
 import type { OnlineOptions, OnlineStatus } from '../online/onlineRoom';
-import { HOST_DEVICE_TEXT, OnlineRoom, REPLACED_TEXT, nameTakenText } from '../online/onlineRoom';
+import { HOST_DEVICE_TEXT, OnlineRoom, REMOVED_PUBLIC_TEXT, REPLACED_TEXT, nameTakenText } from '../online/onlineRoom';
 import type { BotLevel } from '../session/botLevels';
 import { DEFAULT_BOT_LEVEL } from '../session/botLevels';
 import type { ActResult, ChatRefusal, ChatSend } from '../session/clientSession';
 import { LOBBY_HOLD_MS } from '../session/hostSession';
+import type { SayId } from '../session/phrases';
 import type { ChatEntry, Room, RoomSettings, SeatColor, Team } from '../session/room';
 import { NAME_MAX, botRoleOf, cleanName, inMatch, sameName, seatBotLevel } from '../session/room';
 import type { GameRules } from '../session/rules';
@@ -31,11 +32,14 @@ import { Accounts } from './account';
 import type { FullScreen } from './fullScreen';
 import type { Tried } from './missionDesk';
 import { MissionDesk } from './missionDesk';
+import type { Found } from './publicList';
+import { Listing, RoomFinder, entryOf } from './publicList';
 import type { SoloSummary } from './soloSave';
 import { SoloSave } from './soloSave';
 
-export type Screen = 'menu' | 'campaign' | 'lobby' | 'game';
-export type TransportKind = 'internet' | 'local' | 'solo';
+export type Screen = 'menu' | 'campaign' | 'public' | 'lobby' | 'game';
+/** 'public': the internet, but only by way of the one relay (net/peer.ts). */
+export type TransportKind = 'internet' | 'public' | 'local' | 'solo';
 
 export interface AppLocation {
   /** `location.search`, e.g. "?join=ABCDE&t=local". */
@@ -70,6 +74,8 @@ export interface AppDeps {
   fullScreen?: FullScreen;
   /** The player's account (account.ts). Left out: there are none, and nothing of them is to be seen. */
   account?: AccountDeps;
+  /** The time a server has, for the list of public rooms: the clock of a device may be wrong. Left out: that of the scheduler. */
+  serverNow?: () => Promise<number>;
 }
 
 export interface LinkBox { title: string; text: string; hint: string }
@@ -96,6 +102,11 @@ export interface AppState {
   solo: boolean;
   /** The list of missions is open; without a room it is the screen. */
   list: boolean;
+  /** The public rooms are open; without a room they are the screen. With `invite` it is one room, from a link: nothing is asked of the list then. */
+  publicOpen: boolean;
+  invite: string | null;
+  /** The relay for public rooms did not answer: the page offers a room with a code. */
+  relayDown: boolean;
   installAvailable: boolean;
   /** How to install on this browser when it offers no install button, or null. */
   installNote: string | null;
@@ -127,6 +138,8 @@ export function joinErrorMessage(kind: JoinErrorKind, code: string | null, detai
     case 'no-route':
       return 'Found the room, but could not connect to the host. A router, firewall or VPN is usually in the way. '
         + 'Try a different network (a phone on mobile data, for example), or open the network check page.';
+    case 'no-relay':
+      return NO_RELAY_TEXT;
     case 'timeout':
       return 'The connection timed out. Try again; if it keeps happening, open the network check page.';
     case 'code-taken':
@@ -137,6 +150,12 @@ export function joinErrorMessage(kind: JoinErrorKind, code: string | null, detai
       return detail || 'Could not connect.';
   }
 }
+
+/** Never a direct connection instead: strangers would learn each other's internet address. */
+export const NO_RELAY_TEXT = 'The relay that public rooms run over does not answer at the moment. Try again later, or play with friends in a room with a code.';
+
+/** The list, or an invite link, was older than the room lived. */
+export const ROOM_GONE_TEXT = 'This room is no longer there. Pick another one, or open one yourself.';
 
 /** Plain words for any failure while hosting or joining. */
 export function connectErrorMessage(e: unknown, code: string | null): string {
@@ -206,13 +225,13 @@ export function connectionBanner(online: OnlineRoom, appVersion = 'dev'): Banner
     case 'closed': {
       const why = online.closedWhy;
       const mine = online.client.seat !== null ? room?.seats[online.client.seat]?.name ?? null : null;
-      const text = why === 'kicked' ? kickedText(room)
+      const text = why === 'kicked' ? (room?.public ? REMOVED_PUBLIC_TEXT : kickedText(room))
         : why === 'version' ? versionMismatchText(online.client.hostApp, appVersion)
           : why === 'name-taken' ? nameTakenText(mine)
             : (why && CLOSED_TEXT[why]) || 'The room closed.';
       return {
         kind: 'closed', text,
-        actions: why === 'version' ? ['reload', 'menu'] : why === 'kicked' ? ['rejoin', 'menu']
+        actions: why === 'version' ? ['reload', 'menu'] : why === 'kicked' && !room?.public ? ['rejoin', 'menu']
           : why === 'replaced' || why === 'name-taken' ? ['play-here', 'menu'] : ['menu'],
       };
     }
@@ -284,6 +303,11 @@ export class AppController {
   /** The name the room was last told, and the wait for the end of typing. */
   private sentName: string | null = null;
   private nameTimer: unknown = null;
+  /** The list of public rooms, and the own room in it. Null where there are no accounts: it is kept in the same place. */
+  private readonly finder: RoomFinder | null;
+  private readonly lister: Listing | null;
+  /** The browser said that this page is going away. */
+  private gone = false;
   /** The question about somebody else's saves was put once already. */
   private foreignAsked = false;
 
@@ -303,14 +327,14 @@ export class AppController {
     }
     this.token = token;
     deps.fullScreen?.subscribe(() => this.emit());
-    const joinCode = codeFromLocation(deps.location.search) ?? '';
+    const joinCode = codeFromLocation(deps.location.search) ?? '', invite = openCodeFromLocation(deps.location.search);
     this.state = {
       name: savedName,
       joinCode,
       focus: joinCode ? 'join' : null,
       transportKind: new URLSearchParams(deps.location.search).get('t') === 'local' ? 'local' : 'internet',
       busy: null, error: null, errorReload: false, notice: null, linkBox: null,
-      online: null, connection: null, solo: false, list: false, installAvailable: false, installNote: null, accountOpen: false,
+      online: null, connection: null, solo: false, list: false, publicOpen: invite !== null, invite, relayDown: false, installAvailable: false, installNote: null, accountOpen: false,
     };
     this.accounts = deps.account ? new Accounts(deps.account, {
       campaign: this.campaign, store, names: deps.identity, scheduler: this.sched,
@@ -318,6 +342,12 @@ export class AppController {
       busy: (): boolean => this.room?.phase === 'battle' && !this.paused && !this.hidden,
       onName: (name): void => { this.state = { ...this.state, name: cleanName(name).slice(0, NAME_MAX) }; this.sendName(); this.emit(); },
     }) : null;
+    const { accounts, sched } = this, changed = (): void => this.emit(), uid = (): string | null => accounts?.uid ?? null;
+    this.finder = accounts && new RoomFinder({
+      list: accounts.rooms, app: deps.appVersion, sched, changed, serverNow: deps.serverNow ?? ((): Promise<number> => Promise.resolve(sched.now())),
+      ready: (): Promise<void> => accounts.forList(), shown: (): boolean => !this.hidden,
+    });
+    this.lister = accounts && new Listing({ list: accounts.rooms, sched, uid, store: deps.identity, changed });
     this.accounts?.subscribe(() => { this.askForeign(); this.emit(); });
   }
 
@@ -330,6 +360,7 @@ export class AppController {
 
   private emit(): void {
     this.accounts?.calm();
+    this.keepPublic();
     for (const fn of [...this.listeners]) fn();
   }
 
@@ -342,7 +373,7 @@ export class AppController {
 
   get screen(): Screen {
     const room = this.room;
-    return !room ? (this.state.list ? 'campaign' : 'menu') : room.phase === 'lobby' ? 'lobby' : 'game';
+    return !room ? (this.state.publicOpen ? 'public' : this.state.list ? 'campaign' : 'menu') : room.phase === 'lobby' ? 'lobby' : 'game';
   }
 
   /** The room as this device last saw it. */
@@ -406,6 +437,8 @@ export class AppController {
   get playName(): string { return cleanName(this.state.name).slice(0, NAME_MAX).trim() || this.spareName; }
 
   setJoinCode(text: string): string {
+    const open = openCodeFromLocation(/\?\S*/.exec(text)?.[0] ?? '');
+    if (open) { this.set({ publicOpen: true, invite: open, error: null }); return ''; } // (a link to a public room)
     const code = cleanCodeInput(text);
     this.state = { ...this.state, joinCode: code };
     return code;
@@ -451,7 +484,7 @@ export class AppController {
 
   private options(kind: TransportKind, name: string): OnlineOptions {
     return {
-      transport: this.deps.transport(kind), name, token: this.token, rules: this.deps.rules, appVersion: this.deps.appVersion,
+      transport: this.deps.transport(kind), ...(kind === 'public' ? { publicRoom: true } : {}), name, token: this.token, rules: this.deps.rules, appVersion: this.deps.appVersion,
       ...(this.deps.scheduler ? { scheduler: this.deps.scheduler } : {}),
       ...this.deps.online,
     };
@@ -507,13 +540,13 @@ export class AppController {
 
   private async connect(busy: string, code: string | null, fn: () => Promise<OnlineRoom>, solo = false): Promise<OnlineRoom | null> {
     if (this.state.busy) return null;
-    this.set({ busy, error: null });
+    this.set({ busy, error: null, relayDown: false });
     try {
       const online = await fn();
       this.attach(online, solo);
       return online;
     } catch (e) {
-      this.set({ busy: null, error: connectErrorMessage(e, code), errorReload: e instanceof JoinError && e.kind === 'version' });
+      this.set({ busy: null, error: connectErrorMessage(e, code), errorReload: e instanceof JoinError && e.kind === 'version', relayDown: e instanceof JoinError && e.kind === 'no-relay' });
       return null;
     }
   }
@@ -535,6 +568,46 @@ export class AppController {
     if (this.needsConnection('Joining a game')) return;
     this.fullScreen?.begin();
     await this.connect(`Joining ${code}…`, code, () => OnlineRoom.join({ ...this.options(this.state.transportKind, name), code }));
+  }
+
+  // ── Public rooms ────────────────────────────────────────────────────────────────
+
+  /** Whether this page can show the list, and take a room into it. */
+  get hasPublic(): boolean { return this.finder !== null; }
+  /** What the list has shown so far. */
+  get found(): Found | null { return this.finder?.found ?? null; }
+  get listing(): Pick<Listing, 'state' | 'error'> | null { return this.lister; }
+  /** The room this page is in is a public one. */
+  get isPublic(): boolean { return this.room?.public === true; }
+  /** Somebody is signed in, so this page may open a public room. */
+  get signedIn(): boolean { return this.accounts?.uid != null; }
+
+  /** The list (also from an invitation to one of the rooms). */
+  openPublic(): void { if (!this.state.busy && !this.room && this.finder) this.set({ publicOpen: true, invite: null, error: null, relayDown: false, focus: null }); }
+  closePublic(): void { if (!this.state.busy) this.set({ publicOpen: false, invite: null, error: null, relayDown: false }); }
+  refreshPublic(): void { this.finder?.press(); }
+
+  async hostPublic(): Promise<void> {
+    if (!this.signedIn) { this.openAccount(); return; }
+    if (this.needsConnection('Hosting a game', 'public')) return;
+    this.fullScreen?.begin();
+    await this.connect('Opening a public room…', null, () => OnlineRoom.host(this.options('public', this.playName)));
+  }
+  async joinPublic(text: string): Promise<void> {
+    const code = normalizeCode(text);
+    if (!code || this.needsConnection('Joining a game', 'public')) return;
+    this.fullScreen?.begin();
+    const gone = (e: unknown): never => { throw e instanceof JoinError && e.kind === 'no-room' ? new JoinError('other', ROOM_GONE_TEXT) : e; };
+    // (Not there any more, or full by now: the list was old.)
+    if (!await this.connect('Joining the room…', null, () => OnlineRoom.join({ ...this.options('public', this.playName), code }).catch(gone))) this.refreshPublic();
+  }
+
+  /** The list is asked for only while it is on the screen, and says what this page hosts. */
+  private keepPublic(): void {
+    if (!this.finder) return;
+    if (this.screen === 'public' && this.state.invite === null) this.finder.start(); else this.finder.stop();
+    const room = this.isHost && !this.gone && this.state.online?.status === 'online' ? this.room : null, entry = entryOf(room, this.deps.appVersion);
+    this.lister!.follow(entry, !entry && room?.public === true && room.phase === 'lobby');
   }
 
   /** A match against bots on this device only: the same host session on an in-memory link, bots in every other seat. */
@@ -643,8 +716,8 @@ export class AppController {
   goBack(): boolean {
     if (this.state.accountOpen) { this.closeAccount(); return true; }
     if (this.mission !== null) { if (this.room?.phase === 'battle') this.retryMission(); else this.leave(); return true; }
-    if (this.room || !this.state.list) return false;
-    this.closeCampaign();
+    if (this.room || !(this.state.list || this.state.publicOpen)) return false;
+    if (this.state.publicOpen) this.closePublic(); else this.closeCampaign();
     return true;
   }
 
@@ -691,14 +764,16 @@ export class AppController {
     this.detach();
     online.leave();
     this.set({ online: null, connection: null });
-    if (this.needsConnection('Hosting a game')) return;
+    // (A public room stays one, and so on the relay.)
+    const kind = room.public ? 'public' : this.state.transportKind;
+    if (this.needsConnection('Hosting a game', kind)) return;
     this.fullScreen?.begin();
-    await this.connect('Opening a room…', null, () => OnlineRoom.host({ ...this.options(this.state.transportKind, name), copy: { room, seat } }));
+    await this.connect('Opening a room…', null, () => OnlineRoom.host({ ...this.options(kind, name), copy: { room, seat } }));
   }
 
   /** True (with the error shown) when the room needs the internet and this device is offline. */
-  private needsConnection(what: string): boolean {
-    if (this.state.transportKind !== 'internet' || !this.deps.isOffline?.()) return false;
+  private needsConnection(what: string, kind: TransportKind = this.state.transportKind): boolean {
+    if (kind === 'local' || !this.deps.isOffline?.()) return false;
     this.set({ error: `${what} needs an internet connection, and this device is offline. Play solo works without one.` });
     return true;
   }
@@ -716,6 +791,10 @@ export class AppController {
   /** `toTeam`: only this player's own team gets it. */
   sendChat(text: string, toTeam = false): ChatSend {
     return this.chatAvailable ? this.client?.sendChat(text, toTeam && this.teamChat) ?? 'offline' : 'offline';
+  }
+  /** In a public room: one of the phrases or emoji (phrases.ts), the only things that can be said there. */
+  say(id: SayId, toTeam = false): ChatSend {
+    return this.chatAvailable ? this.client?.say(id, toTeam && this.teamChat) ?? 'offline' : 'offline';
   }
   /** Whether there is a team to write to. */
   get teamChat(): boolean { return this.teams && this.chatAvailable && this.mySeat !== null; }
@@ -828,6 +907,7 @@ export class AppController {
 
   inviteText(): string {
     const online = this.state.online;
+    if (online && this.isPublic) return openLink(pageAddress(this.deps.location.base), online.code);
     return online ? inviteUrl(this.deps.location.base, online.code, this.state.transportKind === 'local') : '';
   }
 
@@ -852,7 +932,7 @@ export class AppController {
     if (hidden) this.keepWin();
     if (!this.state.solo) this.state.online?.setPageHidden(hidden);
     else if (hidden) { this.pauseSolo(); this.keepSolo(); }
-    if (hidden) this.accounts?.hidden(); else this.accounts?.shown();
+    if (hidden) this.accounts?.hidden(); else { this.accounts?.shown(); this.finder?.look(); }
   }
 
   /**
@@ -861,6 +941,8 @@ export class AppController {
    */
   pageLeaving(leaving: boolean): void {
     if (leaving) { this.hidden = true; this.keepWin(); }
+    this.gone = leaving;
+    this.keepPublic();
     if (!this.state.solo) this.state.online?.setPageLeaving(leaving);
     else if (leaving) { this.pauseSolo(); this.keepSolo(); }
     if (leaving) this.accounts?.hidden();

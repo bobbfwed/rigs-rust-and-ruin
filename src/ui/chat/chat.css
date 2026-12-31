@@ -89,6 +89,7 @@
 .chat-status { padding: 8px 14px 0; font-size: 13px; color: var(--warn); flex: none; }
 .chat-status.warn { color: var(--bad); }
 .chat-status[hidden] { display: none; }
+.chat-row[hidden] { display: none; }
 .chat-row { display: flex; gap: 8px; padding: 10px 12px 12px; flex: none; }
 .chat-input {
   flex: 1 1 auto; min-width: 0; height: 44px; padding: 0 12px; border-radius: 10px; border: 0;

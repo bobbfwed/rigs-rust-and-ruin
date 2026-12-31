@@ -8,6 +8,7 @@
 //   RELAY        our relay, near the players. While it answers it is the only one in use.
 //   SPARE_RELAY  free, but its servers are far away (five times slower). It is used, with the public
 //                relays in peer.ts, only while ours gives no answer (relayCheck.ts finds that out).
+//                Public rooms use this one alone, always, and never a direct link (docs/public-rooms.md).
 //
 // Our relay is a free account with Metered (metered.ca), made by the owner on 2026-12-26 and shared by
 // all his games. Its free amount is small, probably 500 MB a month, and both directions count. There

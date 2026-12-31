@@ -7,6 +7,9 @@ at its limit it stops instead of costing money. **Never link a billing account t
 The code is in `src/account/`: `ledger.ts` (what has changed here), `merge.ts` (every decision about the saves, pure), `sync.ts` (when, and what the page is told),
 `firebase.ts` (the service), `memoryCloud.ts` (a stand-in for tests).
 
+The same project holds the list of public rooms (`roomList.ts`, [public-rooms.md](public-rooms.md)). Opening one needs an account, looking and joining do not; whoever opens the list
+downloads Firebase, too. The free plan is shared by both. Deleting the account also deletes the player's room in the list.
+
 ## What is synced
 | Document `players/{uid}/saves/{kind}` | What is in it | When two devices differ |
 |---|---|---|

@@ -5,7 +5,7 @@
 // used instead (iceServers in peer.ts). A browser never says why a link failed, so the page asks the relay for an address
 // beforehand, quietly, while the menu is on the screen. No game data is sent, and nothing is ever logged.
 
-import { OWN_RELAY } from './relay';
+import { OWN_RELAY, SPARE } from './relay';
 
 /** Hosting or joining waits this long at most to learn whether the relay answers. (Normally it takes a fifth of a second.) */
 export const RELAY_WAIT_MS = 1_500;
@@ -68,10 +68,15 @@ export class RelayCheck {
 
   /** The device is on another network, where the relay may be blocked, or no longer be. */
   networkChanged(): void {
+    this.forget();
+    this.look();
+  }
+
+  /** Whatever is known no longer counts, but nothing is asked before somebody wants to know. */
+  forget(): void {
     this.round++;
     this.last = null;
     this.asking = null;
-    this.look();
   }
 
   private note(yes: boolean, lasts: number): void {
@@ -120,10 +125,20 @@ export const relayCheck = new RelayCheck({
   offline: (): boolean => globalThis.navigator?.onLine === false,
 });
 
+/**
+ * The one relay of public rooms (ExpressTURN). It is asked only when somebody hosts or joins such a room, never in the background:
+ * most pages never need it.
+ */
+export const publicRelayCheck = new RelayCheck({
+  ask: SPARE ? (): Promise<boolean> => relayAnswers(SPARE!) : null,
+  now: (): number => Date.now(),
+  offline: (): boolean => globalThis.navigator?.onLine === false,
+});
+
 /** Called once by the page: from the menu on it is known whether our relay answers, for as long as the page is open. */
 export function keepRelayChecked(): void {
   relayCheck.look();
   setInterval(() => relayCheck.look(), LOOK_MS);
-  window.addEventListener('online', () => relayCheck.networkChanged());
+  window.addEventListener('online', () => { relayCheck.networkChanged(); publicRelayCheck.forget(); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') relayCheck.look(); });
 }

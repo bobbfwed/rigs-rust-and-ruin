@@ -4,7 +4,7 @@ What changed in each release, for players. Newest first.
 
 ## 0.2.03 - 31 December 2026
 
-**Your rig keeps its balance by itself.**
+**Play with strangers in public rooms, in another gravity if you like, with a rig that keeps its balance by itself.**
 
 - "Auto" now balances your rig all the time, not only once it has fallen over: upright high in the air, along the ground when it lands and drives. It no longer stands on one wheel on a slope, it comes down on all its wheels, and fewer beams break.
 - "Level" and "Auto" have become one button. It is on by default, and on again at the start of every mission. Your own Lean goes first. Push-off legs keep a button of their own, "Push up".
@@ -12,6 +12,9 @@ What changed in each release, for players. Newest first.
 - Thrusters that sit to one side still tip a flying rig over, and a long nose over an abyss still tips the way its weight wants.
 - The host can choose the gravity of a match: normal, low, heavy, another one every round, or heavy at first and fading until everything nearly floats. A sign beside the wind shows it, and that of the next round, so you can build for it.
 - The host can also choose what a round pays, from half to three times the usual: small rigs for longer, or giants early.
+- Public rooms: find a game with other players in a list and join it, without a room code or an account. To open one yourself, sign in.
+- In a public room nobody types: you talk with ready-made phrases and emoji, which appear over the rig of whoever sent them. You can mute them. Whoever the host removes stays out.
+- Public rooms run over a relay, so the other players do not learn your internet address. The game may react a little later there. Rooms with a code work as before.
 - "Leap of Faith": the stone in the gap is bigger, because a balanced rig slipped past it. "Special Delivery" gives you 27 seconds instead of 22 for its clock. What you have won stays won.
 
 ## 0.2.02 - 30 December 2026

@@ -7,6 +7,9 @@ import type { LiveAct, MatchState, Plan } from '../sim/types';
 import { acceptRoom, isMatchState, isPlanShape } from './acceptRoom';
 import type { BotLevel } from './botLevels';
 import { CHAT_CLIENT_WINDOW_MS, ChatRateLimit, cleanChatText } from './chat';
+import type { SayId } from './phrases';
+import { sayText } from './phrases';
+import { plainVersion, refusalText } from './publicRoom';
 import type { HostOptions } from './hostSession';
 import { HostSession } from './hostSession';
 import { holdKey } from './liveHost';
@@ -50,6 +53,10 @@ export interface ClientOptions {
   appVersion?: string;
   /** The host session is on this very page and plays a mission: only then a room with a mission is taken. */
   mission?: boolean;
+  /** This page came into a public room (publicRoom.ts): no words of the host or of anybody else are shown. */
+  publicRoom?: boolean;
+  /** `conn` leads to the host session on this very page. */
+  local?: boolean;
 }
 
 /** A changed plan goes to the host at most this often. */
@@ -77,7 +84,7 @@ const ANSWER_SLEPT_MS = 5000;
 /** Requests that set a value, sent again by themselves after a quiet rejoin when they never got an answer. */
 const RESENDABLE: ReadonlySet<string> = new Set(['ready', 'color', 'name', 'team', 'autopilot', 'cfg', 'botLevel']);
 
-type CommandMsg = Exclude<ClientMsg, { t: 'hello' | 'bye' | 'chat' | 'live' | 'quiet' }>;
+type CommandMsg = Exclude<ClientMsg, { t: 'hello' | 'bye' | 'chat' | 'say' | 'live' | 'quiet' }>;
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
 const closedError = (message: string): ActResult => ({ ok: false, error: { code: 'CLOSED', message } });
@@ -164,6 +171,9 @@ export class ClientSession {
   private readonly sched: Scheduler;
   private readonly app: string;
   private readonly own: boolean;
+  private readonly pub: boolean;
+  /** The host session is on this page: what it says is this page's own words. */
+  private local: boolean;
   private readonly listeners = new Set<() => void>();
   private readonly hostLost = new Set<() => void>();
   private readonly resultListeners = new Set<(battle: string, state: MatchState, ticks: number) => void>();
@@ -187,6 +197,8 @@ export class ClientSession {
     this.clock = opts.now ?? ((): number => this.sched.now());
     this.app = opts.appVersion ?? 'dev';
     this.own = opts.mission === true;
+    this.pub = opts.publicRoom === true;
+    this.local = opts.local === true;
     this.conn = conn;
     this.attach(conn);
   }
@@ -215,8 +227,9 @@ export class ClientSession {
    * us. Commands that never got an answer and only set a value (Ready, colour, ...) are sent again
    * then; the others fail. `playHere`: the player chose "play here" on a page told it was replaced.
    */
-  reattach(conn: Conn, opts: { quiet?: boolean; playHere?: boolean } = {}): void {
+  reattach(conn: Conn, opts: { quiet?: boolean; playHere?: boolean; local?: boolean } = {}): void {
     if (this.status === 'closed' && this.closedWhy === null) return; // disposed
+    this.local = opts.local === true;
     const old = this.conn;
     this.conn = conn;
     if (old !== conn && old.open) {
@@ -543,12 +556,19 @@ export class ClientSession {
    */
   sendChat(raw: string, toTeam = false): ChatSend {
     const text = cleanChatText(raw);
-    if (!text) return 'empty';
+    return this.post(text, { t: 'chat', text }, toTeam);
+  }
+
+  /** The same with a phrase or an emoji, which is all a public room takes (phrases.ts). */
+  say(say: SayId, toTeam = false): ChatSend { return this.post(sayText(say), { t: 'say', say }, toTeam); }
+
+  private post(text: string, msg: { t: 'chat'; text: string } | { t: 'say'; say: SayId }, toTeam: boolean): ChatSend {
+    if (!text || this.pub !== (msg.t === 'say')) return 'empty';
     if (this.status !== 'joined' || !this.conn.open) return 'offline';
     if (!this.chatLimit.take(this.clock())) return 'too-fast';
     const id = randomId();
     this.chatSent.set(id, text);
-    this.conn.send({ t: 'chat', text, ...(toTeam ? { team: true as const } : {}), id } satisfies ClientMsg);
+    this.conn.send({ ...msg, ...(toTeam ? { team: true as const } : {}), id } satisfies ClientMsg);
     this.awaitAnswer(id);
     return 'sent';
   }
@@ -606,7 +626,7 @@ export class ClientSession {
         break;
       case 'room': {
         this.answered(msg.re ?? null);
-        const room = acceptRoom(msg.room, this.own);
+        const room = acceptRoom(msg.room, this.own, this.pub);
         if (!room) return;
         // (The acts of the battle come by themselves; the room is sent without them.)
         if (room.battle && room.battle.id === this.room?.battle?.id) room.battle.live = this.room.battle.live;
@@ -631,7 +651,7 @@ export class ClientSession {
           const text = this.chatSent.get(msg.id)!;
           this.chatSent.delete(msg.id);
           for (const fn of [...this.chatRefusedListeners]) run('chat listener', () => fn({ code: msg.error.code, text }));
-        } else this.finishCommand(msg.id, { ok: false, error: { code: msg.error.code, message: msg.error.message } });
+        } else this.finishCommand(msg.id, { ok: false, error: { code: msg.error.code, message: this.pub && !this.local ? refusalText(msg.error.code) : msg.error.message } });
         break;
       case 'closed':
         // A deliberate end (full, kicked, replaced, ...): not a lost host.
@@ -667,7 +687,7 @@ export class ClientSession {
       if (this.conn.open) this.conn.close();
       return true;
     }
-    const room = acceptRoom(msg.room, this.own);
+    const room = acceptRoom(msg.room, this.own, this.pub);
     if (!room || (msg.seat !== null && (msg.seat < 0 || msg.seat >= room.seats.length))) return false;
     // Back in the lobby as a newcomer (its own seat was not kept for it): the page says so once.
     if (msg.newSeat === true && this.seat !== null && room.phase === 'lobby') this.rejoinedFresh = true;
@@ -724,7 +744,7 @@ export class ClientSession {
   private close(why: ClosedWhy, hostApp: string | null): void {
     this.status = 'closed';
     this.closedWhy = why;
-    this.hostApp = hostApp;
+    this.hostApp = this.pub ? plainVersion(hostApp) : hostApp;
     this.stopAnswerClock();
     this.stopDraftTimer();
     this.unanswered.clear();

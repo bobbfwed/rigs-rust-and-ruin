@@ -192,6 +192,7 @@ few milliseconds: call `next` until it is done.
 - `ui` never decides what is allowed; it asks `applyBuild` and `checkPlan`.
 - The room (one JSON object) is broadcast to everyone, so it never contains a plan before all plans
   are in. It shows only who is ready.
+- A public room (`Room.public`) goes over one relay only and has no typed chat: [public-rooms.md](public-rooms.md). `src/app/publicList.ts` keeps it in the list.
 
 The session gets these functions as one object, `GameRules` (`src/session/rules.ts`), together with
 `botPlan(state, seat, level): Plan`. The page uses

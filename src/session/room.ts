@@ -7,6 +7,7 @@ import { GRAVITIES, PAYOUTS } from '../sim/constants';
 import type { GravityId, LiveInput, MatchState, Plan } from '../sim/types';
 import { MAX_SEATS } from '../sim/types';
 import type { BotLevel } from './botLevels';
+import type { SayId } from './phrases';
 import { STAND_IN_BOT } from './botLevels';
 import { MAPS } from './maps';
 import { PLAYER_COLOR_IDS, type PlayerColor } from './playerColors';
@@ -93,6 +94,10 @@ export interface BattleInfo {
 export interface Room {
   v: 1;
   code: string;
+  /** A public room (publicRoom.ts): decided when it is made, and the same for as long as it lives. */
+  public?: true;
+  /** With `public`: whom a host removed, so that they stay out after a hand-over too (publicRoom.ts tokenMark). */
+  barred?: string[];
   phase: 'lobby' | 'planning' | 'battle' | 'finished';
   hostSeat: number;
   /** The host generation: every take-over by another player adds one. */
@@ -124,6 +129,7 @@ export interface ChatEntry {
   text: string;         // cleaned text (chat.ts cleanChatText), 1..CHAT_TEXT_MAX characters
   at: number;           // host clock, ms since epoch
   team?: Team;          // only this team got it (the host sends it to nobody else)
+  say?: SayId;          // in a public room, always: which phrase or emoji it is (phrases.ts); `text` says the same
 }
 
 /** Chat messages kept in the room. */

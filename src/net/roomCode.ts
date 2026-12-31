@@ -45,6 +45,21 @@ export function inviteLink(base: string, code: string): string {
   return url.toString();
 }
 
+/** An invite link to a public room: `?open=CODE`. It says so itself, because a code alone does not show which kind of room it opens. */
+export function openLink(base: string, code: string): string {
+  const url = new URL(base);
+  url.hash = '';
+  url.searchParams.delete('join');
+  url.searchParams.set('open', code);
+  return url.toString();
+}
+
+/** The code of the public room in a page address's query (`?open=CODE`), or null. */
+export function openCodeFromLocation(search: string): string | null {
+  const value = new URLSearchParams(search).get('open');
+  return value === null ? null : normalizeCode(value);
+}
+
 /** The room code in a page address's query (`location.search`), or null. */
 export function codeFromLocation(search: string): string | null {
   const value = new URLSearchParams(search).get('join');

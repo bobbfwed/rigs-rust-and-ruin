@@ -47,8 +47,8 @@ function capitalise(s: string): string {
 export const REMOVE_PLAYER_LABEL = 'Remove player';
 
 /** The question asked before a player is removed from a match. */
-export function removePlayerQuestion(name: string): string {
-  return `Remove ${name}? A bot will play their seat. They can rejoin later with the room code.`;
+export function removePlayerQuestion(name: string, isPublic = false): string {
+  return `Remove ${name}? A bot will play their seat. ${isPublic ? 'They cannot come back into this room.' : 'They can rejoin later with the room code.'}`;
 }
 
 /**

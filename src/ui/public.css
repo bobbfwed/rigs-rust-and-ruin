@@ -1,0 +1,81 @@
+/* Public rooms: the list and opening one (publicView.ts), what is said there (chat/chatDock.ts), and the emoji over the rigs. */
+
+/* ---- the list ---- */
+.public { gap: 10px; }
+.public h1 { margin: 0; font-size: 22px; letter-spacing: 0.02em; }
+.public .topbar .btn .ic { width: 16px; height: 16px; }
+.public-about { margin: 0; color: var(--text-2); font-size: 15px; max-width: 95ch; }
+.public-about a { display: inline-block; padding: 12px 6px; margin: -12px -6px; }
+.public-host, .public-invite, .public-list { padding: 10px 12px; }
+.public-host { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; }
+.public-host p, .public-invite p, .public-list p { margin: 0; }
+.public-host p { flex: 1 1 260px; }
+.public-invite { display: flex; flex-direction: column; gap: 12px; }
+.public-btns { display: flex; flex-wrap: wrap; gap: 10px; }
+.public-list { display: flex; flex-direction: column; gap: 8px; }
+.public-list .look { display: flex; align-items: center; gap: 8px; color: var(--text-2); min-height: 24px; }
+.public-list .look.warn { color: var(--warn); }
+.relay-down { display: flex; }
+.rooms { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 8px; }
+.room-row { display: flex; align-items: center; gap: 10px; padding: 6px 10px; min-height: 58px; border-radius: 10px; background: var(--panel-2); }
+.room-row .land { flex: none; width: 84px; }
+@media (max-width: 440px) { .room-row .land { display: none; } }
+.room-row .land svg { display: block; width: 100%; height: auto; border-radius: 6px; }
+.room-row .nm { overflow-wrap: anywhere; unicode-bidi: isolate; }
+.room-row .taken { flex: none; display: flex; flex-direction: column; align-items: center; line-height: 1.2; white-space: nowrap; }
+.room-row .taken small { color: var(--text-2); font-size: 13px; }
+.room-row .btn { flex: none; }
+
+/* ---- the lobby ---- */
+.public-note { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; padding: 7px 12px; font-size: 15px; }
+.public-note p { margin: 0; flex: 1 1 260px; }
+.public-note.warn p { color: var(--warn); }
+/* (The open chat of a wide screen ends above the bottom bar, although it begins lower here: its buttons are at its end.) */
+.lobby:has(.public-note) .chat-home { height: calc(100dvh - 66px - 78px - 116px); }
+.seat-emoji { flex: none; font-size: 26px; line-height: 1; animation: pop-in 0.2s ease-out; }
+
+/* ---- what can be said ---- */
+.chat-says { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 12px 10px; max-height: 62%; min-height: 0; border-top: 1px solid var(--line); }
+.chat-says[hidden] { display: none; }
+.say-emoji { flex: none; display: flex; flex-wrap: wrap; gap: 4px; }
+.say-emoji .phrase { width: 44px; padding: 0; font-size: 23px; justify-content: center; }
+.say-phrases { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 6px; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; min-height: 44px; }
+.phrase { display: inline-flex; align-items: center; min-height: 44px; padding: 4px 12px; border-radius: 10px; background: var(--panel-2); color: var(--text); box-shadow: inset 0 0 0 1px var(--line); font-size: 15px; text-align: left; }
+.phrase:active:enabled { background: var(--cool-back); }
+.phrase:disabled { opacity: 0.5; }
+/* A phone held sideways: what was said on the left, what can be said on the right. */
+@media (max-height: 450px) and (min-width: 560px) {
+  .chat-panel.sheet.says { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); grid-template-rows: auto minmax(0, 1fr) auto; }
+  .chat-panel.sheet.says[hidden] { display: none; }
+  .chat-panel.sheet.says .chat-head { grid-column: 1 / -1; }
+  .chat-panel.sheet.says .chat-body { grid-column: 1; grid-row: 2; }
+  .chat-panel.sheet.says .chat-status { grid-column: 1; grid-row: 3; padding-bottom: 8px; }
+  .chat-panel.sheet.says .chat-says { grid-column: 2; grid-row: 2 / 4; max-height: none; border-top: 0; border-left: 1px solid var(--line); }
+}
+
+/* ---- over the rigs ---- */
+.emoji-over { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 3; }
+.emoji-pop { position: absolute; left: 0; top: 0; width: 44px; height: 44px; will-change: transform; }
+.emoji-pop span { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 50%; font-size: 26px; line-height: 1; background: var(--panel-solid); box-shadow: 0 0 0 2px var(--seat), 0 4px 12px var(--shadow); animation: pop-in 0.2s ease-out; }
+.emoji-pop[hidden] { display: none; }
+@keyframes pop-in { from { transform: scale(0.4); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .emoji-pop span, .seat-emoji { animation: none; } }
+
+/* ---- the button in the menu ---- */
+.menu-buttons:has([data-menu="public"]) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.menu-buttons:has([data-menu="public"]) .btn { grid-column: span 2; padding: 8px 4px; }
+.menu-buttons:has([data-menu="public"]) .campaign-btn { grid-column: 1 / -1; }
+/* Upright on a phone three do not fit beside each other. */
+@media (max-width: 479px) {
+  .menu-buttons:has([data-menu="public"]) .btn { grid-column: span 3; }
+  .menu-buttons:has([data-menu="public"]) .campaign-btn { grid-column: 1 / -1; }
+  .menu-buttons [data-menu="public"].btn { grid-column: 1 / -1; min-height: 52px; flex-flow: row wrap; column-gap: 8px; }
+}
+/* Held sideways: all four in one row, without their pictures. */
+@media (max-height: 500px) and (min-width: 640px) {
+  .menu-buttons:has([data-menu="public"]) { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .menu-buttons:has([data-menu="public"]) .btn { grid-column: auto; padding: 4px 2px; font-size: 15px; }
+  .menu-buttons:has([data-menu="public"]) .btn .ic { display: none; }
+  .menu-buttons:has([data-menu="public"]) .campaign-btn > span:nth-of-type(1) { font-size: 15px; }
+}
+@media (max-height: 500px) and (min-width: 640px) { .menu-buttons:has([data-menu="public"]) .btn .sub { font-size: 12.5px; } }

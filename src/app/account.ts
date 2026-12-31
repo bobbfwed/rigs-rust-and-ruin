@@ -1,15 +1,15 @@
 // The player's account as the page uses it: when the part for it is downloaded, and when it may work. What is synced, and how, is in
 // src/account. No DOM here; main.ts and the controller tell it what happens.
 //
-// Two things are special. The service (Firebase) is a large download, so it comes only for players who have an account or open the panel; until
-// then a stand-in takes its place. And while a battle runs nothing is synced, since going through all saves takes longer than a frame has.
+// Two things are special. The service (Firebase) is a large download, so it comes only for players who have an account, open the panel or open
+// the list of public rooms, which is kept in the same place; until then a stand-in takes its place. And while a battle runs nothing is synced, since going through all saves takes longer than a frame has.
 
 import type { Campaign } from '../campaign';
 import { CAMPAIGN_KEY, DESIGNS_KEY } from '../campaign';
 import { ASKED_KEY, LEDGER_KEY } from '../account/ledger';
 import type { AccountState, AccountSyncOptions } from '../account/sync';
 import { AccountSync, NAME_KEY } from '../account/sync';
-import type { AccountService, CloudSaves, Person, SignIn } from '../account/types';
+import type { AccountService, CloudSaves, Person, RoomList, SignIn } from '../account/types';
 import { AccountError } from '../account/types';
 import type { Scheduler } from '../session/scheduler';
 import type { KeyStore } from '../session/store';
@@ -70,6 +70,11 @@ class StandIn implements AccountService {
     update: (uid, change) => this.there().then(s => s.saves.update(uid, change)).then(() => this.calm()),
     erase: (uid) => this.there().then(s => s.saves.erase(uid)),
   };
+  readonly rooms: RoomList = {
+    put: (uid, room) => this.there().then(s => s.rooms.put(uid, room)),
+    remove: (uid) => this.there().then(s => s.rooms.remove(uid)),
+    find: (since) => this.there().then(s => s.rooms.find(since)),
+  };
 }
 
 interface Timer { run: () => void; handle: unknown }
@@ -102,6 +107,10 @@ export class Accounts {
   private readonly timers: CalmTimers;
   private readonly listeners = new Set<() => void>();
   private phase_: ServicePhase = 'idle';
+  /** Who is signed in, as the service said last. */
+  private person: Person | null = null;
+  /** Somebody may be about to sign in: the window has to open at once then (SignIn.prepare). */
+  private signingIn = false;
   /** What the page told during a battle, for afterwards. */
   private readonly later = new Set<'shown' | 'networkBack'>();
 
@@ -116,8 +125,18 @@ export class Accounts {
     campaign.subscribe(() => this.sync.changed());
     this.sync.start();
     // Ready once it has said who is signed in: only then is a click on a provider sure to open its window.
-    this.service.signIn.watch(() => { if (this.phase_ !== 'ready') this.setPhase('ready'); });
+    this.service.signIn.watch((person) => {
+      this.person = person;
+      if (this.phase_ === 'ready') { this.tell(); return; }
+      if (this.signingIn && !person) this.service.signIn.prepare();
+      this.setPhase('ready');
+    });
   }
+
+  /** The list of public rooms. Everything fails with OFFLINE until the service is there (`load`). */
+  get rooms(): RoomList { return this.service.rooms; }
+  /** The number of whoever is signed in now, or null. */
+  get uid(): string | null { return this.person?.uid ?? null; }
 
   get state(): AccountState { return this.sync.state; }
   get phase(): ServicePhase { return this.phase_; }
@@ -129,11 +148,27 @@ export class Accounts {
   private tell(): void { for (const listener of [...this.listeners]) listener(); }
   private setPhase(phase: ServicePhase): void { this.phase_ = phase; this.tell(); }
 
-  /** Downloads the service, unless it is there or on its way. */
-  load(): void {
+  /** Downloads the service, unless it is there or on its way. `forList`: only for the list of public rooms, not to sign in. */
+  load(forList = false): void {
+    if (!forList && !this.signingIn) {
+      this.signingIn = true;
+      if (this.phase_ === 'ready' && !this.person) this.service.signIn.prepare();
+    }
     if (this.phase_ === 'loading' || this.phase_ === 'ready') return;
     this.setPhase('loading');
     this.deps.load().then(real => this.service.open(real), () => this.setPhase('failed'));
+  }
+  /** The service for the list of public rooms: resolves when it is there. */
+  forList(): Promise<void> {
+    this.load(true);
+    return new Promise((done, failed) => {
+      const look = (): boolean => {
+        if (this.phase_ === 'ready') done(); else if (this.phase_ === 'failed') failed(new AccountError('OFFLINE', 'no download')); else return false;
+        return true;
+      };
+      if (look()) return;
+      const off = this.subscribe(() => { if (look()) off(); });
+    });
   }
   /** The same, but only if this device belongs to an account, or was about to. */
   loadIfOurs(): void {

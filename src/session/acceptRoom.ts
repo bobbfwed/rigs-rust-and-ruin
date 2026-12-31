@@ -8,6 +8,8 @@ import type { LiveInput, MatchState, Plan } from '../sim/types';
 import { betsOf } from './bets';
 import { isBotLevel } from './botLevels';
 import { normalizeChat } from './chat';
+import { isRoomCode } from '../net/roomCode';
+import { barredOf, cleanPublicName, knownLines } from './publicRoom';
 import { isMapId } from './maps';
 import type { BattleInfo, LogEntry, Room, RoomSettings, Seat, SeatColor } from './room';
 import { LOG_CAP, LOG_TEXT_MAX, MAX_PLAYERS, MIN_PLAYERS, SEAT_COLORS, clipName, isGravity, isPayout } from './room';
@@ -80,7 +82,7 @@ function battleOf(x: unknown, seats: number): BattleInfo | null {
   return { id: x.id, plans: x.plans as (Plan | null)[], at: x.at, live: liveOf(x.live, seats), lag: isInt(x.lag) ? Math.min(MAX_LAG, Math.max(0, x.lag)) : 0, done };
 }
 
-function seatsOf(raw: readonly unknown[]): Seat[] | null {
+function seatsOf(raw: readonly unknown[], pub: boolean): Seat[] | null {
   const used = new Set<SeatColor>();
   const out: Seat[] = [];
   for (const [i, s] of raw.entries()) {
@@ -89,7 +91,7 @@ function seatsOf(raw: readonly unknown[]): Seat[] | null {
     const color = SEAT_COLORS.includes(wanted) && !used.has(wanted) ? wanted : [SEAT_COLORS[i]!, ...SEAT_COLORS].find(c => !used.has(c))!;
     used.add(color);
     out.push({
-      index: i, kind: s.kind, color, name: s.kind === 'open' ? '' : clipName(s.name, `Seat ${i + 1}`),
+      index: i, kind: s.kind, color, name: s.kind === 'open' ? '' : clipName(pub ? cleanPublicName(s.name) : s.name, `Seat ${i + 1}`),
       botId: isBotLevel(s.botId) ? s.botId : null, connected: s.connected === true, ready: s.ready === true,
       awaySince: isNum(s.awaySince) ? s.awaySince : null, autopilot: s.autopilot === true, team: s.team === 1 ? 1 : 0,
     });
@@ -115,13 +117,16 @@ function logOf(x: unknown, seats: number): LogEntry[] {
   return out;
 }
 
-/** `own`: it comes from the host session of this very page, which may play a mission (with nobody else in it, if the mission has no foes). */
-export function acceptRoom(x: unknown, own = false): Room | null {
+/** `own`: it comes from the host session of this very page, which may play a mission (with nobody else in it, if the mission has no foes).
+ * `pub`: this page is in a public room. It knows that itself, because it came by another way: what the host says about it does not count.
+ */
+export function acceptRoom(x: unknown, own = false, pub = false): Room | null {
   if (!isObj(x) || x.v !== 1 || !isStr(x.code, 16) || !PHASES.includes(x.phase)) return null;
+  if (pub && !isRoomCode(x.code)) return null;
   const least = own && isObj(x.match) && x.match.mission !== undefined ? 1 : MIN_PLAYERS;
   if (!Array.isArray(x.seats) || x.seats.length < least || x.seats.length > MAX_PLAYERS) return null;
   const n = x.seats.length;
-  const seats = seatsOf(x.seats);
+  const seats = seatsOf(x.seats, pub);
   const settings = settingsOf(x.settings, n, own);
   if (!seats || !settings || !isInt(x.hostSeat) || seats[x.hostSeat]?.kind !== 'human') return null;
   const phase = x.phase as Room['phase'];
@@ -138,11 +143,12 @@ export function acceptRoom(x: unknown, own = false): Room | null {
   const waiting = list(x.waiting)
     .filter((w): w is Obj => isObj(w) && isStr(w.id, 64))
     .slice(0, MAX_WAITING_SHOWN)
-    .map(w => ({ id: w.id as string, name: clipName(w.name, 'Guest') }));
+    .map(w => ({ id: w.id as string, name: clipName(pub ? cleanPublicName(w.name) : w.name, 'Guest') }));
+  const log = logOf(x.log, n);
   return {
-    v: 1, code: x.code, phase, hostSeat: x.hostSeat, gen: isInt(x.gen) && x.gen >= 0 ? x.gen : 0, seats, waiting, settings,
+    v: 1, code: x.code, ...(pub ? { public: true as const, barred: barredOf(x.barred) } : {}), phase, hostSeat: x.hostSeat, gen: isInt(x.gen) && x.gen >= 0 ? x.gen : 0, seats, waiting, settings,
     match, battle, deadline: isNum(x.deadline) ? x.deadline : null,
     ...(x.paused === true && (phase === 'planning' || phase === 'battle') ? { paused: true as const } : {}),
-    ...(phase !== 'lobby' && Array.isArray(x.bets) ? { bets: betsOf(x.bets, n) } : {}), log: logOf(x.log, n), chat: normalizeChat(x.chat, n),
+    ...(phase !== 'lobby' && Array.isArray(x.bets) ? { bets: betsOf(x.bets, n) } : {}), log: pub ? knownLines(log, seats.map(s => s.name)) : log, chat: normalizeChat(x.chat, n, pub),
   };
 }

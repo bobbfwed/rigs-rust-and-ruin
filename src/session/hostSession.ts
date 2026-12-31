@@ -26,6 +26,9 @@ import type { BattleResult, GameRules } from './rules';
 import { MAX_BATTLE_TICKS, runBattle } from './rules';
 import type { Scheduler } from './scheduler';
 import { cryptoUint32, randomId, realScheduler } from './scheduler';
+import { isSay, sayText } from './phrases';
+import type { SayId } from './phrases';
+import { BARRED_MAX, cleanPublicName, tokenMark } from './publicRoom';
 import { dedupeName, firstOpenSeat, hasAwayHumanSeat, namesInUse, resizeSeats } from './seating';
 import { sameBuild } from './versionText';
 import { HostClock } from './wakeHold';
@@ -48,6 +51,8 @@ export interface HostOptions {
   kept?: boolean;
   /** A room for this mission of the campaign, for the host alone. There is no message that asks for one: it cannot come about in an online room. */
   mission?: string;
+  /** A new room is a public one (publicRoom.ts). A room taken over stays what it was. */
+  publicRoom?: boolean;
   scheduler?: Scheduler;
   /** Measures how long the bots think in one go; injectable for tests. */
   workClock?: () => number;
@@ -255,7 +260,7 @@ export class HostSession implements LiveDesk {
       return;
     }
     if (!opts.room) {
-      this.room = newLobbyRoom(opts.code, hostName);
+      this.room = opts.publicRoom ? { ...newLobbyRoom(opts.code, cleanPublicName(hostName) || 'Host'), public: true, barred: [] } : newLobbyRoom(opts.code, hostName);
       this.tokens.set(opts.hostToken, 0);
       return;
     }
@@ -277,7 +282,7 @@ export class HostSession implements LiveDesk {
       return { ...s, ready, connected: false, awaySince: s.connected ? away : (s.awaySince ?? away) };
     });
     this.room = {
-      ...withoutPause(base), code: opts.code, seats, hostSeat, waiting: [], deadline: null, chat: normalizeChat(base.chat, base.seats.length),
+      ...withoutPause(base), code: opts.code, seats, hostSeat, waiting: [], deadline: null, chat: normalizeChat(base.chat, base.seats.length, base.public),
       // The battle goes on at the tick it has reached, with the acts this browser knows.
       battle: base.battle ? { ...base.battle, at: now - Math.max(0, opts.battleMs ?? 0), live: [...base.battle.live], done: [] } : null,
       // Every take-over starts a new host generation, so rooms of the old host and of the new one can
@@ -624,7 +629,7 @@ export class HostSession implements LiveDesk {
       if (msg.t === 'live') this.live.person(seat, msg.battle, msg.acts); else this.live.giveUp(seat, msg.battle);
       return;
     }
-    if (msg.t === 'chat') { this.onChat(conn, info, msg.text, msg.team === true, id); return; }
+    if (msg.t === 'chat' || msg.t === 'say') { this.onChat(conn, info, msg.t === 'say' ? msg.say : msg.text, msg.team === true, id, msg.t === 'say'); return; }
     if (msg.t === 'sync') { this.sendRoom(conn, id); return; }
     if (msg.t === 'draft') {
       const refusal = this.takeDraft(conn, info, msg.round, msg.plan);
@@ -638,7 +643,7 @@ export class HostSession implements LiveDesk {
   }
 
   private onHello(conn: Conn, info: ConnInfo, msg: Extract<ClientMsg, { t: 'hello' }>): void {
-    const name = cleanName(msg.name);
+    const pub = this.room.public === true, name = pub ? cleanPublicName(msg.name) || 'Player' : cleanName(msg.name);
     // Another protocol or another build: the page does not play (each browser runs the battles itself,
     // so only equal builds agree). It is told the host's version; the host hears who must refresh.
     if (msg.v !== PROTOCOL || msg.app === undefined || !sameBuild(msg.app, this.app)) {
@@ -653,6 +658,7 @@ export class HostSession implements LiveDesk {
       return;
     }
     if (info.token !== null) { this.welcomes.add(conn); this.afterChange(); return; } // repeated hello: re-welcome
+    if (pub && this.room.barred?.includes(tokenMark(msg.token))) { this.closeWith(conn, 'kicked'); return; } // (for good, also from a new page)
     // Another tab of the host's own device (the host opened the invite link): the host already
     // plays on this device, so no second player is seated and the host's own page stays connected.
     // (A host player whose own link dropped comes back as before.)
@@ -699,7 +705,7 @@ export class HostSession implements LiveDesk {
    * away player seat with that name; (3) any away player seat with that name; (4) a seat with that
    * name whose link has been silent for NAME_TAKEOVER_SILENT_MS; (5) in the lobby, the first open
    * seat. The host's own seat is never taken by name. A player the host removed is not barred: they
-   * come back like anyone returning (by token or by name).
+   * come back like anyone returning (by token or by name). In a public room they are, and nobody else gets their seat by its name.
    */
   private findSeat(token: string, hint: number | undefined, name: string, playHere = false): number | null {
     const r = this.room;
@@ -716,7 +722,7 @@ export class HostSession implements LiveDesk {
     }
     const awayMatch = (i: number): boolean => {
       const s = r.seats[i];
-      return !!s && s.kind === 'human' && !s.connected && i !== r.hostSeat && sameName(s.name, name);
+      return !!s && s.kind === 'human' && !s.connected && i !== r.hostSeat && sameName(s.name, name) && !(r.public && this.removedSeats.has(i));
     };
     if (hint !== undefined && awayMatch(hint)) return hint;
     const byName = r.seats.find(s => awayMatch(s.index));
@@ -760,10 +766,12 @@ export class HostSession implements LiveDesk {
    * seat and its name) or a waiting visitor (no seat, their shown name); nothing in the message
    * says who it is from. Empty after cleaning: ignored without an answer. More than the rate limit
    * allows: refused (CHAT_TOO_FAST) and not kept. `toTeam`: kept here like the others, but sent only to
-   * the sender's team (roomFor).
+   * the sender's team (roomFor). `said`: `raw` is the id of a phrase or an emoji. That is all a public room takes, and no other room does.
    */
-  private onChat(conn: Conn, info: ConnInfo, raw: string, toTeam: boolean, id: string | null): void {
-    const text = cleanChatText(raw);
+  private onChat(conn: Conn, info: ConnInfo, raw: string, toTeam: boolean, id: string | null, said = false): void {
+    if (said !== (this.room.public === true)) { this.nope(conn, id, err('CHAT_KIND', said ? 'This room has a chat for typing.' : 'In a public room there are only phrases and emoji.')); return; }
+    const say: SayId | undefined = said && isSay(raw) ? raw : undefined;
+    const text = say === undefined ? cleanChatText(raw) : sayText(say);
     if (!text) return;
     const r = this.room;
     let sender: { seat: number | null; name: string } | null = null;
@@ -781,7 +789,7 @@ export class HostSession implements LiveDesk {
     const now = this.realClock.now(); // the time of day (the host clock stands still while held)
     if (!limit.take(now)) { this.nope(conn, id, err('CHAT_TOO_FAST', 'You are sending messages too quickly.')); return; }
     const name = cleanChatName(sender.name) || (sender.seat === null ? 'Guest' : `Seat ${sender.seat + 1}`);
-    const entry: ChatEntry = { id: nextChatId(r.chat), seat: sender.seat, name, text, at: Math.round(now), ...(toTeam ? { team: r.seats[sender.seat!]!.team } : {}) };
+    const entry: ChatEntry = { id: nextChatId(r.chat), seat: sender.seat, name, text, at: Math.round(now), ...(toTeam ? { team: r.seats[sender.seat!]!.team } : {}), ...(say === undefined ? {} : { say }) };
     this.room = { ...r, chat: appendChat(r.chat, entry) };
     this.mail.sent(this.room, entry);
     this.afterChange({ conn, id });
@@ -1072,7 +1080,7 @@ export class HostSession implements LiveDesk {
       case 'name': {
         if (r.phase !== 'lobby') return err('NOT_IN_LOBBY', 'The match has already started.');
         if (!mySeat || mySeat.kind !== 'human') return err('NO_SEAT', 'You do not have a seat.');
-        const name = cleanName(msg.name).slice(0, NAME_MAX).trim();
+        const name = (r.public ? cleanPublicName : cleanName)(msg.name).slice(0, NAME_MAX).trim();
         if (!name) return err('BAD_NAME', 'That name cannot be used.');
         info.name = name;
         // (Never the name of anybody else at the table, also not of one who is away: seats are given back by name.)
@@ -1222,7 +1230,7 @@ export class HostSession implements LiveDesk {
       }
 
       case 'kick': {
-        // Removing a player is not a ban: they may join again like anyone returning.
+        // Removing a player is not a ban: they may join again like anyone returning. (In a public room it is one.)
         const seat = r.seats[msg.seat];
         if (!seat || seat.kind !== 'human' || seat.index === r.hostSeat) return err('BAD_SEAT', 'That seat cannot be removed.');
         // The page that last held the seat may not take it back by itself, also when its link is
@@ -1233,6 +1241,7 @@ export class HostSession implements LiveDesk {
         this.seatPages.delete(seat.index);
         this.nameTakenFrom.delete(seat.index);
         const target = this.seatConn.get(seat.index);
+        if (r.public) this.bar(seat.index);
         if (target) {
           const page = this.conns.get(target)?.page;
           if (page) this.removedPages.add(page);
@@ -1417,6 +1426,13 @@ export class HostSession implements LiveDesk {
     this.forgetSeatTokens(seat);
     this.patchSeat(seat, openSeat(seat, s.color, s.team));
     this.seatWaiting();
+  }
+
+  /** A public room: the devices that had this seat stay out for good. */
+  private bar(seat: number): void {
+    const conn = this.seatConn.get(seat), holds = conn && this.conns.get(conn)?.token;
+    const tokens = [...[...this.tokens].filter(([, s]) => s === seat).map(([t]) => t), ...(holds ? [holds] : [])].filter(t => t !== this.hostToken);
+    this.room = { ...this.room, barred: [...new Set([...(this.room.barred ?? []), ...tokens.map(tokenMark)])].slice(-BARRED_MAX) };
   }
 
   /** Forget every token pointing at a seat (except the host's own). */

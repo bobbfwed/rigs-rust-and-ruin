@@ -121,7 +121,7 @@ export function clockOf(host: HostSession): ManualScheduler {
  */
 const NO_WORK = (): number => 0;
 
-export interface JoinOptions { rules?: GameRules; frameMs?: number; appVersion?: string; now?: () => number }
+export interface JoinOptions { publicRoom?: boolean; rules?: GameRules; frameMs?: number; appVersion?: string; now?: () => number }
 
 /** Connect a remote client over an in-memory pair whose ends the test can control. */
 export function join(host: HostSession, name: string, token = tok(name), opts: JoinOptions = {}): Joined {
@@ -146,7 +146,7 @@ export function hostOn(sched: ManualScheduler, opts: Partial<HostOptions> = {}):
   const host = new HostSession({ code: 'KQMTV', hostName: 'Ann', hostToken: tok('ann'), rules: fakeRules, scheduler: sched, workClock: NO_WORK, randomSeed: (): number => 4242, ...opts });
   clocks.set(host, sched);
   const me = new ClientSession(host.connectLocal(), {
-    name: opts.hostName ?? 'Ann', token: opts.hostToken ?? tok('ann'), rules: opts.rules ?? fakeRules, scheduler: sched,
+    name: opts.hostName ?? 'Ann', token: opts.hostToken ?? tok('ann'), rules: opts.rules ?? fakeRules, scheduler: sched, local: true, publicRoom: opts.publicRoom ?? false,
     ...(opts.appVersion !== undefined ? { appVersion: opts.appVersion } : {}),
   });
   me.onResult((battle, state, ticks) => host.battleRan(battle, state, ticks));
@@ -217,7 +217,7 @@ export async function takeOver(old: HostSession, next: Joined, others: readonly 
   next.hosts.now = host;
   c.onResult((battle, state, ticks) => host.battleRan(battle, state, ticks));
   if (c.lastResult?.state) host.battleRan(c.lastResult.battle, c.lastResult.state, c.lastResult.ticks);
-  c.reattach(host.connectLocal());
+  c.reattach(host.connectLocal(), { local: true });
   for (const j of others) rejoin(host, j);
   await settle();
   return host;

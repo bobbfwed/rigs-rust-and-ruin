@@ -14,6 +14,7 @@ import { intervalWhile } from './intervalWhile';
 import { lobbyView } from './lobbyView';
 import type { View } from './menuView';
 import { menuView } from './menuView';
+import { publicView } from './publicView';
 import { noLongPressMenu } from './touch';
 
 export function mountApp(root: HTMLElement, ctrl: AppController, version: string): void {
@@ -43,7 +44,7 @@ export function mountApp(root: HTMLElement, ctrl: AppController, version: string
       closeConfirm(); // a question belongs to the screen it was asked on
       view?.unmounted?.();
       screen = ctrl.screen;
-      view = screen === 'menu' ? menuView(ctrl, version) : screen === 'campaign' ? campaignView(ctrl) : screen === 'lobby' ? lobbyView(ctrl) : gameView(ctrl);
+      view = screen === 'menu' ? menuView(ctrl, version) : screen === 'campaign' ? campaignView(ctrl) : screen === 'public' ? publicView(ctrl) : screen === 'lobby' ? lobbyView(ctrl) : gameView(ctrl);
       view.update();
       screenHost.replaceChildren(view.el);
       document.body.dataset.screen = screen;

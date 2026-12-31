@@ -433,8 +433,7 @@ Thirty missions for one player; the rules and the code are in `docs/campaign.md`
    Things That Go Bump) were done on 2026-12-30; numbers in section 4.
 11. **Who can use up the free limits of the accounts?** The rules of the database keep every player to their own saves, but cannot count requests: one hostile player could use up a day, and nobody would sync until
    the next. It can never cost money. Recommendation: limit the project's key to the game's address in the Google console, and do more (App Check) only if it ever happens.
-12. **Public rooms?** (The owner asked on 2026-12-29 whether people could join the games of strangers.) It is possible with the same Firebase project: a switch "Open to everyone" in the lobby puts the room into a list,
-   and the menu shows that list; joining works as with a room code. Recommendation: the host has to be signed in, joining needs no account, the list is asked for only while it is open, and a removed player stays out of a public
-   room. To settle first: what strangers may write to each other, and the free relay, which strangers need more often and which all games share.
+12. (Built in 0.2.3, `docs/public-rooms.md`: public rooms.) What is left: **is a delay of about a third of a second good enough for live battles between strangers?** (Measured: 320 to 370 ms there and back over ExpressTURN.) Recommendation: play some matches first. If not,
+   planned battles could be the default there, or direct links could be allowed for players who agree to it. The list shares the free limits of Firebase with the accounts (question 11).
 13. **The groove of the beam behind solid ground.** A beam (Overcharge) that strikes an anchor still cuts its groove, 180 long, into the rock behind it: seen under the floor of Look Out Below. It can only be seen, nobody gets there.
    Recommendation: end the groove at the first anchor, together with the next change of the physics, because all missions are measured again then.

@@ -30,9 +30,23 @@
       rigs the same on all your devices.</p>
 
     <h2>Without an account</h2>
-    <p>Your progress, rigs, player name and settings are kept by your browser on your device, and nowhere else. When you play with others, your browser
+    <p>Your progress, rigs, player name and settings are kept by your browser on your device, and nowhere else. When you play with others in a room with a code, your browser
       is linked with theirs, directly or through a relay server, and they see your player name, your rig and what you write in
       the chat. None of that is put into an account.</p>
+
+    <h2>Public rooms</h2>
+    <p>Anybody can find and join a public room, so you meet strangers there. They see your player name, your rig, and the phrases and emoji you pick;
+      nobody can type anything. All of it goes through a relay server of <a href="https://www.expressturn.com" rel="noopener">ExpressTURN</a>, so the other players do not learn
+      your internet address. The relay itself does, as every server you connect to.</p>
+    <ul>
+      <li><b>If you open a public room,</b> it is put into a list that everybody can read, with or without an account: your player name, the room code, the map, the kind of match,
+        how many seats are taken, the version of the game, and when your browser last said that the room is still there. Your user number is there as well, a row of
+        letters and digits; your e-mail address and your name at Google or GitHub are not.</li>
+      <li><b>It is taken out</b> when all seats are taken, when the match starts and when you leave. If your browser cannot do that any more, for example because the battery is empty,
+        nobody is shown the room after about four minutes; the entry is deleted when you next use the game signed in, or when you open another public room.</li>
+      <li><b>If you only look or join,</b> nothing about you is put into the list. It comes from Firebase, the service that keeps the accounts, too, which sees the internet address you ask from.</li>
+    </ul>
+    <p>Choose a player name that does not say who you are.</p>
 
     <h2>What an account stores</h2>
     <ul>
@@ -47,12 +61,12 @@
     <h2>Where it is, and who can see it</h2>
     <p>It is stored in the United States by Firebase, a service of Google. How Google handles it is described in
       <a href="https://firebase.google.com/support/privacy" rel="noopener">Privacy and Security in Firebase</a>.</p>
-    <p>You can see it, and so can the maker of the game, Brandon Nimon, who looks after the service. Other players cannot. It is used
+    <p>You can see it, and so can the maker of the game, Brandon Nimon, who looks after the service. Other players cannot; they see only the list of public rooms, if you have opened one. It is used
       for keeping your devices the same and for nothing else: there is no advertising, and nothing is sold or given to anybody.</p>
 
     <h2>How long, and how to delete it</h2>
     <p>It is kept until you delete it. To do so, sign in, open your account from the menu of the game, and choose
-      <b>Delete my account</b>. That deletes your saves and the account at once; Google can take up to 180 days to remove the account from its backups, too.
+      <b>Delete my account</b>. That deletes your saves, a public room of yours in the list, and the account at once; Google can take up to 180 days to remove the account from its backups, too.
       What is on your device stays there until you clear this site's data in your browser.</p>
     <p>If that does not work, or if you have a question, open an issue at
       <a href="https://github.com/bobbfwed/rigs-rust-and-ruin/issues" rel="noopener">github.com/bobbfwed/rigs-rust-and-ruin/issues</a>.

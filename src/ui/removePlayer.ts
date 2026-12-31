@@ -16,7 +16,7 @@ export function askRemovePlayer(ctrl: AppController, seat: number, removed?: () 
   if (!room || !s) return;
   const name = s.name || `Player ${seat + 1}`;
   askConfirm({
-    question: removePlayerQuestion(name),
+    question: removePlayerQuestion(name, ctrl.isPublic),
     confirmLabel: REMOVE_PLAYER_LABEL,
     // Closed by itself once it no longer applies (the player was removed, came back, or left the seat).
     stillValid: () => {

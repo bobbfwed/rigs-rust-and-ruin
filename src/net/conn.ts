@@ -29,6 +29,7 @@ export type JoinErrorKind =
   | 'broker-unreachable'  // the matchmaking service could not be reached
   | 'no-route'            // the room exists but the two browsers could not connect (router / firewall)
   | 'code-taken'          // host only: that room code is already registered
+  | 'no-relay'            // a public room, and the one relay it may use gives no address
   | 'timeout'
   | 'version'             // the host runs another version of the game (everyone should refresh)
   | 'other';

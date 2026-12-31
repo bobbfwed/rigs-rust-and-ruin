@@ -10,7 +10,7 @@
 // User names and passwords of the relays are never shown: players send pictures of this page around.
 
 import { PUBLIC_ICE_SERVERS, iceServers } from './peer';
-import { OWN_RELAY, OWN_RELAY_PROBLEM } from './relay';
+import { OWN_RELAY, OWN_RELAY_PROBLEM, SPARE } from './relay';
 
 const GATHER_MS = 7000;
 const TRIP_MS = 5000;
@@ -158,6 +158,11 @@ async function run(): Promise<void> {
   say(own.answers ? 'Used only while our own relay does not answer.' : 'In use now.');
   const spare = await relayLines('spare relay', iceServers(false));
 
+  heading('Public rooms');
+  // (They use this one and nothing else, whatever the other lines say: docs/public-rooms.md.)
+  const open = await relayLines('relay of public rooms', SPARE ? [SPARE] : []);
+  say(open.answers ? 'Public rooms work from this device.' : 'Public rooms do not work at the moment: they go over this relay and nothing else. Rooms with a code do not need it.', open.answers ? 'ok' : 'warn');
+
   heading('This network');
   const servers = iceServers(own.answers);
   const all = await probe(servers);
@@ -173,7 +178,7 @@ async function run(): Promise<void> {
   if (used.answers) {
     const speed = used.ms === null ? '' : ` A message from one player to another in this house takes about ${Math.round(used.ms)} ms through it.`;
     say(`The game uses ${own.answers ? 'our own relay' : 'a spare relay'} where there is no direct link, and it answers.${speed}`, 'ok');
-    say('An internet game should work from this device, even on the same wifi as other players.', 'ok');
+    say('An internet game with a room code should work from this device, even on the same wifi as other players.', 'ok');
   } else if (all.found.has('srflx')) {
     say('Direct connections only: this network\'s public address was found, but no relay answered. An internet game works with most other players, but may fail between players on the same wifi or behind strict routers.', 'warn');
   } else {

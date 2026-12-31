@@ -30,6 +30,9 @@ export function menuView(ctrl: AppController, version: string): View {
     icon('bot'), 'Play solo', h('span', { class: 'sub', text: 'against bots' }));
   const hostBtn = h('button', { class: 'btn btn-quiet big', attrs: { 'data-menu': 'host' }, onclick: () => { void ctrl.host(); } },
     icon('host'), 'Host a game', h('span', { class: 'sub', text: 'get a room code' }));
+  // Strangers' rooms; the list is kept with the accounts, so there is none without them.
+  const publicBtn = ctrl.hasPublic ? h('button', { class: 'btn btn-quiet big', attrs: { 'data-menu': 'public' }, onclick: () => ctrl.openPublic() },
+    icon('person'), 'Public rooms', h('span', { class: 'sub', text: 'meet others' })) : null;
 
   // A solo match that outlived its page (soloSave.ts).
   const contSub = h('span', { class: 'sub' });
@@ -85,7 +88,7 @@ export function menuView(ctrl: AppController, version: string): View {
     h('div', { class: 'menu-box' },
       messages,
       cont,
-      h('div', { class: 'menu-buttons' }, campaignBtn, soloBtn, hostBtn),
+      h('div', { class: 'menu-buttons' }, campaignBtn, soloBtn, hostBtn, publicBtn),
       alone('field', enterCode,
         h('span', { class: 'label', text: 'Join with a room code' }),
         h('div', { class: 'join' }, h('label', { class: 'code' }, boxes, codeInput), joinBtn)),
@@ -104,6 +107,7 @@ export function menuView(ctrl: AppController, version: string): View {
   const update = (): void => {
     const s = ctrl.state;
     for (const b of [campaignBtn, hostBtn, joinBtn, soloBtn, contBtn, dropBtn]) b.disabled = s.busy !== null;
+    if (publicBtn) publicBtn.disabled = s.busy !== null;
     const saved = ctrl.savedSolo;
     cont.hidden = saved === null;
     // (One warm button at a time: with a match to go on with, that is the one.)

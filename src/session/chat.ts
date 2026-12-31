@@ -5,6 +5,8 @@
 
 import type { ChatEntry, Room, Team } from './room';
 import { CHAT_CAP, CHAT_TEXT_MAX, cleanName } from './room';
+import { isSay, sayText } from './phrases';
+import { cleanPublicName } from './publicRoom';
 
 /** Longest text a `chat` message may carry before cleaning (UTF-16 units); longer is BAD_MESSAGE. */
 export const CHAT_RAW_MAX = 1000;
@@ -135,23 +137,27 @@ function isObj(x: unknown): x is Record<string, unknown> {
  * A chat list from outside (a room another browser sent), made safe: anything that is not
  * a list is an empty list; malformed entries are dropped, names and texts
  * cleaned, ids kept strictly increasing, and only the newest CHAT_CAP kept. A well-formed list
- * comes back equal to itself.
+ * comes back equal to itself. `pub`: of a public room, where only what is in the tables of phrases.ts is taken, with this page's
+ * own words for it.
  */
-export function normalizeChat(raw: unknown, playerCount: number): ChatEntry[] {
+export function normalizeChat(raw: unknown, playerCount: number, pub = false): ChatEntry[] {
   if (!Array.isArray(raw)) return [];
   const out: ChatEntry[] = [];
   let lastId = 0;
   for (const e of raw.slice(-4 * CHAT_CAP)) {
     if (!isObj(e)) continue;
-    const { id, seat, name, text, at } = e;
+    const { id, seat, name, at } = e;
+    const say = pub && isSay(e.say) ? e.say : undefined;
+    if (pub && say === undefined) continue;
+    const text = say === undefined ? e.text : sayText(say);
     if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= lastId) continue;
     if (seat !== null && !(typeof seat === 'number' && Number.isInteger(seat) && seat >= 0 && seat < playerCount)) continue;
     if (typeof name !== 'string' || typeof text !== 'string' || text.length > CHAT_RAW_MAX) continue;
     if (typeof at !== 'number' || !Number.isSafeInteger(Math.round(at))) continue;
     const clean = cleanChatText(text);
     if (!clean) continue;
-    const who = cleanChatName(name) || (seat === null ? 'Guest' : `Seat ${seat + 1}`);
-    out.push({ id, seat, name: who, text: clean, at: Math.round(at), ...(e.team === 0 || e.team === 1 ? { team: e.team as Team } : {}) });
+    const who = (pub ? cleanPublicName : cleanChatName)(name) || (seat === null ? 'Guest' : `Seat ${seat + 1}`);
+    out.push({ id, seat, name: who, text: clean, at: Math.round(at), ...(e.team === 0 || e.team === 1 ? { team: e.team as Team } : {}), ...(say === undefined ? {} : { say }) });
     lastId = id;
   }
   return out.length > CHAT_CAP ? out.slice(out.length - CHAT_CAP) : out;

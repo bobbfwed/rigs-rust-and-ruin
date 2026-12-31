@@ -12,6 +12,10 @@ import type { Room, Seat } from '../session/room';
 import { MAX_PLAYERS, MIN_PLAYERS, NAME_MAX, PLAN_TIMES, TEAM_NAMES, planTimeOf, seatBotLevel } from '../session/room';
 import { GRAVITIES, PAYOUTS } from '../sim/constants';
 import { accountButton } from './accountPanel';
+import { chatMuted } from './chat/mutePref';
+import { EmojiPops, POP_MS } from './emojiPops';
+import { publicNoteText } from './publicText';
+import './public.css';
 import { battleSketch } from './battleSketch';
 import { chatHome } from './chat/chatDock';
 import { connectionBanner, messageStrip, topBar } from './common';
@@ -23,8 +27,22 @@ import { mapSketch } from './mapSketch';
 import type { View } from './menuView';
 import { choices, levelPicker, teamBadge, teamSwitch } from './seatParts';
 
+/** The emoji beside the seats of a public room. */
+let pops = new EmojiPops();
+
 export function lobbyView(ctrl: AppController): View {
-  const el = h('main', { class: 'screen lobby' });
+  pops = new EmojiPops();
+  const view = nameView(ctrl, 'lobby', () => {
+    // (Drawn once more when it is time for one to go.)
+    if (pops.look(ctrl.room, chatMuted(), performance.now()) && pops.pops.length) setTimeout(() => { if (view.el.isConnected) view.update(); }, POP_MS + 50);
+    return ctrl.room ? render(ctrl, ctrl.room) : [];
+  });
+  return view;
+}
+
+/** A screen with the field for the player's name, drawn whole on every change without disturbing who types in it. */
+export function nameView(ctrl: AppController, cls: string, content: () => Child[]): View {
+  const el = h('main', { class: `screen ${cls}` });
   const field = (): HTMLInputElement | null => el.querySelector<HTMLInputElement>('#name');
   // As in the menu: a tap on a button while the phone's keyboard is open. The field keeps the focus until the click has come, or the
   // page would move away under the finger.
@@ -34,8 +52,8 @@ export function lobbyView(ctrl: AppController): View {
   return {
     el,
     update(): void {
-      const fresh = h('main', { class: 'screen lobby' });
-      if (ctrl.room) append(fresh, render(ctrl, ctrl.room));
+      const fresh = h('main', { class: `screen ${cls}` });
+      append(fresh, content());
       morph(el, fresh);
       const name = field();
       if (name && !typing() && name.value !== ctrl.state.name) name.value = ctrl.state.name;
@@ -52,6 +70,7 @@ function render(ctrl: AppController, room: Room): Child[] {
     topBar(ctrl, ctrl.state.solo ? 'Solo' : codeBlock(ctrl, room)),
     connectionBanner(ctrl),
     messageStrip(ctrl),
+    ctrl.isPublic && !out ? publicNote(ctrl, info.isHost) : null,
     ctrl.mySeat !== null && !ctrl.state.solo && !out ? nameRow(ctrl) : null,
     h('div', { class: `lobby-grid${ctrl.chatAvailable ? ' with-chat' : ''}${out ? ' is-out' : ''}`, attrs: out ? { inert: '' } : {} },
       h('section', { class: 'panel seats-panel' },
@@ -68,9 +87,16 @@ function render(ctrl: AppController, room: Room): Child[] {
 function codeBlock(ctrl: AppController, room: Room): Child {
   const code = ctrl.state.online?.code ?? room.code;
   return [
-    h('span', { class: 'codeblock', attrs: { 'aria-label': `Room code ${code.split('').join(' ')}` } }, h('span', { class: 'label', text: 'Room code' }), h('b', { class: 'room-code', text: code })),
+    ctrl.isPublic ? h('span', { text: 'Public room' }) : h('span', { class: 'codeblock', attrs: { 'aria-label': `Room code ${code.split('').join(' ')}` } }, h('span', { class: 'label', text: 'Room code' }), h('b', { class: 'room-code', text: code })),
     actionButton([icon('link'), 'Copy invite link'], 'btn btn-quiet', () => ctrl.copyInvite()),
   ];
+}
+
+/** Where the room stands with the list of public rooms. */
+function publicNote(ctrl: AppController, isHost: boolean): HTMLElement {
+  const l = isHost ? ctrl.listing : null, state = l?.state ?? null, trouble = isHost && (state === 'signed-out' || state === 'failed' || state === null);
+  return h('section', { class: `panel public-note${trouble ? ' warn' : ''}`, attrs: { role: 'status', 'data-listing': state ?? '' } },
+    h('p', { text: publicNoteText(isHost, state, l?.error ?? null) }), state === 'signed-out' ? accountButton(ctrl) : null);
 }
 
 function seatCard(ctrl: AppController, room: Room, s: Seat, isHost: boolean): HTMLElement {
@@ -92,12 +118,14 @@ function seatCard(ctrl: AppController, room: Room, s: Seat, isHost: boolean): HT
     if (isHost && !mine) controls.push(removeButton(ctrl, s));
   }
   if (ctrl.teams) notes.push(TEAM_NAMES[s.team]);
+  const emoji = ctrl.isPublic ? pops.of(s.index) : null;
   return h('div', { class: `seatcard${s.kind === 'open' ? ' open' : ''}${mine ? ' mine' : ''}`, style: `--seat:${COLORS[s.color]}`, attrs: { 'data-seat': String(s.index) } },
     emblem(s.color),
     !ctrl.teams ? null : isHost || mine ? teamSwitch(ctrl, s, s.kind === 'open' ? `Seat ${s.index + 1}` : s.name) : teamBadge(s.team),
     h('div', { class: 'who' },
       h('b', { class: 'nm', text: s.kind === 'open' ? 'Open seat' : s.name }),
       h('span', { class: 'meta', text: [COLOR_NAME[s.color], ...notes].join(' · ') })),
+    emoji ? h('span', { class: 'seat-emoji', attrs: { 'aria-hidden': 'true', 'data-pop': String(s.index) }, text: emoji }) : null,
     state,
     controls.length ? h('div', { class: 'seat-controls' }, controls) : null,
     mine ? h('div', { class: 'swatches', attrs: { role: 'group', 'aria-label': 'Your colour' } }, colorChoices(room, s.index).map(c => h('button', {
@@ -108,8 +136,8 @@ function seatCard(ctrl: AppController, room: Room, s: Seat, isHost: boolean): HT
 }
 
 /** Above everything, since on a phone the seats come after a long list of settings: type a name for the others, or sign in and have it on every device. */
-function nameRow(ctrl: AppController): HTMLElement {
-  const status = ctrl.accounts?.state.status, signIn = status === 'out' || status === 'expired' ? accountButton(ctrl) : null;
+export function nameRow(ctrl: AppController, offer = !(ctrl.isPublic && ctrl.isHost)): HTMLElement {
+  const status = ctrl.accounts?.state.status, signIn = !offer ? null : status === 'out' || status === 'expired' ? accountButton(ctrl) : null;
   return h('section', { class: 'name-row panel', attrs: { 'aria-label': 'Your name' } },
     h('label', null, h('span', { text: 'Your name, for the other players' }), h('input', {
       class: 'name-input', type: 'text', value: ctrl.state.name, placeholder: ctrl.spareName, id: 'name',
@@ -125,7 +153,7 @@ function removeButton(ctrl: AppController, s: Seat): HTMLElement {
   return h('button', {
     class: 'btn btn-quiet', attrs: { 'aria-label': `Remove ${s.name}` },
     onclick: () => askConfirm({
-      question: `Remove ${s.name} from the room?`, confirmLabel: 'Remove',
+      question: `Remove ${s.name} from the room?${ctrl.isPublic ? ' They cannot come back into it.' : ''}`, confirmLabel: 'Remove',
       // Gone already (left, or the seat changed): nothing to ask.
       stillValid: () => {
         const r = ctrl.room;

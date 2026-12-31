@@ -31,7 +31,7 @@ physics simulation on a multi-level map whose ground can be blown apart. Last Co
 ## Stack and layout
 - TypeScript (strict), Vite, Vitest, ESLint. Canvas 2D for the world, plain DOM and CSS for the
   interface. No interface framework, no physics library, no game engine. Runtime
-  dependencies are PeerJS and Firebase (accounts; downloaded only by players who use sign-in). Ask the owner before adding another.
+  dependencies are PeerJS and Firebase (accounts and the list of public rooms; downloaded only by players who sign in or open that list). Ask the owner before adding another.
 - `src/sim/` - the rules and the physics. Pure: no DOM, no network, no clock. Tuning numbers and
   the tables of materials, parts and maps are data in `constants.ts` and `maps.ts`.
   `types.ts` is the contract with everything else.

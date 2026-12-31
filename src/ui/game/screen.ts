@@ -14,7 +14,7 @@ import type { BuildOp, Combat, MatchState, MaterialId, MissionDef, Order, PartId
 import { noShop } from '../campaign/goals';
 import { MissionSide } from '../campaign/missionSide';
 import { chatSlot } from '../chat/chatDock';
-import { connectionBanner, messageStrip } from '../common';
+import { connectionBanner, leaveQuestion, messageStrip } from '../common';
 import { askConfirm } from '../confirmDialog';
 import { Sources, actionButton, append, h, morph, on } from '../dom';
 import type { Child } from '../dom';
@@ -37,6 +37,7 @@ import type { FitHost, FitId } from './fitPanel';
 import { HARD, comesDown, drawFlight, drawLanding, fallsHard, flightArt, shortOf } from './flightSigns';
 import { HAND_TEXT, HandHints } from './handHints';
 import { helpParts } from './helpText';
+import { EmojiOver } from './emojiOver';
 import { Hints } from './hints';
 import type { HintId, TipId } from './hints';
 import { worldX, worldY } from './hit';
@@ -202,6 +203,8 @@ export class GameScreen {
   private stripFor: Combat | null = null;
   private pads = { l: 0, t: 0, r: 0, b: 0 };
   private cardPad = 0;
+  /** What players say in a public room, over their rigs. */
+  private readonly emoji: EmojiOver;
   private late = false;
 
   constructor(private readonly ctrl: AppController) {
@@ -240,7 +243,11 @@ export class GameScreen {
       eject: (): void => this.eject(), surge: (): void => { this.pilot.twice('surge', Math.round(this.pilot.aim.angle)); }, danger: (): ReturnType<GameScreen['fleeing']> => this.fleeing(), lesson: (): string | null => this.lesson, back: (): void => { this.unfocus(); if (this.cam.follow !== 'me') { this.cam.follow = 'me'; this.dirty = true; } },
     });
     const turn = h('div', { class: 'turn' }, h('p', { text: 'Turn your phone sideways to play.' }));
-    this.el.append(this.pic.canvas, this.shade, this.left, this.right, this.more, this.row, this.mini.el, this.dock.el, this.strip, this.panelOf.el, this.top, this.stray, this.cardHost, this.fitHost, this.hints.el, this.notes, this.feed, this.sheet, this.toast, turn);
+    this.emoji = new EmojiOver(ctrl, () => {
+      const all = this.top.getBoundingClientRect().bottom;
+      return { all, right: Math.max(all, this.mini.el.getBoundingClientRect().bottom) };
+    });
+    this.el.append(this.pic.canvas, this.shade, this.emoji.el, this.left, this.right, this.more, this.row, this.mini.el, this.dock.el, this.strip, this.panelOf.el, this.top, this.stray, this.cardHost, this.fitHost, this.hints.el, this.notes, this.feed, this.sheet, this.toast, turn);
     this.wire();
     this.raf = requestAnimationFrame(this.frame);
   }
@@ -704,9 +711,21 @@ export class GameScreen {
     // (No planKey: the next round is here, but `update` has not seen it yet. The battle stays in the picture.)
     if (this.battle && (this.room.phase === 'battle' || this.summary || this.planKey === '')) this.playBattle(dt);
     else this.playPlan(now, dt);
+    this.emoji.frame(this.topOf, this.W, this.H, this.pads);
     // The time is up in a moment: the beam in the hand still counts.
     if (this.ed?.placing && this.room.phase === 'planning' && !this.ctrl.paused && handsOff(this.ctrl.msLeft(this.room.deadline))) this.ptr.finish();
     this.send();
+  };
+
+  /** The middle of the upper edge of a player's rig on the screen. */
+  private readonly topOf = (seat: number, at: { x: number; y: number }): boolean => {
+    const c = this.battle, shown = c !== null && this.battleShown(), rig = this.room.match?.rigs[seat], cam = this.pic.r.camera;
+    if (!rig?.alive && !shown) return false;
+    const r = shown ? c.rigOf[seat] ?? -1 : -1;
+    if (shown && r < 0) return false;
+    at.x = cam.toScreenX(shown ? (c.world.rigX0[r]! + c.world.rigX1[r]!) / 2 : rig!.x);
+    at.y = cam.toScreenY(shown ? c.world.rigY0[r]! : rig!.y - 60);
+    return true;
   };
 
   /** A match that stands still makes no sound, not even the last one's echo. */
@@ -1857,7 +1876,7 @@ export class GameScreen {
         if (this.mission) { this.send(true); ctrl.leave(); return; }
         if (online?.status === 'closed') { ctrl.leave(); return; }
         askConfirm({
-          question: ctrl.state.solo ? 'Leave the match? It ends.' : 'Leave the match? The others continue, and you can come back with the same room code.', confirmLabel: 'Leave',
+          question: leaveQuestion(ctrl), confirmLabel: 'Leave',
           stillValid: () => online !== null && ctrl.state.online === online, onConfirm: () => { if (ctrl.state.online === online) ctrl.leave(); },
         });
       },

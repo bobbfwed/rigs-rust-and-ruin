@@ -63,7 +63,8 @@ The most important changes of each release, newest first. Everything else is in 
 ### Version 0.2
 A campaign for one player, and progress that can follow you from one device to another.
 
-- **0.2.03** (31 December 2026): Your rig keeps its balance by itself.
+- **0.2.03** (31 December 2026): Public rooms, other gravities, and a rig that keeps its balance by itself.
+  - Public rooms: find a game with other players in a list and join it, no code and no account needed. You talk with phrases and emoji there.
   - "Auto" holds your rig upright in the air and along the ground when it lands and drives, instead of balancing it on one wheel.
   - "Level" and "Auto" are one button now, on by default and at the start of every mission.
   - The host chooses the gravity: low, heavy, another one every round, or fading until everything nearly floats.

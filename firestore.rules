@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// Who may do what in the database of the accounts (docs/accounts.md). Checked by tools/account-rules.mjs.
+// Who may do what in the database of the accounts (docs/accounts.md) and of the public rooms (docs/public-rooms.md). Checked by tools/account-rules.mjs.
 // To put them in force, paste this file into the Firebase console: Firestore Database, Rules, Publish.
 
 service cloud.firestore {
@@ -22,6 +22,33 @@ service cloud.firestore {
       allow create: if mine() && sound(request.resource.data);
       // An older version of the game never writes over what a newer one has stored.
       allow update: if mine() && sound(request.resource.data) && request.resource.data.v >= resource.data.v;
+    }
+
+    // The list of public rooms: one document for each host who has one open.
+    match /rooms/{uid} {
+      function sound(d) {
+        return d.keys().hasOnly(['code', 'host', 'app', 'map', 'live', 'teams', 'gravity', 'payout', 'seats', 'taken', 'at'])
+          && d.keys().hasAll(['code', 'host', 'app', 'map', 'live', 'teams', 'gravity', 'payout', 'seats', 'taken', 'at'])
+          && d.code is string && d.code.matches('^[A-HJ-NP-Z]{5}$')
+          && d.host is string && d.host.size() >= 1 && d.host.size() <= 20
+          && d.app is string && d.app.size() >= 1 && d.app.size() <= 64
+          && d.map is string && d.map.size() >= 1 && d.map.size() <= 40
+          && d.live is bool && d.teams is bool
+          && d.gravity is string && d.gravity.size() >= 1 && d.gravity.size() <= 20
+          && d.payout is number && d.payout > 0 && d.payout <= 10
+          && d.seats is int && d.seats >= 2 && d.seats <= 8
+          && d.taken is int && d.taken >= 1 && d.taken < d.seats
+          // The clock of the service, never that of a player.
+          && d.at == request.time;
+      }
+
+      // Anybody may look, also without an account, but only at a page at a time: every document counts against the free limit.
+      allow list: if request.query.limit <= 30;
+      allow create: if request.auth != null && request.auth.uid == uid && sound(request.resource.data);
+      // Not in quick succession, for the same reason. (The game leaves five seconds.)
+      allow update: if request.auth != null && request.auth.uid == uid && sound(request.resource.data)
+        && request.time > resource.data.at + duration.value(2, 's');
+      allow delete: if request.auth != null && request.auth.uid == uid;
     }
     // Everything that is not named here is refused.
   }

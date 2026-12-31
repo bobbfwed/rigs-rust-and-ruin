@@ -8,6 +8,8 @@ import { CHAT_RAW_MAX } from './chat';
 import { isPlanShape } from './acceptRoom';
 import type { Room, RoomSettings, SeatColor, Team } from './room';
 import { SEAT_COLORS } from './room';
+import type { SayId } from './phrases';
+import { isSay } from './phrases';
 
 /** Raised when a message changes its meaning. Two builds never play together anyway (versionText.ts). */
 export const PROTOCOL = 2;
@@ -38,6 +40,7 @@ export type SessionErrorCode =
   | 'NOT_WAITING'     // assign refused: no such waiting visitor
   | 'SEAT_REQUIRED'   // a host could not be matched to a seat
   | 'CHAT_TOO_FAST'   // more than CHAT_RATE_COUNT chat messages in CHAT_RATE_WINDOW_MS from one connection
+  | 'CHAT_KIND'       // typed text in a public room, or a phrase from the table in one with a code
   | 'INTERNAL'        // the host hit an unexpected error; nothing changed
   | 'CLOSED';         // client side: not connected
 
@@ -77,6 +80,8 @@ export type ClientMsg =
   | { t: 'bye'; id?: string }
   // `team`: only for the sender's own team.
   | { t: 'chat'; text: string; team?: true; id?: string }
+  // In a public room instead of `chat`: a phrase or an emoji (phrases.ts).
+  | { t: 'say'; say: SayId; team?: true; id?: string }
   // A player's own seat back from the bot (on: false), or the host's choice for any player's seat.
   | { t: 'autopilot'; seat: number; on: boolean; id?: string }
   // host only
@@ -165,6 +170,8 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
       return raw as ClientMsg;
     case 'chat':
       return ok(typeof raw.text === 'string' && raw.text.length <= CHAT_RAW_MAX && (raw.team === undefined || raw.team === true));
+    case 'say':
+      return ok(isSay(raw.say) && (raw.team === undefined || raw.team === true));
     case 'cfg':
       return ok(isObj(raw.settings));
     case 'setSeat':

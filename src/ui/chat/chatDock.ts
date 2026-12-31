@@ -22,6 +22,8 @@
 import './chat.css';
 import type { ChatRefusal, ChatSend } from '../../session/clientSession';
 import type { ChatEntry, Room } from '../../session/room';
+import type { SayId } from '../../session/phrases';
+import { EMOJI, PHRASES, isEmoji, sayText } from '../../session/phrases';
 import { ChatUnread } from '../../session/chatUnread';
 import { ChatFeed, FEED_MAX_DESK, FEED_MAX_PHONE, FEED_MS } from '../../session/chatFeed';
 import { h } from '../dom';
@@ -41,6 +43,8 @@ export interface ChatSource {
   /** There is a team to write to alone. */
   readonly teamChat?: boolean;
   sendChat(text: string, toTeam?: boolean): ChatSend;
+  /** In a public room instead of typing: a phrase or an emoji. */
+  say?(id: SayId, toTeam?: boolean): ChatSend;
   isOwnChat(e: ChatEntry): boolean;
   subscribe(fn: () => void): () => void;
   /** Messages of ours the host refused (they were not kept). */
@@ -126,8 +130,15 @@ export function createChatDock(root: HTMLElement, src: ChatSource, opts: ChatDoc
   });
   /** The next message goes only to one's own team. */
   let toTeam = false;
-  const toBtn = h('button', { class: 'chat-to', hidden: true, onclick: () => { toTeam = !toTeam; refreshTo(); input.focus({ preventScroll: true }); } });
+  const toBtn = h('button', { class: 'chat-to', hidden: true, onclick: () => { toTeam = !toTeam; refreshTo(); if (!publicRoom) input.focus({ preventScroll: true }); } });
   const sendBtn = h('button', { class: 'chat-send', onclick: () => send() }, 'Send');
+  const row = h('div', { class: 'chat-row' }, toBtn, input, sendBtn);
+  // A public room: nobody types there, so these stand in the place of the field.
+  let publicRoom = false;
+  const sayBtn = (id: SayId, cls: string): HTMLButtonElement => h('button', { class: cls, attrs: { 'data-say': id }, onclick: () => sayIt(id) }, sayText(id));
+  const sayButtons = [...EMOJI.map(e => sayBtn(e.id, 'phrase')), ...PHRASES.map(p => sayBtn(p.id, 'phrase'))];
+  const emojiRow = h('div', { class: 'say-emoji', attrs: { role: 'group', 'aria-label': 'Emoji' } }, sayButtons.slice(0, EMOJI.length));
+  const says = h('div', { class: 'chat-says', hidden: true }, emojiRow, h('div', { class: 'say-phrases', attrs: { role: 'group', 'aria-label': 'Phrases' } }, sayButtons.slice(EMOJI.length)));
   const panel = h('section', {
     class: 'chat-panel', id: 'chat-panel', hidden: true,
     attrs: { role: 'region', 'aria-label': 'Chat' },
@@ -135,7 +146,7 @@ export function createChatDock(root: HTMLElement, src: ChatSource, opts: ChatDoc
   h('header', { class: 'chat-head' }, h('b', { class: 'chat-title', text: 'Chat' }), muteBtn, closeBtn),
   h('div', { class: 'chat-body' }, empty, list, jump),
   status,
-  h('div', { class: 'chat-row' }, toBtn, input, sendBtn));
+  row, says);
 
   // ── The feed of recent lines ──────────────────────────────────────────────────────
   // A polite live region, so each new line is read out once; lines that leave are not announced
@@ -191,6 +202,13 @@ export function createChatDock(root: HTMLElement, src: ChatSource, opts: ChatDoc
     input.focus({ preventScroll: true });
   }
 
+  function sayIt(id: SayId): void {
+    const res = src.say?.(id, toTeam) ?? 'offline';
+    if (res === 'too-fast') showNote(TOO_FAST_TEXT);
+    // (On a phone the panel hides the rigs, and the emoji over them with it.)
+    else if (res === 'sent' && phoneLayout()) setOpen(false);
+  }
+
   /** The switch between everyone and the team, shown only where there are teams. */
   function refreshTo(): void {
     const teams = src.teamChat === true;
@@ -221,7 +239,7 @@ export function createChatDock(root: HTMLElement, src: ChatSource, opts: ChatDoc
   /** The host refused a message of ours: say so, and give the text back if the field is empty. */
   function refused(r: ChatRefusal): void {
     showNote(r.code === 'CHAT_TOO_FAST' ? TOO_FAST_TEXT : NOT_SENT_TEXT);
-    if (input.value === '') input.value = r.text;
+    if (input.value === '' && !publicRoom) input.value = r.text;
   }
 
   function setOpen(next: boolean): void {
@@ -240,7 +258,7 @@ export function createChatDock(root: HTMLElement, src: ChatSource, opts: ChatDoc
       requestAnimationFrame(() => { if (open) toBottom(); });
       markRead();
       // A phone keyboard opens only when the player taps the field; elsewhere it is ready to type in.
-      if (!coarsePointer() && !docked) input.focus({ preventScroll: true });
+      if (!coarsePointer() && !docked && !publicRoom) input.focus({ preventScroll: true });
     } else if (panel.contains(document.activeElement)) {
       button.focus({ preventScroll: true });
     }
@@ -368,6 +386,15 @@ export function createChatDock(root: HTMLElement, src: ChatSource, opts: ChatDoc
 
   function refreshInput(): void {
     const connected = src.chatConnected;
+    if ((src.room?.public === true) !== publicRoom) {
+      publicRoom = !publicRoom;
+      input.value = '';
+      row.hidden = publicRoom;
+      says.hidden = !publicRoom;
+      panel.classList.toggle('says', publicRoom);
+      (publicRoom ? emojiRow : row).prepend(toBtn);
+    }
+    if (publicRoom) for (const b of sayButtons) b.disabled = !connected;
     refreshTo();
     input.disabled = !connected;
     sendBtn.disabled = !connected;
@@ -468,8 +495,9 @@ export function createChatDock(root: HTMLElement, src: ChatSource, opts: ChatDoc
     placeHome();
     // Messages from others that just arrived become lines of the feed (none while open or muted).
     if (fresh.length > 0 && !open && !muted) {
-      feed.arrive(fresh, now(), feedMax());
-      syncFeed();
+      // (An emoji shows at the seat or over the rig already.)
+      const lines = fresh.filter(e => !(isEmoji(e.say) && e.seat !== null && (room.phase === 'lobby' || room.match?.rigs[e.seat]?.alive)));
+      if (lines.length) { feed.arrive(lines, now(), feedMax()); syncFeed(); }
     } else if (moved) {
       schedulePlace();
     }

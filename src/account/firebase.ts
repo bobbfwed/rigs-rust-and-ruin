@@ -1,4 +1,5 @@
-// The accounts as Firebase keeps them: who is signed in, and four documents for each player (docs/accounts.md, firestore.rules).
+// The accounts as Firebase keeps them: who is signed in, and four documents for each player (docs/accounts.md, firestore.rules). And the list
+// of public rooms, one document for each host (docs/public-rooms.md).
 // The only file that knows Firebase. It is a download of its own (load.ts), and its name matters: src/app/precache.ts leaves files that
 // start with "firebase-" out of what is stored for offline play.
 
@@ -9,10 +10,13 @@ import {
   indexedDBLocalPersistence, initializeAuth, linkWithCredential, onIdTokenChanged, reauthenticateWithPopup, signInWithPopup, signOut,
 } from 'firebase/auth';
 import type { DocumentReference } from 'firebase/firestore/lite';
-import { connectFirestoreEmulator, doc, getFirestore, runTransaction, writeBatch } from 'firebase/firestore/lite';
+import {
+  Timestamp, collection, connectFirestoreEmulator, deleteDoc, doc, getDocs, getFirestore, limit, orderBy, query, runTransaction, serverTimestamp,
+  setDoc, where, writeBatch,
+} from 'firebase/firestore/lite';
 import type { AccountConfig, Emulators } from './config';
-import type { AccountErrorCode, AccountService, CloudDoc, CloudDocs, CloudSaves, DocKind, Person, ProviderId, SignIn } from './types';
-import { AccountError, DOC_KINDS, DOC_MAX } from './types';
+import type { AccountErrorCode, AccountService, CloudDoc, CloudDocs, CloudSaves, DocKind, Person, ProviderId, RoomList, SignIn } from './types';
+import { AccountError, DOC_KINDS, DOC_MAX, FIND_MOST } from './types';
 
 /** After this long without an answer a request counts as OFFLINE. */
 const LIMIT_MS = 20_000;
@@ -133,7 +137,8 @@ function signInOf(auth: Auth, windows: Windows, limitMs: number): SignIn {
 
   const tell = (): void => {
     const person = personOf(auth.currentUser);
-    if (!person) warmUp(auth);
+    // (After signing out. Before, the page says when somebody wants to sign in: this file is also loaded for the list of public rooms.)
+    if (!person && last) warmUp(auth);
     // The service also reports every renewed token, once an hour.
     if (last !== undefined && JSON.stringify(person) === JSON.stringify(last)) return;
     last = person;
@@ -201,7 +206,7 @@ function signInOf(auth: Auth, windows: Windows, limitMs: number): SignIn {
 /**
  * The SDK opens the window only after a hidden frame of the service has loaded. On phones and in Safari it loads that frame at the start,
  * elsewhere not before the first click, and on a slow connection Firefox then no longer takes the window for the player's own wish and
- * blocks it. So it is loaded as soon as it is clear that nobody is signed in: then this file was only loaded because somebody wants to.
+ * blocks it. So it is loaded as soon as it is clear that nobody is signed in and somebody wants to (`prepare`).
  * There is no public way to ask for it; should an update of the SDK rename this, everything still works, only without the head start.
  */
 function warmUp(auth: Auth): void {
@@ -275,9 +280,36 @@ function savesOf(auth: Auth, db: ReturnType<typeof getFirestore>, limitMs: numbe
     erase: (uid) => within(limitMs, async (late) => {
       await known(uid);
       if (late()) return;
+      // What may still stand in the list of public rooms. (Where the rules for it are not in force there is nothing of it.)
+      await deleteDoc(doc(db, 'rooms', uid)).catch((e: unknown) => { if ((e as { code?: unknown } | null)?.code !== 'permission-denied') throw e; });
       const batch = writeBatch(db);
       for (const kind of DOC_KINDS) batch.delete(at(uid, kind));
       await batch.commit();
+    }),
+  };
+}
+
+// ---------------------------------------------------------------- the list of public rooms
+
+function roomsOf(auth: Auth, db: ReturnType<typeof getFirestore>, limitMs: number): RoomList {
+  const known = async (uid: string): Promise<void> => {
+    await auth.authStateReady();
+    if (auth.currentUser?.uid !== uid) throw new AccountError('EXPIRED', 'this player is not signed in');
+  };
+  return {
+    put: (uid, r) => within(limitMs, async (late) => {
+      await known(uid);
+      // (Field by field: the rules refuse a document with anything else in it.)
+      if (!late()) await setDoc(doc(db, 'rooms', uid), { code: r.code, host: r.host, app: r.app, map: r.map, live: r.live, teams: r.teams, gravity: r.gravity, payout: r.payout, seats: r.seats, taken: r.taken, at: serverTimestamp() });
+    }),
+    remove: (uid) => within(limitMs, async (late) => {
+      await known(uid);
+      if (!late()) await deleteDoc(doc(db, 'rooms', uid));
+    }),
+    // (Rooms that are long gone are not even asked for: every document that comes counts against the free limit.)
+    find: (since) => within(limitMs, async () => {
+      const got = await getDocs(query(collection(db, 'rooms'), where('at', '>', Timestamp.fromMillis(since)), orderBy('at', 'desc'), limit(FIND_MOST)));
+      return got.docs.map((d) => { const data = d.data(), at: unknown = data.at; return { data, at: at instanceof Timestamp ? at.toMillis() : NaN }; });
     }),
   };
 }
@@ -300,6 +332,6 @@ export function createAccounts(config: AccountConfig, { emulators = null, window
       connectAuthEmulator(auth, `http://${emulators.host}:${emulators.auth}`, { disableWarnings: true });
       connectFirestoreEmulator(db, emulators.host, emulators.firestore);
     }
-    return { signIn: signInOf(auth, windows, limitMs), saves: savesOf(auth, db, limitMs), close: () => deleteApp(app) };
+    return { signIn: signInOf(auth, windows, limitMs), saves: savesOf(auth, db, limitMs), rooms: roomsOf(auth, db, limitMs), close: () => deleteApp(app) };
   } catch (e) { throw toAccountError(e); }
 }

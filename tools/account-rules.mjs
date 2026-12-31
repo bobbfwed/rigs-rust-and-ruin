@@ -201,6 +201,57 @@ async function check(part) {
     ok('and is never written over', await outcome(a.saves.update(wren.uid, () => ({ designs: { v: 1, data: '{}' } }))) === 'FAILED' && (await asOwner(`players/${wren.uid}/saves/designs`)).body.fields.packed.booleanValue === true);
     ok('while the others go on', await outcome(a.saves.update(wren.uid, () => ({ profile: { v: 1, data: '"W"' } }))) === 'ok');
 
+    console.log('\nThe list of public rooms');
+    const spot = (db, uid) => L.doc(db, 'rooms', uid), page = (db, n, ...more) => L.getDocs(L.query(L.collection(db, 'rooms'), ...more, ...(n ? [L.limit(n)] : [])));
+    const room = { code: 'ABCDE', host: 'Wren', app: '0.0.0', map: 'flats', live: true, teams: false, gravity: 'normal', payout: 1.5, seats: 4, taken: 1 }, now = () => L.serverTimestamp();
+    const anyoneApp = part.app.initializeApp({ ...DEMO_CONFIG }, 'anyone');
+    const anyone = L.getFirestore(anyoneApp);
+    L.connectFirestoreEmulator(anyone, EMULATORS.host, EMULATORS.firestore);
+    await a.rooms.put(wren.uid, room);
+    const at0 = (await asOwner(`rooms/${wren.uid}`)).body.fields;
+    ok('a signed-in host puts a room in, with exactly these fields', Object.keys(at0).sort().join() === 'app,at,code,gravity,host,live,map,payout,seats,taken,teams' && at0.at.timestampValue !== undefined, at0);
+    ok('nobody in particular may look, 30 at a time', await outcome(page(anyone, 30)) === 'ok');
+    await refused('31 at a time', page(anyone, 31));
+    await refused('all at once', page(anyone, 0));
+    await refused('one by its number', L.getDoc(spot(anyone, wren.uid)));
+    await refused('not signed in: write', L.setDoc(spot(anyone, wren.uid), { ...room, at: now() }));
+    await refused('not signed in: delete', L.deleteDoc(spot(anyone, wren.uid)));
+    await refused("another host's: write", L.setDoc(spot(theirs, wren.uid), { ...room, at: now() }));
+    await refused("another host's: delete", L.deleteDoc(spot(theirs, wren.uid)));
+    await refused('again within two seconds', L.setDoc(spot(mine, wren.uid), { ...room, at: now() }));
+    await sleep(2300);
+    ok('again after that', await outcome(a.rooms.put(wren.uid, { ...room, taken: 2 })) === 'ok');
+    // (hobb has none yet: these would all make a new one.)
+    const wrongs = {
+      code: ['ABCD', 'ABCDEF', 'abcde', 'ABCDI', 'ABCDO', 'AB DE', 'ABCDE\n', 5, null], host: ['', 'x'.repeat(21), 5, null], app: ['', 'x'.repeat(65), 1], map: ['', 'x'.repeat(41), 1],
+      live: ['true', 1, null], teams: ['no', 0], gravity: ['', 'x'.repeat(21), 1], payout: [0, -1, 11, '2', null], seats: [1, 9, 4.5, '4'], taken: [0, 4, 5, 1.5, '1'], at: [L.Timestamp.now(), L.Timestamp.fromMillis(Date.now() + 86400000), Date.now(), null],
+    };
+    for (const [field, values] of Object.entries(wrongs)) {
+      const got = [];
+      for (const v of values) got.push(await outcome(L.setDoc(spot(theirs, hobb.uid), { ...room, at: now(), [field]: v })));
+      ok(`${field}: ${values.length} wrong values`, got.every((g) => g === 'permission-denied'), got);
+    }
+    for (const field of [...Object.keys(room), 'at']) { const less = { ...room, at: now() }; delete less[field]; await refused(`without ${field}`, L.setDoc(spot(theirs, hobb.uid), less)); }
+    await refused('one field more', L.setDoc(spot(theirs, hobb.uid), { ...room, at: now(), more: 1 }));
+    await refused('something below a room', L.setDoc(L.doc(theirs, 'rooms', hobb.uid, 'more', 'x'), { a: 1 }));
+    ok('the longest that is allowed', await outcome(other.rooms.put(hobb.uid, { ...room, code: 'ZZZZZ', host: '\u00fc'.repeat(20), app: 'x'.repeat(64), map: 'x'.repeat(40), seats: 8, taken: 7 })) === 'ok');
+    await refused('a field more by changing', L.updateDoc(spot(theirs, hobb.uid), { more: 1 }));
+    // As the game looks: the newest first, nothing old, never more than a page.
+    const lookers = device('looker');
+    const long = (ms) => ({ timestampValue: new Date(Date.now() - ms).toISOString() });
+    const plain = (i, ms) => ({ code: { stringValue: 'ABCDE' }, host: { stringValue: `H${i}` }, at: long(ms) });
+    await asOwner('rooms/old', plain(0, 600_000));
+    const shown = await lookers.rooms.find(Date.now() - 240_000);
+    ok('the game finds both rooms without an account, the newest first, and not the old one', shown.map((r) => r.data.code).join() === 'ZZZZZ,ABCDE' && shown.every((r) => Math.abs(r.at - Date.now()) < 60_000), shown);
+    for (let i = 0; i < 35; i++) await asOwner(`rooms/many${i}`, plain(i, 1000 * i));
+    ok('30 at the most', (await lookers.rooms.find(Date.now() - 240_000)).length === 30);
+    ok("the game does not write another host's", await outcome(other.rooms.put(wren.uid, room)) === 'EXPIRED');
+    await other.rooms.remove(hobb.uid);
+    ok('taken out again', (await asOwner(`rooms/${hobb.uid}`)).status === 404);
+    await b.saves.erase(wren.uid);
+    ok('deleting the saves takes the room along', (await asOwner(`rooms/${wren.uid}`)).status === 404);
+    await part.app.deleteApp(anyoneApp);
+
     console.log('\nTwo ways into one account');
     const c = device('c');
     who.github = { sub: 'h-wren', email: 'wren@example.com', name: 'wren-gh' };

@@ -1,14 +1,17 @@
 // Accounts in the memory of this page, for tests and for trying things out: several devices with one cloud. They can be slow, fail, go
 // offline, lose an answer, and meet another device that writes at the same time.
 
-import type { AccountErrorCode, AccountService, CloudDocs, CloudSaves, Person, ProviderId, SignIn } from './types';
-import { AccountError, DOC_KINDS, DOC_MAX } from './types';
+import type { AccountErrorCode, AccountService, CloudDocs, CloudSaves, ListedRoom, Person, ProviderId, RawRoom, RoomList, SignIn } from './types';
+import { AccountError, DOC_KINDS, DOC_MAX, FIND_MOST } from './types';
 
 const copyOf = (docs: CloudDocs | undefined): CloudDocs => JSON.parse(JSON.stringify(docs ?? {})) as CloudDocs;
 
 /** What the service keeps: the documents of every player. */
 export class MemoryCloud {
   readonly players = new Map<string, CloudDocs>();
+  /** The list of public rooms, and the clock of the service. */
+  readonly rooms = new Map<string, RawRoom>();
+  now: () => number = () => Date.now();
   /** Updates that have written something. */
   writes = 0;
   docs(uid: string): CloudDocs { return copyOf(this.players.get(uid)); }
@@ -130,8 +133,42 @@ export class MemorySignIn implements SignIn {
   }
 }
 
-export interface MemoryAccount extends AccountService { signIn: MemorySignIn; saves: MemorySaves }
+/** One device's way to the list of public rooms. */
+export class MemoryRooms implements RoomList {
+  /** The next requests fail with this: FULL (the limit is used up), DENIED (the rules are not in force), OFFLINE ... */
+  fail: AccountErrorCode | null = null;
+  /** The calls so far. */
+  readonly calls: ('put' | 'remove' | 'find')[] = [];
+  private gate: Promise<void> | null = null;
+  constructor(readonly cloud: MemoryCloud) {}
+
+  /** Requests wait before anything is done, until the result is called. */
+  hold(): () => void {
+    let open = (): void => undefined;
+    this.gate = new Promise(r => { open = r; });
+    return () => { this.gate = null; open(); };
+  }
+  async put(uid: string, room: ListedRoom): Promise<void> {
+    await this.begin('put');
+    this.cloud.rooms.set(uid, { data: { ...room }, at: this.cloud.now() });
+  }
+  async remove(uid: string): Promise<void> {
+    await this.begin('remove');
+    this.cloud.rooms.delete(uid);
+  }
+  async find(since: number): Promise<RawRoom[]> {
+    await this.begin('find');
+    return [...this.cloud.rooms.values()].filter(r => r.at > since).sort((a, b) => b.at - a.at).slice(0, FIND_MOST);
+  }
+  private async begin(call: 'put' | 'remove' | 'find'): Promise<void> {
+    this.calls.push(call);
+    await (this.gate ?? Promise.resolve());
+    if (this.fail) throw new AccountError(this.fail);
+  }
+}
+
+export interface MemoryAccount extends AccountService { signIn: MemorySignIn; saves: MemorySaves; rooms: MemoryRooms }
 /** One device. */
 export function memoryAccount(cloud: MemoryCloud, person?: Person | null): MemoryAccount {
-  return { signIn: new MemorySignIn(person), saves: new MemorySaves(cloud) };
+  return { signIn: new MemorySignIn(person), saves: new MemorySaves(cloud), rooms: new MemoryRooms(cloud) };
 }

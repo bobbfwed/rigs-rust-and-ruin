@@ -2,7 +2,11 @@
 // broker. The host registers `rrr-v1-<CODE>`; joiners use a random id and open a
 // reliable JSON data channel to it. Messages are split at 15 KiB (PeerJS refuses about 16,300
 // bytes). Both ends send heartbeats, because a data channel whose other browser was killed can
-// stay "open" for minutes (see heartbeat.ts). The PeerJS library is loaded on first use, so pages that never go online skip it.
+// stay "open" for minutes (see heartbeat.ts).
+//
+// Public rooms (docs/public-rooms.md) have ids of their own, `rrr-o1-<CODE>`, so that a code typed into the field for rooms with a
+// code never leads into one. Strangers meet there, and must not learn each other's internet address: everything goes over one relay
+// (relay.ts, SPARE_RELAY), and the browser is told to use nothing else. The PeerJS library is loaded on first use, so pages that never go online skip it.
 
 import type { DataConnection, Peer as PeerType, PeerOptions } from 'peerjs';
 import type { Conn, HostConfirm, HostHandle, JoinErrorKind, Transport } from './conn';
@@ -11,9 +15,11 @@ import { MAX_TO_HOST_BYTES, chunked } from './chunk';
 import { heartbeat } from './heartbeat';
 import { OWN_RELAY, SPARE } from './relay';
 import type { RelayCheck } from './relayCheck';
-import { relayCheck } from './relayCheck';
+import { ANSWER_MS, publicRelayCheck, relayCheck } from './relayCheck';
 
 export const PEER_ID_PREFIX = 'rrr-v1-';
+/** The same for public rooms. */
+export const PUBLIC_ID_PREFIX = 'rrr-o1-';
 /** Split anything bigger than this; PeerJS refuses JSON messages of 16,300 bytes or more. */
 export const PEER_CHUNK_BYTES = 15 * 1024;
 export const JOIN_TIMEOUT_MS = 20_000;
@@ -22,15 +28,15 @@ export const HOST_TIMEOUT_MS = 15_000;
 /** A check that this page still holds its room code (HostHandle.confirm) gives up after this long: 'unreachable'. */
 export const CONFIRM_TIMEOUT_MS = 8_000;
 
-export function hostPeerId(code: string): string {
-  return PEER_ID_PREFIX + code.toUpperCase();
+export function hostPeerId(code: string, prefix = PEER_ID_PREFIX): string {
+  return prefix + code.toUpperCase();
 }
 
 /** A random id for a joiner (the broker only needs it to be unique). */
-export function joinerPeerId(): string {
+export function joinerPeerId(prefix = PEER_ID_PREFIX): string {
   const a = new Uint8Array(8);
   globalThis.crypto.getRandomValues(a);
-  return `${PEER_ID_PREFIX}j-${Array.from(a, b => b.toString(16).padStart(2, '0')).join('')}`;
+  return `${prefix}j-${Array.from(a, b => b.toString(16).padStart(2, '0')).join('')}`;
 }
 
 /**
@@ -59,6 +65,35 @@ export const STUN_SERVERS: readonly RTCIceServer[] = [
 export function iceServers(relayAnswers: boolean, own: RTCIceServer | null = OWN_RELAY, spare: RTCIceServer | null = SPARE): RTCIceServer[] {
   if (own && relayAnswers) return [own, ...STUN_SERVERS];
   return spare ? [spare, ...PUBLIC_ICE_SERVERS] : [...PUBLIC_ICE_SERVERS];
+}
+
+/**
+ * What a browser is told for a public room: one relay, and no way but through it. No address finders either, because nobody may see
+ * what they would find.
+ */
+export function publicConfig(relay: RTCIceServer | null = SPARE): RTCConfiguration {
+  return { iceServers: relay ? [relay] : [], iceTransportPolicy: 'relay' };
+}
+
+/** The candidate as others may see it: some browsers write their own address behind that of the relay ("raddr"). Null: not one of a relay at all. */
+export function hideAddress(candidate: string): string | null {
+  if (!/ typ relay( |$)/.test(candidate)) return null;
+  return candidate.replace(/ raddr \S+/, ' raddr 0.0.0.0').replace(/ rport \d+/, ' rport 0');
+}
+
+/** What PeerJS sends to the other browser through its service. */
+interface Signal { type?: unknown; payload?: { candidate?: unknown } & Record<string, unknown> }
+
+/** Every candidate that leaves this page through `peer` goes through hideAddress. */
+export function hideAddresses(peer: { socket: { send(message: unknown): void } }): void {
+  const { socket } = peer, send = socket.send.bind(socket);
+  socket.send = (message: unknown): void => {
+    const m = message as Signal, c = m.payload?.candidate as RTCIceCandidateInit | null | undefined;
+    if (typeof c?.candidate !== 'string') { send(message); return; }
+    const candidate = hideAddress(c.candidate);
+    if (candidate === null) return;
+    send({ ...m, payload: { ...m.payload, candidate: { candidate, sdpMid: c.sdpMid ?? null, sdpMLineIndex: c.sdpMLineIndex ?? null, ...(c.usernameFragment != null ? { usernameFragment: c.usernameFragment } : {}) } } });
+  };
 }
 
 const BROKER_ERRORS = new Set(['network', 'server-error', 'socket-error', 'socket-closed', 'ssl-unavailable', 'disconnected']);
@@ -90,6 +125,7 @@ export const JOIN_ERROR_TEXT: Record<JoinErrorKind, string> = {
     + 'firewall or VPN is in the way, or both players are on the same wifi without a relay. Try another network '
     + '(a phone on mobile data, for example).',
   'code-taken': 'That room code is already in use.',
+  'no-relay': 'The relay that public rooms go over does not answer right now. Try again later, or play in a room with a code.',
   timeout: 'The connection timed out.',
   version: 'The host runs another version of the game. Everyone refresh the page, then join again.',
   other: 'Could not connect.',
@@ -101,10 +137,14 @@ export interface PeerTransportOptions {
   joinTimeoutMs?: number;
   hostTimeoutMs?: number;
   iceServers?: RTCIceServer[];
-  /** Whether our own relay answers (made up in tests). */
+  /** For public rooms: ids of their own, and nothing but the one relay. */
+  publicRooms?: boolean;
+  /** Whether our own relay answers, or the one of public rooms (made up in tests). */
   relay?: Pick<RelayCheck, 'ready' | 'answers' | 'linkFailed'>;
   /** Broker settings (host, port, path, secure) for a self-hosted PeerJS server. */
   broker?: Pick<PeerOptions, 'host' | 'port' | 'path' | 'secure' | 'key'>;
+  /** PeerJS itself (made up in tests). */
+  peerLib?: () => Promise<PeerCtor>;
 }
 
 type PeerCtor = typeof PeerType;
@@ -178,9 +218,16 @@ export function wrapData(dc: DataLink, onClosed?: () => void): Conn {
 class PeerTransport implements Transport {
   private readonly relay: Pick<RelayCheck, 'ready' | 'answers' | 'linkFailed'>;
 
-  constructor(private readonly opts: PeerTransportOptions) { this.relay = opts.relay ?? relayCheck; }
+  private readonly prefix: string;
+
+  constructor(private readonly opts: PeerTransportOptions) {
+    this.relay = opts.relay ?? (opts.publicRooms ? publicRelayCheck : relayCheck);
+    this.prefix = opts.publicRooms ? PUBLIC_ID_PREFIX : PEER_ID_PREFIX;
+  }
 
   private peerOptions(): PeerOptions {
+    // (The same for the host, a joiner, a reconnect and whoever takes the room over: all of them come through here.)
+    if (this.opts.publicRooms) return { ...(this.opts.broker ?? {}), debug: this.opts.debug ? 2 : 0, config: publicConfig() };
     const now = (): RTCIceServer[] => this.opts.iceServers ?? iceServers(this.relay.answers());
     return {
       ...(this.opts.broker ?? {}),
@@ -194,14 +241,27 @@ class PeerTransport implements Transport {
 
   /** The library, and whether our own relay answers, if that is known soon. */
   private async prepare(): Promise<PeerCtor> {
-    const [Peer] = await Promise.all([loadPeer(), this.opts.iceServers ? undefined : this.relay.ready()]);
+    const load = this.opts.peerLib ?? loadPeer;
+    if (this.opts.publicRooms) {
+      // There is no other way here, so it is worth waiting for the answer, and saying so if there is none.
+      const [Peer] = await Promise.all([load(), this.relay.ready(ANSWER_MS)]);
+      if (!this.relay.answers()) throw new JoinError('no-relay', JOIN_ERROR_TEXT['no-relay']);
+      return Peer;
+    }
+    const [Peer] = await Promise.all([load(), this.opts.iceServers ? undefined : this.relay.ready()]);
     return Peer;
+  }
+
+  private newPeer(Peer: PeerCtor, id: string): PeerType {
+    const peer = new Peer(id, this.peerOptions());
+    if (this.opts.publicRooms) hideAddresses(peer);
+    return peer;
   }
 
   async host(code: string, onConnection: (conn: Conn) => void): Promise<HostHandle> {
     const Peer = await this.prepare();
     return new Promise<HostHandle>((resolve, reject) => {
-      const peer = new Peer(hostPeerId(code), this.peerOptions());
+      const peer = this.newPeer(Peer, hostPeerId(code, this.prefix));
       let ready = false;
       let closed = false;
       const conns = new Set<Conn>();
@@ -267,7 +327,7 @@ class PeerTransport implements Transport {
   async join(code: string): Promise<Conn> {
     const Peer = await this.prepare();
     return new Promise<Conn>((resolve, reject) => {
-      const peer = new Peer(joinerPeerId(), this.peerOptions());
+      const peer = this.newPeer(Peer, joinerPeerId(this.prefix));
       let done = false;
       let asked = false; // true once the broker has been asked to put us through to the host
       let link: DataConnection | null = null;
@@ -275,7 +335,8 @@ class PeerTransport implements Transport {
         if (done) return;
         done = true;
         // (A host that never answered, asleep perhaps, says nothing about the relay.)
-        if (kind === 'no-route' && link?.peerConnection?.remoteDescription) this.relay.linkFailed();
+        // (Nor does one failed link end public rooms on this page: there is no other relay to turn to.)
+        if (!this.opts.publicRooms && kind === 'no-route' && link?.peerConnection?.remoteDescription) this.relay.linkFailed();
         globalThis.clearTimeout(timer);
         peer.destroy();
         reject(new JoinError(kind, kind === 'other' ? `${JOIN_ERROR_TEXT.other} (${detail})` : JOIN_ERROR_TEXT[kind]));
@@ -285,7 +346,7 @@ class PeerTransport implements Transport {
       peer.on('open', () => {
         if (done || asked) return;
         asked = true;
-        const dc = peer.connect(hostPeerId(code), { reliable: true, serialization: 'json' });
+        const dc = peer.connect(hostPeerId(code, this.prefix), { reliable: true, serialization: 'json' });
         link = dc;
         dc.on('open', () => {
           if (done) { dc.close(); return; }
@@ -305,7 +366,7 @@ class PeerTransport implements Transport {
   }
 }
 
-/** The PeerJS transport. */
+/** The PeerJS transport. (With `publicRooms` the one for public rooms.) */
 export function peerTransport(opts: PeerTransportOptions = {}): Transport {
   return new PeerTransport(opts);
 }

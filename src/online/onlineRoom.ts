@@ -42,6 +42,8 @@ export interface OnlineOptions {
   randomSeed?: () => number;
   /** Measures the page's working time in the battle and of the bots (tests). */
   workClock?: () => number;
+  /** A public room (session/publicRoom.ts). `transport` then has to be the one for public rooms, and serves every way back into the room too. */
+  publicRoom?: boolean;
 }
 
 export type OnlineStatus =
@@ -83,6 +85,7 @@ interface Settings {
   welcomeTimeoutMs: number;
   randomSeed: (() => number) | undefined;
   workClock: (() => number) | undefined;
+  publicRoom: boolean;
 }
 
 function settingsFrom(o: OnlineOptions): Settings {
@@ -99,12 +102,13 @@ function settingsFrom(o: OnlineOptions): Settings {
     welcomeTimeoutMs: o.welcomeTimeoutMs ?? 15_000,
     randomSeed: o.randomSeed,
     workClock: o.workClock,
+    publicRoom: o.publicRoom === true,
   };
 }
 
-function clientSession(conn: Conn, s: Settings, mission = false): ClientSession {
+function clientSession(conn: Conn, s: Settings, local: boolean, mission = false): ClientSession {
   return new ClientSession(conn, {
-    mission,
+    mission, local, publicRoom: s.publicRoom,
     name: s.name, token: s.token, rules: s.rules, now: (): number => s.sched.now(), scheduler: s.sched,
     ...(s.appVersion !== undefined ? { appVersion: s.appVersion } : {}),
   });
@@ -296,6 +300,7 @@ export class OnlineRoom {
         ...(s.workClock ? { workClock: s.workClock } : {}),
         ...(opts.copy ? { room: opts.copy.room, hostSeat: opts.copy.seat, ...(opts.copy.kept ? { kept: true } : {}) } : {}),
         ...(opts.mission !== undefined ? { mission: opts.mission } : {}),
+        publicRoom: s.publicRoom,
       };
       session = new HostSession(hostOpts);
     } catch (e) {
@@ -304,7 +309,7 @@ export class OnlineRoom {
       throw e;
     }
     door.open(session);
-    const client = clientSession(session.connectLocal(), s, opts.mission !== undefined);
+    const client = clientSession(session.connectLocal(), s, true, opts.mission !== undefined);
     const room = new OnlineRoom(s, code, client, { host: session, handle });
     await room.untilWelcomed(false);
     return room;
@@ -316,7 +321,7 @@ export class OnlineRoom {
     const code = normalizeCode(opts.code);
     if (code === null) throw new JoinError('no-room', 'A room code is five letters (no I or O).');
     const conn = await s.transport.join(code);
-    const client = clientSession(conn, s);
+    const client = clientSession(conn, s, false);
     const room = new OnlineRoom(s, code, client, { conn });
     try {
       await room.untilWelcomed(true);
@@ -342,7 +347,7 @@ export class OnlineRoom {
       };
       const off = this.client.subscribe(() => {
         if (this.client.status === 'joined') finish(null);
-        else if (this.client.status === 'closed') finish(refusal(this.client.closedWhy, this.client.hostApp, this.s.appVersion ?? 'dev'));
+        else if (this.client.status === 'closed') finish(refusal(this.client.closedWhy, this.client.hostApp, this.s.appVersion ?? 'dev', this.s.publicRoom));
       });
       const offLost = this.client.onHostLost(() => finish(new JoinError('other', 'The host closed the connection before letting us in.')));
       if (timed) timer = this.after(this.s.welcomeTimeoutMs, () => finish(new JoinError('timeout', 'Connected, but the host never let us in.')));
@@ -685,7 +690,7 @@ export class OnlineRoom {
     const old = this.conn;
     this.conn = null;
     old?.close();
-    this.client.reattach(session.connectLocal());
+    this.client.reattach(session.connectLocal(), { local: true });
     this.setStatus('online');
   }
 
@@ -769,11 +774,11 @@ export class OnlineRoom {
   }
 }
 
-function refusal(why: string | null, hostApp: string | null, mine: string): JoinError {
+function refusal(why: string | null, hostApp: string | null, mine: string, pub: boolean): JoinError {
   if (why === 'version') return new JoinError('version', versionMismatchText(hostApp, mine));
   const text: Record<string, string> = {
     full: 'The room is full.',
-    kicked: 'The host removed you from this match. You can join again with the room code.',
+    kicked: pub ? REMOVED_PUBLIC_TEXT : 'The host removed you from this match. You can join again with the room code.',
     ended: 'The host ended the room.',
     replaced: REPLACED_TEXT,
     invalid: 'The host did not accept this player name or device.',
@@ -788,6 +793,9 @@ function browserOffline(): boolean {
   const nav = (globalThis as { navigator?: { onLine?: boolean } }).navigator;
   return nav?.onLine === false;
 }
+
+/** Said to somebody the host of a public room removed. */
+export const REMOVED_PUBLIC_TEXT = 'The host removed you from this public room. You cannot come back into it, but you can join others.';
 
 /** Said to a page whose seat another tab or device took over (it offers to play here instead). */
 export const REPLACED_TEXT = 'You joined from another tab or device.';

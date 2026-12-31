@@ -2,6 +2,8 @@
 // tests) and the page. How it works and why: docs/accounts.md.
 
 /** The parts of a player's saves, each one document. */
+import type { GravityId } from '../sim/types';
+
 export const DOC_KINDS = ['progress', 'builds', 'designs', 'profile'] as const;
 export type DocKind = (typeof DOC_KINDS)[number];
 
@@ -46,7 +48,7 @@ export interface SignIn {
    */
   signIn(provider: ProviderId): Promise<Person>;
   signOut(): Promise<void>;
-  /** Loads what the window of `confirm` needs, so that it opens at once. For the moment in which the page offers the button. */
+  /** Loads what the window of `signIn` or `confirm` needs, so that it opens at once. For the moment in which the page offers the button. */
   prepare(): void;
   /** The same person once more, as the service asks for before an account is deleted. Straight from a click, too. */
   confirm(provider: ProviderId): Promise<void>;
@@ -54,4 +56,32 @@ export interface SignIn {
   deletePerson(): Promise<void>;
 }
 
-export interface AccountService { signIn: SignIn; saves: CloudSaves }
+/** The room of a host in the list of public rooms, `rooms/{uid}` (docs/public-rooms.md). */
+export interface ListedRoom {
+  code: string;
+  host: string;
+  /** The version of the game: only the same one plays together. */
+  app: string;
+  map: string;
+  live: boolean;
+  teams: boolean;
+  gravity: GravityId;
+  payout: number;
+  seats: number;
+  taken: number;
+}
+/** As it was found, unchecked (roomList.ts). `at`: the last sign of life, by the clock of the service. */
+export interface RawRoom { data: unknown; at: number }
+export interface FoundRoom extends ListedRoom { at: number }
+
+export interface RoomList {
+  /** The room of this host is there, now; also the sign of life. Rejects with an `AccountError`, as everything here. */
+  put(uid: string, room: ListedRoom): Promise<void>;
+  remove(uid: string): Promise<void>;
+  /** The newest rooms that gave a sign of life after `since`, at most FIND_MOST. No account is needed. */
+  find(since: number): Promise<RawRoom[]>;
+}
+/** The same number is in firestore.rules: the service refuses to give more at once. */
+export const FIND_MOST = 30;
+
+export interface AccountService { signIn: SignIn; saves: CloudSaves; rooms: RoomList }

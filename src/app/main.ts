@@ -30,7 +30,19 @@ const params = new URLSearchParams(window.location.search);
 function transport(kind: TransportKind): Transport {
   if (kind === 'solo') return createMemoryHub().transport();
   if (kind === 'local') return localTransport();
-  return peerTransport();
+  return peerTransport(kind === 'public' ? { publicRooms: true } : {});
+}
+
+/** How far the clock of this device is off, by the server that this page came from. Asked once, and only for the list of public rooms. */
+let clockOff: number | null = null;
+async function serverNow(): Promise<number> {
+  if (clockOff === null) {
+    try {
+      const said = Date.parse((await fetch(window.location.pathname, { method: 'HEAD', cache: 'no-store' })).headers.get('date') ?? '');
+      if (Number.isFinite(said)) clockOff = said - Date.now();
+    } catch { /* not to be had: the device's own clock */ }
+  }
+  return Date.now() + (clockOff ?? 0);
 }
 
 /**
@@ -97,6 +109,7 @@ function account(): { account?: AccountDeps } {
 const ctrl = new AppController({
   ...account(),
   transport,
+  serverNow,
   identity: identityStore(),
   // (Two tabs with a player each, for testing, have a campaign each.)
   ...(params.get('t') === 'local' ? {} : { progress: localStorageStore() }),
@@ -123,7 +136,7 @@ keepRelayChecked(); // quietly, so that hosting or joining later need not wait f
 // The Back of a phone does not throw anybody out of a match.
 const backKey = new BackKey({
   push: (): void => { window.history.pushState(null, ''); },
-  holds: (): boolean => ctrl.room !== null || ctrl.screen === 'campaign' || ctrl.state.accountOpen,
+  holds: (): boolean => ctrl.room !== null || ctrl.screen === 'campaign' || ctrl.screen === 'public' || ctrl.state.accountOpen,
   up: (): boolean => ctrl.goBack(),
   tell: (): void => ctrl.notify('Still here. To leave, use Leave in the menu.'),
 });

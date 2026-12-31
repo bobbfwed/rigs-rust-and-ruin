@@ -33,9 +33,14 @@ export function topBar(ctrl: AppController, title: Child, extra: Child = null): 
       class: 'btn btn-quiet leave-btn', attrs: { 'aria-label': 'Leave this room' },
       onclick: () => {
         if (!inMatch(ctrl.room) || ctrl.state.online?.status === 'closed') { ctrl.leave(); return; }
-        askLeave(ctrl, ctrl.state.solo ? 'Leave the match? It ends.' : 'Leave the match? The others continue, and you can come back with the same room code.');
+        askLeave(ctrl, leaveQuestion(ctrl));
       },
     }, icon('leave'), 'Leave'));
+}
+
+export function leaveQuestion(ctrl: AppController): string {
+  return ctrl.state.solo ? 'Leave the match? It ends.'
+    : `Leave the match? The others continue, and you can come back ${ctrl.isPublic ? 'only by an invite link: a room that plays is not in the list' : 'with the same room code'}.`;
 }
 
 /** Ask before leaving. The question closes by itself if this device is no longer in that room. */

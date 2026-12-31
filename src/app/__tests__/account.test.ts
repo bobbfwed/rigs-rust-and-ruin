@@ -96,7 +96,7 @@ describe('the service', () => {
     p.ctrl.openAccount();
     await p.settle();
     void p.ctrl.accounts!.sync.signIn('google');
-    expect(p.service.signIn.calls).toEqual(['signIn google']);
+    expect(p.service.signIn.calls).toEqual(['prepare', 'signIn google']); // (the panel is open: the window was made ready)
     await p.settle();
     void p.ctrl.accounts!.sync.deleteAccount('google');
     expect(p.service.signIn.calls.at(-1)).toBe('confirm google');
