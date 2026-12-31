@@ -4,7 +4,7 @@ import { autoOn, combatTicks, fuelNow, giveLive, startCombat, stepCombat } from 
 import type { Combat } from '../combat';
 import { AUTO_FUEL, DIRT, FUEL_TANK } from '../constants';
 import { cosDeg, sinDeg } from '../fixed';
-import { addRig, autoUpright, createWorld, jointOf, rigTilt, setControls, step } from '../physics';
+import { addRig, autoBalance, createWorld, jointOf, rigTilt, setControls, step } from '../physics';
 import type { World } from '../physics';
 import { checkPlan } from '../plan';
 import { crawlerRig, layDown, refit, towerRig, trackRig } from '../presets';
@@ -30,7 +30,7 @@ function fight(rig: Rig = startingRig(0, 40), gear: GearId = 'gyro', plan: Plan 
 }
 const lean = (c: Combat): number => Math.abs(rigTilt(c.world, 0));
 
-describe('auto-upright', () => {
+describe('balancing', () => {
   it('is on unless the plan says off, in planned and in live rounds, and goes on and off by hand in a live one', () => {
     for (const live of [false, true]) {
       const s = flatMatch();
@@ -73,7 +73,8 @@ describe('auto-upright', () => {
       layDown(w, 0, 100);
       go(300);
       const y = (gx: number, gy: number): number => w.jy[jointOf(w, 0, jointKey(gx, gy))]!;
-      expect(Math.abs(y(-5, 3) - y(5, 3)), gear).toBeLessThan(25);
+      // (How it lies can only be guessed from the joints that are left.)
+      expect(Math.abs(y(-5, 3) - y(5, 3)), gear).toBeLessThan(35);
       expect(y(5, 3), gear).toBeGreaterThan(y(0, -4) + 40);
     }
   });
@@ -104,7 +105,7 @@ describe('auto-upright', () => {
       for (let i = 0; i < 1200 && after < 300; i++) {
         if (w.jy[w.rigCore[0]!]! > 700) after++;
         setControls(w, 0, after < 60 ? 1 : 0, false);
-        autoUpright(w, 0, true, true);
+        autoBalance(w, 0, true, true);
         step(w);
       }
       expect(after).toBe(300);
@@ -123,7 +124,7 @@ describe('auto-upright', () => {
       w.rigAuto[0] = 1;
       for (let i = 0; i < 600; i++) {
         setControls(w, 0, 1, false);
-        autoUpright(w, 0, true, true);
+        autoBalance(w, 0, true, true);
         step(w);
         expect(w.rigAuto[0], `${slope} degrees, tick ${i}`).toBe(1);
       }
@@ -209,5 +210,40 @@ describe('auto-upright', () => {
     expect(ran(true).tilt).toBeLessThan(12);
     expect(ran(false).tilt).toBeGreaterThan(60);
     expect(ran(true)).toEqual(ran(true));
+  });
+
+  /** A cart on two wheels, 80 apart, above a slope that falls to the right by so many degrees. */
+  const over = (steep: number, high: number, auto = true): { w: World; r: number; tilt: () => number; go: (n: number) => void } => {
+    const W = 2400, low = 700 + (W * sinDeg(steep)) / cosDeg(steep), w = ground([0, 700, W, low], 4000), rig = startingRig(0, 40);
+    const x = 1000, y = 700 + (x * sinDeg(steep)) / cosDeg(steep);
+    const r = addRig(w, { ...rig, x, y: y - 80 - high });
+    w.rigAuto[r] = auto ? 1 : 0;
+    return { w, r, tilt: (): number => -rigTilt(w, r), go: (n): void => { for (let i = 0; i < n; i++) { autoBalance(w, r, true, false); step(w); } } };
+  };
+
+  it('is upright high above a slope, and turned along it when it comes down', () => {
+    for (const steep of [20, 30]) {
+      const { w, r, tilt, go } = over(steep, 700);
+      go(50);
+      expect(Math.abs(tilt()), `${steep}: in the air`).toBeLessThan(6);
+      let n = 0;
+      while (w.bodyTouch[w.jBody[w.rigCore[r]!]!] === 0 && n++ < 400) go(1);
+      expect(n).toBeLessThan(400);
+      expect(Math.abs(tilt() - steep), `${steep}: touching down at ${tilt()}`).toBeLessThan(10);
+    }
+  });
+
+  it('drives along a slope on both wheels, up and down', () => {
+    for (const steep of [15, 30]) for (const dir of [1, -1]) {
+      const { w, r, go } = over(steep, 0);
+      go(60);
+      setControls(w, r, dir, false);
+      let up = 0;
+      const wheels = Array.from({ length: w.rigJ1[r]! - w.rigJ0[r]! }, (_, i) => w.rigJ0[r]! + i).filter((j) => w.jPart[j]! >= 0 && w.jr[j]! > 8 && jointKey(0, 0) !== w.jKey[j]).sort((a, b) => w.jy[b]! - w.jy[a]!);
+      const feet = [...wheels].sort((a, b) => w.jx[a]! - w.jx[b]!);
+      const gap = (j: number): number => { const drop = sinDeg(steep) / cosDeg(steep); return (700 + w.jx[j]! * drop - w.jy[j]!) * cosDeg(steep) - w.jr[j]!; };
+      for (let i = 0; i < 180; i++) { go(1); if (Math.max(gap(feet[0]!), gap(feet[feet.length - 1]!)) > 8) up++; }
+      expect(up, `${steep} degrees, ${dir > 0 ? 'down' : 'up'}`).toBeLessThan(25);
+    }
   });
 });

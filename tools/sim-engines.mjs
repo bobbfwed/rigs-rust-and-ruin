@@ -31,7 +31,7 @@ function rounds(live) {
     if (!live) { giveLive(c, { tick: 200, seat: 0, act: { t: 'eject', angle: 70 } }); for (let t = 230; t < 1100; t += 70) giveLive(c, { tick: t, seat: 0, act: t % 140 === 90 ? { t: 'jump', angle: 60, power: 90 } : { t: 'steer', x: t % 280 < 140 ? 80 : -100 } }); }
     while (!c.done) {
       if (!live && c.tick === 150) { const r1 = c.rigOf[1]; if (r1 >= 0) { for (let b = c.world.rigB0[r1] + 8; b < c.world.rigB0[r1] + 16; b++) c.world.bBroken[b] = 1; c.world.topoDirty = true; } }
-      // One is knocked over: auto-upright stands it up again.
+      // One is knocked over: balancing stands it up again.
       if (c.tick === 300 && c.rigOf[2] >= 0 && !c.world.rigOut[c.rigOf[2]]) layDown(c.world, c.rigOf[2], 120);
       if (c.world.rigAuto[c.rigOf[2]] === 2) righted++;
       for (const b of bots) for (const act of b.think(c)) giveLive(c, { tick: c.tick, seat: b.seat, act });

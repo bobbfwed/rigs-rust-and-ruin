@@ -89,9 +89,8 @@ export class Pilot {
   private turn: { side: -1 | 0 | 1; from: number } = { side: 0, from: 0 };
   private tap: { side: -1 | 1; until: number } | null = null;
   private fuel = { tick: -1, left: 0, up: -1e9 };
-  /** The device that sets the rig level, and whether the gyro or the side jets are held on. */
+  /** The device that helps to balance the rig. Only the push-off legs have a button of their own. */
   gear: GearId = 'gyro';
-  levelOn = false;
   private goUntil = -1;
   /** It drives and gets nowhere. */
   stuck = false;
@@ -109,7 +108,7 @@ export class Pilot {
   /** The gun that the arrow stands at, and from which the mouse aims: of those that fire one that can turn that far. */
   lead: JointKey | undefined;
   private leadAt = -1e9;
-  /** Auto-upright, as the player has set it. */
+  /** Balancing, as the player has set it. */
   auto = true;
   /** Shells that the own shield and flak have stopped in this battle. */
   stopped = 0;
@@ -119,7 +118,7 @@ export class Pilot {
   private readonly asked = new Map<JointKey, number>();
   /** What the rules were told last; null: not known, so it is said again. */
   private sent: { steer: number | null; drive: number | null; brace: boolean | null; level: boolean | null; lean: number | null | undefined; burn: boolean | null } = { steer: 0, drive: 0, brace: false, level: false, lean: null, burn: false };
-  /** Auto-upright as the battle has it: at first as the plan said. */
+  /** Balancing as the battle has it: at first as the plan said. */
   private sentAuto = true;
   private battle = '';
   private match = NaN;
@@ -141,7 +140,7 @@ export class Pilot {
     this.sent = { steer: 0, drive: 0, brace: false, level: false, lean: null, burn: false };
     this.flies = false;
     this.saidAt.clear();
-    this.levelOn = false; this.goUntil = -1; this.stuck = false; this.pushed = { from: -1, x: 0, last: -1e9 };
+    this.goUntil = -1; this.stuck = false; this.pushed = { from: -1, x: 0, last: -1e9 };
     this.armedAt = {};
     this.chargeFrom = null;
     this.asked.clear();
@@ -338,8 +337,8 @@ export class Pilot {
       const dir = this.side, brace = this.held.has('brace'), lean = this.leaning, burn = this.burning;
       if (dir !== this.sent.drive || this.lost('drive', !!run && run.dir !== dir)) { this.sent.drive = dir; this.say('drive', { t: 'drive', dir }); }
       if (brace !== this.sent.brace || this.lost('brace', !!run && run.brace !== brace)) { this.sent.brace = brace; this.say('brace', { t: 'brace', on: brace }); }
-      const holds = this.gear !== 'legs', level = holds ? this.levelOn : this.now() < this.goUntil;
-      if (level !== this.sent.level || (holds && this.lost('level', !!run && run.level !== level))) { this.sent.level = level; this.say('level', { t: 'level', on: level }); }
+      const level = this.gear === 'legs' && this.now() < this.goUntil;
+      if (level !== this.sent.level) { this.sent.level = level; this.say('level', { t: 'level', on: level }); }
       if (lean !== this.sent.lean || this.lost('lean', !!run && run.lean !== lean)) { this.sent.lean = lean; this.say('lean', { t: 'lean', to: lean }); }
       if (burn !== this.sent.burn || this.lost('burn', !!run && run.burn !== burn)) { this.sent.burn = burn; this.say('burn', { t: 'burn', on: burn }); }
       if (this.auto !== this.sentAuto || this.lost('auto', !!run && run.auto !== this.auto)) { this.sentAuto = this.auto; this.say('auto', { t: 'auto', on: this.auto }); }
@@ -349,10 +348,9 @@ export class Pilot {
   /** Whether this finger or key holds it. */
   holds(what: Hold, by: string): boolean { return this.holders.get(what)?.has(by) === true; }
 
-  /** The Level button: gyro and side jets go on until it is pressed again, legs do it once. */
+  /** The button of the push-off legs: they do it once. (Everything else balances by itself, see `auto`.) */
   level(): void {
-    if (this.mode !== 'rig') return;
-    if (this.gear !== 'legs') { this.levelOn = !this.levelOn; this.tell(); return; }
+    if (this.mode !== 'rig' || this.gear !== 'legs') return;
     // (Said for every press: one that could not start in time has run out, and whoever lies there presses quickly.)
     this.goUntil = this.now() + GO_MS;
     this.sent.level = true;
@@ -478,7 +476,7 @@ export interface Gauges {
   seconds: number | null;
   /** `jump`: a loose Core has something to push off from. */
   core: number; jump: boolean; hop: number; guard: number; level: number; levelling: boolean;
-  /** Auto-upright is setting the rig up right now. */
+  /** The rig leans far, and balancing is setting it up right now. */
   righting: boolean;
 }
 /** The state of everything the buttons show. */

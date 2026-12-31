@@ -1,6 +1,8 @@
-// Auto-upright, as the player has set it: on unless switched off, remembered on this device and sent along with every plan.
+// Balancing, as the player has set it: on unless switched off, remembered on this device and sent along with every plan. A mission of the
+// campaign always begins with it switched on, and what is switched there counts only for as long as that mission is played.
 
-export const AUTO_KEY = 'rrr.auto';
+/** (Another name than up to 0.2.2, where the switch was for something else: a rig that righted itself only once it had fallen.) */
+export const AUTO_KEY = 'rrr.balance';
 
 interface KeyValue { getItem(k: string): string | null; setItem(k: string, v: string): void }
 

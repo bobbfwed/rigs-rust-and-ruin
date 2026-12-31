@@ -58,7 +58,7 @@ export interface Part {
  * What sets a rig level again; one at a time, chosen while building. `gyro` comes with every cradle: free, holds the rig
  * level (or leaning) on the ground, slow, and weak for large rigs in the air. `jets` do the same much faster and for the
  * largest rigs, for a little fuel while they push. `legs` push it up out of a hole, but only from the ground, and are heavy.
- * Numbers: GEARS in constants.ts. (Auto-upright uses whatever there is, and the gyro of the cradle besides: `Plan.auto`.)
+ * Numbers: GEARS in constants.ts. (Balancing uses whatever there is, and the gyro of the cradle besides: `Plan.auto`.)
  */
 export type GearId = 'gyro' | 'jets' | 'legs';
 /** What can be tuned, a step at a time, for all wheels and tracks of a rig: speed and pull, or grip and climbing. */
@@ -269,7 +269,7 @@ export type LiveAct =
   | { t: 'brace'; on: boolean }
   /** Level with the ground under it. Gyro and jets hold it so until `on` is false; the legs do it once for every `on`. */
   | { t: 'level'; on: boolean }
-  /** Auto-upright, the button in a live battle: on until switched off, and it begins as the plan says. */
+  /** Balancing, the button in a live battle: on until switched off, and it begins as the plan says. */
   | { t: 'auto'; on: boolean }
   /** As `to` of the order `tilt`; holds; null: let go. */
   | { t: 'lean'; to: number | null }
@@ -297,8 +297,8 @@ export interface Plan {
   /** Planned rounds: the places its player clicked, from which the orders for moving were worked out. Only for that player's own screen; the battle ignores it. */
   stops?: Stop[];
   /**
-   * Auto-upright is switched off for this battle; missing: on. While it is on, a rig that leans more than AUTO_LEAN degrees from where it
-   * should stand is set upright by whatever it has, and let go once it stands. What its player does by hand goes first.
+   * Balancing is switched off for this battle; missing: on. While it is on, the rig is kept upright in the air and along the ground when it
+   * lands and drives, by whatever it has. What its player does by hand goes first.
    */
   auto?: false;
 }

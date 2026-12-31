@@ -22,7 +22,7 @@
 //   mineBlast(world, x, y, power)              the blast of a mine, as strong as so many cannon shells, and a shallow dent
 //   rigTilt(world, rig)                        how far the cradle has turned, in whole degrees
 //   leanTo(world, rig, to), holdLevel(world, rig, on)   gyro and side jets: to an angle, or level with the ground, kept until changed
-//   autoUpright(world, rig, may, jets)         auto-upright, asked before every tick: it begins and ends by itself (rigAuto)
+//   autoBalance(world, rig, may, jets)         balancing all the time, asked before every tick (rigAuto)
 //   levelOnce(world, rig)                      one go of the push-off legs, if the rig has them
 //   setDown(world, rig, x)                     for one tick: brings a rig in the air down to the ground, softly at the end
 //   burn(world, rig, on) -> how many burn      the thrusters, kept until changed; they push toward the top of the rig
@@ -49,7 +49,7 @@
 //   rigs (nr):    rigCore (joint index of the Core), rigHp 0..1, rigFrom (rigHp at the start), rigOut (Core out of the
 //                 cradle), rigAlive, rigDealt, rigGear (row of GEARS), rigLevelT (0, or how far getting level has got: 0..1; 1 while gyro or
 //                 jets are at it), rigLevelDir (-1, 0, 1: which way it turns), rigBurn (1: thrusters burn; jThrust 0..1: how strongly each),
-//                 rigAuto (auto-upright: 0 off, 1 on, 2 righting the rig now),
+//                 rigAuto (balancing: 0 off, 1 on, 2 the rig leans far and is being righted now),
 //                 and rigB0 + CRADLE_BEAMS = index of rig.beams[0]
 //                 rigSoft (what hits take of its Core is so many times the usual; 1 in a match)
 //   domes (nd):   dOn, dRig, dJoint (its middle), dFace (degrees), dLeft (points it can still swallow);
@@ -347,19 +347,21 @@ export interface World {
   rigLevelStill: Int32Array;
   /** The slope of the ground under it (or where it comes down), degrees, clockwise above 0; only kept while asked for. */
   rigSlope: Int16Array;
-  /** 1 if that is less than the ground has, because the rig could not stand on it. */
+  /** 1 if that is less than the ground has, because the rig could not stand on it. 2: one end hangs over an edge. */
   rigSlopeCut: Uint8Array;
   /** 1 while thrusters are to burn; and while any still does, or has since the rig last touched the ground. See `burn`. */
   rigBurn: Uint8Array;
   rigThrust: Uint8Array;
   rigAloft: Uint8Array;
-  /** Auto-upright: 0 switched off, 1 on and at rest, 2 it is setting the rig upright now. */
+  /** Balancing: 0 switched off, 1 on, 2 the rig leans far and is being righted now. */
   rigAuto: Uint8Array;
-  /** Of that: for how many ticks it has been at it; for how many the rig has stood; how often it has fallen lately; ticks of rest after a try in vain; and whether it may use the side jets. */
+  /** Of that: whether it is at work in this tick (not while the player leans the rig, say); for how many ticks the rig has been far off its angle; ticks of rest after a try in vain; and whether it may use the side jets. */
+  rigAutoAct: Uint8Array;
   rigAutoT: Int32Array;
-  rigAutoStill: Int32Array;
-  rigAutoFalls: Uint8Array;
   rigAutoRest: Int32Array;
+  /** Where the Core was when the engine began to push in vain, and for how many ticks it has. */
+  rigAutoX: Float64Array;
+  rigAutoHeld: Int32Array;
   /** How many degrees were left when that was looked at last. */
   rigAutoLeft: Int16Array;
   rigAutoJets: Uint8Array;
@@ -562,7 +564,7 @@ export function createWorld(setup: WorldSetup): World {
     rigGear: new Uint8Array(MAX_RIGS), rigLevelT: new Float64Array(MAX_RIGS), rigLevelDir: new Int8Array(MAX_RIGS), rigLevel: new Uint8Array(MAX_RIGS),
     rigLevelAt: new Int32Array(MAX_RIGS), rigLevelDown: new Int32Array(MAX_RIGS), rigLevelStill: new Int32Array(MAX_RIGS), rigSlope: new Int16Array(MAX_RIGS), rigSlopeCut: new Uint8Array(MAX_RIGS),
     rigBurn: new Uint8Array(MAX_RIGS), rigThrust: new Uint8Array(MAX_RIGS), rigAloft: new Uint8Array(MAX_RIGS), rigDry: new Uint8Array(MAX_RIGS), rigWork: new Uint8Array(MAX_RIGS),
-    rigFull: new Float64Array(MAX_RIGS), rigBurnt: new Float64Array(MAX_RIGS), rigWings: new Uint8Array(MAX_RIGS), rigMet: new Int16Array(MAX_RIGS).fill(-1), rigCling: new Int32Array(MAX_RIGS), rigAir: new Int32Array(MAX_RIGS), rigSpun: new Float64Array(MAX_RIGS), rigHelp: new Uint8Array(MAX_RIGS), rigAskew: new Uint8Array(MAX_RIGS), rigAuto: new Uint8Array(MAX_RIGS), rigAutoT: new Int32Array(MAX_RIGS), rigAutoStill: new Int32Array(MAX_RIGS), rigAutoFalls: new Uint8Array(MAX_RIGS), rigAutoRest: new Int32Array(MAX_RIGS), rigAutoLeft: new Int16Array(MAX_RIGS), rigAutoJets: new Uint8Array(MAX_RIGS),
+    rigFull: new Float64Array(MAX_RIGS), rigBurnt: new Float64Array(MAX_RIGS), rigWings: new Uint8Array(MAX_RIGS), rigMet: new Int16Array(MAX_RIGS).fill(-1), rigCling: new Int32Array(MAX_RIGS), rigAir: new Int32Array(MAX_RIGS), rigSpun: new Float64Array(MAX_RIGS), rigHelp: new Uint8Array(MAX_RIGS), rigAskew: new Uint8Array(MAX_RIGS), rigAuto: new Uint8Array(MAX_RIGS), rigAutoT: new Int32Array(MAX_RIGS), rigAutoAct: new Uint8Array(MAX_RIGS), rigAutoX: new Float64Array(MAX_RIGS), rigAutoHeld: new Int32Array(MAX_RIGS), rigAutoRest: new Int32Array(MAX_RIGS), rigAutoLeft: new Int16Array(MAX_RIGS), rigAutoJets: new Uint8Array(MAX_RIGS),
     thrJ: new Int32Array(MAX_THRUSTERS), thrX: new Float64Array(MAX_THRUSTERS), thrY: new Float64Array(MAX_THRUSTERS), nThr: 0,
     tkJ: new Int32Array(MAX_THRUSTERS), tkBy: new Int16Array(MAX_THRUSTERS), tkFull: new Float64Array(MAX_THRUSTERS), nTk: 0, tkDone: 0,
     rigSteered: new Uint8Array(MAX_RIGS), rigFoot: new Uint8Array(MAX_RIGS), rigRoll: new Float64Array(MAX_RIGS), rigTeam: new Int8Array(MAX_RIGS).fill(-1),
@@ -756,7 +758,7 @@ export function addRig(w: World, rig: Rig): number {
   w.rigSoft[r] = 1;
   w.rigOut[r] = 0;
   w.rigAlive[r] = rig.alive && rig.core > 0 ? 1 : 0;
-  w.rigDrive[r] = 0; w.rigThrottle[r] = 0; w.rigBrace[r] = 0; w.rigHop[r] = 0; w.rigTilting[r] = 0; w.rigLean[r] = 0; w.rigLeanTo[r] = 0; w.rigLevelT[r] = 0; w.rigLevelDir[r] = 0; w.rigLevel[r] = 0; w.rigLevelAt[r] = 0; w.rigLevelDown[r] = 0; w.rigLevelStill[r] = 0; w.rigSlope[r] = 0; w.rigSlopeCut[r] = 0; w.rigBurn[r] = 0; w.rigThrust[r] = 0; w.rigAloft[r] = 0; w.rigDry[r] = 0; w.rigWork[r] = 0; w.rigFull[r] = 1; w.rigBurnt[r] = 0; w.rigWings[r] = rig.parts.some((p) => p.kind === 'thruster') ? 1 : 0; w.rigMet[r] = -1; w.rigCling[r] = 0; w.rigAir[r] = 0; w.rigSpun[r] = 0; w.rigHelp[r] = 0; w.rigAuto[r] = 0; w.rigAutoT[r] = 0; w.rigAutoStill[r] = 0; w.rigAutoFalls[r] = 0; w.rigAutoRest[r] = 0; w.rigAutoLeft[r] = 0; w.rigAutoJets[r] = 0; w.rigFuel[r] = 0; w.rigSteered[r] = 0; w.rigFoot[r] = 0; w.rigRoll[r] = 0; w.rigTeam[r] = -1; w.rigDealt[r] = 0; w.rigLand[r] = 0;
+  w.rigDrive[r] = 0; w.rigThrottle[r] = 0; w.rigBrace[r] = 0; w.rigHop[r] = 0; w.rigTilting[r] = 0; w.rigLean[r] = 0; w.rigLeanTo[r] = 0; w.rigLevelT[r] = 0; w.rigLevelDir[r] = 0; w.rigLevel[r] = 0; w.rigLevelAt[r] = 0; w.rigLevelDown[r] = 0; w.rigLevelStill[r] = 0; w.rigSlope[r] = 0; w.rigSlopeCut[r] = 0; w.rigBurn[r] = 0; w.rigThrust[r] = 0; w.rigAloft[r] = 0; w.rigDry[r] = 0; w.rigWork[r] = 0; w.rigFull[r] = 1; w.rigBurnt[r] = 0; w.rigWings[r] = rig.parts.some((p) => p.kind === 'thruster') ? 1 : 0; w.rigMet[r] = -1; w.rigCling[r] = 0; w.rigAir[r] = 0; w.rigSpun[r] = 0; w.rigHelp[r] = 0; w.rigAuto[r] = 0; w.rigAutoT[r] = 0; w.rigAutoAct[r] = 0; w.rigAutoX[r] = 0; w.rigAutoHeld[r] = 0; w.rigAutoRest[r] = 0; w.rigAutoLeft[r] = 0; w.rigAutoJets[r] = 0; w.rigFuel[r] = 0; w.rigSteered[r] = 0; w.rigFoot[r] = 0; w.rigRoll[r] = 0; w.rigTeam[r] = -1; w.rigDealt[r] = 0; w.rigLand[r] = 0;
   w.topoDirty = true;
   return r;
 }
@@ -828,73 +830,51 @@ export function holdLevel(w: World, rig: number, on: boolean): void {
   w.rigLevel[rig] = on ? 1 : 0;
 }
 
-/** A rig that leans no more than this, in degrees, stands: the ground under it does not have to be asked. */
-const AUTO_STANDS = 25;
-/** It lets go of a rig that is so near level and turns no faster than this (radians per second) after so many ticks; of one that falls again and again only after four times as many each time. */
+/** So near its angle, in degrees, a rig counts as balanced. */
 const AUTO_NEAR = 8;
-const AUTO_SLOW = 0.25;
-const AUTO_STILL = 12;
-const AUTO_MOST = 768;
-/** Whoever has stood for so long has not fallen lately. */
-const AUTO_FORGETS = 300;
-/** After so many ticks in vain (wedged in, a wreck) it rests for so many. */
+/** After so many ticks in vain (wedged in, a wreck) balancing rests for so many: it would push for ever, and hold the rig in its trap. */
 const AUTO_TRIES = 240;
 const AUTO_RESTS = 120;
 /** It gets on if it comes so many degrees nearer in so many ticks. (Its turning says nothing: that has the push of the same tick in it.) */
 const AUTO_LOOKS = 60;
 const AUTO_GAINS = 3;
+/** Whoever drives and gets no further than this in so many ticks is let go for so many: hooked on an edge a rig comes free by tipping a little. Not beyond this angle, in degrees. */
+const HELD_WAY = 8;
+const HELD_TICKS = 40;
+const HELD_RESTS = 50;
+const HELD_LEAN = 25;
 
 /**
- * Auto-upright, asked before every tick: whether it is needed, or done. The work itself is in `levelPass`. `may`: nothing else turns the
- * rig at the moment, by hand or otherwise. `jets`: there is fuel to spare for them.
+ * Balancing, asked before every tick: whether it works, and whether it gets anywhere. The work itself is in `levelPass`. `may`: nothing
+ * else turns the rig at the moment, by hand or otherwise. `jets`: there is fuel to spare for them.
  */
-export function autoUpright(w: World, rig: number, may: boolean, jets: boolean): void {
+export function autoBalance(w: World, rig: number, may: boolean, jets: boolean): void {
+  w.rigAutoAct[rig] = 0;
   if (w.rigAuto[rig] === 0) return;
-  if (!may || w.rigAlive[rig] === 0 || w.rigOut[rig] !== 0) { w.rigAuto[rig] = 1; w.rigAutoStill[rig] = 0; return; }
+  if (!may || w.rigAlive[rig] === 0 || w.rigOut[rig] !== 0) { w.rigAuto[rig] = 1; w.rigAutoT[rig] = 0; return; }
+  if (w.rigAutoRest[rig]! > 0) { w.rigAutoRest[rig] = w.rigAutoRest[rig]! - 1; w.rigAuto[rig] = 1; return; }
   w.rigAutoJets[rig] = jets ? 1 : 0;
+  w.rigAutoAct[rig] = 1;
   if (w.topoDirty) rebuildBodies(w);
-  const root = w.jBody[w.rigCore[rig]!]!;
-  const on = w.bodyTouch[root] !== 0 || w.bodyAwake[root] === 0;
-  if (w.rigAuto[rig] === 1) {
-    if (w.rigAutoRest[rig]! > 0) { w.rigAutoRest[rig] = w.rigAutoRest[rig]! - 1; return; }
-    const tilt = liesAt(w, rig);
-    if (tilt <= AUTO_STANDS && tilt >= -AUTO_STANDS) {
-      if (w.rigAutoFalls[rig] !== 0) {
-        w.rigAutoStill[rig] = w.rigAutoStill[rig]! + 1;
-        if (w.rigAutoStill[rig]! > AUTO_FORGETS) w.rigAutoFalls[rig] = 0;
-      }
-      return;
-    }
-    if (!slopeDue(w, rig)) return;
-    const slope = slopeUnder(w, rig);
-    const off = degreesOff(w, rig, on ? slope : 0);
-    if (off <= AUTO_LEAN && off >= -AUTO_LEAN) return;
-    w.rigAuto[rig] = 2;
-    w.rigSlope[rig] = slope;
-    w.rigSlopeCut[rig] = 0;
-    w.rigAutoT[rig] = 0;
-    w.rigAutoLeft[rig] = 180;
-    w.rigAutoStill[rig] = 0;
-    if (w.rigAutoFalls[rig]! < 4) w.rigAutoFalls[rig] = w.rigAutoFalls[rig]! + 1;
-    return;
-  }
-  w.rigAutoT[rig] = w.rigAutoT[rig]! + 1;
+  const core = w.rigCore[rig]!;
+  const root = w.jBody[core]!;
   const off = degreesOff(w, rig, w.rigSlope[rig]!);
   const left = off < 0 ? -off : off;
-  const spin = w.bodySpin[root]!;
-  // (A bump on the way does not count for much.)
-  w.rigAutoStill[rig] = on && left <= AUTO_NEAR && spin < AUTO_SLOW && spin > -AUTO_SLOW ? w.rigAutoStill[rig]! + 1 : Math.max(0, w.rigAutoStill[rig]! - 4);
-  let hold = AUTO_STILL;
-  for (let k = 1; k < w.rigAutoFalls[rig]!; k++) hold *= 4;
-  // (Where it could not stand by itself it is held for as long as it is there.)
-  if (w.rigAutoStill[rig]! >= Math.min(AUTO_MOST, hold) && w.rigSlopeCut[rig] === 0) { w.rigAuto[rig] = 1; w.rigAutoStill[rig] = 0; return; }
-  // (Wedged in askew it would push for ever. So it is left alone there, as long as it does not lean too far.)
-  let stuck = false;
-  if (w.rigAutoT[rig]! % AUTO_LOOKS === 0) {
-    stuck = left > AUTO_NEAR && left > w.rigAutoLeft[rig]! - AUTO_GAINS && w.rigSlopeCut[rig] === 0;
-    w.rigAutoLeft[rig] = left;
+  const way = w.jx[core]! - w.rigAutoX[rig]!;
+  if (w.rigDrive[rig] === 0 || w.bodyTouch[root] === 0 || way > HELD_WAY || way < -HELD_WAY) { w.rigAutoX[rig] = w.jx[core]!; w.rigAutoHeld[rig] = 0; } else {
+    const held = w.rigAutoHeld[rig]! + 1;
+    w.rigAutoHeld[rig] = held > HELD_TICKS + HELD_RESTS ? 0 : held;
+    if (held > HELD_TICKS && left <= HELD_LEAN) { w.rigAutoAct[rig] = 0; w.rigAuto[rig] = 1; return; }
   }
-  if (on && w.rigAutoT[rig]! > AUTO_TRIES && (left > AUTO_LEAN || stuck)) { w.rigAuto[rig] = 1; w.rigAutoStill[rig] = 0; w.rigAutoRest[rig] = AUTO_RESTS; }
+  // (Said to be righting it until it is as good as level, or the sign for it would flicker.)
+  w.rigAuto[rig] = left > AUTO_LEAN || (w.rigAuto[rig] === 2 && left > AUTO_NEAR) ? 2 : 1;
+  if (w.bodyTouch[root] === 0 || left <= AUTO_NEAR) { w.rigAutoT[rig] = 0; return; }
+  const t = w.rigAutoT[rig]! + 1;
+  w.rigAutoT[rig] = t;
+  if (t === 1) w.rigAutoLeft[rig] = left;
+  if (t % AUTO_LOOKS !== 0) return;
+  if (t > AUTO_TRIES && left > w.rigAutoLeft[rig]! - AUTO_GAINS) { w.rigAutoT[rig] = 0; w.rigAutoRest[rig] = AUTO_RESTS; }
+  w.rigAutoLeft[rig] = left;
 }
 
 /** One go of the push-off legs of a rig, see `legsGo`. False: it has none, or they are at it. (Footing and reload are the rules' business.) */
@@ -2921,8 +2901,6 @@ const OFF_RATE = 1;
 const LEAN_THERE = 2;
 /** "Upright" on the ground: so many degrees either way the rig may lean with the slope before it is held. */
 export const UPRIGHT_FREE = 20;
-/** The same for "level with the ground", where the slope is known. */
-const LEVEL_FREE = 5;
 /** In that range it is only nudged upright, with this share of the strength: too little to lift a wheel off a slope, enough for a tower. */
 const UPRIGHT_NUDGE = 0.12;
 /** The fastest it may swing toward the edge of that range, radians per second: more, and a big rig could not be stopped there. */
@@ -3075,8 +3053,9 @@ function degreesOff(w: World, rig: number, to: number): number {
   return off > 180 ? off - 360 : off <= -180 ? off + 360 : off;
 }
 
-/** The ground is level with a rig at most this steep. */
+/** The ground is level with a rig at most this steep: for the legs and in the air, and for whoever drives up or down a wall. */
 const LEVEL_MOST = 45;
+const CLIMB_MOST = 50;
 /** Every so many ticks the ground under a rig is looked at anew. */
 const SLOPE_EVERY = 4;
 /**
@@ -3098,47 +3077,167 @@ function groundAt(w: World, x: number, y: number): number {
   return g < w.floorY ? g : w.floorY;
 }
 
+// The two feet a rig stands on, as `findFeet` found them last: their joints, and where their undersides were built (from the Core, y down).
+let footL = 0;
+let footR = 0;
+let leftX = 0;
+let leftY = 0;
+let rightX = 0;
+let rightY = 0;
+
 /**
- * The slope of the ground from one end of a rig to the other, in degrees, clockwise above 0: how it stands when it is
- * level. In the air: of the ground that it will come down on. The ends are those of its lower half, as it was built.
+ * The feet of a rig are the two lowest points, left and right of its centre of mass, that a flat floor would touch: mostly its outer
+ * wheels. (Walking along its underside from the lowest point toward the centre of mass, always to the point that rises least.)
+ */
+function findFeet(w: World, rig: number): boolean {
+  const { jm, jr, jKey, jBody, jFlags } = w;
+  const j0 = w.rigJ0[rig]!;
+  const j1 = w.rigJ1[rig]!;
+  const root = jBody[w.rigCore[rig]!]!;
+  let m = 0;
+  let cx = 0;
+  let at = -1;
+  let low = -Infinity;
+  for (let j = j0; j < j1; j++) {
+    if ((jFlags[j]! & F_DEAD) !== 0 || jBody[j] !== root) continue;
+    m += jm[j]!;
+    cx += jm[j]! * jointX(jKey[j]!) * GRID;
+    const y = jointY(jKey[j]!) * GRID + jr[j]!;
+    if (y > low) { low = y; at = j; }
+  }
+  if (at < 0 || m <= 0) return false;
+  cx /= m;
+  let to = at;
+  const dir = jointX(jKey[at]!) * GRID < cx ? 1 : -1;
+  for (let step = 0; step < 12; step++) {
+    const x = jointX(jKey[to]!) * GRID;
+    const y = jointY(jKey[to]!) * GRID + jr[to]!;
+    if ((x - cx) * dir >= 0) break;
+    let best = -1;
+    let bx = 0;
+    let by = 0;
+    for (let j = j0; j < j1; j++) {
+      if ((jFlags[j]! & F_DEAD) !== 0 || jBody[j] !== root) continue;
+      const dx = (jointX(jKey[j]!) * GRID - x) * dir;
+      if (dx <= 0) continue;
+      const dy = y - (jointY(jKey[j]!) * GRID + jr[j]!);
+      // (Of two that rise alike the farther one.)
+      const more = best < 0 ? -1 : dy * bx - by * dx;
+      if (more < 0 || (more === 0 && dx > bx)) { best = j; bx = dx; by = dy; }
+    }
+    if (best < 0) break;
+    at = to;
+    to = best;
+  }
+  footL = dir > 0 ? at : to;
+  footR = dir > 0 ? to : at;
+  leftX = jointX(jKey[footL]!) * GRID;
+  leftY = jointY(jKey[footL]!) * GRID + jr[footL]!;
+  rightX = jointX(jKey[footR]!) * GRID;
+  rightY = jointY(jKey[footR]!) * GRID + jr[footR]!;
+  return true;
+}
+
+/** Feet closer together than this say nothing about an angle: then the ground is looked at under the whole cradle. */
+const FEET_APART = 20;
+/** A rig that was built (or shot) so lopsided is set down on its feet at most this far from the way its Core sits. */
+const FEET_SKEW = 25;
+
+/**
+ * Where the underside of a wheel of radius `r` comes to rest at x: it does not reach down into a narrow hole. `dir`: the way it drives.
+ * Then it looks a little ahead, too, and a rig that comes to a step lifts its nose instead of being held down in front of it. (On an even slope that lifts both wheels alike.)
+ */
+function restAt(w: World, x: number, y: number, r: number, dir = 0): number {
+  let top = groundAt(w, x, y);
+  if (r < 4) return top;
+  top = Math.min(top, groundAt(w, x - r * 0.5, y) + r * 0.134, groundAt(w, x + r * 0.5, y) + r * 0.134);
+  if (dir !== 0) top = Math.min(top, groundAt(w, x + dir * r * 1.15, y) + r * 0.2);
+  return Math.min(top, groundAt(w, x - r * 0.85, y) + r * 0.473, groundAt(w, x + r * 0.85, y) + r * 0.473);
+}
+
+/** Seconds until a rig touches down, as `slopeUnder` found it last: 0 on the ground. */
+let landsIn = 0;
+/** A foot that hangs further above the ground than this share of the way to the other one is over an edge. */
+const OVERHANG = 0.2;
+/** Whether `slopeUnder` found one last. */
+let overEdge = false;
+/** A rig that far above the ground, or less, counts as on it (it only bounces). */
+const OFF_GROUND = 14;
+
+/**
+ * The angle at which a rig stands with both feet on the ground under it, in degrees, clockwise above 0. In the air: on the ground that it
+ * will come down on, and `landsIn` says when.
  */
 function slopeUnder(w: World, rig: number): number {
+  landsIn = 0;
+  overEdge = false;
   const core = w.rigCore[rig]!;
   const root = w.jBody[core]!;
-  let left = -CRADLE_HALF * GRID;
-  let right = CRADLE_HALF * GRID;
-  for (let j = w.rigJ0[rig]!; j < w.rigJ1[rig]!; j++) {
-    if ((w.jFlags[j]! & F_DEAD) !== 0 || w.jBody[j] !== root || jointY(w.jKey[j]!) < 0) continue;
-    const at = jointX(w.jKey[j]!) * GRID;
-    if (at < left) left = at;
-    if (at > right) right = at;
-  }
+  if (!findFeet(w, rig)) return 0;
   let x = w.jx[core]!;
   let y = w.jy[core]!;
-  if (w.bodyTouch[root] === 0 && w.bodyAwake[root] !== 0) {
+  const deep = Math.max(leftY, rightY, CORE_R);
+  let mid = groundAt(w, x, y);
+  let flies = false;
+  if (w.bodyAwake[root] !== 0 && mid - (y + deep) > OFF_GROUND && restAt(w, w.jx[footL]!, w.jy[footL]!, w.jr[footL]!) - w.jy[footL]! - w.jr[footL]! > OFF_GROUND
+    && restAt(w, w.jx[footR]!, w.jy[footR]!, w.jr[footR]!) - w.jy[footR]! - w.jr[footR]! > OFF_GROUND) {
+    flies = true;
     const t = w.terrain;
     let vy = w.bodyVy[root]!;
-    for (let k = 0; k < 45; k++) {
+    let k = 0;
+    for (; k < 45; k++) {
       vy += GRAVITY / 15;
       const ny = y + vy / 15;
       const nx = x + w.bodyVx[root]! / 15;
-      if (ny + CORE_R > w.floorY || (t !== null && density(t, nx, ny + CORE_R) > 12.5)) break;
+      if (ny + deep > w.floorY || (t !== null && density(t, nx, ny + deep) > 12.5)) break;
       x = nx;
       y = ny;
     }
+    landsIn = (k + 1) / 15;
+    mid = groundAt(w, x, y);
   }
-  const mid = groundAt(w, x, y);
   if (mid === Infinity) return 0;
-  // The highest ground of the outer third of each end: a narrow hole there does not count.
-  const end = (to: number): number => {
-    let top = Infinity;
-    for (let k = 3; k <= 5; k++) top = Math.min(top, groundAt(w, x + (to * k) / 5, y));
-    // An end that hangs over a drop stands on nothing: there the ground goes on as in the middle.
-    return top > mid - 2 * (to < 0 ? -to : to) && top < mid + 2 * (to < 0 ? -to : to) ? top : mid;
-  };
-  const a = atan2Deg(end(right) - end(left), right - left);
-  const slope = a > 180 ? a - 360 : a;
-  return slope > LEVEL_MOST ? LEVEL_MOST : slope < -LEVEL_MOST ? -LEVEL_MOST : slope;
+  const apart = rightX - leftX >= FEET_APART;
+  const lx = apart ? leftX : -CRADLE_HALF * GRID;
+  const rx = apart ? rightX : CRADLE_HALF * GRID;
+  // Standing, its feet are where they are; in the air (or lying on its side) where they will be once it is level.
+  const now = !flies && apart && w.jx[footR]! - w.jx[footL]! > (rx - lx) * 0.6;
+  const x0 = now ? w.jx[footL]! : x + lx;
+  const x1 = now ? w.jx[footR]! : x + rx;
+  // A foot over a drop stands on nothing: there the ground goes on as in the middle.
+  const dir = now ? w.rigDrive[rig]! : 0;
+  const near = (g: number, dx: number): boolean => { const most = 1.5 * (dx < 0 ? -dx : dx) + 25; return g > mid - most && g < mid + most; };
+  let g0 = restAt(w, x0, y, apart ? w.jr[footL]! : 0, dir);
+  let g1 = restAt(w, x1, y, apart ? w.jr[footR]! : 0, dir);
+  if (now) {
+    // One end hangs over an edge while the other stands: what is below is not the ground to lie along, or a long nose would be pushed down into the hole.
+    const most = OVERHANG * (x1 - x0) + 15;
+    const over0 = g0 - w.jy[footL]! - w.jr[footL]! > most;
+    const over1 = g1 - w.jy[footR]! - w.jr[footR]! > most;
+    overEdge = over0 !== over1;
+    if (over0 && !over1) g0 = near(g1, x1 - x) ? mid : g1;
+    else if (over1 && !over0) g1 = near(g0, x0 - x) ? mid : g0;
+  }
+  const a = atan2Deg((near(g1, x1 - x) ? g1 : mid) - (near(g0, x0 - x) ? g0 : mid), x1 - x0);
+  let slope = a > 180 ? a - 360 : a;
+  if (apart) {
+    const e = atan2Deg(rightY - leftY, rx - lx);
+    const skew = e > 180 ? e - 360 : e;
+    slope -= skew > FEET_SKEW ? FEET_SKEW : skew < -FEET_SKEW ? -FEET_SKEW : skew;
+  }
+  const most = now && dir !== 0 ? CLIMB_MOST : LEVEL_MOST;
+  return slope > most ? most : slope < -most ? -most : slope;
+}
+
+/** A rig that touches down within the first of these times, in seconds, is turned to the ground; one that has longer than the second is held upright; in between it turns from one to the other. */
+const DOWN_SOON = 0.2;
+const DOWN_LATE = 0.7;
+
+/** The angle a rig is balanced at: that of the ground on it, upright high above it, and in between a bit of both, so that it comes down on all its wheels. */
+function balancedAt(w: World, rig: number): number {
+  const slope = slopeUnder(w, rig);
+  if (landsIn <= DOWN_SOON) return slope;
+  return landsIn >= DOWN_LATE ? 0 : Math.round((slope * (DOWN_LATE - landsIn)) / (DOWN_LATE - DOWN_SOON)) + 0;
 }
 
 /** Share of the way from its centre of mass to the foot below it that a rig may use up when it is set down on a slope. */
@@ -3184,13 +3283,52 @@ function safeSlope(w: World, rig: number, slope: number): number {
 const AIR_TICKS = 20;
 const ALOFT_TICKS = 6;
 
-/** So near level, in degrees, auto-upright does without the side jets. */
+/** So far off its angle, in degrees, a rig on the ground is left to the ground, and it may swing so fast there, in radians per second. */
+const STEADY_FREE = 1;
+const STEADY_SWING = 1;
+/** A parked rig is held at its angle less this share of it (one in so many), and may be so many degrees off; turning no faster than this, in radians per second, it is left alone. */
+const PARKED_SHARE = 6;
+const PARKED_FREE = 5;
+const PARKED_IDLE = 0.02;
+/** Whoever turns no faster than this, in radians per second, and is level, is not held. */
+const AUTO_IDLE = 0.05;
+/** So near level, in degrees, balancing does without the side jets. */
 const AUTO_JETS = 10;
 
 /** Turns a rig to an angle, in the air or on the ground, and notes whether that takes fuel. `free`: as in `lean`. */
 function bring(w: World, r: number, to: number, free: number, air: boolean, jets: boolean): void {
   const share = air ? turnInAir(w, r, to, jets) : lean(w, r, to, free, jets);
   if (jets && share > JETS_IDLE) w.rigWork[r] = 1;
+}
+
+/**
+ * Balances a rig on the ground. Near its angle it is free: the ground turns it, and only a fast swing is braked, or it would hold up the
+ * wheel that hangs. Further off it is pushed there, but a turn that goes there by itself is never slowed down. Returns the share of the strength that it took.
+ */
+function steady(w: World, rig: number, to: number, jets: boolean): number {
+  const off = degreesOff(w, rig, to);
+  const left = off < 0 ? -off : off;
+  const root = w.jBody[w.rigCore[rig]!]!;
+  w.rigTilting[rig] = left <= STEADY_FREE ? 0 : off > 0 ? 1 : -1;
+  // (Half over an edge a rig tips as its weight wants it to, and is caught before it falls over.)
+  if (w.rigSlopeCut[rig] === 2 && w.rigDrive[rig] !== 0 && left <= HELD_LEAN) return 0;
+  // Parked it is held firmly, a little up the hill: every time it rocked on its lower wheel it would slip down a bit.
+  if (w.rigDrive[rig] === 0 && w.rigThrottle[rig] === 0) {
+    const up = Math.round(to / PARKED_SHARE) + 0;
+    if (left <= PARKED_FREE && w.bodySpin[root]! < PARKED_IDLE && w.bodySpin[root]! > -PARKED_IDLE) return 0;
+    return lean(w, rig, to - up, PARKED_FREE, jets);
+  }
+  if (left <= STEADY_FREE && w.bodySpin[root]! < AUTO_IDLE && w.bodySpin[root]! > -AUTO_IDLE) return 0;
+  wake(w, w.rigCore[rig]!);
+  const most = jets ? jetsRate(w, rig, JETS_TIP) : TILT_RATE;
+  const push = GRAVITY * (jets ? JETS_STRENGTH : TILT_STRENGTH) * DT;
+  const want = Math.min(most, (left - STEADY_FREE) * (jets ? JETS_GAIN : LEAN_GAIN));
+  const swing = STEADY_SWING;
+  const low = left <= STEADY_FREE ? -swing : off > 0 ? want : -Math.max(most, swing);
+  const high = left <= STEADY_FREE ? swing : off > 0 ? Math.max(most, swing) : -want;
+  const share = turn(w, rig, low, high, push, true);
+  noteSpin(w, rig, spin, turned);
+  return share;
 }
 
 /** What turns a rig in this tick: the angle it is told to hold, else the gear that sets it level with the ground. */
@@ -3203,7 +3341,7 @@ function levelPass(w: World, r: number): void {
   const root = w.jBody[w.rigCore[r]!]!;
   w.rigAir[r] = w.bodyTouch[root] === 0 && w.bodyAwake[root] !== 0 ? w.rigAir[r]! + 1 : 0;
   // (Wheels bounce: what is off the ground for a moment is held as on the ground. Turned briskly, it would kick itself away from there.)
-  const auto = go === 0 && w.rigAuto[r] === 2 && w.rigLean[r] === 0 && w.rigLevel[r] === 0;
+  const auto = go === 0 && w.rigAutoAct[r] !== 0 && w.rigLean[r] === 0 && w.rigLevel[r] === 0;
   const air = w.rigAir[r]! > (w.rigAloft[r] !== 0 || auto ? ALOFT_TICKS : AIR_TICKS);
   // (Without fuel the jets are nothing, and what is left is the gyro of the cradle in the air.)
   const jets = w.rigGear[r] === GEAR_JETS && w.rigDry[r] === 0;
@@ -3220,13 +3358,13 @@ function levelPass(w: World, r: number): void {
   }
   if (go === 0 && !hold && !auto) return;
   if (go === 1 || slopeDue(w, r)) {
-    const slope = slopeUnder(w, r);
-    const safe = hold ? slope : safeSlope(w, r, slope);
-    w.rigSlope[r] = auto ? slope : safe;
-    w.rigSlopeCut[r] = safe === slope ? 0 : 1;
+    const slope = go === 0 ? balancedAt(w, r) : slopeUnder(w, r);
+    const safe = go === 0 ? slope : safeSlope(w, r, slope);
+    w.rigSlope[r] = safe;
+    w.rigSlopeCut[r] = safe !== slope ? 1 : go === 0 && overEdge ? 2 : 0;
   }
   if (hold) {
-    bring(w, r, w.rigSlope[r]!, LEVEL_FREE, air, jets);
+    if ((air ? turnInAir(w, r, w.rigSlope[r]!, jets) : steady(w, r, w.rigSlope[r]!, jets)) > JETS_IDLE && jets) w.rigWork[r] = 1;
     w.rigLevelT[r] = 1;
     w.rigLevelDir[r] = w.rigTilting[r]!;
     return;
@@ -3234,9 +3372,12 @@ function levelPass(w: World, r: number): void {
   if (auto) {
     // The jets only turn it; what holds it afterwards is the gyro of the cradle, which needs no fuel. (Whatever else it has been fitted with.)
     const off = degreesOff(w, r, w.rigSlope[r]!);
-    const turns = jets && w.rigAutoJets[r] !== 0 && (off > AUTO_JETS || off < -AUTO_JETS);
-    if (air) { if (turnInAir(w, r, w.rigSlope[r]!, turns, AUTO_AIR) > JETS_IDLE && turns) w.rigWork[r] = 1; } else bring(w, r, w.rigSlope[r]!, LEVEL_FREE, false, turns);
-    if (gyro || turns) { w.rigLevelT[r] = 1; w.rigLevelDir[r] = w.rigTilting[r]!; }
+
+    // (What flies by its thrusters has only the plain force, and its side jets for as long as there is fuel: whoever builds them to one side shall feel it.)
+    const flown = air && w.rigAloft[r] !== 0;
+    const turns = jets && (flown || (w.rigAutoJets[r] !== 0 && (off > AUTO_JETS || off < -AUTO_JETS)));
+    if (air) { if (turnInAir(w, r, w.rigSlope[r]!, turns, flown ? 1 : AUTO_AIR) > JETS_IDLE && turns) w.rigWork[r] = 1; } else if (steady(w, r, w.rigSlope[r]!, turns) > JETS_IDLE && turns) w.rigWork[r] = 1;
+    if ((gyro || turns) && (off > AUTO_NEAR || off < -AUTO_NEAR)) { w.rigLevelT[r] = 1; w.rigLevelDir[r] = w.rigTilting[r]!; }
     return;
   }
   w.rigLevelT[r] = go < LEGS_TICKS ? go / LEGS_TICKS : 1;
@@ -3697,8 +3838,9 @@ export function hashWorld(w: World): string {
   hashArray(h, w.rigHelp, w.nr);
   hashArray(h, w.rigAuto, w.nr);
   hashArray(h, w.rigAutoT, w.nr * 4);
-  hashArray(h, w.rigAutoStill, w.nr * 4);
-  hashArray(h, w.rigAutoFalls, w.nr);
+  hashArray(h, w.rigAutoAct, w.nr);
+  hashArray(h, w.rigAutoX, w.nr * 8);
+  hashArray(h, w.rigAutoHeld, w.nr * 4);
   hashArray(h, w.rigAutoRest, w.nr * 4);
   hashArray(h, w.rigAutoLeft, w.nr * 2);
   hashArray(h, w.rigAutoJets, w.nr);

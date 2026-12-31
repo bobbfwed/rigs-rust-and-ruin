@@ -3,7 +3,7 @@
 // does and use it. They aim at where somebody is, not where they will be (unless `slack` is under 2), and err by as much as the mission says.
 
 import {
-  CELL, GEAR_GYRO, GRAVITY, HOP_FULL_MASS, HOP_RELOAD, HOP_SPEED, PARTS, PLAYER, SHELLS, allied, combatTicks, coreState, flies, fuelMost, fuelNow, guardLeft, loaded, mindOf, missionOf, partIndex, shellIndex, shellPath, swungOver, turnBetween, wholeAngle,
+  CELL, GRAVITY, HOP_FULL_MASS, HOP_RELOAD, HOP_SPEED, PARTS, PLAYER, SHELLS, allied, combatTicks, coreState, flies, fuelMost, fuelNow, guardLeft, loaded, mindOf, missionOf, partIndex, shellIndex, shellPath, swungOver, turnBetween, wholeAngle,
 } from '../sim/index';
 import type { Combat, LiveAct, MatchState, Mind } from '../sim/index';
 import { atan2Deg, cosDeg, hash3, sinDeg } from '../sim/fixed';
@@ -313,8 +313,6 @@ class Driver extends Pilot {
     const lies = tilt > LIES || tilt < -LIES;
     const to = this.goal(c, x);
     let dir: -1 | 0 | 1 = to === null || lies ? 0 : to > x ? 1 : -1;
-    // It holds itself upright while it drives, as a good player does. (Side jets would burn all their fuel that way, legs cannot.)
-    if (dir !== 0 && w.rigGear[r] === GEAR_GYRO && c.runs.find((q) => q.seat === this.seat)!.lean === null) acts.push({ t: 'lean', to: 0 });
     let edge = false;
     if (dir !== 0) {
       dir = this.comeFree(c, acts, dir, x, y, on);

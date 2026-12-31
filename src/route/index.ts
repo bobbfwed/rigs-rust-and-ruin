@@ -48,7 +48,7 @@ const UPHILL = [0.6, 0.6] as const;
 
 /**
  * The orders that bring a rig to its stops, one after the other, each with its wait. `plan` has what is built and the other orders (shots,
- * braces, guards), which are rehearsed along with it, and whether auto-upright is switched off. The same input gives the same route.
+ * braces, guards), which are rehearsed along with it, and whether balancing is switched off. The same input gives the same route.
  */
 export function* routeSteps(state: MatchState, seat: number, plan: Pick<Plan, 'build' | 'orders' | 'auto'>, stops: readonly Stop[]): Generator<void, Route> {
   const list = stops.slice(0, STOPS_MAX);

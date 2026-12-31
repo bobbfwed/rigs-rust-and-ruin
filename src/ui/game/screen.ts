@@ -431,6 +431,7 @@ export class GameScreen {
       model.remember(this.kept?.id === def.id ? this.kept.model : null);
       this.kept = { id: def.id, model };
     }
+    if (def?.id !== this.autoFor) { this.autoFor = def?.id; this.pilot.auto = def ? true : loadAuto(deviceStore()); }
     model.beginAuto(this.pilot.auto);
     this.sentVersion = UNSENT;
     this.planFrom = performance.now();
@@ -730,9 +731,11 @@ export class GameScreen {
   }
   private get flying(): boolean { return this.battleRuns() && (this.pilot.mode === 'rig' || this.pilot.mode === 'core'); }
 
-  /** Auto-upright on or off: kept on this device, for this battle and for the plans that follow. */
+  /** The mission that the switch for balancing stands for right now; undefined: a match. */
+  private autoFor: string | undefined;
+  /** Balancing on or off, for this battle and for the plans that follow; in a match also kept on this device. */
   private setAuto(on: boolean): void {
-    saveAuto(deviceStore(), on);
+    if (this.autoFor === undefined) saveAuto(deviceStore(), on);
     this.pilot.setAuto(on);
     if (this.ed && !this.battleShown()) { this.ed.model.setAuto(on); this.ed.refresh(); } else this.ed?.model.beginAuto(on);
     this.changed();

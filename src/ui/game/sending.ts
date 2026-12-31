@@ -17,7 +17,7 @@ export const UNSENT = -1;
 const KEPT_MS = 1500;
 /**
  * Whether the host has to hear of the plan at all. `sent`: the version it has heard of last, or UNSENT. A plan nobody has touched is
- * not sent: the host may still have an earlier one for this page. Only auto-upright that is switched off must be said before the time
+ * not sent: the host may still have an earlier one for this page. Only balancing that is switched off must be said before the time
  * is up, or the rig would fight with it on. `age`: how long this page has had the plan.
  */
 export function hasNews(o: { version: number; sent: number; auto: boolean; left: number | null; age: number }): boolean {

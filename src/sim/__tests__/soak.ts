@@ -6,7 +6,7 @@ import { SHELLS, shellIndex } from '../constants';
 import { cosDeg, makeRng, rngFloat, rngRange, sinDeg } from '../fixed';
 import { MAPS } from '../maps';
 import { PARTS } from '../constants';
-import { addRig, autoUpright, createWorld, eject, explodeAt, fire, hop, launch, setControls, step } from '../physics';
+import { addRig, autoBalance, createWorld, eject, explodeAt, fire, hop, launch, setControls, step } from '../physics';
 import { randomRig } from '../presets';
 import { buildTerrain, solidAt, surfaceBelow } from '../terrain';
 import type { Rig } from '../types';
@@ -67,7 +67,7 @@ export function soak(seed: number, worlds: number): { rigs: number; beams: numbe
           launch(w, kind, w.jx[core]! - cosDeg(angle) * far, w.jy[core]! + sinDeg(angle) * far, cosDeg(angle) * speed, -sinDeg(angle) * speed, rngRange(rng, -1, 7), rngRange(rng, 0, 40));
         }
       }
-      for (let r = 0; r < 8; r++) autoUpright(w, r, true, r % 2 === 0);
+      for (let r = 0; r < 8; r++) autoBalance(w, r, true, r % 2 === 0);
       step(w);
       if (!allFinite(w)) throw new Error(`a number went wrong in world ${n} of seed ${seed} at tick ${tick}`);
     }

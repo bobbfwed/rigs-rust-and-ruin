@@ -203,14 +203,6 @@ it('a hop takes no more than there is: with half a tank left a long press still 
   expect(gauges(c, 0).fuel).toBe(0);
 });
 
-it('side jets hold the rig level until the button is pressed again, like the gyro', () => {
-  begin({ thrusters: 0, gear: 'jets' });
-  run(20); p.level(); run(200);
-  expect(sent).toEqual([{ t: 'level', on: true }]);
-  p.level();
-  expect(sent.at(-1)).toEqual({ t: 'level', on: false });
-});
-
 describe('warnings in the air', () => {
   it('low fuel by seconds in the air, or by the share for a rig that only hops', () => {
     expect([shortOf(10, 0.1), shortOf(4, 0.9), shortOf(1, 0.9)]).toEqual(['no', 'low', 'dry']);

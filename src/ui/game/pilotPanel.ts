@@ -150,7 +150,7 @@ export class PilotPanel {
     const next = p.mode === 'rig' ? nextShot(c, seat, p.guns) : null, shot = next === 'off' ? null : next, none = next === 'off' ? 'Off' : 'No gun';
     const near = this.host.danger(), lesson = p.mode === 'rig' ? this.host.lesson() : null;
     const beam = surgeOf(c, seat);
-    const key = [beam, near ? `${near.text}${near.dir}` : '', p.mode, small, [...p.held].join(), p.levelOn, p.lying || p.stuck, Math.round(g.level * 20), g.levelling, p.auto, g.righting, lesson, p.guards, p.stopped, p.guns.join(), p.armed('eject'), p.armed('surge'), g.jump, Math.round(g.hop * 20), Math.round(g.guard / 30), g.fuel, g.dry, g.most, p.flies, p.air, p.coming, load.join(), shot ? Math.ceil(shot.ticks / 6) : none, p.allGuns, this.hits.count, corePoints(g.core)].join('|');
+    const key = [beam, near ? `${near.text}${near.dir}` : '', p.mode, small, [...p.held].join(), p.gear, p.lying || p.stuck, Math.round(g.level * 20), g.levelling, p.auto, g.righting, lesson, p.guards, p.stopped, p.guns.join(), p.armed('eject'), p.armed('surge'), g.jump, Math.round(g.hop * 20), Math.round(g.guard / 30), g.fuel, g.dry, g.most, p.flies, p.air, p.coming, load.join(), shot ? Math.ceil(shot.ticks / 6) : none, p.allGuns, this.hits.count, corePoints(g.core)].join('|');
     const aims = p.mode === 'rig' && this.host.touch;
     this.pad.hidden = this.rim.hidden = !aims;
     this.stick.hidden = !this.host.touch || (p.mode !== 'rig' && p.mode !== 'core');
@@ -210,25 +210,26 @@ export class PilotPanel {
     put(this.act, small ? surge : null, eject, fire);
   }
 
-  /** Level with the ground, by the device of this rig: whether it is held, and for legs how far they have loaded. It calls when the rig lies or is stuck. */
-  private level(g: Gauges, press: (id: string, a: Art, name: string, k: string, run: () => void, cls?: string, pressed?: boolean) => HTMLElement): HTMLElement {
-    const p = this.p, once = p.gear === 'legs', dry = p.gear === 'jets' && g.dry, busy = g.levelling && (once || p.levelOn);
-    const name = busy && p.lying ? 'Getting up' : busy && once ? 'Working' : p.levelOn ? 'Holds level' : dry ? 'No fuel' : g.level < 1 ? 'Loading' : 'Level';
-    // (While auto-upright is at it, nobody has to press anything.)
-    const calls = (p.lying || p.stuck) && !busy && !p.levelOn && !g.righting && g.level >= 1;
-    const b = press('level', p.gear, name, 'T', () => p.level(), `loads${calls ? ' calls' : ''}${g.level < 1 || dry ? ' wait' : ''}`, p.levelOn || busy);
+  /** The push-off legs, if the rig has them, and how far they have loaded. It calls when the rig lies or is stuck. */
+  private level(g: Gauges, press: (id: string, a: Art, name: string, k: string, run: () => void, cls?: string, pressed?: boolean) => HTMLElement): HTMLElement | null {
+    const p = this.p;
+    if (p.gear !== 'legs') return null;
+    const busy = g.levelling, name = busy ? 'Pushing' : g.level < 1 ? 'Loading' : 'Push up';
+    // (While the balancing sets the rig up, nobody has to press anything.)
+    const calls = (p.lying || p.stuck) && !busy && !g.righting && g.level >= 1;
+    const b = press('level', p.gear, name, 'T', () => p.level(), `loads${calls ? ' calls' : ''}${g.level < 1 ? ' wait' : ''}`, busy);
     b.style.setProperty('--ring', `${Math.round(g.level * 100)}%`);
     b.dataset.gear = p.gear;
-    wide(b, 'Holds level', 'Getting up');
+    wide(b, 'Push up', 'Pushing', 'Loading');
     b.setAttribute('aria-label', `${name}: ${GEAR_TITLE[p.gear]}`);
     return b;
   }
 
-  /** Auto-upright: lit while it is on, and it rocks while it sets the rig up. */
+  /** Balancing: lit while it is on, and it rocks while it sets the rig up. */
   private auto(g: Gauges, press: (id: string, a: Art, name: string, k: string, run: () => void, cls?: string, pressed?: boolean) => HTMLElement): HTMLElement {
     const { auto } = this.p, b = press('auto', 'auto', auto ? 'Auto' : 'Auto off', 'G', () => this.host.auto(), `auto${auto && g.righting ? ' works' : ''}`, auto);
     wide(b, 'Auto off');
-    b.setAttribute('aria-label', `Auto-upright: ${!auto ? 'off' : g.righting ? 'setting the rig up' : 'on'}`);
+    b.setAttribute('aria-label', `Balancing: ${!auto ? 'off' : g.righting ? 'setting the rig up' : 'on'}`);
     return b;
   }
 

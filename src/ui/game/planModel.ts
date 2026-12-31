@@ -50,7 +50,7 @@ export class PlanModel {
   private future: Snap[] = [];
   private tag: string | null = null;
   private nextId = 1;
-  /** Auto-upright in the battle. A switch of the player's, not a step of the plan: undo leaves it alone. */
+  /** Balancing in the battle. A switch of the player's, not a step of the plan: undo leaves it alone. */
   private upright = true;
   private route: { shape: string; orders: readonly Order[] } | null = null;
   private shape: { rig: Rig; text: string } | null = null;

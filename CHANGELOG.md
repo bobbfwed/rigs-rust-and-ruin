@@ -2,6 +2,16 @@
 
 What changed in each release, for players. Newest first.
 
+## 0.2.03 - 31 December 2026
+
+**Your rig keeps its balance by itself.**
+
+- "Auto" now balances your rig all the time, not only once it has fallen over: upright high in the air, along the ground when it lands and drives. It no longer stands on one wheel on a slope, it comes down on all its wheels, and fewer beams break.
+- "Level" and "Auto" have become one button. It is on by default, and on again at the start of every mission. Your own Lean goes first. Push-off legs keep a button of their own, "Push up".
+- Small steps no longer stop you: the first rig climbs over edges that it used to stand in front of.
+- Thrusters that sit to one side still tip a flying rig over, and a long nose over an abyss still tips the way its weight wants.
+- "Leap of Faith": the stone in the gap is bigger, because a balanced rig slipped past it. "Special Delivery" gives you 27 seconds instead of 22 for its clock. What you have won stays won.
+
 ## 0.2.02 - 30 December 2026
 
 **Wheels no longer get caught at the edge of a gap, and the last mission shows whom you are fighting.**

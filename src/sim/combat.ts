@@ -13,7 +13,7 @@ import { PLAYER, RUIN_ROUND, afterStep, beforeStep, missionOver, missionTicks, s
 import type { MissionRun } from './mission';
 import { missionOf, roundOf } from './missions/index';
 import {
-  EV, EV_STRIDE, F_DEAD, F_DEBRIS, F_RUBBLE, addDome, addRig, autoUpright, breakAway, burn, createWorld, eject, fire, grounded, holdLevel, hop, jointOf, knowsUp, launch, levelOnce,
+  EV, EV_STRIDE, F_DEAD, F_DEBRIS, F_RUBBLE, addDome, addRig, autoBalance, breakAway, burn, createWorld, eject, fire, grounded, holdLevel, hop, jointOf, knowsUp, launch, levelOnce,
   noteCrate, noteSurge, rigMass, rigTilt, setControls, setDown, rollCore, shootDown, spendCore, step, leanTo, wearOutside,
 } from './physics';
 import type { World } from './physics';
@@ -102,7 +102,7 @@ export interface SeatRun {
   levelUntil: number;
   levelAt: number;
   levelWish: number;
-  /** Auto-upright is switched on (`Plan.auto`, the act `auto`). */
+  /** Balancing is switched on (`Plan.auto`, the act `auto`). */
   auto: boolean;
   /** Its last hop had a spin by hand, and it has not come down since: that is not to be meddled with. */
   spun: boolean;
@@ -461,10 +461,10 @@ function pilot(c: Combat, run: SeatRun, r: number, fire: boolean, to: number | n
   w.rigDry[r] = run.dry ? 1 : 0;
   w.rigFull[r] = run.fuel / room(run);
   // (What lies on its side when its thrusters burn does not get up for that.)
-  const helped = to === null && !level && wings && (air || (lit && (w.rigAir[r]! > 0 || Math.abs(rigTilt(w, r)) <= LANDING_LEAN)));
+  const helped = !run.auto && to === null && !level && wings && (air || (lit && (w.rigAir[r]! > 0 || Math.abs(rigTilt(w, r)) <= LANDING_LEAN)));
   leanTo(w, r, helped ? 0 : to, helped);
   holdLevel(w, r, level);
-  if (run.auto) selfRight(c, run, r, to === null && !level && !helped);
+  if (run.auto) balance(c, run, r, to === null && !level);
 }
 
 /** After a hop it cannot be down again within so many ticks. */
@@ -473,15 +473,15 @@ const LEAVES_TICKS = 20;
 const LEGS_LEAN = 20;
 
 /**
- * Auto-upright: by hand goes first (`free`), and a spin that a hop was given is left alone until it has landed. After the bell it only
- * brings to an end what it has begun, and helps whoever is still in the air: wrecks are to come to rest.
+ * Balancing: by hand goes first (`free`), and a spin that a hop was given is left alone until it has landed. After the bell it
+ * lifts nobody up any more who lies there: wrecks are to come to rest.
  */
-function selfRight(c: Combat, run: SeatRun, r: number, free: boolean): void {
+function balance(c: Combat, run: SeatRun, r: number, free: boolean): void {
   const w = c.world;
   const on = c.tick === run.footing;
   if (run.spun && on && c.tick > run.hopped + LEAVES_TICKS) run.spun = false;
-  const late = c.tick >= combatTicks(c.before) && on && w.rigAuto[r] !== 2;
-  autoUpright(w, r, free && !run.spun && !late && !run.landing, run.fuel >= AUTO_FUEL * PARTS_OF_FUEL);
+  const late = c.tick >= combatTicks(c.before) && on && w.rigAuto[r] !== 2 && Math.abs(rigTilt(w, r)) > STANDING;
+  autoBalance(w, r, free && !run.spun && !late && !run.landing, run.fuel >= AUTO_FUEL * PARTS_OF_FUEL);
   // (The legs are for getting up, not for what is nearly up already.)
   if (w.rigAuto[r] === 2 && on && Math.abs(rigTilt(w, r) + w.rigSlope[r]!) > LEGS_LEAN) goLevel(c, run, r);
 }
@@ -609,7 +609,9 @@ function settle(c: Combat, run: SeatRun, r: number): void {
     run.kept = { lean: firm ? lean : null, level: firm && lean === null && (level || Math.abs(rigTilt(w, r)) <= STANDING) };
   }
   setControls(w, r, 0, ground);
-  pilot(c, run, r, false, run.kept.lean, run.kept.level);
+  // (Legs hold nothing, nor do jets without fuel: those are balanced like everybody else.)
+  const holds = w.rigGear[r] !== GEAR_LEGS && (w.rigGear[r] !== GEAR_JETS || !run.dry);
+  pilot(c, run, r, false, run.kept.lean, run.kept.level && holds);
 }
 
 /** Carries out the live acts that are due. */
@@ -715,7 +717,7 @@ export function levelReady(c: Combat, seat: number): number {
   return row.reload > 0 ? Math.max(0, Math.min(1, (c.tick - run.levelAt) / row.reload)) : 1;
 }
 
-/** Whether auto-upright is switched on for the rig of a seat. (Whether it is righting it at this moment: `world.rigAuto` is 2.) */
+/** Whether balancing is switched on for the rig of a seat. (Whether the rig has fallen over and is being righted at this moment: `world.rigAuto` is 2.) */
 export function autoOn(c: Combat, seat: number): boolean {
   return c.runs.find((q) => q.seat === seat)?.auto ?? false;
 }

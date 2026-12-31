@@ -23,7 +23,7 @@ export const mission: MissionDef = {
       girder(1040, 430, 1180, 440, 0, 12),
       shape(GIRDER, [2780, 706, 2796, 700, 2960, 672, 2964, 684, 2800, 724, 2780, 724], 0, 0, 4),
       // It stops leaps that began too late, and leaves room below those that did not.
-      ...crumb(1285, 480, 24),
+      ...crumb(1275, 460, 34),
       boulder(2960, 716, 40),
       slab(ANCHOR, 0, 3400, 1430, 20),
       slab(ANCHOR, 200, 500, 260, 20),

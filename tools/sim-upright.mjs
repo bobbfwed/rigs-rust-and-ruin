@@ -1,4 +1,4 @@
-// How often rigs end up on their side: driven off the ledges of all maps, and rolling down their slopes, with auto-upright and without.
+// How often rigs end up on their side: driven off the ledges of all maps, and rolling down their slopes, with balancing and without.
 // Usage: node tools/sim-upright.mjs [--per=8] (places per map and rig) [--gears=gyro,jets,legs] [--rigs=starter,tall,wide,grown,big,flyer]
 //        [--list] (every rig that ends on its side) [--jobs=4]
 // A ledge: 80 to 900 above the ground below, with room to run up; the rig drives until a second after it has left. A slope: 22 to 50 degrees;
@@ -132,7 +132,7 @@ if (!isMainThread) {
     const l = [false, true].map((auto) => done.filter((d) => d.job.auto === auto && of(d.job)));
     console.log(`  ${name.padEnd(16)} ${l.map((k) => `${String(sum(k, 'n')).padStart(4)} ${pct(sum(k, 'side'), sum(k, 'n'))} ${pct(sum(k, 'whole'), sum(k, 'n'))} ${pct(sum(k, 'lay'), sum(k, 'n'))} ${pct(sum(k, 'broke'), sum(k, 'n'))}`).join('   |')}   ${(sum(l[1], 'begun') / Math.max(1, sum(l[1], 'n'))).toFixed(2)}`);
   };
-  console.log('                    without: rigs, on their side, of these not wrecks, lay for over 1.5 s, beams broken   |   with auto-upright: the same, how often it began');
+  console.log('                    without: rigs, on their side, of these not wrecks, lay for over 1.5 s, beams broken   |   with balancing: the same, how often it began');
   for (const kind of ['ledge', 'slope']) {
     console.log(kind === 'ledge' ? 'Driven off a ledge' : 'Rolling down a slope');
     for (const key of ['gear', 'rig', 'map']) for (const v of [...new Set(done.map((d) => d.job[key]))]) row(v, (j) => j.kind === kind && j[key] === v);

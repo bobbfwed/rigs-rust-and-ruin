@@ -136,7 +136,7 @@ export function playNext(id, solution, { seed, touch, skill = 'average', less = 
         if (!clear && on && what === 'fire') told.covered++;
         act({ hold: what, on, at: at?.at, free: at?.free, selector: `[data-hold="${what}"]`, space: !clear });
       },
-      level: () => press('level', '[data-do="level"]', 't'),
+      level: () => real.gear === 'legs' && press('level', '[data-do="level"]', 't'),
       setAuto: (on) => turn('auto', real.auto, on, '[data-do="auto"]', 'g'),
       setGuards: (_c, _seat, on) => turn('guards', real.guards, on, '[data-do="guards"]', 'f'),
       twice: (what) => press(what, `[data-do="${what}"]`, what === 'eject' ? 'x' : 'c'),

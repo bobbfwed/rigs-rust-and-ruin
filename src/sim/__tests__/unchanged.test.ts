@@ -7,14 +7,15 @@
 // The second match has no loose Core and is still that of 0.1.9: nothing else has changed.
 // 2026-12-30: the same three are new again, because wheels no longer sink into thin ground, and struts and cradles climb over the rim of a gap.
 // (That small crumbs of shot ground fall changes none of them.)
+// 2026-12-31: all four are new, because every rig is balanced all the time.
 import { describe, expect, it } from 'vitest';
 import { fuzzMatch } from '../fuzz';
 
 const BEFORE = [
-  { what: 'planned', seed: 503, map: 'quarry', seats: 4, hash: '996e3d3c4db3a0aa' },
-  { what: 'planned, in teams', seed: 505, map: 'terraces', seats: 2, hash: '0969688c04633fde' },
-  { what: 'live', seed: 510, map: 'shelf', seats: 3, hash: '9b08657fa26aeaef' },
-  { what: 'live, in teams', seed: 511, map: 'quarry', seats: 4, hash: 'f415657957d76bf0' },
+  { what: 'planned', seed: 503, map: 'quarry', seats: 4, hash: '1a0d26f12822c12e' },
+  { what: 'planned, in teams', seed: 505, map: 'terraces', seats: 2, hash: '7019764fc9a158cc' },
+  { what: 'live', seed: 510, map: 'shelf', seats: 3, hash: '60317ff43375bd42' },
+  { what: 'live, in teams', seed: 511, map: 'quarry', seats: 4, hash: '09f82a9c1346769e' },
 ];
 
 describe('a match without a mission', () => {

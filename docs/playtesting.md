@@ -90,7 +90,7 @@ Everything else happens at once, without it: `hold release aim`, the buttons, `n
 - What you see is 0.25 seconds old. At full speed that is 35 units on wheels, and up to 90 in the air: let go early.
 - `me.aim(angle, power)`: the arrow swings there in up to 0.4 seconds, and is then off by some 2.5 degrees and 4 of power, less after a small correction.
   Say it again and the hand corrects what it sees. `me.arrow()` is where it stands: `{ angle, power, steady }`. `me.dots()` are the first 0.6 seconds of the flight. The game shows no more.
-- Buttons: `me.level()` rights the rig (again: off), `me.auto(false)` switches off that it rights itself, `me.guard(true)` flak and dome on, `me.guard(false)` off: they last only some seconds in all (`v.me.guardLeft`), so switch them on when shells come, `me.gun(2)` only the second
+- Buttons: `me.auto(false)` switches off that the rig balances itself, `me.level()` pushes it up if it has push-off legs (otherwise it does nothing), `me.guard(true)` flak and dome on, `me.guard(false)` off: they last only some seconds in all (`v.me.guardLeft`), so switch them on when shells come, `me.gun(2)` only the second
   gun (0: all), `me.overcharge()` once, costs a part of the Core, `me.eject()` throws the Core out (a loose Core rolls with
   left and right and jumps with up, held: at every landing; it passes through other rigs, but wins no `flag`), `me.giveUp()`.
 
@@ -153,7 +153,7 @@ export function* play(me) {
 - **Shooting:** a shell flies in a bow; 45 degrees carry furthest, for a cannon at full power about 2000 units over level ground. Twice as far needs about 1.4 times the power. Flat is
   quick, steep goes over things and takes long. A scattergun is for near. All guns fire at once: more guns, more hits. Shells dig holes in the ground, some kinds of it sooner than others.
 - **Being shot at:** whoever stands still is hit. Plate in front helps, and so does a hill. First hits hurt a Core most.
-- **Stuck or fallen over?** The rig rights itself most of the time; `me.level()` helps. Drive back and take a run-up, hop, or build lighter or with bigger wheels.
+- **Stuck or fallen over?** The rig balances itself and gets up most of the time. Drive back and take a run-up, hop, or build lighter or with bigger wheels.
 - When a try fails, change one thing: the film shows when it began to go wrong.
 
 ## For authors: solutions

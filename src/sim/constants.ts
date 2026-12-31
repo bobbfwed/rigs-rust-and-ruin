@@ -63,11 +63,11 @@ export const JETS_RATE = 5;
 export const JETS_TIP = 240;
 export const JETS_TIP_AIR = 140;
 /**
- * Auto-upright begins once a rig leans more than this, in degrees: on the ground from the slope under it, in the air from upright. In the
- * air it has so many times the force of the plain gyro (a large rig would not come round in a fall), and with less fuel than this, a full
+ * A rig that is more than this off the angle it is balanced at, in degrees, counts as falling over (for the sign on the button). In the
+ * air balancing has so many times the force of the plain gyro (a large rig would not come round in a fall), and with less fuel than this, a full
  * hop, it leaves the side jets alone.
  */
-export const AUTO_LEAN = 45;
+export const AUTO_LEAN = 55;
 export const AUTO_AIR = 6;
 export const AUTO_FUEL = 100;
 /** Extra push of one thruster part at full power, as speed given to a mass of 100. */

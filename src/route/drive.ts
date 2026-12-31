@@ -89,7 +89,11 @@ export class Driver {
   /** Places where it stood well, the furthest on last. */
   readonly safe: Safe[] = [];
   /** What went wrong last, and how far along the way. */
-  why: Miss = 'way';
+  private last: Miss = 'way';
+  private lost = false;
+  /** Of many tries each may fail in its own way. If one found that there is no way on, that is the reason, not that another one fell or ran out of time trying. */
+  get why(): Miss { return (this.last === 'fall' || this.last === 'time') && this.lost ? 'way' : this.last; }
+  set why(to: Miss) { this.lost ||= to === 'way'; this.last = to; }
   failedAt = -1;
 
   constructor(private readonly t: Trial, private readonly legs: Legs, private readonly goal: Goal, way: Way, private readonly opt: Options) {

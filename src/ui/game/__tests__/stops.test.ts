@@ -247,7 +247,8 @@ describe('sending the rig somewhere', () => {
   });
 
   it('the flag of a place that it cannot get to says that the rig stays where it is, and it does', () => {
-    const d = desk(), { e } = d;
+    // (Where there is a long way round it would say that the battle is too short.)
+    const d = desk(createMatch({ map: 'shelf', seed: 5, seats: 2 })), { e } = d;
     e.showRoute();
     // High above, for a rig without thrusters, on whatever ground there is.
     const g = groundOf(e.state);

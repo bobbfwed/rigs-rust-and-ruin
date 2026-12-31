@@ -4,7 +4,7 @@
 // done before, by the bot's plan (plan.ts). A Core that is torn out looks after itself (sim/live.ts).
 
 import {
-  GEAR_JETS, GEAR_LEGS, GRAVITY, HOP_FULL_MASS, HOP_RELOAD, HOP_SPEED, HOP_SPIN, HOP_SPIN_MASS, PARTS, SHELLS, allied, autoOn, combatTicks, coreState, flies, fuelMost, fuelNow, groundOf, guardLeft, inArc, levelReady, loaded, partIndex, roundOf, seesNow, shellIndex, shellPath, swungOver, turnBetween, wholeAngle,
+  GEAR_LEGS, GRAVITY, HOP_FULL_MASS, HOP_RELOAD, HOP_SPEED, HOP_SPIN, HOP_SPIN_MASS, PARTS, SHELLS, allied, autoOn, combatTicks, coreState, flies, fuelMost, fuelNow, groundOf, guardLeft, inArc, levelReady, loaded, partIndex, roundOf, seesNow, shellIndex, shellPath, swungOver, turnBetween, wholeAngle,
 } from '../sim/index';
 import { GRID, jointX, jointY } from '../sim/index';
 import type { Combat, LiveAct, Part } from '../sim/index';
@@ -38,17 +38,17 @@ interface Skill {
   leads: number;
   /** Flights it tries out per look. */
   tries: number;
-  /** Keeps the rig upright all the time, not only once it has fallen over. */
-  balance: boolean;
+  /** Keeps away from the others once its Core has suffered. */
+  careful: boolean;
   /** How it flies, and how many of the shells that come its way it leaps away from. */
   wings: Style;
   dodges: number;
 }
 
 const SKILLS: Readonly<Record<BotLevel, Skill>> = {
-  easy: { reacts: 130, dawdles: 200, angle: 10, power: 11, learns: 0.9, leads: 0, tries: 1, balance: false, wings: { speed: 140, lean: 16, band: 34, risks: 0.6 }, dodges: 0 },
-  medium: { reacts: 60, dawdles: 80, angle: 7, power: 8, learns: 0.8, leads: 0.5, tries: 2, balance: true, wings: { speed: 220, lean: 36, band: 16, risks: 0.72 }, dodges: 0.6 },
-  hard: { reacts: 20, dawdles: 12, angle: 2.5, power: 2.5, learns: 0.6, leads: 0.9, tries: 3, balance: true, wings: { speed: 270, lean: 40, band: 14, risks: 0.8 }, dodges: 0.95 },
+  easy: { reacts: 130, dawdles: 200, angle: 10, power: 11, learns: 0.9, leads: 0, tries: 1, careful: false, wings: { speed: 140, lean: 16, band: 34, risks: 0.6 }, dodges: 0 },
+  medium: { reacts: 60, dawdles: 80, angle: 7, power: 8, learns: 0.8, leads: 0.5, tries: 2, careful: true, wings: { speed: 220, lean: 36, band: 16, risks: 0.72 }, dodges: 0.6 },
+  hard: { reacts: 20, dawdles: 12, angle: 2.5, power: 2.5, learns: 0.6, leads: 0.9, tries: 3, careful: true, wings: { speed: 270, lean: 40, band: 14, risks: 0.8 }, dodges: 0.95 },
 };
 
 /** It looks this often, and looks for a new place this often, in ticks. */
@@ -368,10 +368,10 @@ export class LiveBot {
     const on = grounded(w, r);
     const lies = tilt > 50 || tilt < -50;
     if (this.fly(c, acts, on, lies)) return;
-    this.balance(c, acts, tilt, on, lies);
+    this.balance(c, acts);
     if (seen.length > 0) { this.seenAt = c.tick; this.roams = 0; }
     const hp = w.rigHp[r]!;
-    if (!this.wary && (hp < WOUNDED || c.rigs[this.seat]!.core - hp > WOUNDS) && this.skill.balance) {
+    if (!this.wary && (hp < WOUNDED || c.rigs[this.seat]!.core - hp > WOUNDS) && this.skill.careful) {
       this.wary = true;
       this.search = null;
       this.wayAt = -RETHINK * 9;
@@ -459,17 +459,10 @@ export class LiveBot {
     return true;
   }
 
-  /**
-   * What keeps it on its wheels is auto-upright, as for everybody. A good player also holds the rig upright while it drives, by gyro or jets,
-   * so that it does not even begin to fall.
-   */
-  private balance(c: Combat, acts: LiveAct[], tilt: number, on: boolean, lies: boolean): void {
+  /** What keeps it on its wheels is the balancing, as for everybody. (Held upright while it drives, it would hang on one wheel on every slope.) */
+  private balance(c: Combat, acts: LiveAct[]): void {
     if (!autoOn(c, this.seat)) acts.push({ t: 'auto', on: true });
-    const run = c.runs.find((q) => q.seat === this.seat)!;
-    // Side jets that hold a rig on a slope keep the tank from filling: at rest it does without them.
-    const rests = c.world.rigGear[c.rigOf[this.seat]!] === GEAR_JETS && on && this.dir === 0 && tilt < 35 && tilt > -35;
-    const hold = this.skill.balance && c.world.rigGear[c.rigOf[this.seat]!] !== GEAR_LEGS && !lies && !rests;
-    if (hold !== (run.lean !== null)) acts.push({ t: 'lean', to: hold ? 0 : null });
+    if (c.runs.find((q) => q.seat === this.seat)!.lean !== null) acts.push({ t: 'lean', to: null });
   }
 
   /** A hop; on legs, which do not turn it in the air, with the spin that sets the rig down level. */

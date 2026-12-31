@@ -39,7 +39,7 @@ export function holdKey(a: LiveAct): string | null {
   }
 }
 
-/** The act that ends what `a` holds; null for one that holds nothing. (Auto-upright is on at rest: whoever takes a seat over begins with it.) */
+/** The act that ends what `a` holds; null for one that holds nothing. (Balancing is on at rest: whoever takes a seat over begins with it.) */
 function letGoOf(a: LiveAct): LiveAct | null {
   switch (a.t) {
     case 'steer': return { t: 'steer', x: 0 };
@@ -248,7 +248,7 @@ export class LiveHost {
     this.hold(seat, act);
   }
 
-  /** `hand`: only what a finger holds. Auto-upright is a switch, and stays as it was set. */
+  /** `hand`: only what a finger holds. Balancing is a switch, and stays as it was set. */
   private letGo(seat: number, hand = false): void {
     for (const act of [...this.holding.get(seat)?.values() ?? []]) if (!hand || act.t !== 'auto') this.give(seat, letGoOf(act)!);
   }

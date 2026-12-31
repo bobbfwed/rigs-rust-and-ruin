@@ -179,15 +179,15 @@ describe('a whole rig in a live round', () => {
     expect(p.held.has('fire')).toBe(false);
   });
   it('the same battle begun again goes on with what is held, and says it again; a new battle does not', () => {
-    p.hold('right', true); p.level(); p.guards = true;
+    p.hold('right', true); p.guards = true;
     run(30);
     const s = c.before, old = p.guns;
     c = startCombat(s, [null, null]);
     sent = [];
     p.begin(c, 0);
     run(2);
-    expect([p.side, p.levelOn, p.guards, p.guns]).toEqual([1, true, true, old]);
-    expect(sent).toEqual([{ t: 'drive', dir: 1 }, { t: 'brace', on: false }, { t: 'level', on: true }, { t: 'lean', to: null }, { t: 'burn', on: false }]);
+    expect([p.side, p.guards, p.guns]).toEqual([1, true, old]);
+    expect(sent).toEqual([{ t: 'drive', dir: 1 }, { t: 'brace', on: false }, { t: 'level', on: false }, { t: 'lean', to: null }, { t: 'burn', on: false }]);
     p.hold('right', false);
     expect(sent.at(-1)).toEqual({ t: 'drive', dir: 0 });
     // Let go while the page had no connection: also then the rules hear of it.
@@ -211,7 +211,7 @@ describe('a whole rig in a live round', () => {
     lose(b);
     expect(p.guns).toEqual([]);
   });
-  it('says when the rig lies on its side, and Level gets it up again', () => {
+  it('says when the rig lies on its side, and gets up again once it is balanced', () => {
     for (const deg of [90, -90, 170]) {
       begin(true, false);
       run(30);
@@ -219,8 +219,9 @@ describe('a whole rig in a live round', () => {
       topple(deg);
       for (let i = 0; i < 300 && !p.lying; i++) run(1);
       expect([deg, p.lying]).toEqual([deg, true]);
-      p.level();
+      p.setAuto(true);
       run(420);
+      p.auto = false;
       expect([deg, p.lying, Math.abs(rigTilt(c.world, c.rigOf[0]!)) < 45]).toEqual([deg, false, true]);
     }
   });
@@ -244,9 +245,9 @@ describe('a whole rig in a live round', () => {
     }
     expect(level, lies.join('\n')).toBeGreaterThanOrEqual(all - 1);
   });
-  it('the gyro stays on until Level is pressed again, and leans while a key is held', () => {
+  it('leans while a key is held, and only legs have something to press', () => {
     p.level(); p.hold('leanl', true); p.hold('leanl', false); p.level();
-    expect(sent).toEqual([{ t: 'level', on: true }, { t: 'lean', to: -35 }, { t: 'lean', to: null }, { t: 'level', on: false }]);
+    expect(sent).toEqual([{ t: 'lean', to: -35 }, { t: 'lean', to: null }]);
   });
   /** The same battle with another device. */
   const fit = (gear: 'jets' | 'legs'): void => { const s = structuredClone(c.before); s.rigs[0]!.gear = gear; s.seed++; c = startCombat(s, [{ build: [], orders: [], auto: false }, null]); p.auto = false; p.begin(c, 0); run(20); sent = []; };
@@ -271,33 +272,33 @@ describe('a whole rig in a live round', () => {
     run(30);
     expect(sent.at(-1)).toEqual({ t: 'level', on: false });
   });
-  it('side jets are held on and lean, like the gyro', () => {
+  it('side jets set the rig up when it is balanced, and lean it, like the gyro', () => {
     fit('jets');
     topple(80);
-    p.level(); run(120);
-    expect([sent, p.lying]).toEqual([[{ t: 'level', on: true }], false]);
+    p.setAuto(true); run(120);
+    expect([sent, p.lying]).toEqual([[{ t: 'auto', on: true }], false]);
     p.level(); p.hold('leanl', true); p.hold('leanl', false);
-    expect(sent.slice(1)).toEqual([{ t: 'level', on: false }, { t: 'lean', to: -35 }, { t: 'lean', to: null }]);
+    expect(sent.slice(1)).toEqual([{ t: 'lean', to: -35 }, { t: 'lean', to: null }]);
   });
   it('says again what the battle has lost, after a second and not more often; and nothing if all is well', () => {
-    p.hold('right', true); p.hold('brace', true); p.level(); p.hold('leanl', true);
+    p.hold('right', true); p.hold('brace', true); p.hold('leanl', true);
     run(300);
-    expect(sent.map(a => a.t)).toEqual(['drive', 'brace', 'level', 'lean']);
+    expect(sent.map(a => a.t)).toEqual(['drive', 'brace', 'lean']);
     // A new host has let go of everything.
-    const me = c.runs.find(r => r.seat === 0)!, letGo = (): void => { me.dir = 0; me.brace = false; me.level = false; me.lean = null; };
+    const me = c.runs.find(r => r.seat === 0)!, letGo = (): void => { me.dir = 0; me.brace = false; me.lean = null; };
     letGo(); sent = [];
     run(2);
-    expect(sent).toEqual([{ t: 'drive', dir: 1 }, { t: 'brace', on: true }, { t: 'level', on: true }, { t: 'lean', to: -35 }]);
+    expect(sent).toEqual([{ t: 'drive', dir: 1 }, { t: 'brace', on: true }, { t: 'lean', to: -35 }]);
     run(5);
-    expect([me.dir, me.brace, me.level, me.lean]).toEqual([1, true, true, -35]);
+    expect([me.dir, me.brace, me.lean]).toEqual([1, true, -35]);
     // Words that never arrive: once a second for each.
     sent = [];
     for (let i = 0; i < 300; i++) { letGo(); run(1); }
-    for (const t of ['drive', 'brace', 'level', 'lean']) expect([t, sent.filter(a => a.t === t).length]).toEqual([t, 5]);
+    for (const t of ['drive', 'brace', 'lean']) expect([t, sent.filter(a => a.t === t).length]).toEqual([t, 5]);
     // Let go here, still held there.
-    p.release(); p.level(); run(5); me.dir = 1; me.level = true; sent = [];
+    p.release(); run(5); me.dir = 1; sent = [];
     run(70);
-    expect(sent).toEqual([{ t: 'drive', dir: 0 }, { t: 'level', on: false }]);
+    expect(sent).toEqual([{ t: 'drive', dir: 0 }]);
   });
   it('the same for shields, as long as there is something left of them', () => {
     const s = structuredClone(c.before);
@@ -411,7 +412,7 @@ describe('a whole rig in a live round', () => {
     expect([n.ticks > 100 && n.ticks < 150, slow.ticks > 190, n.ready > slow.ready]).toEqual([true, true, true]);
     expect(nextShot(c, 0, [])).toBeNull();
   });
-  it('auto-upright begins as the plan says, is said when it is switched, and again if the battle has lost it', () => {
+  it('balancing begins as the plan says, is said when it is switched, and again if the battle has lost it', () => {
     run(5);
     expect([gauges(c, 0).righting, sent]).toEqual([false, []]);
     p.setAuto(false);

@@ -77,6 +77,10 @@ order. Read it first and update it first.
 | 2026-12-30 | **Section 3 of the campaign stays hard:** the best known solution of Glass Cannon and Look Out Below wins about 45 to 50% of the tool's tries (average hands), not the 60% asked of other missions. The two cogs of Things That Go Bump come in at least 20%. |
 | 2026-12-30 | (By measurement, as the owner asked:) **Thread the Needle comes directly before Glass Cannon.** Its best solution wins 81%, that of Glass Cannon 44 to 45%. Look Out Below stays after Glass Cannon, which teaches the Overcharge it needs. |
 | 2026-12-30 | (Maintainer, after blind players missed it:) on a phone **Overcharge stands at the edge above "Rim fires"**, not at the end of the row behind all the guns, where no finger could get while another one aimed. If the Core is too weak for it (19% or less), the button says so instead of "Used up". |
+| 2026-12-31 | **Balancing is one button.** Level and Auto become one switch, "Auto": it balances the rig all the time, in missions and matches, and is on when a mission starts. In the air it holds the rig upright, on the ground at the angle of the ground under it, and between the two it turns gradually, so that a rig does not come down on one wheel. (Replaces "Rigs right themselves beyond 45 degrees" and the Level button of 2026-12-23.) |
+| 2026-12-31 | **The host chooses the payout** (a multiplier for what the rounds pay) **and the gravity** in the lobby. |
+| 2026-12-31 | **Public rooms** that strangers can join, beside the rooms with a code, which stay as they are (typed chat, near relay). In a public room all traffic goes through the relay with the larger allowance (ExpressTURN) and never directly, so nobody learns the internet address of a stranger. |
+| 2026-12-31 | **In a public room nobody can type:** players choose from fixed phrases and a few emoji. They appear under their own names. |
 
 ## 2. The game
 
@@ -139,11 +143,11 @@ Aim: 5 to 8 rounds, 10 to 20 minutes.
 dear and a large target; a track climbs best and is slow. Engine (speed, pull) and tread (grip, climbing) have three steps each for the
 whole rig and stay with the Core. No single small hole may hold up even the first rig for longer than about a second.
 
-**Level with the ground.** One button, by a device chosen while building: the gyro (free, no fuel, strong on the ground, slow in the air for
-large rigs), side jets (as long as they are held, fast even for the largest rigs, a little fuel while they push), push-off legs (no fuel, lift the rig
-out of a hole, only from the ground, heavy, 5 s to load). In a live battle guns swing over to the side that is aimed at.
-**Auto-upright** does it by itself when the rig leans more than 45 degrees from the ground under it (in the air: from the ground it will come down on), with any device,
-on by default and with a button to switch it off (G). What the player does by hand goes first.
+**Balance.** One button, "Auto" (G), on by default; every mission begins with it on. It balances the rig all the time: upright high in the air, at the angle of the ground on it, and in the last
+0.7 seconds before touching down it turns from one to the other, so that a rig comes down on all its wheels. The ground's angle is the one at which the rig's own two feet stand. A rig that drives is
+free near that angle, or the balancing would hold a wheel in the air; one that hangs half over an edge tips as its weight wants. What the player does by hand (Q, E) goes first.
+The device chosen while building makes the difference: the gyro is free, but slow in the air for large rigs; side jets right and lean even the largest at once, for a little fuel; push-off legs have a button of their own (T) that
+lifts the rig out of a hole (no fuel, only from the ground, heavy, 5 s to load). In a live battle guns swing over to the side that is aimed at.
 
 **Fuel.** A rig holds 160, and 120 more for every **fuel tank**. Every battle starts full. Fuel comes back (8 a second) once neither hop
 nor thruster has used any for a second. A destroyed tank explodes by how much was in it; all tanks together take at most 30% of a Core in one battle.
@@ -405,8 +409,8 @@ Thirty missions for one player; the rules and the code are in `docs/campaign.md`
 ## 5. Open questions
 1. **Where does the aiming path start when a rig drives first and fires later?** Recommendation, and
    what is being built: from where the rig will be at that second, found by rehearsing its own plan.
-2. **Which way of getting level is the most fun?** The player chooses one of three while building (gyro, side jets, push-off
-   legs), each with a drawback. After some play: is one of them always the best, or never worth its price?
+2. **Are side jets and push-off legs still worth their price?** Since 2026-12-31 every rig is balanced for nothing, whatever it is fitted with. Side jets still turn large rigs much faster, legs still lift a rig out of a hole.
+   Recommendation: play some rounds first; if nobody buys them, make them cheaper.
 3. **How long may large rigs fly?** Small ones can stay up for a whole battle with 8 tanks, large ones for 10 to 15 seconds with the same money per weight.
    Recommendation: leave it so.
 4. **Less data online.** The host says "you may run up to tick N" about twice as often as meant (`flushLive`). Only at the pulse would save about a third (an estimate), but leaves slow links

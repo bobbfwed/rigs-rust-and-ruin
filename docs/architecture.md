@@ -129,17 +129,20 @@ for members who are out, until the whole team is. Shots hurt team-mates but earn
   and tracks up a wall about as high as the rig is long.)
 - **Level with the ground** (the order and the act `level`) is done by `Rig.gear` (row of `GEARS`; missing: the gyro). The gyro holds it
   (`holdLevel`) for nothing, the side jets the same way but faster, for a little fuel while they really push; in a plan for `GYRO_TICKS`. The legs have one go at a time (`levelOnce`), and by hand
-  or by plan one that cannot start yet is kept for `LEAP_WAIT`. Level is the slope of the ground from one end of the rig to the other, at most 45 degrees; in the
-  air that of the place where it will come down. For drawing: `rigGear`, `rigLevelT` (0 at rest, else how far a go of the legs has got, 1 for gyro and
+  or by plan one that cannot start yet is kept for `LEAP_WAIT`. Level is the angle at which both feet of the rig stand on the ground, at most 45 degrees; in the
+  air see "Balancing". In a live battle only the legs have a button for it. For drawing: `rigGear`, `rigLevelT` (0 at rest, else how far a go of the legs has got, 1 for gyro and
   jets, also while they turn the rig in the air), `rigLevelDir`. Leaning goes before level.
   The legs, which let go afterwards, set a rig no steeper than it could stand by itself. They work only while there is ground within their reach below
   the rig.
-- **Auto-upright** (`autoUpright` in `physics.ts`, asked by `selfRight` in `combat.ts`) is on for everybody, in planned and live rounds. `Plan.auto: false` begins a battle without it, and the
-  act `auto` switches it in a live one. It begins (`rigAuto` 2) once a rig leans more than `AUTO_LEAN` degrees, on the ground from the slope under it, in the air from upright; it turns the rig level with the
-  ground it stands on or will come down on, and lets go (`rigAuto` 1) once the rig has stood for a moment. Whoever falls again and again is held longer each time, whoever could not stand there by itself for as long as it
-  is there. After four seconds in vain it rests for two, and so it does when the rig is wedged in askew and comes no nearer (then it begins again only beyond `AUTO_LEAN`). It uses the rig's device: side jets as long as there is fuel for a full hop besides, the legs when they are loaded; otherwise,
-  and to hold the rig, the gyro of the cradle, with every device also on the ground, and in the air with `AUTO_AIR` times its usual force. By hand goes first: `lean`, `level`, the orders of the same kind, and a hop with spin until it has landed.
-  After the bell it only ends what it has begun. How a rig with a broken cradle lies is read from all its joints (`liesAt`).
+- **Balancing** (`autoBalance` in `physics.ts`, asked by `balance` in `combat.ts`; the button "Auto") is on for everybody, in planned and live rounds, and works all the time. `Plan.auto: false` begins a battle
+  without it, and the act `auto` switches it in a live one. The angle it holds (`balancedAt`) is that of the ground for a rig that stands or touches down within `DOWN_SOON` seconds, upright for one that has longer than
+  `DOWN_LATE` to fall, and in between a bit of both. The ground's angle is that at which both feet stand: `findFeet` takes the two lowest points left and right of the centre of mass, `restAt` finds where a wheel comes to rest.
+  - On the ground (`steady`) a rig that drives is free near its angle, and a turn toward it is never braked: that would hold up the wheel that hangs. A parked one is held firmly, a little up the hill, or it would creep down.
+  - In the air it has `AUTO_AIR` times the force of the cradle's gyro; what flies by its thrusters has the plain force only, so thrusters on one side still tip a rig over.
+  - Whoever drives and gets nowhere is let go for a moment (`HELD_TICKS`), because a rig comes off an edge by tipping a little. After four seconds in vain it rests for two.
+  - It uses the side jets while the rig is far off and there is fuel for a full hop besides, the legs when they are loaded and the rig leans; otherwise the gyro of the cradle, with every device. By hand goes first: `lean`, the
+    orders `tilt` and `level`, and a hop with spin until it has landed. `rigAuto` 2 (more than `AUTO_LEAN` degrees off) is only for the sign on the button. After the bell nobody who lies there is lifted up any more.
+  How a rig with a broken cradle lies is read from all its joints (`liesAt`).
 - **A rehearsal holds one rig alone, so nothing in the physics may depend on a rig's index or on how many there are:** rigs that take turns do so by seat (`slopeDue`). `rehearsal.test.ts`
   compares it with the battle of all rigs, tick by tick, and so does `tools/routes.mjs`.
 - **Craters in dirt have sloping sides** that follow the hillside, 24 degrees for small holes and 32 for big ones, and a mortar scoop lies along the hill.
@@ -250,7 +253,7 @@ There is one way for all of it (`src/session/liveHost.ts` on the host's page, `b
 6. The room is broadcast without the list; only a welcome holds it whole, for late joiners and reloads.
    Another player who takes over as host continues list and clock (`battleMs`), 75 ticks further on, as far as a
    hidden host may have promised. Everything held (steer, drive, brace, level, lean, burn, guard) goes back to rest whenever a seat
-   changes hands and at a hand-over; a player who is back presses it again. For auto-upright "at rest" means on. (When a solo match pauses, what fingers hold is let go, but that switch stays as it was.)
+   changes hands and at a hand-over; a player who is back presses it again. For balancing "at rest" means on. (When a solo match pauses, what fingers hold is let go, but that switch stays as it was.)
 7. While the host's page is hidden its timers are slow: it then promises 75 ticks ahead, and acts take
    over a second to count.
 8. Once no person can act any more (out, away on a bot, or they pressed Skip: `{ t: 'quiet' }`), the host's page may run
@@ -281,5 +284,5 @@ messages; after a change of host the other team's messages are lost. Allies and 
 - `node tools/routes.mjs [--stops=40] [--rigs=starter,grown,tall,flyer] [--maps=...]` works out routes to places that `reachSteps` offers, compares each with the battle, and says how
   often, how near and how soon the rig gets there, why not, and how long the computing takes. `--air`: places in the air for a rig that flies, in the open, beside a ledge and under
   a roof; `--several`: three stops with waits; `--anywhere`; `--gear=jets|legs`; `--list` names every miss; `--root=folder` measures other sources.
-- `node tools/sim-upright.mjs [--per=8] [--list]` drives rigs off the ledges of all maps and rolls them down the slopes, with and without auto-upright, and says how many end on their side.
+- `node tools/sim-upright.mjs [--per=8] [--list]` drives rigs off the ledges of all maps and rolls them down the slopes, with and without balancing, and says how many end on their side.
 - `node tools/maps.mjs --routes` drives a rig over every map; `node tools/sim-bench.mjs` measures the physics.

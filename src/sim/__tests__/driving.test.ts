@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { GIRDER, ROCK, shellIndex } from '../constants';
 import { makeRng, rngRange } from '../fixed';
 import { MAPS } from '../maps';
-import { EV, F_WHEEL, addRig, autoUpright, createWorld, eject, explodeAt, hop, rigMass, setControls, step } from '../physics';
+import { EV, F_WHEEL, addRig, autoBalance, createWorld, eject, explodeAt, hop, rigMass, setControls, step } from '../physics';
 import type { World } from '../physics';
 import { RigDraft, crawlerRig, starterRig } from '../presets';
 import { buildTerrain, solidAt, surfaceBelow } from '../terrain';
@@ -275,7 +275,7 @@ describe('the rim of a gap', () => {
             const core = w.rigCore[r]!;
             let ticks = 0;
             // (Whoever comes down too short falls into the gap: that is no fault.)
-            while (w.jx[core]! < 1000 && w.jy[core]! < 760 && w.rigAlive[r] !== 0 && ticks++ < 600) { autoUpright(w, r, true, false); step(w); }
+            while (w.jx[core]! < 1000 && w.jy[core]! < 760 && w.rigAlive[r] !== 0 && ticks++ < 600) { autoBalance(w, r, true, false); step(w); }
             if (ticks >= 600) held.push(`${wheel}${gun ? ' with a gun' : ''} on ${plate ? 'a plate' : 'rock'} from ${place(k)}`);
             expect(allFinite(w)).toBe(true);
           }
@@ -342,7 +342,7 @@ describe('the rim of a gap', () => {
         w.rigAuto[r] = 1;
         const core = w.rigCore[r]!;
         let ticks = 0;
-        while (w.jx[core]! < 788 && w.jy[core]! < 1100 && w.rigAlive[r] !== 0 && ticks++ < 900) { autoUpright(w, r, true, false); step(w); }
+        while (w.jx[core]! < 788 && w.jy[core]! < 1100 && w.rigAlive[r] !== 0 && ticks++ < 900) { autoBalance(w, r, true, false); step(w); }
         if (ticks >= 900) held.push(`tracks at ${ex}, ${ey} from ${420 + k * 9}`);
       }
     }
