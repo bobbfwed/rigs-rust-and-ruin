@@ -407,7 +407,7 @@ async function many() {
       const ring = await t.at('.pilot-pad'), b = await t.at('[data-do="surge"]'), near = await free('[data-do="surge"]') && await free('[data-do="eject"]');
       await T('touchStart', [ring]); await sleep(60); await T('touchStart', [ring, b]); await sleep(60);
       await t.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [{ x: b[0], y: b[1], id: 1 }] }); await sleep(120);
-      const armed = await t.ev('__game.pilot.armed("surge")'); await T('touchEnd', []); await sleep(1600);
+      const armed = await t.ev('__game.pilot.armed("surge")'); await T('touchEnd', []); /* (Or the next press would be the second.) */ await t.until('!__game.pilot.armed("surge")', 4000);
       return (near && armed) || { near, armed };
     });
     await t.pic('live-guns-end');
