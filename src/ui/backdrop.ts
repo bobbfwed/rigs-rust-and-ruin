@@ -4,14 +4,14 @@
 
 import { h } from './dom';
 import type { ArtPicture } from './menuArt/list';
-import { cut, fit, panelsFor } from './panels';
+import { SPARE, cut, drift, fit, panelsFor } from './panels';
 import type { Panel } from './panels';
 import './backdrop.css';
 
 /** One of the panels changes this often. */
 const TURN_MS = 4200;
-/** A picture goes this far to each side, as a share of its panel, and takes so long for it. (Longer than it is ever shown.) */
-const SPARE = 0.07, DRIFT_MS = 34_000;
+/** A picture takes so long to go from one side to the other. (Longer than it is ever shown.) */
+const DRIFT_MS = 34_000;
 const FADE_MS = 700;
 /** The gap between two panels, and how uneven they are cut. */
 const GUTTER = 12, ROUGH = 5;
@@ -73,10 +73,9 @@ export function backdrop(art: readonly ArtPicture[], ratio = 1400 / 900): Backdr
     s.now = pic;
     s.since = performance.now();
     if (!calm.matches) {
-      // Across the panel one way and a little closer, or the other way round; never straight along an edge.
-      const way = Math.random() * Math.PI * 2, dx = Math.cos(way) * s.box.w * SPARE * 0.9, dy = Math.sin(way) * s.box.h * SPARE * 0.9, near = Math.random() < 0.5 ? [1, 1.1] : [1.1, 1];
+      const [from, to] = drift(s.box.w, s.box.h, Math.random(), Math.random(), Math.random());
       pic.style.transformOrigin = `${a.x * 100}% ${a.y * 100}%`;
-      pic.animate([{ transform: `translate(${-dx}px,${-dy}px) scale(${near[0]})` }, { transform: `translate(${dx}px,${dy}px) scale(${near[1]})` }], { duration: DRIFT_MS, easing: 'linear', fill: 'both', direction: 'alternate', iterations: Infinity });
+      pic.animate([{ transform: from }, { transform: to }], { duration: DRIFT_MS, easing: 'linear', fill: 'both', direction: 'alternate', iterations: Infinity });
     }
     if (atOnce && !before) return;
     const done = pic.animate([{ opacity: 0 }, { opacity: 1 }], { duration: FADE_MS, easing: 'ease-out' });

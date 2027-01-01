@@ -1,6 +1,6 @@
-// Draws a moment of a battle as if by hand, with brush and ink, over the two clean plates of shoot.ts: the place is flattened to washes of
-// colour, the rigs get uneven dark contours and a hard rim of light from the blast, and the blast itself, the way of the shell, the scrap and
-// the dust are flat shapes and tapered strokes. Everything uneven comes from a seed, so the same recipe gives the same picture.
+// Lays drawn things over a moment of a battle: the picture itself is the game's own, as shoot.ts took it, and nothing in it is changed. On top of it come flat shapes
+// and tapered strokes as of brush and ink: the blast, the way of the shell, smoke, dust, sparks and scrap. Everything uneven comes from a seed, so the same recipe gives
+// the same picture.
 
 import { SHARP } from './shoot';
 import type { Plates, Shot, View } from './shoot';
@@ -16,10 +16,6 @@ export interface Recipe {
   big?: number;
   /** Moves the blast, in pixels (a hit that lies badly in the picture). */
   nudge?: [number, number];
-  /** How far beams near the blast are bent away from it, as a share of the size of the blast. */
-  bend?: number;
-  /** Lines from the edge of the picture to the blast: 0 none, 1 as usual. */
-  focus?: number;
   /** Other shells in the air: 0 to leave them out. */
   others?: number;
   /** Pieces thrown off: 0 none, 1 as usual. */
@@ -54,7 +50,6 @@ function rough(x: number, y: number, s: number): number {
   return a + (b - a) * u + (c - a + (a - b + d - c) * u) * v;
 }
 const clamp = (v: number, lo = 0, hi = 1): number => (v < lo ? lo : v > hi ? hi : v);
-const step = (a: number, b: number, v: number): number => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
 const rgb = (hex: string): [number, number, number] => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
 const blend = (a: string, b: string, t: number): string => { const p = rgb(a), q = rgb(b); return `rgb(${Math.round(p[0] + (q[0] - p[0]) * t)},${Math.round(p[1] + (q[1] - p[1]) * t)},${Math.round(p[2] + (q[2] - p[2]) * t)})`; };
 
@@ -184,31 +179,6 @@ function hatch(g: G, x: number, y: number, w: number, h: number, turn: number, g
 
 function layer(w: number, h: number): G { const c = document.createElement('canvas'); c.width = w; c.height = h; return c.getContext('2d', { willReadFrequently: true })!; }
 
-/** How far each pixel is from the nearest one that is `on`, in pixels, up to `most`. */
-function far(on: Uint8Array, w: number, h: number, most: number): Float32Array {
-  const d = new Float32Array(w * h), D = 1.4142;
-  for (let i = 0; i < d.length; i++) d[i] = on[i] ? 0 : most;
-  for (let y = 1; y < h; y++) for (let x = 1, i = y * w + 1; x < w - 1; x++, i++) {
-    let v = d[i]!;
-    if (v === 0) continue;
-    if (d[i - 1]! + 1 < v) v = d[i - 1]! + 1;
-    if (d[i - w]! + 1 < v) v = d[i - w]! + 1;
-    if (d[i - w - 1]! + D < v) v = d[i - w - 1]! + D;
-    if (d[i - w + 1]! + D < v) v = d[i - w + 1]! + D;
-    d[i] = v;
-  }
-  for (let y = h - 2; y >= 0; y--) for (let x = w - 2, i = y * w + w - 2; x > 0; x--, i--) {
-    let v = d[i]!;
-    if (v === 0) continue;
-    if (d[i + 1]! + 1 < v) v = d[i + 1]! + 1;
-    if (d[i + w]! + 1 < v) v = d[i + w]! + 1;
-    if (d[i + w + 1]! + D < v) v = d[i + w + 1]! + D;
-    if (d[i + w - 1]! + D < v) v = d[i + w - 1]! + D;
-    d[i] = v;
-  }
-  return d;
-}
-
 /** What is left of a field when every bright thing thinner than twice `r` pixels is taken out of it: the smooth part. */
 function smoothPart(v: Float32Array, w: number, h: number, r: number): Float32Array {
   const pass = (from: Float32Array, least: boolean, along: boolean): Float32Array => {
@@ -249,17 +219,6 @@ function shaky(g: G, most: number, size: number, seed: number): void {
   g.putImageData(to, 0, 0);
 }
 
-/** The tooth of paper and the unevenness of paint: flat colour that is not quite flat. */
-function grain(g: G, seed: number): void {
-  const w = g.canvas.width, h = g.canvas.height, img = g.getImageData(0, 0, w, h), d = img.data;
-  for (let y = 0, o = 0; y < h; y++) for (let x = 0; x < w; x++, o += 4) {
-    if (d[o + 3] === 0) continue;
-    const k = 0.95 + 0.025 * cell(x >> 1, y >> 1, seed) + 0.08 * rough(x / 23, y / 9, seed + 90);
-    d[o] = d[o]! * k; d[o + 1] = d[o + 1]! * k; d[o + 2] = d[o + 2]! * k;
-  }
-  g.putImageData(img, 0, 0);
-}
-
 // ---------- the picture ----------
 
 export interface Painted { /** Where the eye goes, as shares of width and height. */ x: number; y: number }
@@ -273,100 +232,24 @@ interface Scene {
   tones: readonly [string, string, string];
   /** How deep a pixel is in the ground, 0 to 1. */
   ground: (x: number, y: number) => number;
-  /** Where a point of the plate is in the picture, now that the blast has bent the rigs. */
-  bent: (x: number, y: number) => P;
 }
 
 /**
- * Paints the picture into `out`. `parts`, if given, gets the same picture in two sheets for a backdrop that moves them apart a little: the
- * place, and everything in front of it with the rest see-through.
+ * Puts the picture together in `out`: the game's own picture, untouched, and drawn things laid over it. Smoke, fire and dust go between the place and the rigs, so
+ * that the rigs stand in front of them as they are; the flash, the way of the shell, sparks and scrap go over everything. `parts`, if given, gets the place alone and all
+ * that is in front of it, for a backdrop that moves the two apart.
  */
 export function paint(out: HTMLCanvasElement, plates: Plates, shot: Shot, ground: (x: number, y: number) => number, rc: Recipe, parts?: { back: HTMLCanvasElement; front: HTMLCanvasElement }): Painted {
-  const W = shot.w, H = shot.h, N = W * H, seed = rc.seed ?? nameSeed(rc.out), q = chance(seed);
+  const W = shot.w, H = shot.h, seed = rc.seed ?? nameSeed(rc.out), q = chance(seed);
   const kind: Kind = rc.kind ?? (shot.hit.shell === 'emp' ? 'emp' : shot.hit.shell === 'rail' || shot.hit.shell === 'surge' ? 'rail' : shot.hit.shell === 'pellet' ? 'shot' : 'fire');
   const hx = shot.hit.x + (rc.nudge?.[0] ?? 0), hy = shot.hit.y + (rc.nudge?.[1] ?? 0), dx = shot.hit.dx, dy = shot.hit.dy;
-  // (The game's blast reaches far and thins out; a drawn one is a solid thing, so it is smaller.)
-  const R = clamp((shot.hit.r > 10 ? shot.hit.r : 45 * shot.k) * 0.6, 90, 150) * (rc.big ?? 1) * (kind === 'shot' ? 0.72 : 1);
-  // Beams are pushed away from the blast: most at its edge, not at all in its heart or far from it.
-  const bend = (rc.bend ?? 0.13) * R, push = (x: number, y: number): P => { const d = Math.hypot(x - hx, y - hy) || 1, f = bend * step(0.15, 1, d / R) * (1 - step(1, 3, d / R)); return [((x - hx) / d) * f, ((y - hy) / d) * f]; };
+  // (The game's blast reaches far and thins out; a drawn one is a solid thing, and the rigs are what one is to see. So it is much smaller.)
+  const R = clamp((shot.hit.r > 10 ? shot.hit.r : 45 * shot.k) * 0.45, 70, 120) * (rc.big ?? 1) * (kind === 'shot' ? 0.8 : 1);
   const tones: Scene['tones'] = kind === 'emp' ? [COLD[1], COLD[3], COLD[4]] : kind === 'rail' ? [RAIL[1], RAIL[2], RAIL[4]] : [FIRE[1], FIRE[3], FIRE[5]];
-  const sc: Scene = { W, H, shot, rc, kind, q, seed, hx, hy, dx, dy, R, tones, ground, bent: (x, y) => { const u = push(x, y); return [x + u[0], y + u[1]]; } };
-  const back = plates.back.getContext('2d')!.getImageData(0, 0, W, H).data;
+  const sc: Scene = { W, H, shot, rc, kind, q, seed, hx, hy, dx, dy, R, tones, ground };
 
-  // What of the picture is rig: where the two plates differ. The glow of lamps and Cores differs too, but it is smooth where beams are thin: what
-  // is left of the difference when everything thin is taken away is glow, and is left out (ink does not glow). Wheels, guns and Cores are
-  // not thin, so there the difference counts as it is.
-  // All this on the plates of twice the size, and the finished rigs are shrunk: a pen has no pixels, and every border here is a hard one.
-  const S = SHARP, W2 = W * S, H2 = H * S, N2 = W2 * H2, full = plates.full2.getContext('2d')!.getImageData(0, 0, W2, H2).data, behind2 = plates.back2.getContext('2d')!.getImageData(0, 0, W2, H2).data;
-  const rig = new Uint8Array(N2), solid = new Uint8Array(N), air = new Uint8Array(N), differs = new Float32Array(N2);
-  for (let i = 0, o = 0; i < N2; i++, o += 4) differs[i] = Math.abs(full[o]! - behind2[o]!) + Math.abs(full[o + 1]! - behind2[o + 1]!) + Math.abs(full[o + 2]! - behind2[o + 2]!);
-  const glow = smoothPart(differs, W2, H2, Math.ceil(3.5 * shot.k * S)), thing = layer(W2, H2);
-  thing.scale(S, S);
-  thing.fillStyle = '#fff';
-  for (const c of shot.cores) { thing.beginPath(); thing.arc(c.x, c.y, c.r * 1.7, 0, 7); thing.fill(); }
-  for (const t of shot.parts) { thing.beginPath(); thing.arc(t.x, t.y, /wheel|track/.test(t.kind) ? t.r + 2 * shot.k : 20 * shot.k, 0, 7); thing.fill(); }
-  const body = thing.getImageData(0, 0, W2, H2).data;
-  for (let i = 0; i < N2; i++) rig[i] = differs[i]! - (body[i * 4 + 3] ? 0 : glow[i]! * 1.15) > (body[i * 4 + 3] ? 50 : 78) ? 1 : 0;
-  for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) solid[i] = ground(x, y) > 0.5 ? 1 : 0;
-  for (let i = 0; i < N; i++) air[i] = solid[i] ? 0 : 1;
-  const fromRig = far(rig, W2, H2, 24 * S), inGround = far(air, W, H, 60);
-  /** (In pixels of the picture, as everything that is drawn.) */
-  const isRig = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < W && y < H && rig[((y * S) | 0) * W2 + ((x * S) | 0)] !== 0;
-  const isAir = (x: number, y: number): boolean => x < 0 || y < 0 || x >= W || y >= H || solid[(y | 0) * W + (x | 0)] === 0;
-  const lit = kind === 'emp' ? COLD : kind === 'rail' ? RAIL : null, ink = rgb(INK), hot = rgb(lit ? lit[3] : FIRE[4]), warm = rgb(lit ? lit[2] : FIRE[2]), deep = rgb(lit ? lit[1] : FIRE[1]);
-
-  // --- the place: the washes of the plate made a little flatter, darker toward the corners, the ground lit in hard steps and lined with ink ---
-  const place = new ImageData(W, H), pd = place.data;
-  for (let y = 0, i = 0, o = 0; y < H; y++) for (let x = 0; x < W; x++, i++, o += 4) {
-    let r = back[o]!, gg = back[o + 1]!, b = back[o + 2]!;
-    // Steps of brightness with a short slope between: bands as a brush leaves them, whose borders wander.
-    const lum = Math.sqrt((0.3 * r + 0.55 * gg + 0.15 * b) / 255) * 26 + (rough(x / 140, y / 50, seed) - 0.5) * 1.1, band = Math.floor(lum), flat = (band + step(0.3, 0.7, lum - band)) / 26;
-    const k = lum > 1.5 ? clamp((flat * flat) / ((lum / 26) * (lum / 26)), 0.7, 1.4) : 1;
-    const dim = 1 - 0.3 * step(0.55, 1.5, Math.hypot((x / W - 0.5) * 2, (y / H - 0.5) * 2));
-    r *= k * dim; gg *= k * dim; b *= k * dim;
-    if (solid[i]) {
-      const depth = inGround[i]!, d = Math.hypot(hx - x, hy - y) || 1, near = clamp(1.7 - d / (R * 2.2));
-      if (depth < 60) {
-        // The crust that looks at the blast glows; further in, the ground is only lined.
-        const crust = (2.5 + 8 * near) * (0.8 + 0.4 * rough(x / 60, y / 60, seed + 4));
-        if (near > 0.02 && depth < crust && isAir(x + ((hx - x) / d) * (depth + 3), y + ((hy - y) / d) * (depth + 3))) { const c = near > 0.75 ? hot : near > 0.4 ? warm : deep; r = c[0]; gg = c[1]; b = c[2]; }
-        else { const a = clamp((1.2 + 3.2 * rough(x / 46, y / 46, seed + 3) ** 1.5) - (depth - crust * (near > 0.02 ? 1 : 0)) + 0.5) * 0.85; if (a > 0 && depth >= crust * (near > 0.02 ? 0.9 : 0)) { r += (ink[0] - r) * a; gg += (ink[1] - gg) * a; b += (ink[2] - b) * a; } }
-      }
-    }
-    pd[o] = r; pd[o + 1] = gg; pd[o + 2] = b; pd[o + 3] = 255;
-  }
-
-  // --- the rigs: flat light in three steps (lit edge, colour, shaded edge), dark against the fire, and an ink contour that is heavier in the shade ---
-  const rigs = new ImageData(W2, H2), rd = rigs.data, thick = 0.7 + 0.5 * clamp(shot.k / 4, 0.5, 1.5);
-  for (let qy = 4; qy < H2 - 4; qy++) for (let qx = 4; qx < W2 - 4; qx++) {
-    // (Every pixel asks where it came from before the blast bent the rigs.)
-    const u = bend > 0 ? push(qx / S, qy / S) : null, fx = u ? Math.round(qx - u[0] * S) : qx, fy = u ? Math.round(qy - u[1] * S) : qy;
-    if (fx < 1 || fy < 1 || fx >= W2 - 1 || fy >= H2 - 1) continue;
-    const i = fy * W2 + fx, o = i * 4, to = (qy * W2 + qx) * 4, x = fx / S, y = fy / S;
-    if (!rig[i] && fromRig[i]! >= 24 * S) continue;
-    // Where the light comes from: the blast if it is near, else the moon.
-    const lx0 = hx - x, ly0 = hy - y, d = Math.hypot(lx0, ly0) || 1, near = clamp(1.8 - d / (R * 2.1)), mx = (lx0 / d) * near + 0.42 * (1 - near), my = (ly0 / d) * near - 0.91 * (1 - near), ml = Math.hypot(mx, my) || 1, lx = mx / ml, ly = my / ml;
-    if (rig[i]) {
-      let r = full[o]!, gg = full[o + 1]!, b = full[o + 2]!;
-      const lum = 0.3 * r + 0.55 * gg + 0.15 * b, want = (Math.floor(lum / 44) + 0.6) * 44, k = lum > 8 ? clamp(want / lum, 0.5, 1.7) : 1, mid = (r + gg + b) / 3;
-      r = clamp((mid + (r - mid) * 1.3) * k, 0, 255); gg = clamp((mid + (gg - mid) * 1.3) * k, 0, 255); b = clamp((mid + (b - mid) * 1.3) * k, 0, 255);
-      const dark = 0.7 * step(1.15, 0.6, d / R);
-      r += (ink[0] - r) * dark; gg += (ink[1] - gg) * dark; b += (ink[2] - b) * dark;
-      const rim = 2.4 + 2.2 * near;
-      if (near > 0.04 && (!isRig(x + lx * rim, y + ly * rim) || !isRig(x + lx * rim * 0.5, y + ly * rim * 0.5))) { const c = near > 0.55 ? hot : warm; r = c[0]; gg = c[1]; b = c[2]; }
-      else if (!isRig(x - lx * 2.6, y - ly * 2.6)) { r += (ink[0] - r) * 0.55; gg += (ink[1] - gg) * 0.55; b += (ink[2] - b) * 0.55; }
-      rd[to] = r; rd[to + 1] = gg; rd[to + 2] = b; rd[to + 3] = 255;
-    } else {
-      const away = fromRig[i]! / S, gx = fromRig[i + 1]! - fromRig[i - 1]!, gy = fromRig[i + W2]! - fromRig[i - W2]!, gl = Math.hypot(gx, gy) || 1, shade = Math.max(0, -(gx * lx + gy * ly) / gl);
-      const a = clamp((1.3 + 2 * rough(x / 38, y / 38, seed + 5)) * (1 + 1.4 * shade) * thick - away + 0.5);
-      if (a > 0) { rd[to] = ink[0]; rd[to + 1] = ink[1]; rd[to + 2] = ink[2]; rd[to + 3] = 255 * a; }
-    }
-  }
-
-  // Three sheets of strokes: behind the rigs, in front of them, and the straight lines that are not to be shaken.
-  const behind = layer(W, H), front = layer(W, H), straight = layer(W, H);
+  const behind = layer(W, H), front = layer(W, H);
   whip(behind, sc);
-  jets(behind, sc);
   dust(behind, sc);
   if (kind === 'fire' || kind === 'core') fire(behind, front, sc);
   else if (kind === 'shot') volley(behind, front, sc);
@@ -375,39 +258,42 @@ export function paint(out: HTMLCanvasElement, plates: Plates, shot: Shot, ground
   if (kind !== 'rail' && kind !== 'shot') way(front, sc);
   if (kind !== 'rail') muzzle(front, sc);
   if (rc.others !== 0) others(front, sc);
-  shade(behind, sc);
-  cracks(front, sc);
   scrap(front, sc);
-  if ((rc.focus ?? 1) > 0) focus(straight, sc, rc.focus ?? 1);
+  // (Only the drawing is uneven. The game's picture is as it is.)
   shaky(behind, 1.8, 30, seed + 70);
   shaky(front, 1.5, 30, seed + 71);
-  const rigSheet = layer(W, H), large = layer(W2, H2);
-  large.putImageData(rigs, 0, 0);
-  rigSheet.imageSmoothingQuality = 'high';
-  rigSheet.drawImage(large.canvas, 0, 0, W, H);
-  shaky(rigSheet, 1.1, 40, seed + 72);
 
-  const sheet = layer(W, H), sheet2 = layer(W, H);
-  sheet.putImageData(place, 0, 0);
-  sheet2.drawImage(straight.canvas, 0, 0);
-  sheet2.drawImage(behind.canvas, 0, 0);
-  sheet2.drawImage(rigSheet.canvas, 0, 0);
-  sheet2.drawImage(front.canvas, 0, 0);
+  const rigs = cutOut(plates, shot), sheet = (...of: CanvasImageSource[]): G => { const g = layer(W, H); for (const c of of) g.drawImage(c, 0, 0); return g; };
   out.width = W; out.height = H;
-  const o = out.getContext('2d')!;
-  o.drawImage(sheet.canvas, 0, 0);
-  o.drawImage(sheet2.canvas, 0, 0);
-  const whole = layer(W, H);
-  whole.drawImage(out, 0, 0);
-  grain(whole, seed);
-  o.drawImage(whole.canvas, 0, 0);
+  out.getContext('2d')!.drawImage(sheet(plates.full, behind.canvas, rigs, front.canvas).canvas, 0, 0);
   if (parts) {
     parts.back.width = parts.front.width = W; parts.back.height = parts.front.height = H;
-    grain(sheet, seed); grain(sheet2, seed);
-    parts.back.getContext('2d')!.drawImage(sheet.canvas, 0, 0);
-    parts.front.getContext('2d')!.drawImage(sheet2.canvas, 0, 0);
+    parts.back.getContext('2d')!.drawImage(plates.back, 0, 0);
+    parts.front.getContext('2d')!.drawImage(sheet(behind.canvas, rigs, front.canvas).canvas, 0, 0);
   }
   return { x: +(rc.eye?.[0] ?? clamp(hx / W, 0.25, 0.75)).toFixed(3), y: +(rc.eye?.[1] ?? clamp(hy / H, 0.25, 0.75)).toFixed(3) };
+}
+
+/**
+ * The rigs of the picture, cut out of it: where the plates with and without them differ. The glow of lamps and Cores differs too, but it is smooth where beams are
+ * thin: what is left of the difference when everything thin is taken away is glow, and stays behind. Wheels, guns and Cores are not thin, so there the difference
+ * counts as it is. Done on the plates of twice the size and then shrunk, so that the edge is a smooth one.
+ */
+function cutOut(plates: Plates, shot: Shot): HTMLCanvasElement {
+  const W = shot.w * SHARP, H = shot.h * SHARP, N = W * H, img = plates.full2.getContext('2d')!.getImageData(0, 0, W, H), full = img.data, back = plates.back2.getContext('2d')!.getImageData(0, 0, W, H).data, differs = new Float32Array(N);
+  for (let i = 0, o = 0; i < N; i++, o += 4) differs[i] = Math.abs(full[o]! - back[o]!) + Math.abs(full[o + 1]! - back[o + 1]!) + Math.abs(full[o + 2]! - back[o + 2]!);
+  const glow = smoothPart(differs, W, H, Math.ceil(3.5 * shot.k * SHARP)), thing = layer(W, H);
+  thing.scale(SHARP, SHARP);
+  thing.fillStyle = '#fff';
+  for (const c of shot.cores) { thing.beginPath(); thing.arc(c.x, c.y, c.r * 1.7, 0, 7); thing.fill(); }
+  for (const t of shot.parts) { thing.beginPath(); thing.arc(t.x, t.y, /wheel|track/.test(t.kind) ? t.r + 2 * shot.k : 20 * shot.k, 0, 7); thing.fill(); }
+  const body = thing.getImageData(0, 0, W, H).data;
+  for (let i = 0, o = 3; i < N; i++, o += 4) { const solid = body[o]! > 0, v = differs[i]! - (solid ? 0 : glow[i]! * 1.15), least = solid ? 44 : 60; full[o] = 255 * clamp((v - least) / 26); }
+  const large = layer(W, H), small = layer(shot.w, shot.h);
+  large.putImageData(img, 0, 0);
+  small.imageSmoothingQuality = 'high';
+  small.drawImage(large.canvas, 0, 0, shot.w, shot.h);
+  return small.canvas;
 }
 
 /** The blast of a shell: smoke in rolling lobes behind, fire in flat layers from deep red to a white heart, a star of flame over it. */
@@ -487,7 +373,7 @@ function spark(gb: G, gf: G, sc: Scene): void {
   }
   // Lightning: to the nearest joints of the rig, and a few into the air.
   const ends: P[] = [];
-  for (const b of shot.beams) for (const e of [sc.bent(b.ax, b.ay), sc.bent(b.bx, b.by)]) { const d = Math.hypot(e[0] - hx, e[1] - hy); if (d > R * 0.8 && d < R * 3 && !ends.some((o) => Math.hypot(o[0] - e[0], o[1] - e[1]) < R * 0.5)) ends.push(e); }
+  for (const b of shot.beams) for (const e of [([b.ax, b.ay] as P), ([b.bx, b.by] as P)]) { const d = Math.hypot(e[0] - hx, e[1] - hy); if (d > R * 0.8 && d < R * 3 && !ends.some((o) => Math.hypot(o[0] - e[0], o[1] - e[1]) < R * 0.5)) ends.push(e); }
   for (let i = ends.length; i < 7; i++) { const a = q() * 6.28, d = R * (1.6 + 1.2 * q()); ends.push([hx + Math.cos(a) * d, hy + Math.sin(a) * d]); }
   for (const e of ends.slice(0, 11)) {
     const a = Math.atan2(e[1] - hy, e[0] - hx), from: P = [hx + Math.cos(a) * R * 0.45, hy + Math.sin(a) * R * 0.45], pts = bolt(from, e, q, R * 0.16), w = 5 + 5 * q();
@@ -552,20 +438,6 @@ function way(g: G, sc: Scene): void {
   }
 }
 
-/** The flames of thrusters: a tongue in three flat tones with an ink contour, and a small one beside it. */
-function jets(g: G, sc: Scene): void {
-  const { shot, q, seed } = sc;
-  shot.flames.forEach((f, i) => {
-    const a = sc.bent(f.x, f.y), wide = 7.5 * shot.k, long = Math.max(f.long, 14 * shot.k) * (0.9 + 0.3 * q()), bow = (q() - 0.5) * 0.12;
-    const pts = line([a[0] - f.dx * 2 * shot.k, a[1] - f.dy * 2 * shot.k], [a[0] + f.dx * long, a[1] + f.dy * long], bow, 6), shape = (w: number, len: number) => (t: number): number => (t > len ? 0 : w * Math.min(1, t / 0.12) ** 0.5 * (1 - t / len) ** 0.7 * (1 + 0.3 * (rough(t * 7, i, seed + 600) - 0.5)));
-    ribbon(g, pts, (t) => shape(wide, 1)(t) + 7, INK);
-    ribbon(g, pts, shape(wide, 1), FIRE[1]);
-    ribbon(g, pts, shape(wide * 0.72, 0.8), FIRE[3]);
-    ribbon(g, pts, shape(wide * 0.4, 0.55), FIRE[5]);
-    for (const side of [-1, 1]) brush(g, beside(pts, side * wide * (0.55 + 0.3 * q()), 0.35 + 0.2 * q(), 0.8 + 0.2 * q()), { w: 2.2 + 2 * q(), color: side < 0 ? FIRE[4] : FIRE[2], head: 0.3, tail: 0.6, seed: seed + 610 + i });
-  });
-}
-
 /** Other shells that are in the air: each a short streak, so that one hit is seen to be part of a barrage. */
 function others(g: G, sc: Scene): void {
   const { shot, seed, hx, hy, R } = sc;
@@ -614,7 +486,7 @@ function volley(gb: G, gf: G, sc: Scene): void {
   gb.beginPath(); lump(gb, hx, hy, R * 0.4, seed + 62, 0.2); gb.fillStyle = FIRE[2]; gb.fill();
   // Each pellet: a line that is thin at the gun and hot at its end.
   const ends: P[] = [[hx, hy]];
-  for (const b of shot.beams) { if (b.rig !== shot.victim) continue; const m = sc.bent((b.ax + b.bx) / 2, (b.ay + b.by) / 2), d = Math.hypot(m[0] - hx, m[1] - hy), off = Math.abs(Math.atan2(m[1] - from[1], m[0] - from[0]) - turn); if (d > R * 0.35 && d < R * 1.5 && off < 0.2 && !ends.some((e) => Math.hypot(e[0] - m[0], e[1] - m[1]) < R * 0.4)) ends.push(m); }
+  for (const b of shot.beams) { if (b.rig !== shot.victim) continue; const m = ([(b.ax + b.bx) / 2, (b.ay + b.by) / 2] as P), d = Math.hypot(m[0] - hx, m[1] - hy), off = Math.abs(Math.atan2(m[1] - from[1], m[0] - from[0]) - turn); if (d > R * 0.35 && d < R * 1.5 && off < 0.2 && !ends.some((e) => Math.hypot(e[0] - m[0], e[1] - m[1]) < R * 0.4)) ends.push(m); }
   for (let i = ends.length; i < 7; i++) { const an = turn + (q() - 0.5) * 0.22, d = far * (0.9 + 0.5 * q()); ends.push([from[0] + Math.cos(an) * d, from[1] + Math.sin(an) * d]); }
   ends.slice(0, 9).forEach((e, i) => {
     const start: P = [from[0] + (e[0] - from[0]) * 0.12, from[1] + (e[1] - from[1]) * 0.12], pts = line(start, e, (q() - 0.5) * 0.015, 10), w = i === 0 ? 10 : 3.5 + 3.5 * q();
@@ -639,7 +511,7 @@ function volley(gb: G, gf: G, sc: Scene): void {
 function whip(g: G, sc: Scene): void {
   const { shot, q, seed } = sc, fast = shot.beams.map((b) => ({ b, v: Math.hypot(b.vx, b.vy) })).filter((o) => o.v > 2.6).sort((a, b) => b.v - a.v).slice(0, 9);
   for (const { b, v } of fast) {
-    const a = sc.bent(b.ax, b.ay), e = sc.bent(b.bx, b.by), ux = -b.vx / v, uy = -b.vy / v, len = clamp(v * 5, 14, 60);
+    const a = ([b.ax, b.ay] as P), e = ([b.bx, b.by] as P), ux = -b.vx / v, uy = -b.vy / v, len = clamp(v * 5, 14, 60);
     for (let n = 1; n <= 3; n++) {
       const s = (len * n) / 3;
       brush(g, line([a[0] + ux * s, a[1] + uy * s], [e[0] + ux * s, e[1] + uy * s], (q() - 0.5) * 0.04), { w: 3.4 - n * 0.7, color: n === 1 ? '#e9f6ff' : blend('#e9f6ff', '#31406e', n / 3.4), head: 0.2, tail: 0.3, seed: seed + n, dry: 0.3 });
@@ -664,39 +536,9 @@ function dust(g: G, sc: Scene): void {
   cloud(g, lobes, DUST[2], [{ color: DUST[1], size: 0.98, dx: 0, dy: 0.28 }, { color: DUST[0], size: 0.92, dx: 0, dy: 0.7 }], 2.4);
 }
 
-/** Ink in the ground below its edge: short slanted strokes in patches, as a pen shades a bank. */
-function shade(g: G, sc: Scene): void {
-  const { W, H, ground, q, seed } = sc;
-  for (let x = -20; x < W + 40; x += 9 + 7 * q()) {
-    const much = rough(x / 170, 3, seed + 800);
-    if (much < 0.42) continue;
-    let y = -1;
-    for (let yy = 0; yy < H; yy += 4) if (ground(x, yy) > 0.5) { y = yy; break; }
-    if (y < 0) continue;
-    const from = 7 + 10 * q(), len = (16 + 46 * q()) * (much - 0.3) * 2.2;
-    brush(g, line([x, y + from], [x - len * 0.45, y + from + len], (q() - 0.5) * 0.08), { w: 1.8 + 2.2 * q(), color: INK, head: 0.15, tail: 0.75, seed: seed + x });
-  }
-}
-
-/** Beams of the struck rig near the blast crack: a small jagged line of ink across each, with a light edge. */
-function cracks(g: G, sc: Scene): void {
-  const { shot, hx, hy, R, q, seed } = sc;
-  let n = 0;
-  for (const b of shot.beams) {
-    if (b.rig !== shot.victim || n >= 9) continue;
-    const t = 0.3 + 0.4 * q(), at = sc.bent(b.ax + (b.bx - b.ax) * t, b.ay + (b.by - b.ay) * t), d = Math.hypot(at[0] - hx, at[1] - hy), len = Math.hypot(b.bx - b.ax, b.by - b.ay) || 1;
-    if (d < R * 0.75 || d > R * 2) continue;
-    n++;
-    const ux = (b.bx - b.ax) / len, uy = (b.by - b.ay) / len, wide = b.wide * 1.1, pts: P[] = [];
-    for (let i = 0; i <= 4; i++) { const across = (i / 4 - 0.5) * 2 * wide, along = (i % 2 ? 1 : -1) * wide * (0.25 + 0.3 * q()); pts.push([at[0] - uy * across + ux * along, at[1] + ux * across + uy * along]); }
-    brush(g, pts.map((o): P => [o[0] + 1.5, o[1] + 1.5]), { w: 2.2, color: '#f4f0dc', head: 0.2, tail: 0.3, seed: seed + 900 + n });
-    brush(g, pts, { w: 3.6, color: INK, head: 0.2, tail: 0.3, seed: seed + 901 + n });
-  }
-}
-
 /** Pieces thrown off: bits of beam in the colour of the rig that is struck, each with an ink contour and lines of speed behind it. */
 function scrap(g: G, sc: Scene): void {
-  const { shot, hx, hy, dx, dy, R, q, seed } = sc, much = sc.rc.scrap ?? 1, size = clamp(shot.k / 4, 0.7, 1.5);
+  const { shot, hx, hy, dx, dy, R, q, seed } = sc, much = sc.rc.scrap ?? 0.7, size = clamp(shot.k / 4, 0.7, 1.5);
   const piece = (x: number, y: number, a: number, len: number, wide: number, turn: number, color: string, tail: number): void => {
     for (let j = 0; j < 3; j++) { const s = (j - 1) * wide * 0.8, back = tail * (0.6 + 0.4 * q()); brush(g, line([x - Math.cos(a) * 6 - Math.sin(a) * s, y - Math.sin(a) * 6 + Math.cos(a) * s], [x - Math.cos(a) * back - Math.sin(a) * s, y - Math.sin(a) * back + Math.cos(a) * s], (q() - 0.5) * 0.08), { w: 2 + 2 * q(), color: j === 1 ? '#f4f0dc' : INK, head: 0.1, tail: 0.9, seed: seed + j }); }
     g.save();
@@ -714,21 +556,7 @@ function scrap(g: G, sc: Scene): void {
     piece(hx + Math.cos(a) * away, hy + Math.sin(a) * away - away * 0.08, a, (16 + 30 * q()) * size * big, (6.5 + 4 * q()) * size * big, q() * Math.PI, q() < 0.7 ? shot.color.victim : '#7c87a4', away * (0.3 + 0.3 * q()));
   }
   // What the battle itself has torn off gets lines of speed too.
-  for (const b of shot.bits.slice(0, 10)) { const v = Math.hypot(b.vx, b.vy); if (v < 1.5) continue; const p = sc.bent(b.x, b.y), len = clamp(v * 7, 20, 90); for (const s of [-5, 0, 5]) brush(g, line([p[0] - (b.vy / v) * s, p[1] + (b.vx / v) * s], [p[0] - (b.vx / v) * len - (b.vy / v) * s, p[1] - (b.vy / v) * len + (b.vx / v) * s]), { w: 2.4, color: s ? INK : '#f4f0dc', head: 0.1, tail: 0.9, seed: seed + 7 }); }
-}
-
-/** Lines from the edge of the picture that point at the blast, as a drawing shows that all of it happens at once. */
-function focus(g: G, sc: Scene, much: number): void {
-  const { W, H, hx, hy, R, q } = sc, n = Math.round(36 * much), reach = Math.hypot(W, H);
-  for (let i = 0; i < n; i++) {
-    const a = ((i + q()) / n) * Math.PI * 2, near = R * (3 + 2.6 * q()), wide = 0.004 + 0.016 * q() * q();
-    g.beginPath();
-    g.moveTo(hx + Math.cos(a) * near, hy + Math.sin(a) * near);
-    g.lineTo(hx + Math.cos(a - wide) * reach, hy + Math.sin(a - wide) * reach);
-    g.lineTo(hx + Math.cos(a + wide) * reach, hy + Math.sin(a + wide) * reach);
-    g.closePath();
-    g.fillStyle = INK; g.globalAlpha = 0.6; g.fill(); g.globalAlpha = 1;
-  }
+  for (const b of shot.bits.slice(0, 10)) { const v = Math.hypot(b.vx, b.vy); if (v < 1.5) continue; const p = ([b.x, b.y] as P), len = clamp(v * 7, 20, 90); for (const s of [-5, 0, 5]) brush(g, line([p[0] - (b.vy / v) * s, p[1] + (b.vx / v) * s], [p[0] - (b.vx / v) * len - (b.vy / v) * s, p[1] - (b.vy / v) * len + (b.vx / v) * s]), { w: 2.4, color: s ? INK : '#f4f0dc', head: 0.1, tail: 0.9, seed: seed + 7 }); }
 }
 
 export type { View };

@@ -1,5 +1,5 @@
 // Makes the pictures behind the start menu (src/ui/menuArt/): moments of bot battles, photographed without any effect by the game's own
-// renderer and then drawn over as if by hand, with brush and ink (tools/menuart/art.ts). The same command gives the same pictures.
+// renderer and left as they are, with a drawn blast, smoke, streaks and scrap laid over them (tools/menuart/art.ts). The same command gives the same pictures.
 // Needs the dev server (npm run dev).
 //   node tools/menuart.mjs [http://localhost:5173/]                    all pictures of tools/menuart/pictures.json, and list.ts
 //   node tools/menuart.mjs <name> ... --look=<folder>                  only these, as PNG into a folder, to try a change

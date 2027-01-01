@@ -215,7 +215,8 @@ play is the same host session on an in-memory link.
 ## The pictures behind the start menu
 `src/ui/backdrop.ts` shows them in the panels of `panels.ts`, while the screen is the menu or, on a large screen, the public rooms. They are fetched one by one after the menu stands there, and are not in the list for offline play: the service worker
 keeps what has been seen, and without any there is the sky. Only `transform` and `opacity` move. The pictures come from `tools/menuart.mjs`: `hunt.ts` finds hard hits in matches of bots (a battle is the same every time, so a
-moment is the state before it, the acts and a tick), `shoot.ts` renders it without effects, twice as fine as needed, and `art.ts` draws over it.
+moment is the state before it, the acts and a tick), `shoot.ts` renders it without effects, twice as fine as needed, and `art.ts` lays drawn things over it: smoke and fire between the place and the rigs, the flash and the streaks over both. The game's picture itself is not changed.
+A picture that moves slowly is always turned a little (`moves` in `panels.ts`): a quite straight one is put onto whole pixels by Firefox, and jitters.
 
 ## One round over the network
 1. The host broadcasts the room: planning, deadline, `MatchState`.

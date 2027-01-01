@@ -69,6 +69,28 @@ export function cut(p: Panel, w: number, h: number, gutter: number, rough: numbe
   return out;
 }
 
+/** A picture reaches this far beyond its panel on every side, as a share of the panel: room to move in. */
+export const SPARE = 0.08;
+/** It uses this much of that room for going across; the rest is for turning. */
+const GO = 0.55;
+/** In degrees. */
+const TURN_LEAST = 0.25, TURN_MOST = 0.8;
+
+export interface Move { x: number; y: number; scale: number; turn: number }
+/**
+ * How a picture moves in a panel of this size: from one of these to the other. `way`, `near`, `turn`: from 0 to 1, by chance.
+ * It is always turned a little, never quite straight: a picture that only slides and grows is put onto whole pixels by some browsers, and as slowly as this that is
+ * a jump every few frames instead of a movement (measured in Firefox: steps of 0.08 pixels, and nothing for five of six frames).
+ */
+export function moves(bw: number, bh: number, way: number, near: number, turn: number): [Move, Move] {
+  const a = way * Math.PI * 2, x = Math.cos(a) * bw * SPARE * GO, y = Math.sin(a) * bh * SPARE * GO, [s0, s1] = near < 0.5 ? [1, 1.1] : [1.1, 1];
+  // (A long thin panel has little room across, and turning takes most there.)
+  const most = Math.max(TURN_LEAST * 1.5, Math.min(TURN_MOST, (Math.min(bw, bh) / Math.max(bw, bh)) * 1.2)), side = turn < 0.5 ? 1 : -1, t0 = TURN_LEAST * side, t1 = most * side, up = (turn * 2) % 1 < 0.5;
+  return [{ x: -x, y: -y, scale: s0!, turn: up ? t0 : t1 }, { x, y, scale: s1!, turn: up ? t1 : t0 }];
+}
+const css = (m: Move): string => `translate(${m.x.toFixed(2)}px,${m.y.toFixed(2)}px) scale(${m.scale}) rotate(${m.turn.toFixed(3)}deg)`;
+export const drift = (bw: number, bh: number, way: number, near: number, turn: number): [string, string] => { const [a, b] = moves(bw, bh, way, near, turn); return [css(a), css(b)]; };
+
 export interface Fit { left: number; top: number; width: number; height: number }
 /**
  * Where a picture lies so that it covers a box (0, 0, `bw`, `bh`) with `spare` to all sides for moving about, and its heart (`x`, `y`, as shares) as near as can be

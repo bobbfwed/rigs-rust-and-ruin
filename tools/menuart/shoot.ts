@@ -7,7 +7,6 @@ import { PLAYER_COLORS } from '../../src/session/playerColors';
 import { PARTS, SHELLS } from '../../src/sim/constants';
 import { mapById } from '../../src/sim/maps';
 import { EV, EV_STRIDE, F_DEAD, F_DEBRIS } from '../../src/sim/physics';
-import { FLAME, NOZZLE } from '../../src/render/rigs';
 import { density } from '../../src/sim/terrain';
 import type { Moment } from './hunt';
 import { replay } from './hunt';
@@ -29,8 +28,6 @@ export interface Shot {
   cores: { x: number; y: number; r: number; color: string; victim: boolean; vx: number; vy: number }[];
   /** Wheels, guns and the like: where, how large, which (`id` in PARTS), whose, and how fast (pixels a tick). */
   parts: { x: number; y: number; r: number; kind: string; rig: number; vx: number; vy: number }[];
-  /** Thrusters that burn: the mouth, which way the flame goes (a unit vector), how long it is. */
-  flames: { x: number; y: number; dx: number; dy: number; long: number }[];
   /** The rig that is struck and the one that shot, as numbers of `beams[].rig` (-1: nobody). */
   victim: number; by: number;
   color: { victim: string; by: string };
@@ -64,23 +61,20 @@ export function shoot(canvas: HTMLCanvasElement, m: Moment, v: View): Shot {
     if (!loaded) { loaded = true; r.load(w, { map, seed: m.before.seed, carves: m.before.carves, night: v.night ?? 0.15, ...(v.colors ? { colors: v.colors } : {}) }); cam.lookAt(m.x + (v.dx ?? 0), m.y + (v.dy ?? 0), v.k / ratio); cam.snap(); } else { r.unseen(w); r.rigs.tick(w, 1 / 60); }
   });
   cam.shake = 0; cam.setBounds(-1e5, -1e5, 2e5, 2e5, 20); cam.lookAt(m.x + (v.dx ?? 0), m.y + (v.dy ?? 0), v.k / ratio); cam.snap();
-  // (The ground is made a few tiles each frame.)
+  // (The ground is made a few tiles each frame, and the fine one fades in over the coarse one: some time has to pass, but not in the battle.)
   const shrink = (from: HTMLCanvasElement): HTMLCanvasElement => { const q = document.createElement('canvas'), g = q.getContext('2d')!; q.width = v.w; q.height = v.h; g.imageSmoothingQuality = 'high'; g.drawImage(from, 0, 0, v.w, v.h); return q; };
   // (For the first of the two; then it is there.)
   let frames = 90;
-  const copy = (): HTMLCanvasElement => { for (; frames > 0; frames--) r.drawBattle({ alpha: 1, dt: 0, ruin: v.ruin ? c.ruin : null, next: null, signs: false }); const q = document.createElement('canvas'); q.width = v.w * SHARP; q.height = v.h * SHARP; q.getContext('2d')!.drawImage(canvas, 0, 0, q.width, q.height); return q; };
+  const copy = (): HTMLCanvasElement => { for (; frames > 0; frames--) r.drawBattle({ alpha: 1, dt: frames > 3 ? 0.05 : 0, ruin: v.ruin ? c.ruin : null, next: null, signs: false }); const q = document.createElement('canvas'); q.width = v.w * SHARP; q.height = v.h * SHARP; q.getContext('2d')!.drawImage(canvas, 0, 0, q.width, q.height); return q; };
   r.effects.attach(c.world, r.ground);
   // No shell in the plates: the drawing has its own. (The count is put back, the world goes on being read below.)
-  // Nor a flame of a thruster, for the same reason: they are put out for the plates and written down for the drawing.
-  const shells = c.world.ns, burn = c.world.jThrust.slice(); c.world.ns = 0; c.world.jThrust.fill(0);
-  // (The renderer keeps how strongly each flame burns from tick to tick: a tick of no time makes it look again.)
-  r.rigs.tick(c.world, 0);
+  const shells = c.world.ns; c.world.ns = 0;
   // (Rigs fade in and out over time, and no time passes here: `settle` makes it at once.)
   const back2 = ((): HTMLCanvasElement => { r.rigs.hidden.fill(1); r.rigs.settle(); const q = copy(); r.rigs.hidden.fill(0); r.rigs.settle(); return q; })();
   frames = 6;
   const full2 = copy();
   plates = { back: shrink(back2), full: shrink(full2), back2, full2 };
-  c.world.ns = shells; c.world.jThrust.set(burn);
+  c.world.ns = shells;
   const w = c.world, sx = (x: number): number => cam.toScreenX(x) * ratio, sy = (y: number): number => cam.toScreenY(y) * ratio, k = cam.k * ratio, at = strikes as { x: number; y: number; r: number } | null ?? { x: m.x, y: m.y, r: 40 };
   const color = (rig: number): string => PLAYER_COLORS[SEAT_COLOR[w.rigSeat[rig]! & 7]!]!.hex;
   let best: [number, number][] = [], least = 90, shell = m.kind;
@@ -96,10 +90,7 @@ export function shoot(canvas: HTMLCanvasElement, m: Moment, v: View): Shot {
   for (let j = 0; j < w.nj; j++) { const x = sx(w.jx[j]!), y = sy(w.jy[j]!); if ((w.jFlags[j]! & F_DEBRIS) && !(w.jFlags[j]! & F_DEAD) && inside(x, y)) bits.push({ x, y, vx: (w.jvx[j]! / 60) * k, vy: (w.jvy[j]! / 60) * k, part: w.jPart[j]! >= 0 }); }
   const cores = [...Array(w.nr).keys()].filter((i) => w.rigAlive[i]).map((i) => { const j = w.rigCore[i]!; return { x: sx(w.jx[j]!), y: sy(w.jy[j]!), r: 12 * k, color: color(i), victim: i === m.victim, vx: (w.jvx[j]! / 60) * k, vy: (w.jvy[j]! / 60) * k }; }).filter((q) => inside(q.x, q.y));
   const parts = [...Array(w.nj).keys()].filter((j) => w.jPart[j]! >= 0 && !(w.jFlags[j]! & F_DEAD) && inside(sx(w.jx[j]!), sy(w.jy[j]!))).map((j) => ({ x: sx(w.jx[j]!), y: sy(w.jy[j]!), r: PARTS[w.jPart[j]!]!.r * k, kind: PARTS[w.jPart[j]!]!.id, rig: w.jRig[j]!, vx: (w.jvx[j]! / 60) * k, vy: (w.jvy[j]! / 60) * k }));
-  // (A flame dies down more slowly than the push that feeds it, and a picture wants them all: every thruster of a rig that burns at all gets one.)
-  const lit = new Set([...Array(w.nj).keys()].filter((j) => burn[j]! > 0.01).map((j) => w.jRig[j]!));
-  const flames = [...Array(w.nj).keys()].filter((j) => lit.has(w.jRig[j]!) && r.rigs.burns(w, j) && inside(sx(w.jx[j]!), sy(w.jy[j]!))).map((j) => { const dx = -r.rigs.sin[w.jRig[j]!]!, dy = r.rigs.cos[w.jRig[j]!]!; return { x: sx(w.jx[j]!) + dx * NOZZLE * k, y: sy(w.jy[j]!) + dy * NOZZLE * k, dx, dy, long: FLAME * Math.max(0.7, burn[j]!) * k }; });
-  const shot: Shot = { name: m.name, w: v.w, h: v.h, k, hit: { x: e[0], y: e[1], dx: (e[0] - p[0]) / l, dy: (e[1] - p[1]) / l, r: at.r * k, shell: SHELLS[shell]?.id ?? '', why: m.why }, path, others: [...trails.values()].filter((t) => t.at !== best && w.shLive[t.slot] !== 0 && w.shId[t.slot] !== undefined && t.at.some(([x, y]) => inside(sx(x), sy(y)))).map((t) => t.at.slice(-30).map(([x, y]) => [sx(x), sy(y)])), beams, bits, cores, color: { victim: color(m.victim), by: m.by >= 0 ? color(m.by) : '#ffffff' }, parts, flames, victim: m.victim, by: m.by };
+  const shot: Shot = { name: m.name, w: v.w, h: v.h, k, hit: { x: e[0], y: e[1], dx: (e[0] - p[0]) / l, dy: (e[1] - p[1]) / l, r: at.r * k, shell: SHELLS[shell]?.id ?? '', why: m.why }, path, others: [...trails.values()].filter((t) => t.at !== best && w.shLive[t.slot] !== 0 && w.shId[t.slot] !== undefined && t.at.some(([x, y]) => inside(sx(x), sy(y)))).map((t) => t.at.slice(-30).map(([x, y]) => [sx(x), sy(y)])), beams, bits, cores, color: { victim: color(m.victim), by: m.by >= 0 ? color(m.by) : '#ffffff' }, parts, victim: m.victim, by: m.by };
   const t = w.terrain, x0 = sx(0), y0 = sy(0);
   last = { shot, ground: (x, y) => (t ? Math.min(1, density(t, (x - x0) / k, (y - y0) / k) / 25) : 0) };
   return shot;
