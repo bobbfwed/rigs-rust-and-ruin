@@ -59,6 +59,8 @@ export function cogCount(mask: number): number {
   return cogList(mask).filter(Boolean).length;
 }
 export const isWon = (progress: Progress, id: string): boolean => (progressOf(progress, id).cogs & 1) !== 0;
+/** The cogs that a try has brought, as bits. (Winning is the first one, whatever the result says of it.) */
+export const cogsIn = (result: MissionResult): number => (result.won ? result.cogs.reduce((mask, on, i) => (on ? mask | (1 << i) : mask), 1) : 0);
 /** Cogs of these missions together. */
 export function cogsOf(progress: Progress, ids: readonly string[]): number {
   return ids.reduce((sum, id) => sum + cogCount(progressOf(progress, id).cogs), 0);
@@ -78,8 +80,7 @@ export function record(progress: Progress, id: string, result: MissionResult, bu
   if (!isMissionId(id)) return none;
   const next: MissionProgress = { ...old, tries: old.tries + (again ? 0 : 1), fails: old.fails + (result.won || again ? 0 : 1), ...(build ? { build: [...build] } : {}) };
   if (!result.won) return { ...none, progress: put(progress, id, next) };
-  // (Winning is the first cog, whatever the result says of it.)
-  const got = result.cogs.reduce((mask, on, i) => (on ? mask | (1 << i) : mask), 1);
+  const got = cogsIn(result);
   next.cogs = old.cogs | got;
   next.best = Math.min(old.best ?? Infinity, result.ticks);
   next.least = Math.min(old.least ?? Infinity, result.spent);

@@ -1,6 +1,6 @@
 // Lays drawn things over a moment of a battle: the picture itself is the game's own, as shoot.ts took it, and nothing in it is changed. On top of it come flat shapes
-// and tapered strokes as of brush and ink: the blast, the way of the shell, smoke, dust, sparks and scrap. Everything uneven comes from a seed, so the same recipe gives
-// the same picture.
+// and tapered strokes as of brush and ink: the blast, the way of the shell, smoke, dust, sparks and scrap. Every line is pulled straight, with a clean
+// point at its end; what is left to chance (where, how long, how wide) comes from a seed, so the same recipe gives the same picture.
 
 import { SHARP } from './shoot';
 import type { Plates, Shot, View } from './shoot';
@@ -88,12 +88,12 @@ function beside(pts: readonly P[], off: number, from = 0, to = 1): P[] {
   return out;
 }
 
-interface Brush { /** Widest, in pixels. */ w: number; color: string; /** Shares of the length over which it swells and thins. */ head?: number; tail?: number; /** Unevenness of the edge, 0 to 1. */ shake?: number; /** Loose hairs beside it, as a brush that runs dry leaves them. */ dry?: number; seed?: number }
+interface Brush { /** Widest, in pixels. */ w: number; color: string; /** Shares of the length over which it swells and thins. */ head?: number; tail?: number; /** Loose hairs beside it, as a brush that runs dry leaves them. */ dry?: number; seed?: number }
 
-/** One stroke of a brush: swelling, thinning, never quite even, and fraying if `dry`. */
+/** One stroke of a brush, pulled quickly in one go: it swells and thins, and frays if `dry`. Its edges are clean: a line that trembles looks made by a machine that plays at being a hand. */
 function brush(g: G, pts: readonly P[], o: Brush): void {
-  const s = o.seed ?? 1, head = o.head ?? 0.2, tail = o.tail ?? 0.6, shake = o.shake ?? 0.25;
-  const wide = (t: number): number => o.w * Math.min(1, t / head) ** 0.6 * Math.min(1, (1 - t) / tail) ** 0.9 * (1 + shake * (rough(t * 9, s * 0.37, s) - 0.5) * 2);
+  const s = o.seed ?? 1, head = o.head ?? 0.2, tail = o.tail ?? 0.6;
+  const wide = (t: number): number => o.w * Math.min(1, t / head) ** 0.6 * Math.min(1, (1 - t) / tail) ** 0.9;
   ribbon(g, pts, wide, o.color);
   const dry = o.dry ?? 0;
   if (dry <= 0 || pts.length < 4) return;
@@ -135,7 +135,7 @@ function cloud(g: G, lobes: readonly Lobe[], base: string, tones: readonly Tone[
   g.restore();
 }
 
-/** A star of flame: sharp tips of very different length, hollow curves between them; longer toward `lean`. */
+/** A burst: sharp tips of very different length with straight edges between them; longer toward `lean`. */
 function star(g: G, x: number, y: number, r: number, tips: number, reach: number, q: () => number, turn: number, lean: P, fill: string, edge = '', edgeWide = 0): void {
   const pts: { tip: P; dip: P }[] = [];
   for (let i = 0; i < tips; i++) {
@@ -144,7 +144,7 @@ function star(g: G, x: number, y: number, r: number, tips: number, reach: number
   }
   g.beginPath();
   g.moveTo(pts[0]!.tip[0], pts[0]!.tip[1]);
-  for (let i = 0; i < tips; i++) { const p = pts[i]!, n = pts[(i + 1) % tips]!; g.quadraticCurveTo(p.dip[0], p.dip[1], n.tip[0], n.tip[1]); }
+  for (let i = 0; i < tips; i++) { const p = pts[i]!, n = pts[(i + 1) % tips]!; g.lineTo(p.dip[0], p.dip[1]); g.lineTo(n.tip[0], n.tip[1]); }
   g.closePath();
   if (edge) { g.strokeStyle = edge; g.lineWidth = edgeWide * 2; g.lineJoin = 'miter'; g.miterLimit = 3; g.stroke(); }
   g.fillStyle = fill;
@@ -171,7 +171,7 @@ function hatch(g: G, x: number, y: number, w: number, h: number, turn: number, g
   for (let u = -w; u < w; u += gap * (0.8 + 0.5 * q())) {
     const len = h * (0.5 + 0.5 * q()), off = (q() - 0.5) * h * 0.3;
     const a: P = [x + u * c - (off - len / 2) * s, y + u * s + (off - len / 2) * c], b: P = [x + u * c - (off + len / 2) * s, y + u * s + (off + len / 2) * c];
-    brush(g, line(a, b, (q() - 0.5) * 0.06), { w: 1.5 + 2 * q(), color, head: 0.15, tail: 0.7, seed: seed + u });
+    brush(g, line(a, b), { w: 1.5 + 2 * q(), color, head: 0.15, tail: 0.7, seed: seed + u });
   }
 }
 
@@ -194,29 +194,6 @@ function smoothPart(v: Float32Array, w: number, h: number, r: number): Float32Ar
     return to;
   };
   return pass(pass(pass(pass(v, true, true), true, false), false, true), false, false);
-}
-
-/** Moves every pixel of a sheet a little, unevenly, so that no edge on it is as straight as a ruler or as round as a compass would make it. */
-function shaky(g: G, most: number, size: number, seed: number): void {
-  const w = g.canvas.width, h = g.canvas.height, from = g.getImageData(0, 0, w, h), to = g.createImageData(w, h), a = from.data, b = to.data;
-  // The unevenness is smooth, so it is worked out for every eighth pixel and spread between.
-  const gw = Math.ceil(w / 8) + 2, gh = Math.ceil(h / 8) + 2, ox = new Float32Array(gw * gh), oy = new Float32Array(gw * gh);
-  for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) { ox[y * gw + x] = (rough((x * 8) / size, (y * 8) / size, seed) - 0.5) * 2 * most; oy[y * gw + x] = (rough((x * 8) / size + 31, (y * 8) / size + 17, seed + 1) - 0.5) * 2 * most; }
-  for (let y = 0; y < h; y++) {
-    const cy = Math.floor(y / 8), fy = (y % 8) / 8;
-    for (let x = 0; x < w; x++) {
-      const cx = Math.floor(x / 8), fx = (x % 8) / 8, i = cy * gw + cx;
-      const sx = x + (ox[i]! * (1 - fx) + ox[i + 1]! * fx) * (1 - fy) + (ox[i + gw]! * (1 - fx) + ox[i + gw + 1]! * fx) * fy, sy = y + (oy[i]! * (1 - fx) + oy[i + 1]! * fx) * (1 - fy) + (oy[i + gw]! * (1 - fx) + oy[i + gw + 1]! * fx) * fy;
-      const x0 = Math.floor(sx), y0 = Math.floor(sy), o = (y * w + x) * 4;
-      if (x0 < 0 || y0 < 0 || x0 >= w - 1 || y0 >= h - 1) continue;
-      const tx = sx - x0, ty = sy - y0, p = (y0 * w + x0) * 4, q = p + 4, r = p + w * 4, t = r + 4;
-      // (Colours are weighed by how solid they are, or see-through pixels would darken the edges.)
-      const wa = a[p + 3]! * (1 - tx) * (1 - ty), wb = a[q + 3]! * tx * (1 - ty), wc = a[r + 3]! * (1 - tx) * ty, wd = a[t + 3]! * tx * ty, sum = wa + wb + wc + wd;
-      if (sum < 1) continue;
-      b[o] = (a[p]! * wa + a[q]! * wb + a[r]! * wc + a[t]! * wd) / sum; b[o + 1] = (a[p + 1]! * wa + a[q + 1]! * wb + a[r + 1]! * wc + a[t + 1]! * wd) / sum; b[o + 2] = (a[p + 2]! * wa + a[q + 2]! * wb + a[r + 2]! * wc + a[t + 2]! * wd) / sum; b[o + 3] = sum;
-    }
-  }
-  g.putImageData(to, 0, 0);
 }
 
 // ---------- the picture ----------
@@ -259,9 +236,6 @@ export function paint(out: HTMLCanvasElement, plates: Plates, shot: Shot, ground
   if (kind !== 'rail') muzzle(front, sc);
   if (rc.others !== 0) others(front, sc);
   scrap(front, sc);
-  // (Only the drawing is uneven. The game's picture is as it is.)
-  shaky(behind, 1.8, 30, seed + 70);
-  shaky(front, 1.5, 30, seed + 71);
 
   const rigs = cutOut(plates, shot), sheet = (...of: CanvasImageSource[]): G => { const g = layer(W, H); for (const c of of) g.drawImage(c, 0, 0); return g; };
   out.width = W; out.height = H;
@@ -330,13 +304,7 @@ function fire(gb: G, gf: G, sc: Scene): void {
   for (let i = 0; i < 24; i++) {
     const a = q() * Math.PI * 2, from = R * (0.7 + 0.5 * q()), len = R * (0.3 + 1.2 * q() * q()), a2 = a + (q() - 0.5) * 0.12;
     const p0: P = [hx + Math.cos(a) * from, hy + Math.sin(a) * from], p1: P = [hx + Math.cos(a2) * (from + len), hy + Math.sin(a2) * (from + len) + len * 0.12];
-    brush(gf, line(p0, p1, (q() - 0.5) * 0.1), { w: 2 + 4 * q(), color: q() < 0.55 ? FIRE[4] : q() < 0.6 ? FIRE[5] : FIRE[2], head: 0.5, tail: 0.5, seed: seed + i, dry: q() < 0.3 ? 0.4 : 0 });
-  }
-  // Pieces of a ring around it: the air that is pushed away.
-  for (let i = 0; i < 5; i++) {
-    const a = q() * 6.28, span = 0.25 + 0.5 * q(), rr = R * (1.5 + 0.7 * q()), pts: P[] = [];
-    for (let t = 0; t <= 1.001; t += 0.08) pts.push([hx + Math.cos(a + span * t) * rr, hy + Math.sin(a + span * t) * rr]);
-    brush(gf, pts, { w: 2.5 + 3 * q(), color: i % 2 ? FIRE[4] : FIRE[5], head: 0.4, tail: 0.5, seed: seed + 200 + i, dry: 0.3 });
+    brush(gf, line(p0, p1), { w: 2 + 4 * q(), color: q() < 0.55 ? FIRE[4] : q() < 0.6 ? FIRE[5] : FIRE[2], head: 0.5, tail: 0.5, seed: seed + i, dry: q() < 0.3 ? 0.4 : 0 });
   }
   spatter(gf, sc, [INK, FIRE[4], FIRE[2]]);
 }
@@ -355,7 +323,7 @@ function bolt(a: P, b: P, q: () => number, jag: number): P[] {
   return out;
 }
 
-/** The burst that stops engines: cold light, rings, and lightning that leaps to the beams. */
+/** The burst that stops engines: cold light, and lightning that leaps to the beams. */
 function spark(gb: G, gf: G, sc: Scene): void {
   const { hx, hy, dx, dy, R, q, seed, shot } = sc;
   dots(gb, sc, 1.1, 2.4, COLD[1]);
@@ -365,52 +333,39 @@ function spark(gb: G, gf: G, sc: Scene): void {
   const turn = q() * 6.28;
   star(gf, hx, hy, R * 0.62, 22, 2.2, q, turn, [dx, dy], COLD[3], COLD[1], 2.5);
   star(gf, hx, hy, R * 0.42, 15, 1.4, q, turn + 0.3, [dx, dy], COLD[4]);
-  // Rings in pieces.
-  for (let i = 0; i < 9; i++) {
-    const a = q() * 6.28, span = 0.4 + 0.9 * q(), rr = R * (1.35 + 0.45 * (i % 3) + 0.15 * q()), pts: P[] = [];
-    for (let t = 0; t <= 1.001; t += 0.05) pts.push([hx + Math.cos(a + span * t) * rr, hy + Math.sin(a + span * t) * rr]);
-    brush(gf, pts, { w: 3 + 5 * q(), color: i % 3 === 0 ? COLD[4] : i % 3 === 1 ? COLD[3] : COLD[2], head: 0.3, tail: 0.5, seed: seed + 210 + i, dry: 0.4 });
-  }
   // Lightning: to the nearest joints of the rig, and a few into the air.
   const ends: P[] = [];
   for (const b of shot.beams) for (const e of [([b.ax, b.ay] as P), ([b.bx, b.by] as P)]) { const d = Math.hypot(e[0] - hx, e[1] - hy); if (d > R * 0.8 && d < R * 3 && !ends.some((o) => Math.hypot(o[0] - e[0], o[1] - e[1]) < R * 0.5)) ends.push(e); }
   for (let i = ends.length; i < 7; i++) { const a = q() * 6.28, d = R * (1.6 + 1.2 * q()); ends.push([hx + Math.cos(a) * d, hy + Math.sin(a) * d]); }
   for (const e of ends.slice(0, 11)) {
     const a = Math.atan2(e[1] - hy, e[0] - hx), from: P = [hx + Math.cos(a) * R * 0.45, hy + Math.sin(a) * R * 0.45], pts = bolt(from, e, q, R * 0.16), w = 5 + 5 * q();
-    brush(gf, pts, { w: w + 6, color: COLD[1], head: 0.05, tail: 0.5, shake: 0.1, seed: seed + 300 });
-    brush(gf, pts, { w, color: COLD[4], head: 0.05, tail: 0.5, shake: 0.1, seed: seed + 301 });
+    brush(gf, pts, { w: w + 6, color: COLD[1], head: 0.05, tail: 0.5, seed: seed + 300 });
+    brush(gf, pts, { w, color: COLD[4], head: 0.05, tail: 0.5, seed: seed + 301 });
     if (q() < 0.7) { const m = pts[Math.floor(pts.length / 2)]!, a2 = a + (q() - 0.5) * 1.6, twig = bolt(m, [m[0] + Math.cos(a2) * R * 0.6, m[1] + Math.sin(a2) * R * 0.6], q, R * 0.1); brush(gf, twig, { w: w * 0.6 + 4, color: COLD[1], head: 0.05, tail: 0.7, seed: seed + 302 }); brush(gf, twig, { w: w * 0.6, color: COLD[4], head: 0.05, tail: 0.7, seed: seed + 303 }); }
     star(gf, e[0], e[1], 9 + 6 * q(), 6, 1.8, q, q() * 6, [0, 0], COLD[4], COLD[1], 1.5);
   }
   spatter(gf, sc, [INK, COLD[4], COLD[2]]);
 }
 
-/** The shot that goes straight through: one lance of light across the picture, rings around it where it passes, sparks where it strikes. */
+/** The shot that goes straight through: one lance of light across the picture, sparks where it strikes. */
 function lance(gb: G, gf: G, sc: Scene): void {
   const { hx, hy, dx, dy, R, q, seed, W, H } = sc, reach = Math.hypot(W, H), a: P = [hx - dx * reach, hy - dy * reach], b: P = [hx + dx * reach, hy + dy * reach], all = line(a, b, 0, 16), wide = R * 0.34;
   dots(gb, sc, 0.9, 2.4, RAIL[1]);
   // Through the rig: wide where it comes from, thin where it has passed.
-  const shape = (w: number) => (t: number): number => w * (t < 0.5 ? 1 - 0.25 * (1 - t * 2) : 0.55 - 0.5 * (t - 0.5)) * (1 + 0.1 * (rough(t * 40, 1, seed) - 0.5));
+  const shape = (w: number) => (t: number): number => w * (t < 0.5 ? 1 - 0.25 * (1 - t * 2) : 0.55 - 0.5 * (t - 0.5));
   ribbon(gb, all, shape(wide + 10), INK);
   ribbon(gb, all, shape(wide), RAIL[1]);
   ribbon(gf, all, shape(wide * 0.62), RAIL[2]);
   ribbon(gf, all, shape(wide * 0.3), RAIL[4]);
   for (let i = 0; i < 9; i++) { const off = (i % 2 ? 1 : -1) * wide * (0.62 + 0.3 * Math.floor(i / 2) + 0.2 * q()), from = 0.3 + 0.15 * q(), part = beside(all, off, from, from + 0.05 + 0.12 * q()); brush(gf, part, { w: 2 + 3 * q(), color: i < 4 ? RAIL[4] : i < 7 ? RAIL[2] : INK, head: 0.6, tail: 0.2, seed: seed + 20 + i }); }
-  // Rings the shot leaves in the air, seen from the side.
   const turn = Math.atan2(dy, dx);
-  for (let i = 0; i < 4; i++) {
-    const back = R * (1.5 + 1.25 * i + 0.4 * q()), cx = hx - dx * back, cy = hy - dy * back, tall = wide * (1.5 + 0.35 * i), pts: P[] = [];
-    for (let t = -1.25; t <= 1.26; t += 0.1) { const u = Math.sin(t) * tall * 0.26, v = -Math.cos(t) * tall; pts.push([cx + Math.cos(turn) * u - Math.sin(turn) * v, cy + Math.sin(turn) * u + Math.cos(turn) * v]); }
-    const low = pts.map((p): P => [2 * cx - p[0], 2 * cy - p[1]]);
-    for (const part of [pts, low]) { brush(gf, part, { w: 7, color: RAIL[1], head: 0.3, tail: 0.3, seed: seed + 40 + i }); brush(gf, part, { w: 3.4, color: RAIL[3], head: 0.3, tail: 0.3, seed: seed + 41 + i }); }
-  }
   // Where it strikes: a small hard flash, and sparks thrown on along its way.
   const lean: P = [dx, dy], t0 = q() * 6.28;
   star(gf, hx, hy, R * 0.55, 15, 2.6, q, t0, lean, RAIL[2], RAIL[1], 2.5);
   star(gf, hx, hy, R * 0.36, 12, 1.6, q, t0 + 0.3, lean, RAIL[4]);
   for (let i = 0; i < 22; i++) {
     const an = turn + (q() - 0.5) * 1.9, from = R * (0.4 + 0.5 * q()), len = R * (0.5 + 1.6 * q() * q());
-    brush(gf, line([hx + Math.cos(an) * from, hy + Math.sin(an) * from], [hx + Math.cos(an) * (from + len), hy + Math.sin(an) * (from + len) + len * 0.1], (q() - 0.5) * 0.1), { w: 2 + 4 * q(), color: q() < 0.5 ? RAIL[4] : q() < 0.5 ? FIRE[4] : RAIL[2], head: 0.5, tail: 0.5, seed: seed + 60 + i });
+    brush(gf, line([hx + Math.cos(an) * from, hy + Math.sin(an) * from], [hx + Math.cos(an) * (from + len), hy + Math.sin(an) * (from + len) + len * 0.1]), { w: 2 + 4 * q(), color: q() < 0.5 ? RAIL[4] : q() < 0.5 ? FIRE[4] : RAIL[2], head: 0.5, tail: 0.5, seed: seed + 60 + i });
   }
   spatter(gf, sc, [INK, RAIL[4], RAIL[2]]);
 }
@@ -422,16 +377,16 @@ function way(g: G, sc: Scene): void {
   // A shell that was seen only for a moment still gets a long way: straight back from where it came.
   const first = pts[0]!, seen = Math.hypot(first[0] - hx, first[1] - hy);
   if (seen < 500) pts = [[hx - shot.hit.dx * 900, hy - shot.hit.dy * 900], ...(seen > 60 ? pts : [[hx, hy] as P])];
-  let fine: P[] = [];
-  for (let i = 1; i < pts.length; i++) fine.push(...line(pts[i - 1]!, pts[i]!, 0, 12).slice(i === 1 ? 0 : 1));
-  // Only the last stretch is a streak: further back the eye would follow it out of the picture.
-  const keep = Math.ceil((R * 6.5) / 12);
-  if (fine.length > keep) fine = fine.slice(fine.length - keep);
+  // Only the last stretch is a streak: further back the eye would follow it out of the picture. It is one straight stroke, also where the shell flew in an arc.
+  let k = pts.length - 1, far = 0;
+  while (k > 0 && far < R * 6.5) { far += Math.hypot(pts[k]![0] - pts[k - 1]![0], pts[k]![1] - pts[k - 1]![1]); k--; }
+  const a = pts[k]!, e = pts[pts.length - 1]!, short = Math.min(1, (R * 6.5) / (Math.hypot(e[0] - a[0], e[1] - a[1]) || 1));
+  const fine = line([e[0] - (e[0] - a[0]) * short, e[1] - (e[1] - a[1]) * short], e, 0, 12);
   const thick = clamp(R * 0.15, 10, 26);
-  brush(g, fine, { w: thick + 5, color: INK, head: 0.97, tail: 0.02, shake: 0.12, seed: seed + 3 });
-  brush(g, fine, { w: thick, color: tones[0], head: 0.97, tail: 0.02, shake: 0.12, seed, dry: 0.8 });
-  brush(g, fine, { w: thick * 0.5, color: tones[1], head: 0.9, tail: 0.02, shake: 0.1, seed: seed + 1 });
-  brush(g, beside(fine, 0, 0.45, 1), { w: thick * 0.22, color: tones[2], head: 0.8, tail: 0.02, shake: 0.1, seed: seed + 2 });
+  brush(g, fine, { w: thick + 5, color: INK, head: 0.97, tail: 0.02, seed: seed + 3 });
+  brush(g, fine, { w: thick, color: tones[0], head: 0.97, tail: 0.02, seed, dry: 0.8 });
+  brush(g, fine, { w: thick * 0.5, color: tones[1], head: 0.9, tail: 0.02, seed: seed + 1 });
+  brush(g, beside(fine, 0, 0.45, 1), { w: thick * 0.22, color: tones[2], head: 0.8, tail: 0.02, seed: seed + 2 });
   for (let i = 0; i < 6; i++) {
     const off = (i % 2 ? 1 : -1) * thick * (0.95 + 0.5 * Math.floor(i / 2) + 0.3 * q()), from = 0.1 + 0.45 * q();
     brush(g, beside(fine, off, from, Math.min(0.97, from + 0.2 + 0.3 * q())), { w: 2 + 2.5 * q(), color: i < 2 ? tones[2] : i < 4 ? tones[1] : INK, head: 0.6, tail: 0.3, seed: seed + 9 + i });
@@ -444,8 +399,7 @@ function others(g: G, sc: Scene): void {
   shot.others.slice(0, 8).forEach((o, i) => {
     const pts = o.slice(-7).map((p): P => [p[0], p[1]]), e = pts[pts.length - 1];
     if (pts.length < 3 || !e || Math.hypot(e[0] - hx, e[1] - hy) < R * 1.3) return;
-    const fine: P[] = [];
-    for (let j = 1; j < pts.length; j++) fine.push(...line(pts[j - 1]!, pts[j]!, 0, 8).slice(j === 1 ? 0 : 1));
+    const fine = line(pts[0]!, e, 0, 8);
     brush(g, fine, { w: 12, color: INK, head: 0.95, tail: 0.03, seed: seed + 700 + i });
     brush(g, fine, { w: 8, color: FIRE[2], head: 0.95, tail: 0.03, seed: seed + 701 + i, dry: 0.5 });
     brush(g, beside(fine, 0, 0.4, 1), { w: 3.5, color: FIRE[4], head: 0.9, tail: 0.03, seed: seed + 702 + i });
@@ -489,9 +443,9 @@ function volley(gb: G, gf: G, sc: Scene): void {
   for (const b of shot.beams) { if (b.rig !== shot.victim) continue; const m = ([(b.ax + b.bx) / 2, (b.ay + b.by) / 2] as P), d = Math.hypot(m[0] - hx, m[1] - hy), off = Math.abs(Math.atan2(m[1] - from[1], m[0] - from[0]) - turn); if (d > R * 0.35 && d < R * 1.5 && off < 0.2 && !ends.some((e) => Math.hypot(e[0] - m[0], e[1] - m[1]) < R * 0.4)) ends.push(m); }
   for (let i = ends.length; i < 7; i++) { const an = turn + (q() - 0.5) * 0.22, d = far * (0.9 + 0.5 * q()); ends.push([from[0] + Math.cos(an) * d, from[1] + Math.sin(an) * d]); }
   ends.slice(0, 9).forEach((e, i) => {
-    const start: P = [from[0] + (e[0] - from[0]) * 0.12, from[1] + (e[1] - from[1]) * 0.12], pts = line(start, e, (q() - 0.5) * 0.015, 10), w = i === 0 ? 10 : 3.5 + 3.5 * q();
-    brush(gf, pts, { w: w + 4.5, color: INK, head: 0.95, tail: 0.03, shake: 0.1, seed: seed + 80 + i });
-    brush(gf, pts, { w, color: FIRE[2], head: 0.95, tail: 0.03, shake: 0.1, seed: seed + 81 + i, dry: 0.5 });
+    const start: P = [from[0] + (e[0] - from[0]) * 0.12, from[1] + (e[1] - from[1]) * 0.12], pts = line(start, e, 0, 10), w = i === 0 ? 10 : 3.5 + 3.5 * q();
+    brush(gf, pts, { w: w + 4.5, color: INK, head: 0.95, tail: 0.03, seed: seed + 80 + i });
+    brush(gf, pts, { w, color: FIRE[2], head: 0.95, tail: 0.03, seed: seed + 81 + i, dry: 0.5 });
     brush(gf, beside(pts, 0, 0.35, 1), { w: w * 0.45, color: FIRE[4], head: 0.9, tail: 0.03, seed: seed + 82 + i });
     if (i > 0) { const r = R * (0.2 + 0.14 * q()); star(gf, e[0], e[1], r, 9, 1.8, q, q() * 6, [dx, dy], FIRE[3], FIRE[1], 2); star(gf, e[0], e[1], r * 0.55, 7, 1, q, q() * 6, [dx, dy], FIRE[5]); }
   });
@@ -502,19 +456,19 @@ function volley(gb: G, gf: G, sc: Scene): void {
   // Sparks go on the way the shot was going.
   for (let i = 0; i < 26; i++) {
     const an = turn + (q() - 0.5) * 2.6, start = R * (0.5 + 0.5 * q()), len = R * (0.4 + 1.5 * q() * q());
-    brush(gf, line([hx + Math.cos(an) * start, hy + Math.sin(an) * start], [hx + Math.cos(an) * (start + len), hy + Math.sin(an) * (start + len) + len * 0.12], (q() - 0.5) * 0.1), { w: 2 + 4 * q(), color: q() < 0.55 ? FIRE[4] : q() < 0.6 ? FIRE[5] : FIRE[2], head: 0.5, tail: 0.5, seed: seed + 120 + i });
+    brush(gf, line([hx + Math.cos(an) * start, hy + Math.sin(an) * start], [hx + Math.cos(an) * (start + len), hy + Math.sin(an) * (start + len) + len * 0.12]), { w: 2 + 4 * q(), color: q() < 0.55 ? FIRE[4] : q() < 0.6 ? FIRE[5] : FIRE[2], head: 0.5, tail: 0.5, seed: seed + 120 + i });
   }
   spatter(gf, sc, [INK, FIRE[4], FIRE[2]]);
 }
 
 /** Beams that are thrown about: where each was a moment ago, in thin lines behind it. */
 function whip(g: G, sc: Scene): void {
-  const { shot, q, seed } = sc, fast = shot.beams.map((b) => ({ b, v: Math.hypot(b.vx, b.vy) })).filter((o) => o.v > 2.6).sort((a, b) => b.v - a.v).slice(0, 9);
+  const { shot, seed } = sc, fast = shot.beams.map((b) => ({ b, v: Math.hypot(b.vx, b.vy) })).filter((o) => o.v > 2.6).sort((a, b) => b.v - a.v).slice(0, 9);
   for (const { b, v } of fast) {
     const a = ([b.ax, b.ay] as P), e = ([b.bx, b.by] as P), ux = -b.vx / v, uy = -b.vy / v, len = clamp(v * 5, 14, 60);
     for (let n = 1; n <= 3; n++) {
       const s = (len * n) / 3;
-      brush(g, line([a[0] + ux * s, a[1] + uy * s], [e[0] + ux * s, e[1] + uy * s], (q() - 0.5) * 0.04), { w: 3.4 - n * 0.7, color: n === 1 ? '#e9f6ff' : blend('#e9f6ff', '#31406e', n / 3.4), head: 0.2, tail: 0.3, seed: seed + n, dry: 0.3 });
+      brush(g, line([a[0] + ux * s, a[1] + uy * s], [e[0] + ux * s, e[1] + uy * s]), { w: 3.4 - n * 0.7, color: n === 1 ? '#e9f6ff' : blend('#e9f6ff', '#31406e', n / 3.4), head: 0.2, tail: 0.3, seed: seed + n, dry: 0.3 });
     }
     for (const p of [a, e]) brush(g, line([p[0] + ux * 6, p[1] + uy * 6], [p[0] + ux * len * 1.5, p[1] + uy * len * 1.5]), { w: 2.6, color: INK, head: 0.1, tail: 0.9, seed: seed + 5 });
   }
@@ -540,7 +494,7 @@ function dust(g: G, sc: Scene): void {
 function scrap(g: G, sc: Scene): void {
   const { shot, hx, hy, dx, dy, R, q, seed } = sc, much = sc.rc.scrap ?? 0.7, size = clamp(shot.k / 4, 0.7, 1.5);
   const piece = (x: number, y: number, a: number, len: number, wide: number, turn: number, color: string, tail: number): void => {
-    for (let j = 0; j < 3; j++) { const s = (j - 1) * wide * 0.8, back = tail * (0.6 + 0.4 * q()); brush(g, line([x - Math.cos(a) * 6 - Math.sin(a) * s, y - Math.sin(a) * 6 + Math.cos(a) * s], [x - Math.cos(a) * back - Math.sin(a) * s, y - Math.sin(a) * back + Math.cos(a) * s], (q() - 0.5) * 0.08), { w: 2 + 2 * q(), color: j === 1 ? '#f4f0dc' : INK, head: 0.1, tail: 0.9, seed: seed + j }); }
+    for (let j = 0; j < 3; j++) { const s = (j - 1) * wide * 0.8, back = tail * (0.6 + 0.4 * q()); brush(g, line([x - Math.cos(a) * 6 - Math.sin(a) * s, y - Math.sin(a) * 6 + Math.cos(a) * s], [x - Math.cos(a) * back - Math.sin(a) * s, y - Math.sin(a) * back + Math.cos(a) * s]), { w: 2 + 2 * q(), color: j === 1 ? '#f4f0dc' : INK, head: 0.1, tail: 0.9, seed: seed + j }); }
     g.save();
     g.translate(x, y); g.rotate(turn);
     // A bar with torn ends.

@@ -25,6 +25,8 @@ beforeAll(() => { for (const id of IDS) addMission(plain(id, id === 's1m92' ? [{
 
 const make = (o: Parameters<typeof device>[1] = {}, identity: KeyStore = memoryStore()): { w: AppWorld; a: Device } => { const w = world(); return { w, a: device(w, { rules: gameRules as never, missions: IDS, identity, ...o }) }; };
 async function open(w: AppWorld, a: Device, id: string): Promise<void> { a.ctrl.openCampaign(); await run(w, a.ctrl.playMission(id)); await until(w, () => a.ctrl.mission === id && a.ctrl.mySeat === 0); }
+/** What the battle screen does after every tick. */
+function counting(a: Device): void { const { runner } = a.ctrl.state.online!; runner.onTick = (): void => a.ctrl.stats.tick(runner.battle); }
 async function go(w: AppWorld, a: Device, build: BuildOp[] = WHEELS): Promise<void> {
   await run(w, a.ctrl.setReady(true, { build, orders: [] }));
   await until(w, () => a.ctrl.room!.phase === 'battle');
@@ -81,6 +83,7 @@ describe('a mission', () => {
   it('that is won is written down once, and the next one begins in the same room', async () => {
     const { w, a } = make();
     await open(w, a, 's1m91');
+    counting(a);
     await go(w, a);
     a.ctrl.live({ t: 'drive', dir: 1 });
     await over(w, a);
@@ -88,6 +91,7 @@ describe('a mission', () => {
     expect(a.ctrl.campaign.mission('s1m91')).toMatchObject({ cogs: 0b0111, tries: 1, fails: 0, build: WHEELS });
     a.ctrl.notify('something else happens');
     expect(a.ctrl.campaign.mission('s1m91').tries).toBe(1);
+    expect(a.ctrl.stats.book.totals).toMatchObject({ tries: 1, missionWon: 1, cogs: 3 });
     const room = a.ctrl.state.online;
     await run(w, a.ctrl.playMission('s1m92'));
     await until(w, () => a.ctrl.mission === 's1m92');
@@ -174,6 +178,7 @@ describe('a page that goes away in the middle', () => {
   it('a try that is won is written down when the page is hidden, once, and its end only adds to it', async () => {
     const { w, a } = make();
     await open(w, a, 's1m91');
+    counting(a);
     await go(w, a);
     a.ctrl.live({ t: 'drive', dir: 1 });
     a.ctrl.pageVisibility(true);
@@ -192,6 +197,8 @@ describe('a page that goes away in the middle', () => {
     await over(w, a);
     expect(a.ctrl.campaign.mission('s1m91')).toMatchObject({ cogs: 0b0111, tries: 1 });
     expect(a.ctrl.tried).toMatchObject({ round: 2, recorded: { first: true, fresh: [true, true, true, false] } });
+    // (The cogs were written down in the middle of the try, and are new to the statistics all the same.)
+    expect(a.ctrl.stats.book.totals).toMatchObject({ tries: 1, missionWon: 1, cogs: 3 });
     // The next try counts by itself again.
     await go(w, a);
     a.ctrl.live({ t: 'drive', dir: 1 });

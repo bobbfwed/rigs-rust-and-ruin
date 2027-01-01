@@ -91,7 +91,7 @@ order. Read it first and update it first.
 | 2027-01-01 | **Rude words in the names of players are replaced by cute ones, in public rooms only** (bunny, cupcake ...). How: `docs/public-rooms.md`. |
 | 2027-01-01 | The public rooms page says nothing of the relay any more; the link to the privacy page stays. |
 | 2027-01-01 | **Behind the start menu stand drawn moments of battles** instead of the sky: hits from real matches of bots, close by. **The game's own picture stays as it is** (the owner, after a first set that was redrawn in ink: "the actual images, but with overlays of 2D elements"); only blast, smoke, the way of the shell, sparks and scrap are drawn over it. Three to five at a time on a desktop, one or two on a phone; each moves slowly, and every few seconds one changes. (Maintainer:) they are made by a tool, so more or others are cheap: `node tools/menuart.mjs`. Lobby and campaign keep the calm sky. |
-| 2027-01-01 | **Statistics of the player,** shown after a round and at the end of a match. **How much the game is played is counted for everybody, without names,** as sums for each day; players can switch it off. The totals of players with an account are kept for a leader board that may come later. How, and what the owner has to do once: `docs/statistics.md`. |
+| 2027-01-01 | **Statistics of the player,** shown after a round and at the end of a match. **How much the game is played is counted for everybody, without names,** as sums for each day; players can switch it off. Also missions played and completed, and cogs collected (each the first time a player gets it). The totals of players with an account are kept for a leader board that may come later. How, and what the owner has to do once: `docs/statistics.md`. |
 
 ## 2. The game
 

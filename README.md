@@ -67,7 +67,7 @@ A campaign for one player, and progress that can follow you from one device to a
   - Settings: move and resize the buttons on a phone, choose your own keys, and set a volume for each kind of sound. With an account they are the same on all your devices.
   - Handheld controllers work in battles, in the menus and while building.
   - A mission stands still until your first move: time to look around and aim.
-  - Shots, hits and destroyed Cores are counted, and shown after each round and at the end of a match.
+  - Shots, hits and destroyed Cores are counted, and shown after each round and at the end of a match. The settings have all your numbers, also of missions and cogs.
   - A new start menu, in front of moments from real battles. It is shorter, too. The list of public rooms is a proper table, and the lobby shows two teams as two teams.
 - **0.2.03** (31 December 2026): Public rooms, other gravities, and a rig that keeps its balance by itself.
   - Public rooms: find a game with other players in a list and join it, no code and no account needed. You talk with phrases and emoji there.

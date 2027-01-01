@@ -342,7 +342,8 @@ export class AppController {
     this.desk = new MissionDesk(this.campaign, store);
     this.settings = new SettingsBook(store);
     this.settings.subscribe(() => this.emit());
-    this.stats = new StatsDesk(new StatsBook(store));
+    // (A mission that is not open yet, played by its address, brings no cogs: then all of them count as there.)
+    this.stats = new StatsDesk(new StatsBook(store), id => (this.desk.book === this.campaign ? this.campaign.mission(id).cogs : 15));
     this.stats.book.subscribe(() => this.emit());
     this.days = deps.days ? new DaysCounter({ ...deps.days, store, sched: this.sched }) : null;
     this.stats.book.counted = (more): void => this.days?.add(more);

@@ -14,7 +14,7 @@ const COLUMNS: readonly [DayField, string, string][] = [
   ['fresh', 'New', 'Of these, devices that had never played before'],
   ['phones', 'Touch', 'Of these, phones and tablets'],
   ['minutes', 'Minutes', 'Spent in battles, without building and menus'],
-  ['tries', 'Missions', 'Tries at a mission'], ['missionWon', 'Won', 'Missions won'],
+  ['tries', 'Missions', 'Solo missions played, every try'], ['missionWon', 'Completed', 'Of these tries, those that completed the mission'], ['cogs', 'Cogs', 'Cogs collected in missions, each only the first time a player gets it'],
   ['solo', 'Solo', 'Matches against bots'], ['code', 'With code', 'Players who began a match in a room with a code'], ['open', 'Public', 'The same in a public room'],
   ['rounds', 'Rounds', 'Rounds of all matches, counted for each player'],
 ];

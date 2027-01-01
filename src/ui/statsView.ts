@@ -45,13 +45,13 @@ export function resultTable(room: Room, count: MatchCount | null, mine: number |
   ];
 }
 
-/** All that was ever counted. The caller gives it a place, and makes it anew when `stats.book` tells of a change. */
-export function statsView(stats: StatsDesk): HTMLElement {
+/** All that was ever counted. The caller gives it a place, and makes it anew when `stats.book` tells of a change. `cogs`: of the campaign. */
+export function statsView(stats: StatsDesk, cogs: { have: number; most: number }): HTMLElement {
   const { book } = stats, since = get(book.totals, 'since');
   return h('section', { class: 'stats-view', attrs: { 'aria-label': 'Your statistics', 'data-stats': '' } },
     h('h2', { text: 'Your statistics' }),
     isEmptyStats(book.data) ? h('p', { class: 'hint', text: 'Nothing yet. Play a round, and your shots, hits and wins are counted here.' }) : [
-      h('div', { class: 'stat-groups' }, statGroups(book.totals).map(g => h('div', { class: 'stat-group' }, h('h3', { text: g.title }), h('dl', null, g.rows.map(([k, v]) => h('div', null, h('dt', { text: k }), h('dd', { text: v }))))))),
+      h('div', { class: 'stat-groups' }, statGroups(book.totals, cogs).map(g => h('div', { class: 'stat-group' }, h('h3', { text: g.title }), h('dl', null, g.rows.map(([k, v]) => h('div', null, h('dt', { text: k }), h('dd', { text: v }))))))),
       since ? h('p', { class: 'hint', text: `Counted since ${dayText(since)}.` }) : null,
     ]);
 }

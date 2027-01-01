@@ -93,7 +93,7 @@ export function settingsPanel(ctrl: AppController): { el: HTMLElement; update():
     stats: () => {
       const { days } = ctrl;
       return [
-        statsView(ctrl.stats),
+        statsView(ctrl.stats, ctrl.campaign.cogs),
         days ? h('button', { class: `switch-row${days.on ? ' on' : ''}`, attrs: { 'data-settings-do': 'days', 'aria-pressed': String(days.on) }, onclick: () => { days.set(!days.on); update(); } },
           h('span', null, h('b', { text: 'Count me, without my name' }), h('small', { text: 'Adds your battles to the sums of the day, so that the maker of the game sees how much it is played. Nobody can tell who you are. On this device.' })), h('span', { class: 'onoff', text: days.on ? 'On' : 'Off' })) : null,
       ];

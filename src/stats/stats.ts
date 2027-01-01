@@ -10,8 +10,8 @@ export const FIELDS = [
   'played', 'won', 'solo', 'soloWon', 'code', 'codeWon', 'open', 'openWon', 'live', 'liveWon', 'team', 'teamWon',
   // Battles of matches with the own rig in them, and how many of them it came out of.
   'rounds', 'survived',
-  // Missions: tries, and those that were won.
-  'tries', 'missionWon',
+  // Missions: tries, those that were won, and the cogs they brought that the player did not have yet.
+  'tries', 'missionWon', 'cogs',
   // Shots fired and those that did harm to a rig of another side; harm to Cores in hundredths of a whole Core; Cores and beams broken.
   'shots', 'hits', 'harm', 'cores', 'beams',
   // Own Cores lost, and how often the own Core was out of its cradle.

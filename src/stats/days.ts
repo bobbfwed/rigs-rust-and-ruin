@@ -12,7 +12,7 @@ export const DAYS_KEY = 'rrr.days';
 export const DAYS_OFF_KEY = 'rrr.days.off';
 
 /** What is added up, and the most of it in one message (the same in firestore.rules). `players`: devices that played that day, `fresh`: of these for the first time ever. */
-export const DAY_FIELDS = { players: 1, fresh: 1, phones: 1, solo: 200, code: 200, open: 200, won: 200, rounds: 2000, tries: 1000, missionWon: 1000, minutes: 1500 } as const;
+export const DAY_FIELDS = { players: 1, fresh: 1, phones: 1, solo: 200, code: 200, open: 200, won: 200, rounds: 2000, tries: 1000, missionWon: 1000, cogs: 400, minutes: 1500 } as const;
 export type DayField = keyof typeof DAY_FIELDS;
 export type DayCounts = Partial<Record<DayField, number>>;
 const FIELDS = Object.keys(DAY_FIELDS) as DayField[];
@@ -56,7 +56,7 @@ export class DaysCounter {
     const k = this.read(), day = dayOf(this.deps.sched.now()), wait: DayCounts = { ...k.wait[day] };
     const plus = (f: DayField, n: number | undefined): void => { if (n && n > 0) wait[f] = Math.min(DAY_FIELDS[f], (wait[f] ?? 0) + n); };
     if (k.day !== day) { plus('players', 1); if (k.day === '') plus('fresh', 1); if (this.deps.phone) plus('phones', 1); }
-    for (const f of ['solo', 'code', 'open', 'won', 'rounds', 'tries', 'missionWon'] as const) plus(f, c[f]);
+    for (const f of ['solo', 'code', 'open', 'won', 'rounds', 'tries', 'missionWon', 'cogs'] as const) plus(f, c[f]);
     const secs = k.secs + (c.secs ?? 0), minutes = Math.floor(secs / 60);
     plus('minutes', minutes);
     this.keep({ ...k, day, before: k.day === day ? k.before : k.day, wait: Object.keys(wait).length > 0 ? { ...k.wait, [day]: wait } : k.wait, secs: secs - minutes * 60 });

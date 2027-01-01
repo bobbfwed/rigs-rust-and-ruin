@@ -20,8 +20,9 @@ export const dayText = (day: number): string => new Date(day * 86_400_000).toLoc
 
 export interface StatGroup { title: string; rows: [name: string, value: string][] }
 
-/** Everything worth reading, in groups. What never happened is left out, apart from what everybody asks about first. */
-export function statGroups(c: Counters): StatGroup[] {
+/** Everything worth reading, in groups. What never happened is left out, apart from what everybody asks about first. `cogs`: those of the campaign, which
+ *  may be older than the counting. */
+export function statGroups(c: Counters, cogs: { have: number; most: number } = { have: 0, most: 0 }): StatGroup[] {
   const n = (k: Field): number => get(c, k);
   const kind = (name: string, k: 'solo' | 'code' | 'open' | 'live' | 'team'): [string, string][] => (n(k) ? [[name, `${num(n(k))}, won ${num(n(`${k}Won`))}`]] : []);
   const some = (name: string, k: Field, text: (v: number) => string = num): [string, string][] => (n(k) ? [[name, text(n(k))]] : []);
@@ -32,7 +33,7 @@ export function statGroups(c: Counters): StatGroup[] {
     { title: 'Shooting', rows: [['Shots', num(n('shots'))], ['Hits', n('shots') ? `${num(n('hits'))} (${share(n('hits'), n('shots'))})` : '0'], ['Cores destroyed', num(n('cores'))],
       ...some('Most Cores in one match', 'bestCores'), ...some('Beams broken', 'beams'), ...some('Longest hit', 'bestShot', wayText)] },
     { title: 'Your own rigs', rows: [...some('Cores lost', 'lost'), ...some('Fell off the map or sank', 'out'), ...some('Travelled', 'metres', wayText), ...some('Time in battle', 'secs', timeText), ...some('Off the ground', 'air', timeText)] },
-    { title: 'Missions', rows: n('tries') ? [['Tries', num(n('tries'))], ['Won', `${num(n('missionWon'))} (${share(n('missionWon'), n('tries'))})`]] : [] },
+    { title: 'Solo missions', rows: n('tries') || cogs.have ? [['Played', num(n('tries'))], ['Completed', n('tries') ? `${num(n('missionWon'))} (${share(n('missionWon'), n('tries'))})` : '0'], ...(cogs.most ? [['Cogs collected', `${num(cogs.have)} of ${num(cogs.most)}`] as [string, string]] : [])] : [] },
   ];
   return groups.filter(g => g.rows.length > 0);
 }

@@ -26,8 +26,8 @@ describe('the sums of a day', () => {
     await t.pass(60_000); expect(t.sent).toHaveLength(1);
     await t.pass(DAYS_GAP_MS); expect(t.sent[1]).toEqual(['2027-01-05', { rounds: 2, won: 1, minutes: 2 }]);
     await t.pass(DAY);
-    t.c.add({ tries: 1, missionWon: 1 }); await t.pass(6000);
-    expect(t.sent[2]).toEqual(['2027-01-06', { players: 1, phones: 1, tries: 1, missionWon: 1 }]);
+    t.c.add({ tries: 1, missionWon: 1, cogs: 2 }); await t.pass(6000);
+    expect(t.sent[2]).toEqual(['2027-01-06', { players: 1, phones: 1, tries: 1, missionWon: 1, cogs: 2 }]);
   });
 
   it('nothing in it says who', async () => {

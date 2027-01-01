@@ -20,7 +20,8 @@ For the maker of the game. One document for each day, `days/2027-01-05`, by the 
 | `fresh` | of these, for the first time ever |
 | `phones` | of these, phones and tablets |
 | `minutes` | in battles |
-| `tries`, `missionWon` | tries at missions, and missions won |
+| `tries`, `missionWon` | solo missions played (every try counts), and how many of these tries completed the mission |
+| `cogs` | cogs collected, each only the first time a player gets it. A player without an account who plays on two devices gets them twice |
 | `solo`, `code`, `open` | matches begun against bots, in a room with a code, in a public room (each player counts) |
 | `won`, `rounds` | matches won, and rounds, for each player |
 
@@ -33,6 +34,8 @@ For the maker of the game. One document for each day, `days/2027-01-05`, by the 
   too late to count it. The game notices nothing.
 - **It costs writes of the free plan** (20,000 a day for everything together): an hour of play takes about 6. So some 1,500 to 3,000 players a day are possible before the accounts and the public
   rooms have to wait until the next day. Long before that `DAYS_GAP_MS` should be made larger. It never costs money, as long as no billing account is linked.
+- **A new field needs the rules first.** The rules refuse a message with a field they do not know, all of it. So whenever `DAY_FIELDS` grows, `firestore.rules` is published in the
+  console before the game that sends it. Older versions of the game get along with the newer rules.
 - **The numbers can be falsified.** Anybody can send "one more" by hand, again and again; the rules only limit how much at a time, and allow nothing but adding to the last days. They are an
   estimate for its maker, and fit for nothing else.
 

@@ -256,12 +256,13 @@ async function check(part) {
     const today = new Date().toISOString().slice(0, 10), count = async (day, more, change = (b) => b) => { const q = daysRequest(DEMO_CONFIG.projectId, 'k', { [day]: more }, `http://${EMULATORS.host}:${EMULATORS.firestore}`); return (await fetch(q.url, { method: 'POST', body: JSON.stringify(change(JSON.parse(q.body))) })).status; };
     ok('a device without an account makes the day', await count(today, { players: 1, fresh: 1, solo: 2, minutes: 9 }) === 200);
     ok('and the next one adds to it', await count(today, { players: 1, code: 1, minutes: 5 }) === 200);
-    ok('ten at once, none lost', (await Promise.all(Array.from({ length: 10 }, () => count(today, { tries: 1 })))).every((s) => s === 200));
+    ok('ten at once, none lost', (await Promise.all(Array.from({ length: 10 }, () => count(today, { tries: 1, cogs: 3 })))).every((s) => s === 200));
     const sums = Object.fromEntries(Object.entries((await asOwner(`days/${today}`)).body.fields).map(([k, v]) => [k, Number(v.integerValue)]));
-    ok('the sums are right', JSON.stringify(Object.entries(sums).sort()) === JSON.stringify(Object.entries({ players: 2, fresh: 1, solo: 2, minutes: 14, code: 1, tries: 10 }).sort()), sums);
+    ok('the sums are right', JSON.stringify(Object.entries(sums).sort()) === JSON.stringify(Object.entries({ players: 2, fresh: 1, solo: 2, minutes: 14, code: 1, tries: 10, cogs: 30 }).sort()), sums);
     const no = async (name, promise) => { const got = await promise; ok(name, got === 403, got); };
     await no('two players in one message', count(today, { players: 2 }));
     await no('too many minutes', count(today, { minutes: 1501 }));
+    await no('too many cogs', count(today, { cogs: 401 }));
     await no('less than before', count(today, { solo: -1 }));
     await no('another field', count(today, { solo: 1 }, (b) => { b.writes[0].updateTransforms[0].fieldPath = 'name'; return b; }));
     await no('a day long ago', count('2026-01-01', { solo: 1 }));

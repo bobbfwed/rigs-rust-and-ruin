@@ -13,7 +13,7 @@ What changed in each release, for players. Newest first.
 - A volume for each kind of sound: weapons and explosions, engines and creaking, buttons, and wind.
 - A mission stands still until you do something. Look around and aim in peace: the clock and the enemies start with your first move. So does every new try.
 - The start menu is shorter: Single Player, Multiplayer, Settings. Behind it, battles hit you in the eye: real moments from matches, with drawn explosions over them, in panels that move slowly and change every few seconds.
-- Statistics: how many shots you fired, how many hit, whose Core you destroyed. You see them after each round, for everybody at the end of a match, and all together in the settings.
+- Statistics: how many shots you fired, how many hit, whose Core you destroyed. You see them after each round, for everybody at the end of a match, and all together in the settings, with the missions you have played and completed and the cogs you have collected.
 - The list of public rooms is a proper table, and it goes on refreshing by itself for an hour.
 - With two teams, the lobby shows each team in a box of its own.
 - Rude names in public rooms turn into bunnies, cupcakes and the like.

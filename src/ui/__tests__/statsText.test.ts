@@ -13,6 +13,11 @@ describe('the words of the statistics', () => {
     expect(g.map(x => x.title)).toEqual(['Matches', 'Shooting']);
     expect(g[0]!.rows).toEqual([['Played', '2'], ['Won', '1 (50%)'], ['Against bots only', '2, won 1']]);
   });
+  it('solo missions: played, completed, and the cogs of the campaign, also those from before the counting', () => {
+    expect(statGroups({ played: 1, tries: 4, missionWon: 3 }, { have: 7, most: 120 }).at(-1)).toEqual({ title: 'Solo missions', rows: [['Played', '4'], ['Completed', '3 (75%)'], ['Cogs collected', '7 of 120']] });
+    expect(statGroups({ played: 1 }, { have: 7, most: 120 }).at(-1)!.rows).toEqual([['Played', '0'], ['Completed', '0'], ['Cogs collected', '7 of 120']]);
+    expect(statGroups({ played: 1 }, { have: 0, most: 120 }).map(x => x.title)).not.toContain('Solo missions');
+  });
   it('one line for the profile', () => {
     expect(statLine({ played: 1, won: 0, shots: 10, hits: 4, cores: 1 })).toBe('1 match played, 0 won. 40% of 10 shots hit. 1 Core destroyed.');
   });

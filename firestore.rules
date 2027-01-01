@@ -54,7 +54,7 @@ service cloud.firestore {
     // How much is played: one document of sums for each day, to which every device adds without saying who it is.
     match /days/{day} {
       function names() {
-        return ['players', 'fresh', 'phones', 'solo', 'code', 'open', 'won', 'rounds', 'tries', 'missionWon', 'minutes'];
+        return ['players', 'fresh', 'phones', 'solo', 'code', 'open', 'won', 'rounds', 'tries', 'missionWon', 'cogs', 'minutes'];
       }
       // Only today and the days just before, for devices that were offline; and the clock of a device may be a little ahead.
       function near() {
@@ -71,7 +71,7 @@ service cloud.firestore {
         return now.keys().hasOnly(names()) && now.keys().hasAll(old.keys())
           && grows(old, now, 'players', 1) && grows(old, now, 'fresh', 1) && grows(old, now, 'phones', 1)
           && grows(old, now, 'solo', 200) && grows(old, now, 'code', 200) && grows(old, now, 'open', 200) && grows(old, now, 'won', 200)
-          && grows(old, now, 'rounds', 2000) && grows(old, now, 'tries', 1000) && grows(old, now, 'missionWon', 1000) && grows(old, now, 'minutes', 1500);
+          && grows(old, now, 'rounds', 2000) && grows(old, now, 'tries', 1000) && grows(old, now, 'missionWon', 1000) && grows(old, now, 'cogs', 400) && grows(old, now, 'minutes', 1500);
       }
       allow create: if near() && sound({}, request.resource.data);
       allow update: if near() && sound(resource.data, request.resource.data);

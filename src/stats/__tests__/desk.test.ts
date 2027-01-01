@@ -125,4 +125,18 @@ describe('what goes into the book', () => {
     expect(book.totals.played ?? 0).toBe(0);
     expect(desk.table(before)).toBeNull();
   }, 60_000);
+
+  it('a cog counts only when the player did not have it yet, and a lost try brings none', () => {
+    let have = 0;
+    const book = new StatsBook(memoryStore()), desk = new StatsDesk(book, () => have), before = { ...createMission(MISSIONS[0]!.id), round: 1 };
+    const tries: [string, boolean, [boolean, boolean, boolean, boolean], number][] = [['a', false, [false, true, false, false], 0], ['b', true, [true, true, false, false], 2], ['c', true, [true, true, false, true], 3], ['d', true, [true, true, false, false], 3]];
+    for (const [id, won, cogs, sum] of tries) {
+      const after = run(desk, before, id);
+      // (The campaign has written it down before the statistics hear of it, as in the controller.)
+      if (won) cogs.forEach((on, i) => { if (on) have |= 1 << i; });
+      desk.look(room('planning', { ...after, last: { ...after.last!, won, cogs } }, ''), 0, true);
+      expect(book.totals.cogs ?? 0).toBe(sum);
+    }
+    expect(book.totals).toMatchObject({ tries: 4, missionWon: 3 });
+  }, 60_000);
 });

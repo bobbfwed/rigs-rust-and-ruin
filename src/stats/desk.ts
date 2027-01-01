@@ -3,9 +3,10 @@
 //   again after a lost connection, the page may be opened again in the middle, a second tab may watch it too: a battle is known by the match and the round.
 // - A match is played once the first battle with the own rig in it is over, and won when it ends so, whoever of the team is still standing.
 // - Whoever comes late counts what they were in.
-// - A try at a mission counts as it does in the campaign: not if it is given up right at the start.
+// - A try at a mission counts as it does in the campaign: not if it is given up right at the start. A cog counts when it is won for the first time.
 // No DOM.
 
+import { cogCount, cogsIn } from '../campaign/progress';
 import type { Room } from '../session/room';
 import type { Combat } from '../sim/combat';
 import type { MissionResult } from '../sim/missions/types';
@@ -20,7 +21,7 @@ import type { Counters, Field } from './stats';
 const HARDLY = 120;
 
 /** The battle that runs, as the room had it when it began. */
-interface Now { id: string; before: MatchState; seat: number | null; kind: 'solo' | 'code' | 'open' }
+interface Now { id: string; before: MatchState; seat: number | null; kind: 'solo' | 'code' | 'open'; /** The cogs of this mission that the player had by then, as bits. */ cogs: number }
 /** What every seat did in the last battle that is over. */
 export interface RoundCount { seed: number; round: number; seats: (SeatCount | null)[] }
 
@@ -33,7 +34,8 @@ export class StatsDesk {
   private tally: BattleTally | null = null;
   private of: unknown = null;
 
-  constructor(readonly book: StatsBook) {}
+  /** `cogs`: those that the player has of a mission, as bits. */
+  constructor(readonly book: StatsBook, private readonly cogs: (mission: string) => number = () => 0) {}
 
   /** After every tick of the real battle, also of those that are skipped or caught up with; never of the own rig ahead of it. */
   tick(battle: unknown): void {
@@ -45,7 +47,7 @@ export class StatsDesk {
   look(room: Room | null, seat: number | null, solo: boolean): void {
     const b = room?.phase === 'battle' ? room.battle : null;
     if (this.now && this.now.id !== b?.id) this.close(room?.match ?? null, seat);
-    if (b && room?.match && !this.now && b.id !== this.gone) this.now = { id: b.id, before: room.match, seat, kind: solo ? 'solo' : room.public === true ? 'open' : 'code' };
+    if (b && room?.match && !this.now && b.id !== this.gone) this.now = { id: b.id, before: room.match, seat, kind: solo ? 'solo' : room.public === true ? 'open' : 'code', cogs: room.match.mission === undefined ? 0 : this.cogs(room.match.mission) };
     // (The seat may come a moment after the room.)
     if (this.now && this.now.seat === null) this.now.seat = seat;
     const m = room?.phase === 'finished' ? room.match : null;
@@ -82,7 +84,7 @@ export class StatsDesk {
     const after = room?.seed === before.seed && room.mission === before.mission ? room : null;
     if (before.mission !== undefined) {
       const last = result ?? after?.last;
-      if (own) this.book.once([`b${now.id}`], { ...deeds(own), tries: 1, missionWon: last?.won ? 1 : 0, lost: own.lost });
+      if (own) this.book.once([`b${now.id}`], { ...deeds(own), tries: 1, missionWon: last?.won ? 1 : 0, cogs: last ? cogCount(cogsIn(last) & ~now.cogs) : 0, lost: own.lost });
       return;
     }
     const table = this.table(before), fresh = !table?.rounds.includes(before.round);
