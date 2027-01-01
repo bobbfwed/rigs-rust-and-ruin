@@ -35,7 +35,7 @@ function play(s: MatchState, acts: readonly Act[], ticks: number, o: { bots?: bo
       takeOver(mine, real);
       shown.back();
       // (What was lost the host has said by then: it is not done again.)
-      while (mine.tick < to) { ahead(t, true); shown.fired(true); }
+      while (mine.tick < to) { ahead(t, true); shown.refired(mine); }
       shown.again(mine);
     }
     ahead(t, false);

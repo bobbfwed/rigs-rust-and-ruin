@@ -29,7 +29,7 @@ import { cryptoUint32, randomId, realScheduler } from './scheduler';
 import { isSay, sayText } from './phrases';
 import type { SayId } from './phrases';
 import { BARRED_MAX, cleanPublicName, plainVersion, seatMark } from './publicRoom';
-import { dedupeName, firstOpenSeat, hasAwayHumanSeat, namesInUse, resizeSeats } from './seating';
+import { dedupeName, firstOpenSeat, hasAwayHumanSeat, namesInUse, resizeSeats, unreadyOthers } from './seating';
 import { sameBuild } from './versionText';
 import { HostClock } from './wakeHold';
 import type { Presence } from './wakeHold';
@@ -1651,11 +1651,6 @@ export class HostSession implements LiveDesk {
 function complain(what: string, e?: unknown): void {
   // eslint-disable-next-line no-console
   console.error(`HostSession: ${what}`, ...(e === undefined ? [] : [e]));
-}
-
-/** Every seat's ready flag cleared, except the host's own (and that of who made the change). */
-function unreadyOthers(seats: readonly Seat[], hostSeat: number, by: number | null = null): Seat[] {
-  return seats.map(s => (s.index === hostSeat || s.index === by ? s : { ...s, ready: false }));
 }
 
 /** Apply a partial settings change, the grace time clamped to its range; null if a value is not usable. */

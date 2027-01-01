@@ -61,4 +61,31 @@ describe('emoji at the seat or over the rig', () => {
     c.look(room([said(1, 0, 'e-up')], false), false, 1);
     expect(c.pops).toEqual([]);
   });
+
+  const sent = (id: number, seat: number, say: SayId, key: string): ChatEntry => ({ ...said(id, seat, say), key }) as ChatEntry;
+  it('one\'s own shows when it is sent, and the host\'s copy of it is neither a second one nor a longer one', () => {
+    const p = new EmojiPops();
+    p.look(room([]), false, 0);
+    expect(p.look(room([sent(1, 1, 'e-up', 'a')]), false, 100)).toBe(true);
+    const [pop] = p.pops;
+    expect(p.look(room([said(1, 0, 'e-fire'), sent(2, 1, 'e-up', 'a')]), false, 200)).toBe(true);
+    expect([p.of(0), p.of(1)]).toEqual([sayText('e-fire'), sayText('e-up')]);
+    expect(p.look(room([said(1, 0, 'e-fire'), said(2, 1, 'e-up')]), false, 440)).toBe(false);
+    expect(p.pops).toContain(pop);
+    // The same once more is another one.
+    expect(p.look(room([said(1, 0, 'e-fire'), said(2, 1, 'e-up'), sent(3, 1, 'e-up', 'b')]), false, 900)).toBe(true);
+    expect(p.of(1)).toBe(sayText('e-up'));
+    expect(p.pops).not.toContain(pop);
+  });
+  it('one the host refuses goes again, and one under way when the screen changes does not start anew', () => {
+    const p = new EmojiPops();
+    p.look(room([]), false, 0);
+    p.look(room([sent(1, 1, 'e-up', 'a')]), false, 100);
+    expect(p.look(room([]), false, 440)).toBe(true);
+    expect(p.pops).toEqual([]);
+    const next = new EmojiPops();
+    next.look(room([sent(1, 1, 'e-up', 'a')]), false, 100);
+    expect(next.look(room([said(1, 1, 'e-up')]), false, 300)).toBe(false);
+    expect(next.pops).toEqual([]);
+  });
 });

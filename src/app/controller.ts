@@ -22,6 +22,7 @@ import type { GameRules } from '../session/rules';
 import type { Scheduler } from '../session/scheduler';
 import { realScheduler } from '../session/scheduler';
 import { chooseSuccessor } from '../session/seating';
+import { onTheWay } from '../session/shownRoom';
 import type { KeyStore } from '../session/store';
 import { sameRelease, versionDisplay, versionMismatchText } from '../session/versionText';
 import type { BuildOp, LiveAct, Plan } from '../sim/types';
@@ -40,6 +41,9 @@ import { SoloSave } from './soloSave';
 export type Screen = 'menu' | 'campaign' | 'public' | 'lobby' | 'game';
 /** 'public': the internet, but only by way of the one relay (net/peer.ts). */
 export type TransportKind = 'internet' | 'public' | 'local' | 'solo';
+
+/** A bet, and the match it is for. */
+interface OwnBet { code: string; seed: number; on: number }
 
 export interface AppLocation {
   /** `location.search`, e.g. "?join=ABCDE&t=local". */
@@ -376,8 +380,10 @@ export class AppController {
     return !room ? (this.state.publicOpen ? 'public' : this.state.list ? 'campaign' : 'menu') : room.phase === 'lobby' ? 'lobby' : 'game';
   }
 
-  /** The room as this device last saw it. */
-  get room(): Room | null { return this.state.online?.client.room ?? null; }
+  /** The room as the screens show it: what the host last said, with this player's own changes that it has not answered yet (shownRoom.ts). */
+  get room(): Room | null { return this.state.online?.client.shownRoom ?? null; }
+  /** What the host last said, and nothing else: for everything that is kept, or told to somebody. */
+  private get hostsRoom(): Room | null { return this.state.online?.client.room ?? null; }
   get fullScreen(): FullScreen | null { return this.deps.fullScreen ?? null; }
   get mySeat(): number | null { return this.state.online?.client.seat ?? null; }
   get isHost(): boolean { return this.mySeat !== null && this.mySeat === this.room?.hostSeat; }
@@ -608,7 +614,7 @@ export class AppController {
   private keepPublic(): void {
     if (!this.finder) return;
     if (this.screen === 'public' && this.state.invite === null) this.finder.start(); else this.finder.stop();
-    const room = this.isHost && !this.gone && this.state.online?.status === 'online' ? this.room : null, entry = entryOf(room, this.deps.appVersion);
+    const room = this.isHost && !this.gone && this.state.online?.status === 'online' ? this.hostsRoom : null, entry = entryOf(room, this.deps.appVersion);
     this.lister!.follow(entry, !entry && room?.public === true && room.phase === 'lobby', stirOf(room));
   }
 
@@ -643,7 +649,7 @@ export class AppController {
 
   /** What has to be kept of a solo match in case this page goes. */
   private keepSolo(): void {
-    if (this.state.solo && this.mission === null) this.soloSave.follow(this.room, this.mySeat, this.client?.draft ?? null, this.hidden);
+    if (this.state.solo && this.mission === null) this.soloSave.follow(this.hostsRoom, this.mySeat, this.client?.draft ?? null, this.hidden);
   }
 
   private async fillSolo(): Promise<void> {
@@ -816,6 +822,7 @@ export class AppController {
    * under our seat's name (a person who takes over a seat is not the one who wrote before).
    */
   isOwnChat(e: ChatEntry): boolean {
+    if (onTheWay(e)) return true;
     const client = this.client;
     if (!client) return false;
     if (client.ownChat.has(e.id)) return true;
@@ -868,23 +875,34 @@ export class AppController {
     return this.command(seat === null ? null : this.client?.setAutopilot(seat, false));
   }
 
-  /** A knocked-out player's bet on who wins the match; the page remembers it until the round is over. */
+  /**
+   * A knocked-out player's bet on who wins the match; the page remembers it until the round is over. It shows at once. (The host keeps it to
+   * itself until then, so it is not in any room: what waits for its answer is kept here.)
+   */
   async bet(on: number): Promise<boolean> {
-    const room = this.room;
-    if (!await this.command(this.client?.bet(on)) || !room?.match) return false;
-    this.betOn = { code: room.code, seed: room.match.seed, on };
+    const room = this.hostsRoom, seat = this.mySeat;
+    // (What the host will refuse is not shown.)
+    if (!room?.match || seat === null || room.match.rigs[seat]?.alive !== false) return this.command(this.client?.bet(on));
+    const bet: OwnBet = { code: room.code, seed: room.match.seed, on };
+    this.betsAsked.push(bet);
     this.emit();
-    return true;
+    const ok = await this.command(this.client?.bet(on));
+    this.betsAsked = this.betsAsked.filter(b => b !== bet);
+    if (ok) this.betOn = bet;
+    this.emit();
+    return ok;
   }
 
-  private betOn: { code: string; seed: number; on: number } | null = null;
+  /** The last bet the host took, and those it has not answered yet. */
+  private betOn: OwnBet | null = null;
+  private betsAsked: OwnBet[] = [];
 
   /** The seat this player has bet on, or null. */
   get myBet(): number | null {
     const room = this.room, seat = this.mySeat;
     if (!room?.match || seat === null) return null;
-    const b = this.betOn;
-    const on = b && b.code === room.code && b.seed === room.match.seed ? b.on : room.bets?.filter(x => x.seat === seat).at(-1)?.on;
+    const b = [this.betOn, ...this.betsAsked].filter(x => x?.code === room.code && x.seed === room.match!.seed).at(-1);
+    const on = b ? b.on : room.bets?.filter(x => x.seat === seat).at(-1)?.on;
     return on !== undefined && room.match.rigs[on]?.alive ? on : null;
   }
 

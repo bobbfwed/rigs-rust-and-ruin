@@ -10,13 +10,14 @@ import { CHAT_CLIENT_WINDOW_MS, ChatRateLimit, cleanChatText } from './chat';
 import type { SayId } from './phrases';
 import { sayText } from './phrases';
 import { plainVersion, refusalText } from './publicRoom';
+import { OwnWaiting } from './shownRoom';
 import type { HostOptions } from './hostSession';
 import { HostSession } from './hostSession';
 import { holdKey } from './liveHost';
 import type { ClientMsg, ClosedWhy, HostMsg, OwnDraft, WireError } from './protocol';
 import type { LiveAsk } from './protocol';
 import { LIVE_BATCH_MAX, PROTOCOL, parseHostMsg } from './protocol';
-import type { Room, RoomSettings, SeatColor, Team } from './room';
+import type { ChatEntry, Room, RoomSettings, SeatColor, Team } from './room';
 import { inMatch, stillIn } from './room';
 import type { GameRules } from './rules';
 import type { Scheduler } from './scheduler';
@@ -174,6 +175,8 @@ export class ClientSession {
   private readonly staleListeners = new Set<() => void>();
   /** Commands not answered yet: their messages (some are sent again after a quiet rejoin) and who waits. */
   private readonly commands = new Map<string, { msg: ClientMsg; on: Conn; done: (r: ActResult) => void }>();
+  /** What of this player's own commands the page shows before the host has answered (shownRoom.ts). */
+  private readonly ahead = new OwnWaiting();
   /** After a quiet rejoin: the old connection, closed once the host has welcomed us on the new one. */
   private abandoned: Conn | null = null;
   /** The next hello says the player chose "play here" (a page that was told it was replaced). */
@@ -201,6 +204,8 @@ export class ClientSession {
   private readonly chatLimit = new ChatRateLimit(CHAT_CLIENT_WINDOW_MS);
   /** Chat messages sent and not yet answered by the host: id → text. */
   private readonly chatSent = new Map<string, string>();
+  /** Those whose link went before an answer came: the next welcome shows whether the host got them (chatAfterLink). */
+  private readonly chatCut = new Map<string, { text: string; seat: number | null }>();
   private readonly chatRefusedListeners = new Set<(r: ChatRefusal) => void>();
   /**
    * Ids of the room's chat entries this device sent, learnt from the host's reply (the room that
@@ -271,10 +276,25 @@ export class ClientSession {
     this.askedAt.clear();
     this.stopAnswerClock();
     this.stopDraftTimer();
-    this.chatSent.clear(); // chat messages sent on the old connection will not be answered
     this.forgetActs();
+    this.cutChat(opts.quiet === true); // chat messages sent on the old connection will not be answered
     this.attach(conn);
     this.emit();
+  }
+
+  /**
+   * The room to show: `room` with this player's own unanswered commands applied, or `room` itself while there are none. Only for the
+   * screens; everything that is decided goes by `room`, the host's word. (A host's own page has its answer at once.)
+   */
+  get shownRoom(): Room | null {
+    return this.room && !this.local ? this.ahead.over(this.room, { seat: this.seat, name: this.name }) : this.room;
+  }
+
+  /** Show a command that has just been sent before its answer comes. */
+  private showEarly(id: string, msg: ClientMsg): void {
+    const before = this.shownRoom;
+    this.ahead.add(id, msg, this.hostNow());
+    if (this.shownRoom !== before) this.emit();
   }
 
   // --- Answers (a link that no longer works, even if it looks open) ---------------------------
@@ -381,6 +401,7 @@ export class ClientSession {
     this.status = 'closed';
     this.closedWhy = null;
     this.failAll('This session was closed.');
+    this.cutChat(false);
     if (this.conn.open) this.conn.close();
     this.emit();
     this.listeners.clear();
@@ -615,8 +636,8 @@ export class ClientSession {
   // --- Chat (chat.ts) ---------------------------------------------------------------
 
   /**
-   * Send a chat message to everyone in the room. Cleaned as the host cleans it; nothing is shown
-   * until the room comes back from the host (no echo of our own). `toTeam`: only to our own team. See ChatSend.
+   * Send a chat message to everyone in the room. Cleaned as the host cleans it. Until the room comes back from
+   * the host it stands in `shownRoom` only, as one on the way. `toTeam`: only to our own team. See ChatSend.
    */
   sendChat(raw: string, toTeam = false): ChatSend {
     const text = cleanChatText(raw);
@@ -632,12 +653,38 @@ export class ClientSession {
     if (!this.chatLimit.take(this.clock())) return 'too-fast';
     const id = randomId();
     this.chatSent.set(id, text);
-    this.conn.send({ ...msg, ...(toTeam ? { team: true as const } : {}), id } satisfies ClientMsg);
+    const full = { ...msg, ...(toTeam ? { team: true as const } : {}), id } satisfies ClientMsg;
+    this.conn.send(full);
     this.awaitAnswer(id);
+    this.showEarly(id, full);
     return 'sent';
   }
 
-  /** Chat messages of ours the host refused (too fast, or no longer in the room): they were not kept. */
+  /** The link is gone, and with it the answers to these. `show`: they stay on show until the welcome (the page joins again by itself). */
+  private cutChat(show: boolean): void {
+    for (const [id, text] of this.chatSent) this.chatCut.set(id, { text, seat: this.seat });
+    this.chatSent.clear();
+    if (!show) for (const id of this.chatCut.keys()) this.ahead.drop(id); // (also of a link before this one)
+  }
+
+  /** After a welcome (`had`: the chat before it), or when there will be none: the texts the host never got go back to the player. */
+  private chatAfterLink(had: readonly ChatEntry[], now: readonly ChatEntry[]): void {
+    const news = now.filter(e => !had.some(o => o.id === e.id && o.at === e.at));
+    const back: string[] = [];
+    for (const [id, { text, seat }] of this.chatCut) {
+      this.ahead.drop(id);
+      const i = news.findIndex(e => e.text === text && e.seat === seat);
+      if (i >= 0) this.ownChat.add(news.splice(i, 1)[0]!.id); else back.push(text);
+    }
+    this.chatCut.clear();
+    if (back.length > 0) this.chatRefused('CLOSED', back.join(' '));
+  }
+
+  private chatRefused(code: string, text: string): void {
+    for (const fn of [...this.chatRefusedListeners]) run('chat listener', () => fn({ code, text }));
+  }
+
+  /** Chat messages of ours the host refused (too fast, or no longer in the room), or that were lost with the link (CLOSED): they were not kept. */
   onChatRefused(fn: (r: ChatRefusal) => void): () => void {
     this.chatRefusedListeners.add(fn);
     return () => { this.chatRefusedListeners.delete(fn); };
@@ -671,11 +718,13 @@ export class ClientSession {
     if (this.status === 'closed' || !this.conn.open) return Promise.resolve(closedError('Not connected to the host.'));
     const id = randomId();
     const full = { ...msg, id } as ClientMsg;
-    return new Promise<ActResult>(done => {
+    const answer = new Promise<ActResult>(done => {
       this.commands.set(id, { msg: full, on: this.conn, done });
       this.conn.send(full);
       this.awaitAnswer(id);
     });
+    this.showEarly(id, full);
+    return answer;
   }
 
   // --- Inbound ---------------------------------------------------------------------
@@ -714,7 +763,8 @@ export class ClientSession {
         if (this.chatSent.has(msg.id)) {
           const text = this.chatSent.get(msg.id)!;
           this.chatSent.delete(msg.id);
-          for (const fn of [...this.chatRefusedListeners]) run('chat listener', () => fn({ code: msg.error.code, text }));
+          this.ahead.drop(msg.id);
+          this.chatRefused(msg.error.code, text);
         } else this.finishCommand(msg.id, { ok: false, error: { code: msg.error.code, message: this.pub && !this.local ? refusalText(msg.error.code) : msg.error.message } });
         break;
       case 'closed':
@@ -775,7 +825,9 @@ export class ClientSession {
       } else this.finishCommand(id, closedError('Not connected to the host.'));
     }
     this.clockStopped = msg.clockStopped === true;
+    const had = this.room?.chat ?? [];
     this.setRoom(room, msg.now, null);
+    this.chatAfterLink(had, room.chat);
     // A page that was reloaded gets its player's plan back from the host.
     const d = msg.draft;
     if (d && !this.currentPlan() && this.seat !== null && d.round === room.match?.round && isPlanShape(d.plan)) {
@@ -801,6 +853,7 @@ export class ClientSession {
     if (re === null) return;
     this.finishCommand(re, { ok: true });
     if (this.chatSent.delete(re)) {
+      this.ahead.drop(re);
       const own = room.chat[room.chat.length - 1];
       if (own) this.ownChat.add(own.id);
     }
@@ -815,6 +868,8 @@ export class ClientSession {
     this.stopDraftTimer();
     this.unanswered.clear();
     this.failAll(`The room closed (${why}).`);
+    this.cutChat(false);
+    this.chatAfterLink([], []);
   }
 
   private onConnClose(): void {
@@ -827,6 +882,7 @@ export class ClientSession {
     this.welcomed = false;
     this.forgetActs();
     this.failAll('Lost the connection to the host.');
+    this.cutChat(false);
     for (const fn of [...this.hostLost]) fn();
     this.emit();
   }
@@ -835,6 +891,7 @@ export class ClientSession {
     const c = this.commands.get(id);
     if (!c) return;
     this.commands.delete(id);
+    this.ahead.drop(id);
     c.done(r);
   }
 

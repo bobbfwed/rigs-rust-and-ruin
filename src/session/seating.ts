@@ -50,6 +50,11 @@ export function smallerTeam(seats: readonly Seat[]): Team {
   return seats.filter(s => s.team === 1).length < seats.filter(s => s.team === 0).length ? 1 : 0;
 }
 
+/** Every seat's ready flag cleared, except the host's own (and that of who made the change). */
+export function unreadyOthers(seats: readonly Seat[], hostSeat: number, by: number | null = null): Seat[] {
+  return seats.map(s => (s.index === hostSeat || s.index === by ? s : { ...s, ready: false }));
+}
+
 /** Seats for a new player count, or null if a human would lose their seat. */
 export function resizeSeats(seats: readonly Seat[], count: number): Seat[] | null {
   if (seats.slice(count).some(s => s.kind === 'human')) return null;

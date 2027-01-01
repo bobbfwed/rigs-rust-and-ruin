@@ -26,19 +26,25 @@ const CALM_MS = 2500;
 const CALM_SPARE = 3;
 /** Running ahead once more takes at most this share of the time of the page, and never comes sooner than after so many ticks. */
 const SHARE = 0.2;
+/** That long it works on it between two pictures, in ms; a large rig on a phone takes several. Until it is done the picture shows the one before. */
+const SLICE_MS = 3;
+/** So many ticks it does in any case, or it would never catch up. */
+const SLICE_TICKS = 4;
 const AGAIN_TICKS = 2;
 /** What the rig was like at the last ticks it ran; longer than it can be ahead. */
 const MARKS = 256;
 
 /**
- * What happened to the copy: it has begun and run ahead; did a tick; was taken over from the battle (`back`), did a tick it had done before
- * (`retick`), and is where it was (`again`); or is given up.
+ * What happened to the copy: it has begun and run ahead; did a tick; begins once more from the battle beside the one that is shown (`back`,
+ * `redo`), did a tick there (`retick`), and has taken its place (`again`); or is given up.
  */
 export type AheadNews = 'begin' | 'tick' | 'back' | 'retick' | 'again' | 'end';
 
 export class AheadRun<B> {
   /** The own rig ahead of the battle; null while nothing is ahead. */
   mine: B | null = null;
+  /** The same once more from the battle, on its way to where `mine` is, and then in its place. */
+  redo: B | null = null;
   /** Ticks it has run. */
   at = 0;
   /** So many ticks it is to be ahead of the picture of the battle. */
@@ -51,9 +57,18 @@ export class AheadRun<B> {
   private seat = -1;
   /** Whoever is in it: the own rig, and those close to it. */
   private seats: readonly number[] = [];
+  /** Of `redo`: the ticks it has run, who is in it, its place in the list of acts, and how long it has taken; and the one it will replace, to be used again. */
+  private redoAt = 0;
+  private redoSeats: readonly number[] = [];
+  private redoNext = 0;
+  private redoFresh = false;
+  private redoMs = 0;
+  private readonly redoGave = new Set<WaitingAct>();
+  private old: B | null = null;
   private pos = 0;
   private last = 0;
-  private readonly marks = new Float64Array(MARKS);
+  private marks = new Float64Array(MARKS);
+  private redoMarks = new Float64Array(MARKS);
   private dirty = false;
   private overruled = 0;
   private againAt = 0;
@@ -96,6 +111,8 @@ export class AheadRun<B> {
   end(): void {
     if (!this.mine) return;
     this.mine = null;
+    this.redo = null;
+    this.old = null;
     this.battle = null;
     this.on?.('end');
   }
@@ -107,8 +124,9 @@ export class AheadRun<B> {
   ran(battle: B, ticks: number): void {
     if (!this.mine) return;
     if (Number.isNaN(this.rules.mark(battle, this.seat))) { this.end(); return; }
-    const mark = this.markOf(battle);
-    if (ticks > this.at || this.marks[ticks % MARKS] !== mark) this.dirty = true;
+    if (ticks > this.at || this.marks[ticks % MARKS] !== this.markOf(battle, this.seats)) this.dirty = true;
+    // (Overtaken, or wrong already: from the start again.)
+    if (this.redo && (ticks > this.redoAt || this.redoMarks[ticks % MARKS] !== this.markOf(battle, this.redoSeats))) this.redo = null;
   }
 
   /** So many ticks early was our last message at the host. */
@@ -141,31 +159,62 @@ export class AheadRun<B> {
     this.pos = Math.abs(off) > JUMP || ms > 250 ? goal : this.pos + step + Math.max(-HASTE * step, Math.min(HASTE * step, off));
     // (Time does not run backward for it, except when the battle itself has begun anew.)
     this.pos = Math.max(this.at < ticks + AHEAD_MOST + JUMP ? this.at : ticks, Math.min(this.pos, ticks + AHEAD_MOST));
-    if (this.client.overruled !== this.overruled) { this.overruled = this.client.overruled; this.dirty = true; }
+    if (this.client.overruled !== this.overruled) { this.overruled = this.client.overruled; this.dirty = true; this.redo = null; }
     // An act the host should have dealt with by now has not got there in time: it will count later than shown.
     if (this.client.waiting.some(w => w.at <= upTo)) this.dirty = true;
     // Somebody has come close, or has gone.
-    const near = this.rules.company(battle, this.mine, this.seat), company = near.length !== this.seats.length || near.some((s, i) => s !== this.seats[i]) ? near : null;
-    if (company) this.dirty = true;
+    const near = this.rules.company(battle, this.mine, this.seat);
+    if (!same(near, this.seats)) this.dirty = true;
     const behind = this.at < ticks;
-    if (this.dirty && (behind || (ticks >= this.againTick + AGAIN_TICKS && now >= this.againAt))) {
+    if (this.dirty && (behind || (!this.redo && ticks >= this.againTick + AGAIN_TICKS && now >= this.againAt))) {
       this.dirty = false;
       this.againTick = ticks;
-      const t = this.work(), to = Math.max(ticks, Math.min(this.at, ticks + AHEAD_MOST));
-      if (company) { this.seats = company; this.mine = this.rules.start(battle, this.seat, company)!; } else this.rules.take(this.mine, battle);
-      this.at = ticks;
-      this.marks.fill(NaN);
-      this.marks[ticks % MARKS] = this.markOf(this.mine);
+      const t = this.work();
+      if (this.old && same(near, this.seats)) this.rules.take(this.old, battle); else this.old = this.rules.start(battle, this.seat, near);
+      this.redo = this.old;
+      this.old = null;
+      this.redoSeats = near;
+      this.redoAt = ticks;
+      this.redoNext = next;
+      this.redoFresh = true;
+      this.redoGave.clear();
+      this.redoMarks.fill(NaN);
+      this.redoMarks[ticks % MARKS] = this.markOf(this.redo!, near);
+      this.redoMs = this.work() - t;
       this.on?.('back');
-      this.run(to, ticks, acts, next, upTo, 'retick');
-      const took = this.work() - t;
-      this.stats.again++;
-      this.stats.ms += took;
-      this.againAt = now + took / SHARE;
-      this.on?.('again');
     }
+    if (this.redo) this.catchUp(ticks, acts, upTo, behind);
     this.run(Math.floor(this.pos), ticks, acts, next, upTo, 'tick');
     this.client.askEarly();
+  }
+
+  /** The next one runs to where `mine` is, a few ticks between two pictures, and takes its place. `all`: at once. */
+  private catchUp(ticks: number, acts: readonly LiveInput[], upTo: number, all: boolean): void {
+    const c = this.redo!, t = this.work(), to = Math.max(ticks, Math.min(this.at, ticks + AHEAD_MOST));
+    for (let n = 0; this.redoAt < to && (all || n < SLICE_TICKS || this.work() - t < SLICE_MS); n++) {
+      while (this.redoNext < acts.length && acts[this.redoNext]!.tick <= this.redoAt) {
+        // (One for a tick it has done already came from the host in the meantime: it has had that as an act that waits.)
+        const a = acts[this.redoNext++]!;
+        if (a.seat === this.seat && (a.tick === this.redoAt || this.redoFresh)) this.give(c, a.act, this.redoAt);
+      }
+      this.redoFresh = false;
+      for (const w of this.client.waiting) if (!this.redoGave.has(w) && this.countsAt(w, upTo, ticks) <= this.redoAt) { this.redoGave.add(w); this.give(c, w.act, this.redoAt); }
+      this.rules.step(c);
+      this.redoMarks[++this.redoAt % MARKS] = this.markOf(c, this.redoSeats);
+      this.on?.('retick');
+    }
+    this.redoMs += this.work() - t;
+    if (this.redoAt < to) return;
+    this.old = same(this.seats, this.redoSeats) ? this.mine : null;
+    this.mine = c;
+    this.redo = null;
+    this.seats = this.redoSeats;
+    this.at = this.redoAt;
+    [this.marks, this.redoMarks] = [this.redoMarks, this.marks];
+    this.stats.again++;
+    this.stats.ms += this.redoMs;
+    this.againAt = this.last + this.redoMs / SHARE;
+    this.on?.('again');
   }
 
   /** Runs on to a tick. `news`: what to say after each one. */
@@ -173,19 +222,21 @@ export class AheadRun<B> {
     const c = this.mine;
     while (c && this.at < to) {
       // First what the host has put in order, then what it has not seen yet. What is late counts from the first tick it still can.
-      for (let i = next; i < acts.length && acts[i]!.tick <= this.at; i++) if (acts[i]!.seat === this.seat && (acts[i]!.tick === this.at || this.at === ticks)) this.give(c, acts[i]!.act);
-      for (const w of this.client.waiting) if (this.countsAt(w, upTo, ticks) === this.at) this.give(c, w.act);
+      for (let i = next; i < acts.length && acts[i]!.tick <= this.at; i++) if (acts[i]!.seat === this.seat && (acts[i]!.tick === this.at || this.at === ticks)) this.give(c, acts[i]!.act, this.at);
+      for (const w of this.client.waiting) if (this.countsAt(w, upTo, ticks) === this.at) this.give(c, w.act, this.at);
       this.rules.step(c);
       this.at++;
-      this.marks[this.at % MARKS] = this.markOf(c);
+      this.marks[this.at % MARKS] = this.markOf(c, this.seats);
       if (news) this.on?.(news);
     }
   }
   /** Of everybody in it. */
-  private markOf(c: B): number { let s = 0; for (const q of this.seats) { const m = this.rules.mark(c, q); s += Number.isNaN(m) ? q : m; } return s; }
+  private markOf(c: B, seats: readonly number[]): number { let s = 0; for (const q of seats) { const m = this.rules.mark(c, q); s += Number.isNaN(m) ? q : m; } return s; }
   private countsAt(w: WaitingAct, upTo: number, ticks: number): number { return Math.max(w.at, upTo + 1, ticks); }
-  private give(c: B, raw: unknown): void {
+  private give(c: B, raw: unknown, tick: number): void {
     const act = this.all.readLive(raw);
-    if (act) this.all.giveLive(c, { tick: this.at, seat: this.seat, act });
+    if (act) this.all.giveLive(c, { tick, seat: this.seat, act });
   }
 }
+
+const same = (a: readonly number[], b: readonly number[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);

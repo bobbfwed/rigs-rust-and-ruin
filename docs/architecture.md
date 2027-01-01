@@ -192,6 +192,10 @@ few milliseconds: call `next` until it is done.
 - `ui` never decides what is allowed; it asks `applyBuild` and `checkPlan`.
 - The room (one JSON object) is broadcast to everyone, so it never contains a plan before all plans
   are in. It shows only who is ready.
+- The host decides everything, but a guest does not wait to see their own doing: `client.shownRoom` (`src/session/shownRoom.ts`)
+  is the host's room with this player's unanswered commands applied (Ready, colour, name, team, seat back from the bot, chat).
+  A refusal drops the command, and what it showed is gone. Screens draw `shownRoom`; whatever decides or sends goes by `client.room`.
+  The phase, kicks and starts are never shown early. Bets are not in the room; `AppController.bet` shows them early itself.
 - A public room (`Room.public`) goes over one relay only and has no typed chat: [public-rooms.md](public-rooms.md). `src/app/publicList.ts` keeps it in the list.
 
 The session gets these functions as one object, `GameRules` (`src/session/rules.ts`), together with

@@ -59,6 +59,8 @@ export class Shown {
   private toldOut = false;
   private toldSurge = false;
   private readonly shells: Shell[] = [];
+  /** What the one that runs ahead once more has fired so far: kind, tick, place, speed, fuse. */
+  private refires: number[][] = [];
   private realSerial: number;
   private count = 0;
 
@@ -100,14 +102,22 @@ export class Shown {
     for (const s of this.shells) if (s.ahead && s.realId < 0) s.gone = true;
   }
 
-  /** It starts once more from the real battle: whatever it fires now again is the same shot. */
-  back(): void { for (const s of this.shells) if (s.ahead && s.realId < 0) s.ahead.kept = false; }
+  /** Beside the one that is shown another one starts from the real battle. Nothing of it is shown before it has taken the place of the first (`again`). */
+  back(): void { this.refires = []; }
+  refired(m: Combat): void { for (const q of this.shotsOf(m)) this.refires.push(q); }
 
   /** `m`: another one than before when somebody has come close, or has gone. */
   again(m: Combat): void {
     if (!this.mine) return;
     const was = this.over;
     if (m !== this.mine) { this.mine = m; this.over = m.runs.map(run => new Overlay(m, this.real, run.seat)); }
+    // What it has fired again is the same shot; what it has not, was none.
+    for (const s of this.shells) if (s.ahead && s.realId < 0) s.ahead.kept = false;
+    for (const q of this.refires) {
+      const old = this.shells.find(s => s.ahead !== null && s.realId < 0 && !s.gone && !s.ahead.kept && s.ahead.kind === q[0]);
+      if (old) { old.ahead!.kept = true; old.ahead!.fired = q[1]!; } else if (q[1]! >= this.real.tick) this.shoot(m, q);
+    }
+    this.refires = [];
     for (const s of this.shells) if (s.ahead && s.realId < 0 && !s.ahead.kept) s.gone = true;
     const w = m.world, r = m.rigOf[this.seat]!, { mj, mb } = this.over.find(q => q.seat === this.seat)!;
     for (let b = 0; b < this.toldBeam.length; b++) if (w.bBroken[mb + b] === 0) this.toldBeam[b] = 0;
@@ -126,20 +136,17 @@ export class Shown {
     this.off = true;
   }
 
-  /** What the own rig has fired in its last tick. `once`: in a tick that it does not do for the first time. */
-  fired(once = false): void {
-    const m = this.mine;
-    if (!m) return;
-    const w = m.world;
-    for (let i = 0; i < w.ns; i++) {
-      if (w.shOwner[i] !== m.rigOf[this.seat]) continue;
-      const kind = w.shKind[i]!, same = this.shells.find(s => s.ahead !== null && s.realId < 0 && !s.gone && s.ahead.kind === kind && (once ? !s.ahead.kept : false));
-      if (same) { same.ahead!.kept = true; same.ahead!.fired = m.tick - 1; continue; }
-      const lead = Math.max(1, m.tick - this.real.tick), fuse = w.shFuse[i]!;
-      const { points, ends } = shellWay(w, kind, w.shX[i]!, w.shY[i]!, w.shVX[i]!, w.shVY[i]!, Math.min(MEETS * lead, fuse > 0 ? fuse : Infinity), (x, y) => this.meets(x, y));
-      const far = points.length / 2 - 1;
-      this.add(-1, -1, { kind, fired: m.tick - 1, way: points, ends, rate: Math.max(SLOWEST, far / (far + lead)), age: 0, kept: true });
-    }
+  /** What the own rig has fired in its last tick is shown. */
+  fired(): void { if (this.mine) for (const q of this.shotsOf(this.mine)) this.shoot(this.mine, q); }
+  private shotsOf(m: Combat): number[][] {
+    const w = m.world, out: number[][] = [];
+    for (let i = 0; i < w.ns; i++) if (w.shOwner[i] === m.rigOf[this.seat]) out.push([w.shKind[i]!, m.tick - 1, w.shX[i]!, w.shY[i]!, w.shVX[i]!, w.shVY[i]!, w.shFuse[i]!]);
+    return out;
+  }
+  private shoot(m: Combat, q: readonly number[]): void {
+    const [kind, fired, x, y, vx, vy, fuse] = q as [number, number, number, number, number, number, number], lead = Math.max(1, m.tick - this.real.tick);
+    const { points, ends } = shellWay(m.world, kind, x, y, vx, vy, Math.min(MEETS * lead, fuse > 0 ? fuse : Infinity), (px, py) => this.meets(px, py)), far = points.length / 2 - 1;
+    this.add(-1, -1, { kind, fired, way: points, ends, rate: Math.max(SLOWEST, far / (far + lead)), age: 0, kept: true });
   }
 
   /** Whether somebody else's rig is there. */

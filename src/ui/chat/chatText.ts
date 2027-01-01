@@ -83,5 +83,8 @@ export const TEAM_ONLY = 'team only';
 /** Said in the chat when a message was refused by the local rate limit. */
 export const TOO_FAST_TEXT = 'You are sending messages too quickly.';
 
-/** Said in the chat when the host refused a message for another reason. */
+/** For screen readers, after a message of one's own that the host has not answered yet. */
+export const ON_THE_WAY = '(being sent)';
+
+/** Said in the chat when a message was not kept for another reason. */
 export const NOT_SENT_TEXT = 'Your message was not sent.';

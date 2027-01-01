@@ -26,11 +26,13 @@ import type { SayId } from '../../session/phrases';
 import { EMOJI, PHRASES, isEmoji, sayText } from '../../session/phrases';
 import { ChatUnread } from '../../session/chatUnread';
 import { ChatFeed, FEED_MAX_DESK, FEED_MAX_PHONE, FEED_MS } from '../../session/chatFeed';
-import { h } from '../dom';
+import type { ChatOnTheWay } from '../../session/shownRoom';
+import { landed, onTheWay, saidIn } from '../../session/shownRoom';
+import { h, morph } from '../dom';
 import { icon } from '../icons';
 import { chatMuted, onChatMuteChange, setChatMuted } from './mutePref';
 import {
-  CHAT_TO, FEED_BACK, FEED_INK, MUTE_TITLE, TEAM_ONLY, feedBack, NOT_SENT_TEXT, TOO_FAST_TEXT, badgeText, chatButtonLabel, chatTime, feedLabel, hexAlpha, senderColor, sharesNameLine,
+  CHAT_TO, FEED_BACK, FEED_INK, MUTE_TITLE, TEAM_ONLY, feedBack, NOT_SENT_TEXT, ON_THE_WAY, TOO_FAST_TEXT, badgeText, chatButtonLabel, chatTime, feedLabel, hexAlpha, senderColor, sharesNameLine,
 } from './chatText';
 import { placeFeedBox, type Box, type FeedColumn } from './feedPlace';
 
@@ -101,7 +103,10 @@ export function createChatDock(root: HTMLElement, src: ChatSource, opts: ChatDoc
   feed.setMuted(muted);
   let lastCode: string | null = null;
   let shown: ChatEntry[] = [];
+  /** This player's own messages on their way to the host: always the last ones in the list. */
+  let early: { e: ChatOnTheWay; el: Element }[] = [];
   let noteTimer: ReturnType<typeof setTimeout> | null = null;
+  let note = '';
   let frame = 0;
 
   // ── The button ────────────────────────────────────────────────────────────────────
@@ -231,6 +236,7 @@ export function createChatDock(root: HTMLElement, src: ChatSource, opts: ChatDoc
 
   /** A note under the list for a few seconds ("too quickly", "not sent"); the draft stays. */
   function showNote(text: string): void {
+    note = text;
     setStatus(text, true);
     if (noteTimer) clearTimeout(noteTimer);
     noteTimer = setTimeout(() => { noteTimer = null; refreshInput(); }, NOTE_MS);
@@ -266,7 +272,7 @@ export function createChatDock(root: HTMLElement, src: ChatSource, opts: ChatDoc
   }
 
   function markRead(): void {
-    unread.markRead(src.room?.chat ?? []);
+    unread.markRead(saidIn(src.room?.chat ?? []));
     jump.hidden = true;
     refreshButton();
   }
@@ -371,8 +377,7 @@ export function createChatDock(root: HTMLElement, src: ChatSource, opts: ChatDoc
   }
 
   function refreshButton(): void {
-    const chat = src.room?.chat ?? [];
-    const count = muted ? 0 : unread.count(chat, (e) => src.isOwnChat(e));
+    const count = muted ? 0 : unread.count(saidIn(src.room?.chat ?? []), (e) => src.isOwnChat(e));
     const label = chatButtonLabel(count, muted, open);
     const text = badgeText(count);
     if (badge.textContent !== text) badge.textContent = text;
@@ -398,7 +403,7 @@ export function createChatDock(root: HTMLElement, src: ChatSource, opts: ChatDoc
     refreshTo();
     input.disabled = !connected;
     sendBtn.disabled = !connected;
-    if (noteTimer && connected) return; // a note stays for its few seconds
+    if (noteTimer && connected) { setStatus(note, true); return; } // a note stays for its few seconds
     setStatus(connected ? '' : src.banner?.text ?? 'Not connected to the host.', false);
   }
 
@@ -409,9 +414,10 @@ export function createChatDock(root: HTMLElement, src: ChatSource, opts: ChatDoc
     const color = senderColor(room, e);
     const name = cont ? null : h('div', { class: `chat-name${color ? '' : ' visitor'}`, ...(color ? { style: `color:${color}` } : {}) },
       h('span', { class: 'chat-who', text: e.name }), own ? ' (you)' : null, e.team === undefined ? null : h('span', { class: 'chat-tag', text: TEAM_ONLY }));
-    return h('div', { class: `chat-msg${cont ? ' cont' : ''}${own ? ' own' : ''}`, attrs: { 'data-id': String(e.id) } },
+    const wait = onTheWay(e);
+    return h('div', { class: `chat-msg${cont ? ' cont' : ''}${own ? ' own' : ''}${wait ? ' on-the-way' : ''}`, attrs: { 'data-id': String(e.id), ...(wait ? { 'aria-busy': 'true' } : {}) } },
       name,
-      h('div', { class: 'chat-line' }, h('span', { class: 'chat-text', text: e.text }), h('time', { class: 'chat-time', text: chatTime(e.at) })));
+      h('div', { class: 'chat-line' }, h('span', { class: 'chat-text', text: e.text }), h('time', { class: 'chat-time', text: chatTime(e.at) }), wait ? h('span', { class: 'chat-unseen', text: ON_THE_WAY }) : null));
   }
 
   /**
@@ -420,9 +426,10 @@ export function createChatDock(root: HTMLElement, src: ChatSource, opts: ChatDoc
    * name line back if it shared one; nothing else is touched (a reader's selection, what a screen
    * reader has read). For a reader scrolled up, the height removed above is taken off the scroll
    * position so the text stays where it is. Rebuilt whole only when the list does not continue
-   * (another room, a host behind this device).
+   * (another room, a host behind this device). Own messages on their way stand last; the host's copy of one takes over its node.
    */
-  function syncList(room: Room | null, chat: readonly ChatEntry[]): { added: ChatEntry[]; wasBottom: boolean } {
+  function syncList(room: Room | null, all: readonly ChatEntry[]): { added: ChatEntry[]; wasBottom: boolean } {
+    const chat = saidIn(all), ahead = all.filter(onTheWay);
     // Measured only while the panel is shown: a hidden panel has no layout.
     const wasBottom = !open || atBottom();
     const ids = new Set(chat.map(e => e.id));
@@ -434,6 +441,7 @@ export function createChatDock(root: HTMLElement, src: ChatSource, opts: ChatDoc
     const added: ChatEntry[] = [];
     if (!continues) {
       list.replaceChildren(...chat.map((e, i) => messageEl(e, chat[i - 1], room)));
+      early = [];
       added.push(...chat.filter(e => e.id > lastShown));
     } else {
       const before = open && !wasBottom ? list.scrollHeight : 0;
@@ -443,14 +451,31 @@ export function createChatDock(root: HTMLElement, src: ChatSource, opts: ChatDoc
       const first = list.firstElementChild;
       if (gone > 0 && first?.classList.contains('cont') && chat[0]) list.replaceChild(messageEl(chat[0], undefined, room), first);
       if (before > 0) list.scrollTop = Math.max(0, list.scrollTop - (before - list.scrollHeight));
+      const done = early.filter(w => !ahead.some(e => e.key === w.e.key));
+      const came = landed(done.map(w => w.e), chat.slice(kept.length)), stays = new Set(came.values());
+      for (const w of done) if (!stays.has(w.e)) w.el.remove(); // (refused)
       for (let i = kept.length; i < chat.length; i++) {
-        list.appendChild(messageEl(chat[i]!, chat[i - 1], room));
-        added.push(chat[i]!);
+        const e = chat[i]!, was = came.get(e);
+        place(i, messageEl(e, chat[i - 1], room), was && done.find(w => w.e === was)!.el);
+        if (!was) added.push(e);
       }
     }
-    shown = [...chat];
-    empty.hidden = chat.length > 0;
+    early = ahead.map((e, k) => {
+      const i = chat.length + k, was = early.find(w => w.e.key === e.key)?.el;
+      if (!was) added.push(e);
+      return { e, el: place(i, messageEl(e, all[i - 1], room), was) };
+    });
+    shown = chat;
+    empty.hidden = all.length > 0;
     return { added, wasBottom };
+  }
+
+  /** The message `next` as number `i` of the list. Its node of before, if there is one, is only made to look like it: it is neither drawn nor read out again. */
+  function place(i: number, next: Element, was: Element | undefined): Element {
+    const el = was ?? next, there = list.children[i] ?? null;
+    if (was) morph(was, next);
+    if (there !== el) list.insertBefore(el, there);
+    return el;
   }
 
   function update(): void {
@@ -462,7 +487,7 @@ export function createChatDock(root: HTMLElement, src: ChatSource, opts: ChatDoc
       placeHome();
       if (open) setOpen(false);
       if (!available) {
-        unread.reset(); lastCode = null; shown = []; list.replaceChildren(); empty.hidden = false;
+        unread.reset(); lastCode = null; shown = []; early = []; list.replaceChildren(); empty.hidden = false;
         feed.clear();
         emptyFeed();
       }
@@ -473,12 +498,13 @@ export function createChatDock(root: HTMLElement, src: ChatSource, opts: ChatDoc
       // Another room: start its list afresh (its messages so far count as read).
       lastCode = room.code;
       shown = [];
+      early = [];
       list.replaceChildren();
       feed.clear();
       emptyFeed();
     }
     const chat = room.chat ?? [];
-    const fresh = unread.observe(room.code, chat, (e) => src.isOwnChat(e));
+    const fresh = unread.observe(room.code, saidIn(chat), (e) => src.isOwnChat(e));
     const { added, wasBottom } = syncList(room, chat);
     if (added.length > 0) {
       // Our own message always brings the list to the newest; others' only when it was there.

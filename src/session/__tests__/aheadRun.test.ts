@@ -182,6 +182,44 @@ describe('the own rig ahead of the host', () => {
     expect(own(t.host.room.battle!.live, 1, 'drive')[0]!.tick).toBe(at);
   }, 60_000);
 
+  it('on a slow device it is put right in small steps, and the picture goes on meanwhile', async () => {
+    const t = await battle(2, FAR), { client, runner } = t.bea, ahead = runner.ahead!;
+    // (Every look at the clock takes a millisecond: after three ticks the time of a picture is used up.)
+    let clock = 0, slices = 0, most = 0, ticks = 0;
+    (ahead as unknown as { work: () => number }).work = (): number => ++clock;
+    await t.sched.advance(1000);
+    const heard = ahead.on;
+    ahead.on = (n): void => { heard?.(n); if (n === 'back') slices = 0; if (n === 'retick') ticks++; if (n === 'tick') { slices += ticks > 0 ? 1 : 0; most = Math.max(most, ticks); ticks = 0; } };
+    client.act({ t: 'drive', dir: 1 });
+    await t.sched.advance(300);
+    client.overruled++; // (as if the host had decided otherwise)
+    const from = ahead.at, again = ahead.stats.again;
+    await t.sched.advance(500);
+    expect(ahead.stats.again).toBeGreaterThan(again);
+    expect(slices).toBeGreaterThan(3);
+    expect(most).toBeLessThanOrEqual(8);
+    expect(ahead.at - from).toBeGreaterThan(24);
+    await toEnd(t);
+    expect(client.lastResult!.hash).toBe(t.me.lastResult!.hash);
+  }, 60_000);
+
+  it('on a slow device, with answers of the host coming in between, no act is shown twice', async () => {
+    const t = await battle(2, { base: 110, jitter: 80 }), { client, runner } = t.bea, ahead = runner.ahead!;
+    let clock = 0, redone = 0;
+    const inner = ahead as unknown as { work: () => number; all: typeof gameRules };
+    inner.work = (): number => ++clock;
+    const gave = new Map<unknown, number[]>(), { giveLive } = inner.all;
+    inner.all = { ...inner.all, giveLive: (c, i) => { if (i.act.t === 'hop') { const l = gave.get(c) ?? []; l.push(i.act.power); gave.set(c, l); } giveLive(c, i); } };
+    const heard = ahead.on;
+    ahead.on = (n): void => {
+      heard?.(n);
+      if (n === 'back') gave.delete(ahead.redo);
+      if (n === 'again') { redone++; const l = gave.get(ahead.mine) ?? []; expect(new Set(l).size, l.join()).toBe(l.length); }
+    };
+    for (let i = 0; i < 60; i++) { client.act({ t: 'hop', angle: 90, power: 30 + i }); if (i % 4 === 0) client.overruled++; await t.sched.advance(70); }
+    expect(redone).toBeGreaterThan(10);
+  }, 60_000);
+
   it('in a planned battle nothing is ahead until the Core is thrown out, which shows at once', async () => {
     const t = await battle(2, FAR, false), { client, runner } = t.bea;
     await t.sched.advance(900);

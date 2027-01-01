@@ -50,6 +50,14 @@ try {
   await sleep(700);
   await a.ev('void __app.seatToBot(2)');
   await sleep(600);
+  // The guest's own changes in the lobby: from the click to the page that shows it.
+  const shows = (act, seen) => b.ev(`(async()=>{const t=performance.now();${act};while(!(${seen}))if(performance.now()-t>4000)return -1;else await new Promise(r=>requestAnimationFrame(r));return Math.round(performance.now()-t)})()`);
+  const seat = '__app.room.seats[__app.mySeat]', lobby = [];
+  for (const c of ['green', 'yellow']) { lobby.push(await shows(`__app.setColor('${c}')`, `${seat}.color==='${c}'`)); await sleep(700); }
+  lobby.push(await shows('__app.sendChat("hello")', '[...document.querySelectorAll(".chat-list *")].some(e=>e.textContent.trim()==="hello")||__app.room.chat.some(c=>c.text==="hello")'));
+  await sleep(700);
+  ok(`colour, colour, chat show after ${lobby.join(', ')} ms`, lobby.every((ms) => ms >= 0 && ms < 60), lobby);
+  ok('the host has them too, once', await a.ev('__app.room.seats[1].color') === 'yellow' && await a.ev('__app.room.chat.filter(c=>c.text==="hello").length') === 1 && await b.ev('__app.room.chat.filter(c=>c.text==="hello").length') === 1);
   for (const t of [b, a]) await t.ev(`[...document.querySelectorAll('button')].find(x=>x.textContent.trim().startsWith('Ready')).click()`);
   await sleep(900);
   await a.ev(`[...document.querySelectorAll('button')].find(x=>x.textContent.trim().startsWith('Start')).click()`);

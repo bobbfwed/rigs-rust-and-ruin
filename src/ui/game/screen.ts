@@ -695,7 +695,7 @@ export class GameScreen {
       case 'begin': if (mine) q.begin(mine); break;
       case 'tick': q.fired(); this.showTick(); break;
       case 'back': q.back(); break;
-      case 'retick': q.fired(true); break;
+      case 'retick': { const redo = this.runner!.ahead!.redo as Combat | null; if (redo) q.refired(redo); break; }
       case 'again': if (mine) q.again(mine); break;
       case 'end': q.end(); break;
     }

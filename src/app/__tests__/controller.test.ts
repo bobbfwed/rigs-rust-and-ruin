@@ -8,7 +8,11 @@ import { HOST_DEVICE_TEXT, REPLACED_TEXT } from '../../online/onlineRoom';
 import { planOf } from '../../session/__tests__/helpers';
 import { memoryStore } from '../../session/store';
 import { NAME_KEY, NOT_CONNECTED_TEXT, SENDING_TEXT, TOKEN_KEY, cleanCodeInput, inviteUrl, joinErrorMessage, pageAddress } from '../controller';
+import type { AppDeps } from '../controller';
+import { fakeRules } from '../../session/fakeRules';
 import { lobbyInfo } from '../lobby';
+import { tick } from '../../online/__tests__/helpers';
+import type { AppWorld } from './helpers';
 import { codeOf, device, match, run, until, world } from './helpers';
 
 const round = (d: { ctrl: { room: { match: { round: number } | null } | null } }): number => d.ctrl.room?.match?.round ?? 0;
@@ -356,6 +360,63 @@ describe('in a room', () => {
     expect(a.ctrl.isOwnChat(first)).toBe(false);
     // Someone who sat in Bea's seat before, under another name, is not Bea.
     expect(b.ctrl.isOwnChat({ ...first, id: 999, name: 'Old Bea' })).toBe(false);
+  });
+});
+
+describe('before the host has answered (170 ms each way)', () => {
+  /** As `run` and `until`, but the messages travel by the clock: it goes on also while some are under way. */
+  async function slowly<T>(w: AppWorld, what: Promise<T> | (() => boolean)): Promise<T | undefined> {
+    let done = false, value: T | undefined;
+    if (typeof what !== 'function') void what.then((v) => { value = v; done = true; });
+    for (let n = 0; n < 3000; n++) {
+      for (let k = 0; k < 4; k++) await tick();
+      if (typeof what === 'function' ? what() : done) return value;
+      w.clock.fireNext();
+    }
+    throw new Error('slowly: it never happens');
+  }
+
+  it('a guest sees their own Ready, name and message at once, and what is kept or told goes by the host', async () => {
+    const w = world({ delivery: { delayMs: 170 } }), a = device(w, { name: 'Ann' }), b = device(w, { name: 'Bea' });
+    await slowly(w, a.ctrl.host());
+    await slowly(w, b.ctrl.join(codeOf(a)));
+    const guest = b.ctrl, client = guest.state.online!.client, seat = guest.mySeat!;
+    guest.setName('Bo');
+    void guest.setReady(true);
+    guest.sendChat('hi');
+    expect(guest.room!.seats[seat]).toMatchObject({ name: 'Bo', ready: true });
+    expect(client.room!.seats[seat]).toMatchObject({ name: 'Bea', ready: false });
+    const early = guest.room!.chat.at(-1)!;
+    expect([early.name, early.text, guest.isOwnChat(early), client.room!.chat]).toEqual(['Bo', 'hi', true, []]);
+    await slowly(w, () => guest.room === client.room);
+    expect(guest.room!.seats[seat]).toMatchObject({ name: 'Bo', ready: true });
+    expect(guest.isOwnChat(guest.room!.chat.at(-1)!)).toBe(true);
+    expect(a.ctrl.room!.seats).toEqual(guest.room!.seats);
+  });
+
+  it('a bet shows at once; one the host refuses is the one before again', async () => {
+    const out: AppDeps['rules'] = { ...fakeRules, createMatch: (s) => { const m = fakeRules.createMatch(s); m.rigs[1]!.alive = false; return m; } };
+    const w = world({ delivery: { delayMs: 170 } }), a = device(w, { name: 'Ann', rules: out }), b = device(w, { name: 'Bea', rules: out }), c = device(w, { name: 'Cy', rules: out });
+    await slowly(w, a.ctrl.host());
+    await slowly(w, a.ctrl.configure({ playerCount: 3, planMs: 0 }));
+    for (const d of [b, c]) await slowly(w, d.ctrl.join(codeOf(a)));
+    for (const d of [a, b, c]) await slowly(w, d.ctrl.setReady(true));
+    expect(await slowly(w, a.ctrl.start())).toBe(true);
+    await slowly(w, () => [b, c].every(d => d.ctrl.screen === 'game'));
+    const first = b.ctrl.bet(0);
+    expect(b.ctrl.myBet).toBe(0);
+    expect(await slowly(w, first)).toBe(true);
+    const host = a.ctrl.state.online!.hostSession as unknown as { bets: { place(): string | null } };
+    const seen: (number | null)[] = [];
+    b.ctrl.subscribe(() => { if (seen.at(-1) !== b.ctrl.myBet) seen.push(b.ctrl.myBet); });
+    host.bets.place = (): string => 'No.';
+    const second = b.ctrl.bet(2);
+    expect(b.ctrl.myBet).toBe(2);
+    expect(await slowly(w, second)).toBe(false);
+    expect([seen, b.ctrl.state.error]).toEqual([[2, 0], 'No.']);
+    // Whoever still plays cannot bet: nothing of it shows.
+    void c.ctrl.bet(0);
+    expect(c.ctrl.myBet).toBeNull();
   });
 });
 
