@@ -266,6 +266,24 @@ There is one way for all of it (`src/session/liveHost.ts` on the host's page, `b
 8. Once no person can act any more (out, away on a bot, or they pressed Skip: `{ t: 'quiet' }`), the host's page may run
    ahead of its clock. If no bot acts either, everybody may.
 
+### Ahead of the host
+An act needs the way to the host and back, and `lag` on top: 0.4 s over the near relay, 0.7 s over the far one. So that nobody feels that, the own rig runs ahead of the battle on its player's page
+("client-side prediction"; putting it right is "reconciliation"). Online only: with `lag` 1 (one person and bots) there is nothing to wait for. The host's own page does the same.
+
+- **The battle stays what it was.** It runs by the promises of the host and is the only thing that is reported, compared and kept. What runs ahead is a copy for the picture and the hands, and nothing ever goes from it into the battle.
+  The worst that an error there can do is a wrong picture for a moment.
+- `src/sim/ahead.ts` takes the own rig out of the running battle, with whoever is so close that it could touch them (`companyOf`), into a small world that shares the ground. There (`World.ahead`) nothing makes holes and shells stay at the muzzle.
+  As long as nobody meddles it does to the last bit what the battle does later (`ahead.test.ts`).
+- `src/session/aheadRun.ts` keeps it ahead: by as many ticks as an act needs to be at the host about `SPARE` ticks early, found by what the host reports. After every tick of the battle it compares (`rigMark`). If something is different (a hit, a hole,
+  an act that came late or was refused), a second copy starts from the battle, catches up within a few pictures, and takes the place of the first. It is never more than `AHEAD_MOST` ticks ahead: when the host falls silent it stops as well.
+- **Ticks on request.** `{ t: 'live', ..., ask: { now, from, at } }` names for each act the tick at which it counted on that page, and its number. The host grants it if nobody can have run that tick yet, else the first free one; at most `ASK_MOST` ahead, and never
+  before an earlier act of the same seat. Until then it waits at the host (`LiveHost.line`), so ticks in the list still never go down. `seen: [seat, last, early]` in the host's message says up to which number everything is dealt with (in the list, or refused), and how
+  early the last message was. `ClientSession.waiting` holds what is not dealt with yet. A page without `ask` is served as before.
+- `src/ui/game/shown.ts` makes one picture of both. Landings, snapped beams and the Core thrown out are told when they are shown, not once more when the battle gets there. A rig that is put right glides there. A shell leaves the gun at once and flies a little
+  slower than the real one behind it, so that both meet where it will probably hit; only the real one hits. The renderer, sound and camera get `GameScreen.seen`, the hands and gauges `own`, the log and the summary the battle itself.
+- In a planned battle nothing is ahead until the Core is thrown out.
+- `node tools/ahead.mjs near|far [off]` measures it between two browsers over the real relays; `?debug&ahead=off` switches it off.
+
 In live rounds the host's page asks a `LiveBot` per bot seat once per tick of its own battle; their acts go the
 same way. If that page sleeps, the bots stand still until it is back or somebody takes over.
 

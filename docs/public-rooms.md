@@ -19,7 +19,8 @@ reconnect and for whoever takes over: they all use the one transport that `peerT
 the relay (`raddr`); `hideAddresses` in `peer.ts` takes it out of what is sent to the other side.
 
 If ExpressTURN does not answer, the page says so and offers a room with a code. It never takes another way. The relay is slow: a message there and back took about 340 ms
-(Edge, two browsers on one computer, 2026-12-31). The page says before joining that the game may react a little later.
+(Edge, two browsers on one computer, 2026-12-31). The own rig answers at once all the same (architecture.md, "Ahead of the host"); the others
+are seen later than over a near link, and the page says so before joining.
 
 ## What strangers can say
 A page sends the id of a phrase or an emoji (`{ t: 'say' }`), never text. The host refuses typed text and unknown ids, with the rate limit of the chat. As the host is

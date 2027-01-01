@@ -3,7 +3,7 @@
 import type { AccountErrorCode } from '../account/types';
 import type { Found, ListingState } from '../app/publicList';
 
-export const ABOUT_TEXT = 'Anybody can join a public room. It runs over a relay, so nobody learns where another player connects from; the game may react a little later than in a room with a code. '
+export const ABOUT_TEXT = 'Anybody can join a public room. It runs over a relay, so nobody learns where another player connects from; your own rig answers at once, but you see the others a little later than in a room with a code. '
   + 'Instead of typing you pick phrases and emoji. The others see your name.';
 export const SIGN_IN_TEXT = 'To open a public room yourself, sign in first. Joining one needs no account.';
 

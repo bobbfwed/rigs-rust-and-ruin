@@ -184,7 +184,12 @@ export class LiveHost {
 
   /** Acts of a seated person. `ask`: for which ticks (protocol.ts). */
   person(seat: number, battle: string, raw: readonly unknown[], ask?: LiveAsk): void {
-    if (battle !== this.id || this.closed || this.still || this.drivers.get(seat) !== 'person') return;
+    if (battle !== this.id || this.closed || this.still) return;
+    if (this.drivers.get(seat) !== 'person') {
+      // Nothing of it counts, and the page that shows it already has to hear that.
+      if (ask && raw.length > 0) { this.seen.set(seat, { last: ask.from + raw.length - 1, early: 0 }); this.news.add(seat); }
+      return;
+    }
     const bucket = this.bucket(seat);
     if (ask) {
       const s = this.seen.get(seat) ?? { last: 0, early: 0 };
@@ -266,11 +271,11 @@ export class LiveHost {
   }
 
   /** Send what has come together, and the promise if it has grown. */
-  flush(): void {
+  flush(pulse = false): void {
     if (this.id === null || this.still) return; // (standing still, the clock says nothing)
     const upTo = this.closed ? MAX_BATTLE_TICKS : this.edge();
     if (!this.closed) this.release(upTo);
-    if (this.out.length === 0 && upTo <= this.upTo && this.news.size === 0) return;
+    if (this.out.length === 0 && upTo <= this.upTo && (!pulse || this.news.size === 0)) return;
     this.upTo = Math.max(this.upTo, upTo);
     const inputs = this.out;
     this.out = [];
@@ -334,8 +339,11 @@ export class LiveHost {
       if (before === undefined || before === now) continue;
       if (now === 'bot') this.bots.delete(s.index);
       // What the one before still had in line is not for the one who has the seat now.
+      // (But what somebody did just before they skipped or lost the link still counts.)
+      const left = this.line.get(s.index) ?? [];
       this.line.delete(s.index);
       this.seen.delete(s.index);
+      if (now === 'nobody' && !this.closed) for (const a of left) if (a.act) this.give(s.index, a.act);
       if (this.closed) continue;
       this.letGo(s.index);
       this.buckets.delete(s.index);
@@ -370,10 +378,10 @@ export class LiveHost {
         for (const [seat, b] of this.buckets) {
           if (b.back.size === 0 || this.bucket(seat).tokens < b.back.size) continue;
           b.tokens -= b.back.size;
-          for (const act of b.back.values()) this.give(seat, act);
+          for (const act of b.back.values()) this.inLine(seat, act, undefined, 0);
           b.back.clear();
         }
-        this.flush();
+        this.flush(true);
       } finally { this.pulse(); }
     }, PULSE_MS);
   }

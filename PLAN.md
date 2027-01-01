@@ -81,6 +81,8 @@ order. Read it first and update it first.
 | 2026-12-31 | **The host chooses the payout** (a multiplier for what the rounds pay) **and the gravity** in the lobby. (By the maintainer, as asked:) the gravities are normal, low (half), heavy (one and a half), fickle (another one every round) and fading (from 1.3 down to 0.4); the payouts 0.5, 1, 1.5, 2 and 3 times. |
 | 2026-12-31 | **Public rooms** that strangers can join, beside the rooms with a code, which stay as they are (typed chat, near relay). In a public room all traffic goes through the relay with the larger allowance (ExpressTURN) and never directly, so nobody learns the internet address of a stranger. |
 | 2026-12-31 | **In a public room nobody can type:** players choose from fixed phrases and a few emoji. They appear under their own names. |
+| 2026-12-31 | **Online, what a player does shows at once,** also for guests, and is taken back if the host does not take it ("client-side prediction"). The host's order stays the only one that counts. It was tried on both relays: from the key to the picture about 10 ms instead of 0.4 s (near) and 0.7 s (far). |
+| 2026-12-31 | (Maintainer:) only the own rig, its guns and its Core run ahead. Hits, damage, holes and everybody else are shown when the host has confirmed them: nobody sees a hit that is taken back. So opponents are still seen as late as before. |
 
 ## 2. The game
 
@@ -456,7 +458,7 @@ Thirty missions for one player; the rules and the code are in `docs/campaign.md`
    Things That Go Bump) were done on 2026-12-30; numbers in section 4.
 11. **Who can use up the free limits of the accounts?** The rules of the database keep every player to their own saves, but cannot count requests: one hostile player could use up a day, and nobody would sync until
    the next. It can never cost money. Recommendation: limit the project's key to the game's address in the Google console, and do more (App Check) only if it ever happens.
-12. (Built in 0.2.3, `docs/public-rooms.md`: public rooms.) What is left: **is a delay of about a third of a second good enough for live battles between strangers?** (Measured: 320 to 370 ms there and back over ExpressTURN.) Recommendation: play some matches first. If not,
+12. (Built in 0.2.3, `docs/public-rooms.md`: public rooms.) What is left: **is a delay of about a third of a second good enough for live battles between strangers?** (Measured: 320 to 370 ms there and back over ExpressTURN.) Since 0.2.3 the own rig answers at once all the same; what still comes late are the others, by about 0.7 s, so one has to aim further ahead of them. Recommendation: play some matches first. If not,
    planned battles could be the default there, or direct links could be allowed for players who agree to it. The list shares the free limits of Firebase with the accounts (question 11).
 13. **The groove of the beam behind solid ground.** A beam (Overcharge) that strikes an anchor still cuts its groove, 180 long, into the rock behind it: seen under the floor of Look Out Below. It can only be seen, nobody gets there.
    Recommendation: end the groove at the first anchor, together with the next change of the physics, because all missions are measured again then.

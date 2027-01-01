@@ -220,6 +220,70 @@ describe('the own rig ahead of the host', () => {
     expect(redone).toBeGreaterThan(10);
   }, 60_000);
 
+  it('while a bot plays the seat its player does nothing, also not in their own picture', async () => {
+    const t = await battle(2, NEAR), { client, runner } = t.bea;
+    await t.sched.advance(600);
+    void t.me.setAutopilot(1, true);
+    client.act({ t: 'drive', dir: 1 });
+    await t.sched.advance(300);
+    for (let i = 0; i < 20; i++) { client.act({ t: 'drive', dir: i % 2 ? 1 : -1 }); await t.sched.advance(50); }
+    client.act({ t: 'eject', angle: 90 });
+    await t.sched.advance(200);
+    expect(runner.ahead!.mine).toBeNull();
+    expect(client.waiting).toEqual([]);
+    expect(own(t.host.room.battle!.live, 1, 'eject')).toEqual([]);
+    void client.setAutopilot(1, false);
+    await t.sched.advance(300);
+    client.act({ t: 'hop', angle: 90, power: 90 });
+    await t.sched.advance(300);
+    expect(runner.ahead!.mine).not.toBeNull();
+    expect(own(t.host.room.battle!.live, 1, 'hop')).toHaveLength(1);
+  }, 60_000);
+
+  it('over the limit, the last word of what is held is still the one that counts', async () => {
+    const t = await battle(2, NEAR), { client } = t.bea;
+    await t.sched.advance(600);
+    for (let i = 0; i < 150; i++) client.act({ t: 'fire', part: gunOf(client), angle: i % 180, power: 50 });
+    for (let i = 0; i < 90; i++) { client.act({ t: 'drive', dir: i % 2 ? 1 : -1 }); await t.sched.advance(8); }
+    client.act({ t: 'drive', dir: 0 });
+    await t.sched.advance(1500);
+    expect(own(t.host.room.battle!.live, 1, 'drive').at(-1)!.act).toEqual({ t: 'drive', dir: 0 });
+    expect(client.waiting).toEqual([]);
+  }, 60_000);
+
+  it('a page that only asks and asks does not make the host write to everybody', async () => {
+    const t = await battle(3, NEAR), { client } = t.bea, cy = t.p[1]!, { id } = t.host.room.battle!;
+    await t.sched.advance(600);
+    const before = cy.heard.length, mine = t.bea.heard.length;
+    for (let i = 0; i < 500; i++) (client as unknown as { conn: { send(m: unknown): void } }).conn.send({ t: 'live', battle: id, acts: [], ask: { now: i * 1e6 - 1e8, from: 5, at: [] } });
+    await t.sched.advance(500);
+    expect(cy.heard.length - before).toBeLessThan(30);
+    expect(t.bea.heard.length - mine).toBeLessThan(40);
+    expect(cy.heard.slice(before).some(m => m.includes('"seen":[[1'))).toBe(false);
+  }, 60_000);
+
+  it('an act that still waits for its tick counts although its player skips right after it', async () => {
+    const t = await battle(2, FAR), { client, runner } = t.bea;
+    await t.sched.advance(900);
+    client.act({ t: 'eject', angle: 90 });
+    client.giveUpActing(runner.id!);
+    await t.sched.advance(600);
+    expect(own(t.host.room.battle!.live, 1, 'eject')).toHaveLength(1);
+  }, 60_000);
+
+  it('a silent host, and then the next battle: nothing of before is kept', async () => {
+    const t = await battle(2, FAR), { client } = t.bea;
+    await t.sched.advance(900);
+    t.way.ways.toHost = false;
+    for (let i = 0; i < 400; i++) { client.act({ t: 'hop', angle: 90, power: 40 + (i % 60) }); await t.sched.advance(16); }
+    expect(client.waiting.length).toBeGreaterThan(10);
+    expect(client.waiting.length).toBeLessThanOrEqual(128);
+    t.way.ways.toHost = true;
+    await toEnd(t);
+    expect(client.room!.phase).not.toBe('battle');
+    expect(client.waiting).toEqual([]);
+  }, 60_000);
+
   it('in a planned battle nothing is ahead until the Core is thrown out, which shows at once', async () => {
     const t = await battle(2, FAR, false), { client, runner } = t.bea;
     await t.sched.advance(900);

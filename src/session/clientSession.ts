@@ -549,7 +549,8 @@ export class ClientSession {
     if (this.acts.length < LIVE_WAITING_MAX) {
       const wait = at === null ? null : { n: 0, at, act };
       this.acts.push({ act, wait });
-      if (wait) this.waiting.push(wait);
+      // (A host that says nothing any more: what is oldest will not count.)
+      if (wait && this.waiting.push(wait) > 2 * LIVE_WAITING_MAX) { this.waiting.shift(); this.overruled++; }
     }
     this.sendActs();
   }
@@ -746,6 +747,7 @@ export class ClientSession {
         this.clockStopped = msg.clockStopped === true;
         const before = this.seat === null ? undefined : this.room?.seats[this.seat];
         this.setRoom(room, msg.now, msg.re ?? null);
+        if (this.seat !== null && room.seats[this.seat]?.autopilot) this.forgetActs();
         // The host gave our seat to a bot and back: our plan went when the bot came, and so did Ready.
         if (before?.autopilot && this.seat !== null && !room.seats[this.seat]?.autopilot) {
           if (this.mine) this.mine.ready = false;
@@ -840,7 +842,7 @@ export class ClientSession {
 
   private setRoom(room: Room, hostNow: number, re: string | null): void {
     if (this.room && room.gen !== this.room.gen) this.ownChat.clear();
-    if (room.battle?.id !== this.room?.battle?.id) { this.liveHeard.count = 0; this.liveHeard.upTo = -1; }
+    if (room.battle?.id !== this.room?.battle?.id) { this.liveHeard.count = 0; this.liveHeard.upTo = -1; this.waiting = []; this.acts = []; }
     this.room = room;
     this.offset = hostNow - this.clock();
     this.frozenNow = hostNow;

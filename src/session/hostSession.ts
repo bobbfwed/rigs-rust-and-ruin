@@ -237,7 +237,15 @@ export class HostSession implements LiveDesk {
     this.live = new LiveHost({
       rules: this.rules, now: (): number => this.wake.now(), timers: this.realClock, complain,
       // (This host's own page reads the acts straight from the room, see liveOf, and only needs to hear what became of its own.)
-      send: (msg): void => { for (const [conn, info] of this.conns) if (info.token !== null && (!this.localConns.has(conn) || (msg.t === 'live' && msg.seen?.some(s => s[0] === info.seat)))) this.send(conn, msg); },
+      // What became of somebody's acts is for that page alone.
+      send: (msg): void => {
+        const { seen, ...bare } = msg.t === 'live' ? msg : { ...msg, seen: undefined };
+        for (const [conn, info] of this.conns) {
+          if (info.token === null) continue;
+          const own = seen?.filter(s => s[0] === info.seat) ?? [];
+          if (own.length > 0) this.send(conn, { ...bare, seen: own } as HostMsg); else if (!this.localConns.has(conn)) this.send(conn, bare as HostMsg);
+        }
+      },
     });
     this.wake.onNeedLease = (): void => this.leaseEvents?.needLease(false);
     this.wake.onActivity = (): void => this.leaseEvents?.activity();

@@ -191,7 +191,8 @@ export class BattleRunner<B = unknown> {
    * player does something: by hand that is only the Core, and until then everybody is seen at the same moment.
    */
   private tickNow(ahead: AheadRun<B>): number | null {
-    if (!ahead.mine && !this.goAhead()) return null;
+    const info = this.client.room?.battle;
+    if (!info || !this.mayAhead(info) || (!ahead.mine && !this.goAhead())) return null;
     return ahead.at;
   }
   private goAhead(): boolean {
@@ -201,9 +202,10 @@ export class BattleRunner<B = unknown> {
   }
   /** Only for somebody who steers, at normal speed, in step with the others, and when there is anything to wait for. */
   private mayAhead(info: BattleInfo): boolean {
-    return info.lag > 1 && this.pace === 1 && this.still === null && !this.skipping && this.playing() && this.client.status === 'joined' && !this.client.hostHidden
+    return info.lag > 1 && this.pace === 1 && this.still === null && !this.skipping && this.playing() && !this.botPlays() && this.client.status === 'joined' && !this.client.hostHidden
       && this.wanted - this.ticks < SAME_CLOCK && this.due() > -info.lag - TICK_RATE;
   }
+  private botPlays(): boolean { const { room, seat } = this.client; return seat !== null && room?.seats[seat]?.autopilot === true; }
   private actsOf(info: BattleInfo): readonly LiveInput[] { return this.desk()?.liveOf(info.id) ?? info.live; }
   /** After the battle has run on: the own rig as well. */
   private runAhead(info: BattleInfo): void {

@@ -67,6 +67,7 @@ A campaign for one player, and progress that can follow you from one device to a
   - Public rooms: find a game with other players in a list and join it, no code and no account needed. You talk with phrases and emoji there.
   - "Auto" holds your rig upright in the air and along the ground when it lands and drives, instead of balancing it on one wheel.
   - "Level" and "Auto" are one button now, on by default and at the start of every mission.
+  - Online your rig drives and fires the moment you press, also when somebody else hosts.
   - The host chooses the gravity: low, heavy, another one every round, or fading until everything nearly floats.
   - The host chooses what a round pays, from half to three times the usual.
 - **0.2.02** (30 December 2026): Wheels no longer get caught at the edge of a gap, and the last mission shows whom you are fighting.
