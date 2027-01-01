@@ -12,12 +12,15 @@
 import { Bank } from './bank';
 import { BattleSound } from './battle';
 import type { Edges, Sight } from './battle';
-import { hear, heard } from './place';
+import { OPEN, hear, heard } from './place';
 import type { Ear } from './place';
 import { Player } from './player';
-import { gainOf, loadSettings, saveSettings, tidyLevel } from './settings';
+import { LEVELS, loadMuted, saveMuted, tidyLevel } from './settings';
+import type { Levels } from './settings';
 import { SOUND } from './sounds';
 import type { SoundId } from './sounds';
+import { SOUND_GROUPS } from '../settings/actions';
+import type { SoundGroup } from '../settings/actions';
 import { PARTS, partIndex } from '../sim/constants';
 import { jointOf } from '../sim/physics';
 import type { World } from '../sim/physics';
@@ -25,7 +28,7 @@ import type { JointKey, MaterialId } from '../sim/types';
 import { localStorageStore } from '../session/store';
 import type { KeyStore } from '../session/store';
 
-export type { Ear, Edges, Sight };
+export type { Ear, Edges, Levels, Sight };
 
 /** Sounds of the interface: a beam placed (by material), and what else a player does or is told. */
 export type UiSound = MaterialId | 'remove' | 'refused' | 'part' | 'order' | 'ready' | 'tick' | 'round' | 'out' | 'win';
@@ -48,9 +51,13 @@ export interface GameAudio {
   ui: (name: UiSound) => void;
   /** Wind and a distant creak now and then, while planning. Rests by itself as long as a battle sounds. */
   ambience: (on: boolean) => void;
-  /** Volume, 0 to 1. Kept on the device, as is `mute`. */
-  setLevel: (level: number) => void;
+  /** Volume of each kind of sound, 0 to 1; `all` is over the others. They belong to the player's settings and are not kept here. */
+  setLevels: (levels: Levels) => void;
+  /** The one over everything. */
   readonly level: number;
+  /** A sound of that kind, for the slider that was just let go. */
+  sample: (group: SoundGroup) => void;
+  /** Kept on the device. */
   mute: (on: boolean) => void;
   readonly muted: boolean;
   /** Silence at once, until `resume`: for a paused game. */
@@ -64,6 +71,8 @@ export interface AudioOptions {
   /** For the checks: an audio context of one's own, already running. */
   context?: BaseAudioContext;
   voices?: number;
+  /** Volumes to begin with. */
+  levels?: Levels;
   /** Sounds that are made already. */
   bank?: Bank;
 }
@@ -82,7 +91,8 @@ export class AudioEngine implements GameAudio {
   private battle: BattleSound | null = null;
   private live: AudioContext | null = null;
   private readonly store: KeyStore;
-  private readonly set;
+  private levels: Levels = LEVELS;
+  private off: boolean;
   private readonly voices: number;
   private timer: ReturnType<typeof setInterval> | undefined;
   private paused = false;
@@ -93,6 +103,8 @@ export class AudioEngine implements GameAudio {
   private lastEar: Ear | null = null;
   private readonly h = heard();
   // Planning: gusts with pauses between them, in which the hardware can rest.
+  private planning = false;
+  /** Planning, and the wind is not turned off. */
   private airy = false;
   private gust = false;
   private gustEnd = 0;
@@ -101,7 +113,8 @@ export class AudioEngine implements GameAudio {
   constructor(o: AudioOptions = {}) {
     this.bank = o.bank ?? new Bank();
     this.store = o.store ?? localStorageStore();
-    this.set = loadSettings(this.store);
+    this.off = loadMuted(this.store);
+    if (o.levels) this.levels = o.levels;
     const phone = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
     this.voices = o.voices ?? (phone ? 14 : 22);
     if (o.context) { this.bank.start(); this.build(o.context); return; }
@@ -110,18 +123,18 @@ export class AudioEngine implements GameAudio {
     document.addEventListener('visibilitychange', this.seen);
   }
 
-  get level(): number { return this.set.level; }
-  get muted(): boolean { return this.set.muted; }
+  get level(): number { return this.levels.all; }
+  get muted(): boolean { return this.off; }
 
   private build(ctx: BaseAudioContext): void {
     this.player = new Player(ctx, this.bank, this.voices);
-    this.player.setVolume(gainOf(this.set.level));
+    this.player.setLevels(this.levels, true);
     this.battle = new BattleSound(this.player);
   }
 
   // An arrow, because the page holds on to it. Stays on: phones take sound away again after a call or an alarm.
   readonly unlock = (): void => {
-    if (this.set.muted || this.paused) return;
+    if (this.off || this.paused) return;
     if (!this.live) {
       if (typeof AudioContext === 'undefined' || this.player) return;
       // Mixes with the player's own music instead of stopping it, where the browser knows how.
@@ -147,7 +160,7 @@ export class AudioEngine implements GameAudio {
 
   /** Whether a sound asked for now would come out now. Wakes the hardware if it is asleep. */
   private awake(): boolean {
-    if (this.set.muted || this.paused || !this.player) return false;
+    if (this.off || this.paused || !this.player) return false;
     if (!this.live) return true;
     if (typeof document !== 'undefined' && document.hidden) return false;
     if (this.live.state === 'running') return true;
@@ -158,7 +171,7 @@ export class AudioEngine implements GameAudio {
 
   private wake(): void {
     const c = this.live;
-    if (!c || this.set.muted || this.paused || document.hidden) return;
+    if (!c || this.off || this.paused || document.hidden) return;
     this.quietSince = 0;
     if (c.state !== 'running') { this.wokenAt = performance.now(); c.resume().catch(() => undefined); }
     this.timer ??= setInterval(this.pulse, PULSE);
@@ -218,7 +231,7 @@ export class AudioEngine implements GameAudio {
       this.nextCreak = now + 14 + Math.random() * 25;
       // Far off, something of last round's still stands. For now.
       const far = Math.random() < 0.3 ? SOUND.groan : Math.random() < 0.6 ? SOUND.creakSteel : SOUND.creakTimber;
-      p.play(far, far === SOUND.groan ? 0.25 : 0.4, 750, 1.2 * (Math.random() - 0.5), 0, 0.8 + 0.2 * Math.random(), 0);
+      p.play(far, far === SOUND.groan ? 0.25 : 0.4, 750, 1.2 * (Math.random() - 0.5), 0, 0.8 + 0.2 * Math.random(), 0, 'wind');
     }
   }
 
@@ -245,7 +258,10 @@ export class AudioEngine implements GameAudio {
     this.player!.playUi(SOUND[UI[name]]);
   }
 
-  ambience(on: boolean): void {
+  ambience(on: boolean): void { this.planning = on; this.blow(); }
+  private blow(): void {
+    // (With the wind turned off the hardware can rest all the time.)
+    const on = this.planning && this.levels.wind > 0 && this.levels.all > 0;
     if (on === this.airy) return;
     this.airy = on;
     this.gustEnd = 0;
@@ -255,15 +271,33 @@ export class AudioEngine implements GameAudio {
     else if (!on && !this.fighting) this.player?.level(SOUND.wind, 0, 1500, 0, 1, 0.5);
   }
 
-  setLevel(level: number): void {
-    this.set.level = tidyLevel(level);
-    saveSettings(this.store, this.set);
-    this.player?.setVolume(gainOf(this.set.level));
+  setLevels(levels: Levels): void {
+    const next = Object.fromEntries(SOUND_GROUPS.map((g) => [g, tidyLevel(levels[g], g)])) as Record<SoundGroup, number>;
+    if (SOUND_GROUPS.every((g) => next[g] === this.levels[g])) return;
+    this.levels = next;
+    this.player?.setLevels(next);
+    this.blow();
   }
 
+  sample(group: SoundGroup): void {
+    if (!this.awake()) return;
+    if (this.live) this.wake();
+    const p = this.player!;
+    if (group === 'battle') p.play(SOUND.cannon, 0.8, OPEN, 0, 0, 1, 99);
+    else if (group === 'engines') p.play(SOUND.jet, 0.8, OPEN, 0, 0, 1, 99);
+    else if (group !== 'wind') p.playUi(SOUND.part);
+    else if (!this.gust && !this.fighting) {
+      // A breath of it, unless it blows already.
+      p.level(SOUND.wind, 1, 1500, 0, 1, 0.3);
+      clearTimeout(this.breath);
+      this.breath = setTimeout(() => { if (!this.gust && !this.fighting) this.player?.level(SOUND.wind, 0, 1500, 0, 1, 0.4); }, 1500);
+    }
+  }
+  private breath: ReturnType<typeof setTimeout> | undefined;
+
   mute(on: boolean): void {
-    this.set.muted = on;
-    saveSettings(this.store, this.set);
+    this.off = on;
+    saveMuted(this.store, on);
     if (on) this.sleep();
     // (Called from a button, so this is also the touch that allows sound.)
     else this.unlock();
@@ -277,8 +311,9 @@ export class AudioEngine implements GameAudio {
       for (const e of GESTURES) document.removeEventListener(e, this.unlock, { capture: true });
       document.removeEventListener('visibilitychange', this.seen);
     }
-    this.airy = false;
+    this.planning = this.airy = false;
     clearTimeout(this.gustTimer);
+    clearTimeout(this.breath);
     this.sleep();
     this.bank.stop();
     this.live?.close().catch(() => undefined);

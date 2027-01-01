@@ -1,5 +1,7 @@
 // What the help says, for live and for planned battles.
 
+import { PAD, PAD_ACTIONS, buttonName, keyName } from '../../settings';
+import type { KeyAction, Settings } from '../../settings';
 import { FLAK_SHOTS } from '../../sim/index';
 
 type Lines = readonly (readonly [string, string])[];
@@ -39,22 +41,40 @@ const PLANNED: Lines = [
   ['Repeat, in the bar of a shot', 'The same shot again and again until the battle ends, as fast as the gun loads.'],
   ['Eject, during the battle', 'Throws your Core out of a rig that is lost: press it twice. A Core that is out, also one that was torn out, is steered by you: left, right, and jump. It is faster than any wheel, and rolls straight through rigs and wreckage: nobody can hold it. Held, Jump goes on at every landing. Shells still hurt it, so get it to where it is safe.'],
 ];
-const LIVE_KEYS: Lines = [
-  ['A, D or arrows', 'Drive, or roll a loose Core'], ['Mouse', 'Aim: direction and power'], ['Space or left button', 'Fire, for as long as it is held (a loose Core jumps, at every landing)'], ['W or up', 'Hop, or thrust while held; a loose Core jumps'], ['S or down', 'Brace'],
-  ['G', 'Balancing on, off'], ['T', 'Push up, with push-off legs'], ['Q, E', 'Lean; in the air every rig can'], ['1 to 9, 0', 'Choose a gun; once more for all of its kind; 0 for all guns'], ['F, R', 'Shields, overcharge (twice)'], ['X', 'Eject the Core (twice)'], ['Wheel', 'Zoom'],
+/** The keys as the player has set them. An action without one is left out. */
+const keysOf = (s: Settings): { one: (...a: KeyAction[]) => string; all: (...a: KeyAction[]) => string } => {
+  const say = (codes: readonly string[]): string => codes.map(keyName).join(', ');
+  return { one: (...a): string => say(a.flatMap(k => s.keys[k].slice(0, 1))), all: (...a): string => say([0, 1].flatMap(i => a.flatMap(k => s.keys[k][i] ?? []))) };
+};
+const given = (lines: Lines): Lines => lines.filter(([k]) => k !== '');
+const liveKeys = (s: Settings, mission: boolean): Lines => {
+  const { one, all } = keysOf(s), surge = mission ? s.keys.surge.filter(c => !s.keys.again.includes(c)).slice(0, 1).map(keyName).join() : one('surge');
+  return given([
+    // (In a mission R begins the try anew, so the overcharge has another key.)
+    ...(mission ? [[all('again'), 'Again: from the start with the same rig, at any time'], [all('back'), 'Back to building, at any time']] as const : []),
+    [all('left', 'right'), 'Drive, or roll a loose Core'], ['Mouse', 'Aim: direction and power'], [[all('fire'), 'left button'].filter(Boolean).join(', '), 'Fire, for as long as it is held (a loose Core jumps, at every landing)'], [all('jump'), 'Hop, or thrust while held; a loose Core jumps'], [all('brace'), 'Brace'],
+    [all('auto'), 'Balancing on, off'], [all('level'), 'Push up, with push-off legs'], [all('leanl', 'leanr'), 'Lean; in the air every rig can'], ['1 to 9, 0', 'Choose a gun; once more for all of its kind; 0 for all guns'], [all('guards'), 'Shields'], [surge, 'Overcharge (twice)'], [all('eject'), 'Eject the Core (twice)'], ['Wheel', 'Zoom'],
+  ]);
+};
+const planKeys = (s: Settings): Lines => {
+  const { one } = keysOf(s);
+  return given([
+    ['Space', 'Play the plan, and pause'], ['Right click on a flag', 'Takes that stop away'], ['Arrows', 'Move the view'], ['Shift while dragging', 'Tenths of a second on the timeline'], [one('eject') && `${one('eject')}, in the battle`, 'Eject the Core (twice)'], [one('left', 'right', 'fire'), 'Steer a loose Core; held, the last one jumps at every landing'],
+  ]);
+};
+const padKeys = (s: Settings, shapes: boolean): Lines => [
+  ['Left stick', 'Drive, or roll a loose Core; up: thrust, for a rig that flies'], ['Right stick', 'Aim: the direction'],
+  ...given(PAD_ACTIONS.map((a): Lines[number] => [s.pad[a].map(b => buttonName(b, shapes)).join(', '), PAD[a].name])), [buttonName(9, shapes), 'Menu'],
+  ['Elsewhere', `The left stick is a pointer, ${buttonName(0, shapes)} presses, ${buttonName(1, shapes)} goes back, the D-pad jumps from button to button. While building: right stick and triggers move and zoom the view, ${buttonName(2, shapes)} removes, ${buttonName(3, shapes)} is Go, ${buttonName(4, shapes)} and ${buttonName(5, shapes)} undo and redo`],
 ];
-/** In a mission R begins the try anew, so the overcharge has another key. */
-const MISSION_KEYS: Lines = [['R', 'Again: from the start with the same rig, at any time'], ['B', 'Back to building, at any time'], ...LIVE_KEYS.map((l): Lines[number] => (l[0] === 'F, R' ? ['F, C', l[1]] : l))];
-const PLAN_KEYS: Lines = [
-  ['Space', 'Play the plan, and pause'], ['Right click on a flag', 'Takes that stop away'], ['Arrows', 'Move the view'], ['Shift while dragging', 'Tenths of a second on the timeline'], ['X, in the battle', 'Eject the Core (twice)'], ['A, D, Space', 'Steer a loose Core; Space held jumps at every landing'],
-];
-const KEYS: Lines = [
-  ['1 to 6', 'Material'], ['L', 'Lift the rig, or set it down'], ['Page up, down', 'Lift it higher, or lower'], ['Ctrl Z, Ctrl Y', 'Undo, redo'], ['Delete', 'Remove what is selected'], ['Right click', 'Remove a beam or part'], ['+ and −', 'Zoom the view'], ['M', 'My rig, wide view'], ['Esc', 'Let go, close'], ['?', 'This list'],
-];
+const buildKeys = (s: Settings): Lines => given([
+  ['1 to 6', 'Material'], [keysOf(s).all('lift'), 'Lift the rig, or set it down'], ['Page up, down', 'Lift it higher, or lower'], ['Ctrl Z, Ctrl Y', 'Undo, redo'], ['Delete', 'Remove what is selected'], ['Right click', 'Remove a beam or part'], ['+ and −', 'Zoom the view'], [keysOf(s).all('view'), 'My rig, wide view'], ['Esc', 'Let go, close'], ['?', 'This list'],
+]);
 
 export interface HelpPart { title: string; lines: Lines; keys?: true }
 /** The battle of this match first, keys last. */
-export function helpParts(live: boolean, mission = false): HelpPart[] {
-  return live ? [{ title: mission ? 'Keys of the battle' : 'Keys of the live battle', lines: mission ? MISSION_KEYS : LIVE_KEYS, keys: true }, { title: 'The live battle', lines: LIVE }, { title: 'Building', lines: BUILD }, { title: 'Keys while building', lines: KEYS, keys: true }]
-    : [{ title: 'Building', lines: BUILD }, { title: 'The plan and its battle', lines: PLANNED }, { title: 'Keys', lines: [...PLAN_KEYS, ...KEYS], keys: true }];
+export function helpParts(live: boolean, mission: boolean, s: Settings, pad: { shapes: boolean } | null = null): HelpPart[] {
+  const controller: HelpPart[] = pad ? [{ title: 'Your controller', lines: padKeys(s, pad.shapes) }] : [];
+  return live ? [...controller, { title: mission ? 'Keys of the battle' : 'Keys of the live battle', lines: liveKeys(s, mission), keys: true }, { title: 'The live battle', lines: LIVE }, { title: 'Building', lines: BUILD }, { title: 'Keys while building', lines: buildKeys(s), keys: true }]
+    : [...controller, { title: 'Building', lines: BUILD }, { title: 'The plan and its battle', lines: PLANNED }, { title: 'Keys', lines: [...planKeys(s), ...buildKeys(s)], keys: true }];
 }

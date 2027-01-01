@@ -1,0 +1,42 @@
+/* The statistics: after a round, at the end of a match, and all together. */
+
+.round-strip { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.round-strip div { flex: 1 1 auto; display: flex; flex-direction: column-reverse; align-items: center; padding: 5px 10px; border-radius: 8px; background: var(--panel-2); }
+.round-strip dt { font-size: 12px; font-weight: 600; color: var(--text-2); white-space: nowrap; }
+.round-strip dd { margin: 0; font-size: 19px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
+
+.result { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 15px; }
+.result thead th { padding: 0 8px 4px; font-size: 12px; font-weight: 600; color: var(--text-2); text-align: right; white-space: nowrap; }
+.result thead th:nth-child(2) { text-align: left; }
+.result tbody td { padding: 5px 8px; border-top: 1px solid var(--line); text-align: right; white-space: nowrap; }
+.result tbody th { padding: 5px 8px; border-top: 1px solid var(--line); font-weight: 400; text-align: left; width: 99%; max-width: 0; }
+.result .place { border-left: 4px solid var(--seat); font-weight: 700; color: var(--text-2); }
+.result-who { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.result-who .emblem { flex: none; width: 24px; height: 24px; }
+.result .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.result .meta { flex: none; margin-left: auto; font-size: 13px; color: var(--text-2); white-space: nowrap; }
+.result tr.mine > * { background: var(--panel-2); }
+
+.awards { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.awards li { flex: 1 1 200px; padding: 6px 10px; border-radius: 8px; background: var(--panel-2); font-size: 14px; line-height: 1.3; }
+.awards small { display: block; font-size: 12px; color: var(--text-2); }
+
+.stat-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px 24px; }
+.stat-group h3 { margin: 0 0 4px; font-size: 15px; }
+.stat-group dl { margin: 0; }
+.stat-group dl div { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-top: 1px solid var(--line); font-size: 15px; }
+.stat-group dt { color: var(--text-2); }
+.stat-group dd { margin: 0; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+.stats-view > .hint { margin-top: 10px; }
+
+@media (max-height: 500px) {
+  .round-strip { margin: 4px 0; gap: 4px; }
+  .round-strip div { flex-direction: row-reverse; justify-content: center; align-items: baseline; gap: 5px; padding: 3px 8px; }
+  .round-strip dd { font-size: 16px; }
+  .result { font-size: 14px; }
+  .result tbody td, .result tbody th { padding: 2px 8px; }
+  .result-who .emblem { width: 20px; height: 20px; }
+  .awards li { padding: 3px 8px; font-size: 13px; }
+  /* Play again stays in reach while a long table scrolls behind it. */
+  .over .over-foot { position: sticky; bottom: 0; margin: 0 -12px -10px; padding: 6px 12px; background: var(--panel-solid); border-radius: 0 0 10px 10px; }
+}

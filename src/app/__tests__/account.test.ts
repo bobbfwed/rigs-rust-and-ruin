@@ -10,6 +10,8 @@ import { gameRules } from '../../session/gameRules';
 import { tick } from '../../online/__tests__/helpers';
 import type { KeyStore } from '../../session/store';
 import { memoryStore } from '../../session/store';
+import { SettingsBook } from '../../settings';
+import { StatsBook } from '../../stats';
 import { ANCHOR, DIRT, addMission, jointKey } from '../../sim/index';
 import type { BuildOp, MissionDef } from '../../sim/index';
 import { piece, slab } from '../../sim/pieces';
@@ -64,6 +66,7 @@ const play = async (p: Page, build = wheel(2)): Promise<void> => {
   await until(p.w, () => p.ctrl.mission === ID && p.ctrl.mySeat === 0);
   await run(p.w, p.ctrl.setReady(true, { build, orders: [] }));
   await until(p.w, () => p.ctrl.room!.phase === 'battle');
+  p.ctrl.firstMove();
 };
 
 describe('accounts on the page', () => {
@@ -225,5 +228,21 @@ describe("somebody else's saves", () => {
     p.ctrl.openAccount();
     expect(await p.ctrl.accounts!.sync.leaveForeign()).toEqual({ ok: true });
     expect([p.ctrl.accounts!.state.status, p.identity.get(LEDGER_KEY) === null]).toEqual(['expired', false]);
+  });
+});
+
+describe('settings and statistics', () => {
+  it('go from one page to the next with the account, and leave the device with it', async () => {
+    const cloud = new MemoryCloud(), a = memoryStore(), b = memoryStore(), one = await signedIn(cloud, a), two = await signedIn(cloud, b);
+    new SettingsBook(a).setKey('fire', 0, 'KeyV');
+    new StatsBook(a).once(['r1'], { rounds: 1, shots: 3 });
+    one.ctrl.accounts!.sync.hidden();
+    await one.settle();
+    two.w.clock.t += 60_000;
+    two.ctrl.accounts!.sync.shown();
+    await two.settle();
+    expect([new SettingsBook(b).now.keys.fire, new StatsBook(b).totals.shots]).toEqual([['KeyV'], 3]);
+    expect(await two.ctrl.accounts!.sync.signOut()).toEqual({ ok: true });
+    expect([new SettingsBook(b).partText('keys'), new StatsBook(b).empty]).toEqual([null, true]);
   });
 });

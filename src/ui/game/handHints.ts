@@ -1,6 +1,8 @@
 // The first live battle explains itself: short hints, one at a time, each gone once the player has done it. The one
 // for flying comes with the first rig that flies, however long that takes.
 
+import type { KeyAction } from '../../settings';
+
 const KEY = 'rrr.hands';
 /** What is kept begins with this: the keys have changed since the first version, so whoever knew those gets the hints once more. */
 const EDITION = '2:';
@@ -14,9 +16,16 @@ const STEPS: readonly HandStep[] = ['fly', 'drive', 'fire', 'hop'];
 /** What a rig can do now: it hops, or it flies. The other one waits for a rig that can. */
 const fits = (s: HandStep, flies: boolean, armed: boolean): boolean => (s === 'fly' ? flies : s === 'hop' ? !flies : s === 'fire' ? armed : true);
 
-export const HAND_TEXT: Record<'touch' | 'keys', Record<HandStep, string>> = {
-  keys: { drive: 'Drive with A and D.', fire: 'The mouse aims: further from the rig, more power. Hold Space or the button: every gun fires again as it loads.', hop: 'Hold W and let go: a hop. Held longer, it goes further.', fly: 'Hold W: thrust. In the air Q and E lean the rig, and it flies that way.' },
-  touch: { drive: 'Left thumb: pull the stick to drive.', fire: 'Right ring: aim. Hold Fire, or pull the ring to its rim.', hop: 'Hold Hop, let go: longer held, further.', fly: 'Stick up: thrust. Sideways in the air: it leans and flies that way.' },
+/** What the player has in hand. */
+export type Hand = 'touch' | 'keys' | 'pad';
+/** `k`: what stands on the key or the button for it. */
+export function handText(hand: Hand, step: HandStep, k: (a: KeyAction | 'less' | 'more') => string): string {
+  if (hand === 'touch') return TOUCH_TEXT[step];
+  if (hand === 'pad') return { drive: 'The left stick drives.', fire: `The right stick aims, ${k('less')} and ${k('more')} set the power. Hold ${k('fire')}: every gun fires again as it loads.`, hop: `Hold ${k('jump')} and let go: a hop. Held longer, it goes further.`, fly: 'Left stick up: thrust. Sideways in the air: it leans and flies that way.' }[step];
+  return { drive: `Drive with ${k('left')} and ${k('right')}.`, fire: `The mouse aims: further from the rig, more power. Hold ${k('fire')} or the button: every gun fires again as it loads.`, hop: `Hold ${k('jump')} and let go: a hop. Held longer, it goes further.`, fly: `Hold ${k('jump')}: thrust. In the air ${k('leanl')} and ${k('leanr')} lean the rig, and it flies that way.` }[step];
+}
+const TOUCH_TEXT: Record<HandStep, string> = {
+  ...{ drive: 'Left thumb: pull the stick to drive.', fire: 'Right ring: aim. Hold Fire, or pull the ring to its rim.', hop: 'Hold Hop, let go: longer held, further.', fly: 'Stick up: thrust. Sideways in the air: it leans and flies that way.' },
 };
 
 export class HandHints {

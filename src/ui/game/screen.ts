@@ -33,11 +33,10 @@ import { FilmStage, filmWords } from './film';
 import { flightWords, partTag, strengthOf, strengthText } from './building';
 import { fitPanel, fitTiles } from './fitPanel';
 import { loadAuto, saveAuto } from './autoPref';
-import { loadRing, saveRing } from './ringPref';
 import { CoreHits, corePoints } from './coreText';
 import type { FitHost, FitId } from './fitPanel';
 import { HARD, comesDown, drawFlight, drawLanding, fallsHard, flightArt, shortOf } from './flightSigns';
-import { HAND_TEXT, HandHints } from './handHints';
+import { HandHints, handText } from './handHints';
 import { helpParts } from './helpText';
 import { EmojiOver } from './emojiOver';
 import { Hints } from './hints';
@@ -54,7 +53,7 @@ import { art } from './pictures';
 import type { Art } from './pictures';
 import { bodyOf, fly } from './hopAim';
 import { LimitWord, beyond, drawLiveAim, drawLoading, drawStretch, mouseAim } from './liveAim';
-import { Pilot, gauges, gunNow, kindOf as gunKind, surgeReady, takesRepeat, targets } from './pilot';
+import { Pilot, gauges, gunNow, hasGun, kindOf as gunKind, surgeReady, takesRepeat, targets } from './pilot';
 import type { Hold } from './pilot';
 import { PilotPanel, gunPicture } from './pilotPanel';
 import type { Tried } from '../../app/missionDesk';
@@ -75,6 +74,13 @@ import type { SeatReport } from './report';
 import { sound } from './sound';
 import { teamBadge } from '../seatParts';
 import { soundRow } from '../soundRow';
+import { settingsButton } from '../settings/settingsButton';
+import { PadHands } from '../pad/hands';
+import { roundStrip } from '../statsView';
+import { labelOf, padUse } from '../pad/inUse';
+import type { PadState } from '../pad/state';
+import { buttonName } from '../../settings';
+import type { KeyAction } from '../../settings';
 import { fullScreenButton } from '../fullScreenButton';
 import { isMaterial, tilePicture } from './tileArt';
 import { PART_NAME, ROUND_TICKS, STEP, isGuard, isWeapon, laneOf, lanesOf, isMove, salvoTime, seconds } from './timelineMath';
@@ -105,19 +111,8 @@ interface Summary { before: MatchState; after: MatchState; rows: SeatReport[]; w
 /** For so long after the card of a try has appeared, ms, no key and no press on it counts, and for a while longer none that comes so soon after the one before: whoever fires or taps in quick succession does it a few times more before seeing the card. */
 const CARD_FRESH_MS = 400, SERIES_MS = 300, SERIES_MOST_MS = 1500;
 
-/** The button that a key holds down in a battle; a loose Core (`core`) has no guns, so Space jumps too. */
-function holdKey(code: string, core: boolean): Hold | null {
-  switch (code) {
-    case 'KeyA': case 'ArrowLeft': return 'left';
-    case 'KeyD': case 'ArrowRight': return 'right';
-    case 'Space': return core ? 'jump' : 'fire';
-    case 'KeyW': case 'ArrowUp': return 'jump';
-    case 'KeyS': case 'ArrowDown': return 'brace';
-    case 'KeyQ': return 'leanl';
-    case 'KeyE': return 'leanr';
-    default: return null;
-  }
-}
+/** What a key can hold down in a battle. */
+const HOLD_KEYS: readonly (Hold & KeyAction)[] = ['left', 'right', 'jump', 'brace', 'fire', 'leanl', 'leanr'];
 
 export class GameScreen {
   readonly el: HTMLElement;
@@ -139,12 +134,13 @@ export class GameScreen {
   /** The player's hands during the battle: the Core, or in live rounds everything. */
   readonly pilot: Pilot;
   private readonly panelOf: PilotPanel;
+  private readonly padHands: PadHands;
   /** Everything that is different in a mission of the campaign. */
   private readonly side: MissionSide;
   /** The plan of the last try at a mission: its steps can still be undone in the next one. */
   private kept: { id: string; model: PlanModel } | null = null;
   /** Pulled to its rim the aiming ring fires as well. */
-  private rim = loadRing(deviceStore());
+  private get rim(): boolean { return this.ctrl.settings.now.touch.rim; }
   /** A line of the running battle: who was knocked out, what was found. */
   private readonly feed = h('div', { class: 'feed', attrs: { 'aria-live': 'polite', 'data-panel': 'feed' }, hidden: true });
   private readonly top = h('div', { class: 'hud-top' });
@@ -237,17 +233,21 @@ export class GameScreen {
     this.cam.eyes = this.pic.r.eyes;
     this.hints = new Hints(id => this.hintAt(id));
     this.mini = new MiniMap(this.ptr, (x, y) => { this.moved(); const c = this.pic.r.camera; c.lookAt(x + (c.padR - c.padL) / 2 / c.tk, y + (c.padB - c.padT) / 2 / c.tk); }, () => this.small());
-    this.pilot = new Pilot(act => this.ctrl.live(act), () => performance.now());
+    this.pilot = new Pilot(act => this.ctrl.live(act), () => performance.now(), () => this.ctrl.firstMove());
     this.pilot.auto = loadAuto(deviceStore());
     this.side = new MissionSide({
       ctrl, touch: this.touch, small: (): boolean => this.small(), camera: (): Picture['r']['camera'] => this.pic.r.camera, editing: (): boolean => this.mayEdit(), say: (t): void => this.say(t), changed: (): void => this.changed(),
       button: (a, label, run, o): HTMLElement => this.button(a, label, run, o), clock: (): string => this.clockShown, flush: (): void => this.send(true),
       closeCard: (): void => this.closeSummary(), driveAgain: (): void => this.driveAgain(), closePanel: (): void => { this.panel = 'none'; this.changed(); }, help: (): void => { this.panel = 'help'; this.changed(); },
     });
+    this.padHands = new PadHands(this.pilot, {
+      eject: (): void => this.eject(), surge: (): void => { this.pilot.twice('surge', Math.round(this.pilot.aim.angle)); }, auto: (): void => this.setAuto(!this.pilot.auto), aims: (): void => { this.mouse = null; },
+      guards: (): void => { if (this.own) this.pilot.setGuards(this.own, this.ctrl.mySeat ?? -1, !this.pilot.guards); }, nextGun: (): void => this.nextGun(),
+    });
     this.panelOf = new PilotPanel(this.pilot, {
       auto: (): void => this.setAuto(!this.pilot.auto),
-      rim: (): boolean => this.rim, setRim: (on): void => { this.rim = on; saveRing(deviceStore(), on); },
-      touch: this.touch, seat: (): number => this.ctrl.mySeat ?? -1, battle: (): Combat | null => (this.battleRuns() ? this.own : null), changed: (): void => { this.lastTouch = performance.now(); },
+      rim: (): boolean => this.rim, setRim: (on): void => this.ctrl.settings.setRim(on),
+      get touch(): boolean { return self.touch && !padUse.on; }, label: (a): string => this.label(a), places: () => this.ctrl.settings.now.touch.places, seat: (): number => this.ctrl.mySeat ?? -1, battle: (): Combat | null => (this.battleRuns() ? this.own : null), changed: (): void => { this.lastTouch = performance.now(); },
       eject: (): void => this.eject(), surge: (): void => { this.pilot.twice('surge', Math.round(this.pilot.aim.angle)); }, danger: (): ReturnType<GameScreen['fleeing']> => this.fleeing(), lesson: (): string | null => this.lesson, back: (): void => { this.unfocus(); if (this.cam.follow !== 'me') { this.cam.follow = 'me'; this.dirty = true; } },
     });
     const turn = h('div', { class: 'turn' }, h('p', { text: 'Turn your phone sideways to play.' }));
@@ -522,9 +522,9 @@ export class GameScreen {
       this.cam.begin(this.ctrl.mySeat !== null && (c.rigOf[this.ctrl.mySeat] ?? -1) >= 0);
       this.told = c.lostAt.map(() => 0);
       this.feed.hidden = true;
-      const brief = this.mission?.brief;
-      this.briefTill = brief ? performance.now() + BRIEF_MS : 0;
-      if (brief) this.remark(brief, BRIEF_MS);
+      // (While a mission waits for its player, the brief stands with the words that say so: renderNotes.)
+      this.waited = this.ctrl.waits;
+      if (!this.waited) this.showBrief();
     }
     // (What was said while building is of no use any more, and would lie over the battle.)
     this.hints.el.replaceChildren();
@@ -675,6 +675,7 @@ export class GameScreen {
   private tick(): void {
     const c = this.runner?.battle as Combat | null | undefined;
     if (!c?.world) return;
+    this.ctrl.stats.tick(c);
     // The log sees every tick, also those that are skipped.
     if (this.logOf !== c) { this.logOf = c; const s = this.ctrl.mySeat; this.log = s === null ? null : new ShotLog(c, s, i => this.room.seats[i]?.name ?? ''); }
     this.log?.take();
@@ -786,6 +787,7 @@ export class GameScreen {
   private autoFor: string | undefined;
   /** Balancing on or off, for this battle and for the plans that follow; in a match also kept on this device. */
   private setAuto(on: boolean): void {
+    if (this.battleShown()) this.ctrl.firstMove();
     if (this.autoFor === undefined) saveAuto(deviceStore(), on);
     this.pilot.setAuto(on);
     if (this.ed && !this.battleShown()) { this.ed.model.setAuto(on); this.ed.refresh(); } else this.ed?.model.beginAuto(on);
@@ -860,11 +862,18 @@ export class GameScreen {
   private lesson: string | null = null;
   /** Until then the brief instruction of a mission stands over the battle. */
   private briefTill = 0;
+  private showBrief(): void {
+    const brief = this.mission?.brief;
+    this.briefTill = brief ? performance.now() + BRIEF_MS : 0;
+    if (brief) this.remark(brief, BRIEF_MS);
+  }
+  /** The mission stood still for its player a moment ago. */
+  private waited = false;
   private teachHands(): void {
     // (What the mission is about comes first, and in the same place.)
     const p = this.pilot, l = this.handHints, on = p.mode === 'rig' && performance.now() >= this.briefTill;
     if (on) l.look(performance.now(), { drive: p.side !== 0, fire: p.held.has('fire'), hop: !p.flies && p.held.has('jump'), fly: p.air && p.turning }, p.flies, p.guns.length > 0);
-    const text = on && l.step ? HAND_TEXT[this.touch ? 'touch' : 'keys'][l.step] : null;
+    const text = on && l.step ? handText(padUse.on ? 'pad' : this.touch ? 'touch' : 'keys', l.step, a => (a === 'less' || a === 'more' ? buttonName(this.ctrl.settings.now.pad[a][0] ?? -1, padUse.shapes) : this.label(a))) : null;
     if ((text === null) !== (this.lesson === null)) this.sizeDirty = true;
     this.lesson = text;
   }
@@ -963,10 +972,45 @@ export class GameScreen {
     }
   }
 
+  /** Whether this key is set for that (src/settings). */
+  private does(a: KeyAction, e: KeyboardEvent): boolean { return this.ctrl.settings.now.keys[a].includes(e.code); }
+  /** What stands on the key for it, or on the button of the controller while that is used. */
+  private label(a: KeyAction): string { return labelOf(this.ctrl.settings.now, a, padUse.on, this.mission !== null); }
+
+  // --- a controller (src/ui/pad) ---
+
+  /** Every frame in which one is used. False: nothing is steered now, so it is a pointer. Null: something else has it. */
+  padFrame(p: PadState | null, ms: number): boolean {
+    if (!p || !this.flying || this.panel !== 'none') { this.padHands.drop(); return false; }
+    if (this.cam.follow !== 'me' && (p.left.x !== 0 || p.right.x !== 0)) this.cam.follow = 'me';
+    this.padHands.frame(p, this.ctrl.settings.now.pad, ms);
+    this.lastTouch = performance.now();
+    return true;
+  }
+  padMenu(): void { this.panel = this.panel === 'none' ? 'people' : 'none'; this.changed(); }
+  /** The player has taken it up, or laid it down. */
+  padChanged(): void { if (padUse.on) { this.mouse = null; this.letGo(); } this.sizeDirty = true; this.changed(); }
+  /** The right stick moves the picture, the triggers zoom. */
+  padView(dx: number, dy: number, zoom: number, on: Element | null): boolean {
+    if (on !== this.pic.canvas || this.panel !== 'none') return false;
+    if (zoom !== 1) { this.moved(); this.pic.r.camera.zoomAt(zoom, this.W / 2, this.H / 2); }
+    if (dx !== 0 || dy !== 0) { this.pan(-dx * 0.7, -dy * 0.7); this.pic.r.camera.snap(); }
+    return true;
+  }
+  /** From all guns to the first, the second, and so on, and back to all. */
+  private nextGun(): void {
+    const c = this.own, seat = this.ctrl.mySeat ?? -1, p = this.pilot;
+    if (!c) return;
+    const guns = c.rigs[seat]!.parts.filter(q => isWeapon(q.kind) && hasGun(c, seat, q.at));
+    if (guns.length < 2) return;
+    const now = p.allGuns ? -1 : guns.findIndex(g => g.at === p.guns[0]);
+    p.pick(c, seat, guns[now + 1]?.at ?? null);
+  }
+
   /** Which button a key stands for right now, or null. */
   private holdOf(e: KeyboardEvent): Hold | null {
     if (e.ctrlKey || e.metaKey || e.altKey || !this.flying) return null;
-    const k = holdKey(e.code, this.pilot.mode === 'core');
+    const does = HOLD_KEYS.find(a => this.does(a, e)) ?? null, k = does === 'fire' && this.pilot.mode === 'core' ? 'jump' : does; // (a loose Core has no guns)
     return this.pilot.mode === 'rig' || k === 'left' || k === 'right' || k === 'jump' ? k : null;
   }
   /** Keys of the battle. True if it was one. */
@@ -978,12 +1022,12 @@ export class GameScreen {
       return true;
     }
     if (!c || !this.battleRuns() || e.repeat || e.ctrlKey || e.metaKey) return false;
-    if ((p.mode === 'eject' || p.mode === 'rig') && e.code === 'KeyX') { this.eject(); return true; }
+    if ((p.mode === 'eject' || p.mode === 'rig') && this.does('eject', e)) { this.eject(); return true; }
     if (p.mode !== 'rig') return false;
-    if (e.code === 'KeyF') { p.setGuards(c, seat, !p.guards); return true; }
-    if (e.code === (c.mission ? 'KeyC' : 'KeyR')) { p.twice('surge', Math.round(p.aim.angle)); return true; }
-    if (e.code === 'KeyT') { p.level(); return true; }
-    if (e.code === 'KeyG') { this.setAuto(!p.auto); return true; }
+    if (this.does('guards', e)) { p.setGuards(c, seat, !p.guards); return true; }
+    if (this.does('surge', e)) { p.twice('surge', Math.round(p.aim.angle)); return true; }
+    if (this.does('level', e)) { p.level(); return true; }
+    if (this.does('auto', e)) { this.setAuto(!p.auto); return true; }
     const n = /^Digit(\d)$/.exec(e.code)?.[1];
     if (n === undefined) return false;
     const guns = c.rigs[seat]!.parts.filter(q => isWeapon(q.kind)), g = guns[Number(n) - 1];
@@ -1013,6 +1057,7 @@ export class GameScreen {
     // (The battle is over here, and the own rig has still to glide to where it ended.)
     if (this.shown && !live && this.shown.gliding) this.showTick();
     const see = this.seen!;
+    if (this.waited && !this.ctrl.waits) { this.waited = false; this.showBrief(); }
     if (this.missed) { this.missed = false; if (this.shown) { this.shown.tick(); this.shown.tick(); } this.pic.r.catchUp(see.world); }
     const seat = this.ctrl.mySeat ?? -1;
     this.pic.r.look(see, seat);
@@ -1257,6 +1302,8 @@ export class GameScreen {
     if (e.altKey) return;
     const c = this.pic.r.camera;
     const by = 90;
+    if (this.does('view', e)) { this.toggleView(); done(); return; }
+    if (ed && !this.battleShown() && this.does('lift', e)) { ed.toggleLift(); done(); return; }
     switch (e.key) {
       case 'ArrowLeft': this.moved(); c.lookAt(c.tx - by / c.k, c.ty); done(); return;
       case 'ArrowRight': this.moved(); c.lookAt(c.tx + by / c.k, c.ty); done(); return;
@@ -1278,9 +1325,8 @@ export class GameScreen {
         return;
       default:
     }
-    if (ed && !this.battleShown() && (k === 'l' || k === 'pageup' || k === 'pagedown')) { if (k === 'l') ed.toggleLift(); else ed.lift(k === 'pageup' ? HIGH_STEP / 2 : -HIGH_STEP / 2); done(); return; }
-    if (k === 'm') { this.toggleView(); done(); }
-    else if (k >= '1' && k <= '6' && ed && this.mayEdit()) { const mat = this.matsOf(ed)[Number(k) - 1]; if (mat) { this.lastTool = mat; ed.pickTool(mat); done(); } }
+    if (ed && !this.battleShown() && (k === 'pageup' || k === 'pagedown')) { ed.lift(k === 'pageup' ? HIGH_STEP / 2 : -HIGH_STEP / 2); done(); return; }
+    if (k >= '1' && k <= '6' && ed && this.mayEdit()) { const mat = this.matsOf(ed)[Number(k) - 1]; if (mat) { this.lastTool = mat; ed.pickTool(mat); done(); } }
   }
 
   /** Until when, by the page's clock, the rig is sent off as soon as it stands there again: building is passed over. */
@@ -1296,13 +1342,13 @@ export class GameScreen {
     if (!this.mission || e.ctrlKey || e.metaKey || e.altKey || e.repeat || this.ctrl.paused) return false;
     const { summary } = this;
     if (summary?.tried) {
-      if (performance.now() - this.cardAt < CARD_FRESH_MS) return e.code === 'KeyR' || e.code === 'KeyB' || e.key === 'Enter';
+      if (performance.now() - this.cardAt < CARD_FRESH_MS) return this.does('again', e) || this.does('back', e) || e.key === 'Enter';
       if (e.key === 'Enter' && !(e.target as Element | null)?.closest?.('button')) { this.side.goOn(summary.tried); return true; }
-      if (e.code === 'KeyR') this.driveAgain(); else if (e.code === 'KeyB') this.closeSummary(); else return false;
+      if (this.does('again', e)) this.driveAgain(); else if (this.does('back', e)) this.closeSummary(); else return false;
       return true;
     }
     if (this.room.phase !== 'battle') return false;
-    if (e.code === 'KeyR') this.driveAgain(); else if (e.code === 'KeyB') this.ctrl.retryMission(); else return false;
+    if (this.does('again', e)) this.driveAgain(); else if (this.does('back', e)) this.ctrl.retryMission(); else return false;
     return true;
   }
 
@@ -1844,10 +1890,12 @@ export class GameScreen {
     else if (!this.summary && seat !== null && room.seats[seat]?.ready && !bot) line = waits.length ? `Ready. Waiting for ${listNames(waits.map(name))}.` : 'Everyone is ready.';
     // (Not while something with a handle is being set: it would lie on it, and the bar of the order says it too.)
     const held = this.ed?.item?.o.t;
-    if (this.mission) line = null; // (nobody is waited for, and what comes in this battle is no surprise of the next round)
+    // (In a mission nobody is waited for, and what comes in this battle is no surprise of the next round.)
+    if (this.mission) line = null;
+    const ready = this.ctrl.waits && !this.summary ? h('div', { class: 'note-line panel waits', attrs: { 'data-panel': 'waits', role: 'status' } }, this.mission?.brief ? h('b', { text: this.mission.brief }) : null, h('span', { text: 'Everything waits for your first move.' })) : null;
     const danger = this.ed && !this.mission && !this.summary && !this.ed.aiming && held !== 'fire' && room.phase === 'planning' ? this.ed.warning() : null;
     put(this.notes,
-      connectionBanner(this.ctrl), messageStrip(this.ctrl),
+      connectionBanner(this.ctrl), messageStrip(this.ctrl), ready,
       bot && !this.summary ? h('div', { class: 'note-line panel', attrs: { 'data-panel': 'bot' } }, h('span', { text: 'A bot plays your seat for now.' }), actionButton('Take my seat back', 'btn btn-warm', () => this.ctrl.takeSeatBack())) : null,
       danger && !line ? h('div', { class: `note-line panel danger${danger.bad ? '' : ' fine'}`, attrs: { 'data-panel': 'danger', role: 'status' } }, art(!danger.bad ? 'check' : danger.dir > 0 ? 'right' : danger.dir < 0 ? 'left' : 'upright'), h('span', null, h('b', { text: danger.text }), danger.detail ? h('small', { attrs: { 'data-ways': '' }, text: danger.detail }) : null)) : null,
       line ? h('div', { class: 'note-line panel', attrs: { 'data-panel': 'line', 'aria-live': 'polite' }, text: line }) : null);
@@ -1887,7 +1935,9 @@ export class GameScreen {
     const close = (): void => { this.panel = 'none'; this.changed(); };
     const x = (label: string, run: () => void): HTMLElement => h('button', { class: 'x', attrs: { 'aria-label': label, 'data-do': 'close' }, onclick: run }, art('cross'));
     let body: Child = null;
-    if (this.ctrl.paused) {
+    // (The settings hold a battle against bots for as long as they are open.)
+    if (this.ctrl.paused && this.ctrl.state.settingsOpen) body = null;
+    else if (this.ctrl.paused) {
       body = h('div', { class: 'veil pause-veil' }, h('div', { class: 'panel pause-box', attrs: { role: 'dialog', 'aria-label': this.mission ? 'Paused' : 'Match paused', 'data-panel': 'pause' } },
         h('h2', { text: this.mission ? 'Paused' : 'Match paused' }), h('p', { text: room.phase === 'battle' ? 'The page was hidden, so the battle stands still. Resume goes on from this very moment.' : `The page was hidden while your ${room.match?.live ? 'building' : 'planning'} time was running. Resume starts the time again in full.` }),
         h('div', { class: 'card-row' }, h('button', { class: 'btn btn-warm btn-xl', attrs: { 'data-game': 'resume' }, onclick: () => this.ctrl.resume() }, art('play'), 'Resume'), this.leaveButton())));
@@ -1896,7 +1946,7 @@ export class GameScreen {
     else if (this.panel === 'people') {
       body = h('div', { class: 'sheet panel', attrs: { role: 'dialog', 'aria-label': 'Menu', 'data-panel': 'sheet', 'data-sheet': 'people' } },
         h('div', { class: 'sheet-head' }, h('h2', { text: 'Players' }), this.button('help', 'How to play', () => { this.panel = 'help'; this.changed(); }, { id: 'help' }), this.leaveButton(), x('Close', close)),
-        h('div', { class: 'scrolls sheet-body' }, h('div', { class: 'menu-tools' }, soundRow(), fullScreenButton(this.ctrl)), h('div', { class: 'players' }, room.seats.map(s => playerRow(this.ctrl, room, s))), waitingRows(this.ctrl, room), saveRecord(this.ctrl)));
+        h('div', { class: 'scrolls sheet-body' }, h('div', { class: 'menu-tools' }, soundRow(), settingsButton(this.ctrl), fullScreenButton(this.ctrl)), h('div', { class: 'players' }, room.seats.map(s => playerRow(this.ctrl, room, s))), waitingRows(this.ctrl, room), saveRecord(this.ctrl)));
     } else if (this.panel === 'help') body = this.helpSheet(x('Close', close));
     else if (this.summary) body = this.summarySheet(room, this.summary);
     else if (this.ctrl.mySeat !== null && !stillIn(room, this.ctrl.mySeat)) body = this.betRow(room);
@@ -1920,7 +1970,7 @@ export class GameScreen {
   }
 
   private helpSheet(x: HTMLElement): HTMLElement {
-    const parts = helpParts(this.room.match?.live === true, this.mission !== null);
+    const parts = helpParts(this.room.match?.live === true, this.mission !== null, this.ctrl.settings.now, padUse.on ? padUse : null);
     return h('div', { class: 'sheet panel', attrs: { role: 'dialog', 'aria-label': 'How to play', 'data-panel': 'sheet', 'data-sheet': 'help' } },
       h('div', { class: 'sheet-head' }, h('h2', { text: 'How to play' }), h('button', { class: 'btn btn-quiet', attrs: { 'data-do': 'hints-again' }, onclick: () => { this.hints.again(); this.handHints.again(); this.panel = 'none'; this.changed(); } }, 'Show the first hints again'), x),
       h('div', { class: 'scrolls sheet-body help' }, this.mission ? null : h('p', { class: 'goal' }, h('b', { text: HINTS.goal.text })), parts.map(p => h('div', { class: p.keys ? 'keys' : '' }, h('h3', { text: p.title }), h('dl', { class: 'help-list' }, p.lines.map(([k, v]) => h('div', null, h('dt', { text: k }), h('dd', { text: v }))))))));
@@ -1940,6 +1990,7 @@ export class GameScreen {
         h('p', { class: 'words', text: s.words }),
         s.saw ? h('p', { class: 'saw', text: s.saw }) : null,
         s.heard ? h('p', { class: 'saw', attrs: { 'data-heard': '' }, text: s.heard }) : null,
+        roundStrip(this.ctrl.stats, s.before, this.ctrl.mySeat, mine?.dealt),
         s.shots.length ? h('div', { class: 'shots', attrs: { 'data-shots': String(s.shots.length) } }, h('h3', { text: 'Your shots' }), h('ul', null, s.shots.map(q => h('li', { class: q.hit ? 'hit' : '' }, h('b', { text: shotTitle(q) }), h('span', { text: q.text }))))) : null,
         s.losses.length && !mine?.out ? h('p', { class: 'why', attrs: { 'data-losses': '' } }, s.losses.join(' ')) : null,
         h('table', { class: 'sum' }, h('thead', null, h('tr', null, ['Player', 'Core', 'Damage done', 'Lost', ...(last ? [] : ['Money'])].map(t => h('th', { text: t })))),
@@ -2048,6 +2099,8 @@ export class GameScreen {
 }
 
 let current: GameScreen | null = null;
+/** The match on the screen, for the controller. */
+export const runningGame = (): GameScreen | null => current;
 /** The one game screen: a second call gives the first one an end. */
 export function openGameScreen(ctrl: AppController): GameScreen {
   current?.dispose();

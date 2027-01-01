@@ -50,7 +50,7 @@ try {
     await t.until('!!window.__app && !!document.querySelector("[data-menu=solo]")', 30000);
     await check('long press in the menu selects nothing', () => held('menu'));
     await enterName(t, 'Wren');
-    await t.press('[data-menu="solo"]');
+    await t.menu('solo');
     await t.until('__app.screen==="lobby"', 15000);
     await check('long press in the lobby selects nothing', () => held('lobby'));
     await t.ev('__app.leave()');
@@ -258,7 +258,7 @@ try {
   // --- menu and help
   await check('menu opens and closes', async () => { await t.press('[data-do="menu"]'); const a = await t.ev('!!document.querySelector("[data-sheet=people]")'); await t.press('[data-do="close"]'); return a && await t.ev('!document.querySelector("[data-sheet]")'); });
   await check('sound: volume and mute', async () => {
-    await t.press('[data-do="menu"]'); const kept = () => t.ev('JSON.parse(localStorage.getItem("rrr.sound")||"{}")');
+    await t.press('[data-do="menu"]'); const kept = () => t.ev('({level:__app.settings.now.sound.all,muted:JSON.parse(localStorage.getItem("rrr.sound")||"{}").muted===true})');
     const r = await t.ev('(()=>{const r=document.querySelector("[data-do=volume]").getBoundingClientRect();return [r.x,r.y+r.height/2,r.width,r.height]})()');
     await t.drag([r[0] + r[2] * 0.7, r[1]], [r[0] + r[2] * 0.3, r[1]]); const a = await kept(); await t.press('[data-do="mute"]'); const b = await kept(); const off = await t.ev('document.querySelector("[data-do=mute]").getAttribute("aria-pressed")'); await t.press('[data-do="mute"]'); const c = await kept(); await t.press('[data-do="close"]');
     return (a.level > 0.2 && a.level < 0.4 && !a.muted && b.muted && off === 'false' && !c.muted && r[3] >= 44) || { a, b, off, c, r };

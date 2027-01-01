@@ -42,7 +42,7 @@ const [a, b] = await Promise.all([open(), open()]);
 const key = async (k, ms) => { const code = k === ' ' ? 'Space' : `Key${k.toUpperCase()}`, e = { key: k, code, windowsVirtualKeyCode: k === ' ' ? 32 : k.toUpperCase().charCodeAt(0) }; await b.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...e }); await sleep(ms); await b.send('Input.dispatchKeyEvent', { type: 'keyUp', ...e }); };
 const mid = (l) => (l?.length ? [...l].sort((x, y) => x - y)[Math.floor(l.length / 2)] : NaN);
 try {
-  await a.press('[data-menu="host"]');
+  await a.menu('host');
   ok('a room opens', await a.until('__app.screen==="lobby" && !!__app.room', 30000));
   await b.ev(`__app.join(${JSON.stringify(await a.ev('__app.room.code'))})`);
   ok('the guest joins over the relay', await b.until('__app.screen==="lobby" && __app.mySeat!==null', 40000), await b.ev('__app.state.error'));

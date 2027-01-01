@@ -70,7 +70,7 @@ async function open(t, row, wrong) {
   await t.ev('localStorage.clear()'); await load(t);
   const ids = await t.ev('__app.campaign.ids'), missions = Object.fromEntries(ids.slice(0, ids.indexOf(id)).map((m) => [m, { cogs: 15, tries: 1, fails: 0 }]));
   if (ids.indexOf(id) > 0) { await t.ev(`localStorage.setItem('rrr.campaign',${JSON.stringify(JSON.stringify({ v: 1, missions }))});localStorage.setItem('rrr.hint-part','1');localStorage.setItem('rrr.hands','2:fly,drive,fire,hop')`); await load(t); }
-  await t.press('[data-menu="campaign"]'); if (!await screen(t, 'campaign')) throw new Error('the list did not open');
+  await t.menu('campaign'); if (!await screen(t, 'campaign')) throw new Error('the list did not open');
   await sleep(300);
   if ((await inList(t, id)).open !== 'true') wrong('its tile is closed, although everything before it is won');
   await t.press(`[data-mission="${id}"]`); if (!await planning(t, id)) throw new Error('the tile does not open the mission');
@@ -215,7 +215,7 @@ async function playCogs(t, fingers, row, say) {
   if (!await screen(t, 'campaign')) wrong('the way back to the list does not work');
   const count = [0, 1, 2, 3].filter((i) => had & (1 << i)).length;
   for (const when of ['', 'after a reload ']) {
-    if (when) { await load(t); if (await t.ev('__app.screen') !== 'campaign') { await t.press('[data-menu="campaign"]'); await screen(t, 'campaign'); } }
+    if (when) { await load(t); if (await t.ev('__app.screen') !== 'campaign') { await t.menu('campaign'); await screen(t, 'campaign'); } }
     await sleep(300);
     const q = await inList(t, id);
     row.tile = q.cogs;
@@ -245,7 +245,7 @@ async function afterwards(t, id, { r, card, steps, n }, wrong) {
   await sleep(200);
   const a = await inList(t, id); if (!good(a)) wrong(`the list has ${JSON.stringify(a)}, the result was ${JSON.stringify(r)}`);
   await load(t);
-  if (await t.ev('__app.screen') !== 'campaign') { await t.press('[data-menu="campaign"]'); await screen(t, 'campaign'); }
+  if (await t.ev('__app.screen') !== 'campaign') { await t.menu('campaign'); await screen(t, 'campaign'); }
   await sleep(200);
   const b = await inList(t, id); if (!good(b)) wrong(`after a reload the list has ${JSON.stringify(b)}, the result was ${JSON.stringify(r)}`);
 }

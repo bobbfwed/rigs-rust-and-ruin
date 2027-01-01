@@ -16,6 +16,7 @@ import { h, morph } from './dom';
 import { NAME_MAX } from '../session/room';
 import { art } from './game/pictures';
 import { icon, providerMark } from './icons';
+import { statLine } from './statsText';
 
 export const PRIVACY_PAGE = './privacy.html';
 
@@ -247,12 +248,13 @@ export function accountPanel(ctrl: AppController): AccountPanel {
         ],
       };
       default: {
-        const waits = waitingText(s.waitingRigs), full = s.error?.code === 'FULL', { person } = s;
+        const waits = waitingText(s.waitingRigs), { book } = ctrl.stats, full = s.error?.code === 'FULL', { person } = s;
         return {
           title: 'Your profile', body: [
             h('div', { class: 'profile-top' }, nameField(), cogs()),
             h('p', { class: 'account-who' }, h('b', { text: who }), person?.name && person.email ? h('span', { class: 'hint', text: person.email }) : null),
             h('p', { attrs: { 'data-account-state': s.status, role: 'status' }, text: stateText(s, Date.now()) }),
+            !book.empty ? h('p', { attrs: { 'data-stat-line': '' }, text: statLine(book.totals) }) : null,
             waits === null ? null : h('p', { class: 'hint', attrs: { 'data-waiting-rigs': String(s.waitingRigs) }, text: waits }),
             h('div', { class: 'account-btns' },
               button('sync', 'Sync now', () => a.sync.networkBack(), 'btn-quiet', s.status === 'syncing' || full || doing !== null),

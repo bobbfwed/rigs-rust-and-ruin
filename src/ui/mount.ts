@@ -15,6 +15,9 @@ import { lobbyView } from './lobbyView';
 import type { View } from './menuView';
 import { menuView } from './menuView';
 import { publicView } from './publicView';
+import { followSettings } from './game/sound';
+import { startPads } from './pad/reader';
+import { settingsPanel } from './settings/settingsPanel';
 import { noLongPressMenu } from './touch';
 
 export function mountApp(root: HTMLElement, ctrl: AppController, version: string): void {
@@ -28,7 +31,10 @@ export function mountApp(root: HTMLElement, ctrl: AppController, version: string
   // The night sky behind every screen: one still picture (sky.svg), drawn once by the browser.
   const sky = h('div', { class: 'sky', attrs: { 'aria-hidden': 'true' } });
   const account = ctrl.accounts ? accountPanel(ctrl) : null;
-  root.replaceChildren(sky, screenHost, toast, chatRoot, ...(account ? [account.el] : []), overlay);
+  const settings = settingsPanel(ctrl);
+  root.replaceChildren(sky, screenHost, toast, chatRoot, ...(account ? [account.el] : []), settings.el, overlay);
+  followSettings(ctrl.settings);
+  startPads(ctrl, root);
   const chat = createChatDock(chatRoot, ctrl);
 
   let screen: Screen | null = null;
@@ -55,6 +61,7 @@ export function mountApp(root: HTMLElement, ctrl: AppController, version: string
     }
     refreshConfirm();
     account?.update();
+    settings.update();
     chat.update();
     const { notice, linkBox } = ctrl.state;
     // (The end of the match says who won in large letters already.)

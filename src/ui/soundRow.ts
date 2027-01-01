@@ -1,7 +1,7 @@
-// Volume and mute, for the start menu and the game's own menu. Kept on the device by src/audio.
+// Mute and the volume over everything, for the start menu and the game's own menu. The volume of each kind of sound is in the settings.
 
 import { h } from './dom';
-import { sound } from './game/sound';
+import { setVolume, sound } from './game/sound';
 import { icon } from './icons';
 
 export function soundRow(): HTMLElement {
@@ -24,7 +24,7 @@ export function soundRow(): HTMLElement {
     }, icon(sound.muted ? 'muted' : 'sound')),
     h('input', {
       type: 'range', class: 'level', value: String(Math.round(sound.level * 100)), attrs: { min: '0', max: '100', step: '5', 'aria-label': 'Volume', 'data-do': 'volume' },
-      oninput: (e) => { const i = e.currentTarget as HTMLInputElement; if (sound.muted) sound.mute(false); sound.setLevel(Number(i.value) / 100); paint(i); },
+      oninput: (e) => { const i = e.currentTarget as HTMLInputElement; if (sound.muted) sound.mute(false); setVolume(Number(i.value) / 100); paint(i); },
       // Let go: a sound at the new volume.
       onchange: () => sound.ui('part'),
     }));

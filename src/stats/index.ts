@@ -1,0 +1,11 @@
+export { StatsBook } from './book';
+export { DAYS_KEY, DAYS_OFF_KEY, DaysCounter, daysRequest } from './days';
+export type { DayCounts } from './days';
+export type { MatchCount } from './book';
+export { StatsDesk } from './desk';
+export type { RoundCount } from './desk';
+export type { SeatCount } from './count';
+export { awards } from './awards';
+export type { Award } from './awards';
+export { STATS_KEY, get, isEmptyStats, mergeStats, readStats, totals } from './stats';
+export type { Counters, Field, StatsData } from './stats';

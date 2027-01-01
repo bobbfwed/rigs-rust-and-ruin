@@ -123,7 +123,8 @@ export class Pilot {
   private battle = '';
   private match = NaN;
 
-  constructor(private readonly send: (act: LiveAct) => void, private readonly now: () => number) {}
+  /** `moves`: told before anything that the player does by a key or a button takes effect; a mission begins with the first. Aiming does not count. */
+  constructor(private readonly send: (act: LiveAct) => void, private readonly now: () => number, private readonly moves: () => void = (): void => undefined) {}
 
   /**
    * A battle begins: nothing is held, and nothing has been said yet. The same battle begun once more (the page had
@@ -197,6 +198,7 @@ export class Pilot {
 
   /** `by`: the key, finger or mouse that does it. */
   hold(what: Hold, on: boolean, by = ''): void {
+    if (on) this.moves();
     const all = this.holders.get(what) ?? new Set<string>();
     this.holders.set(what, all);
     if (on) all.add(by); else all.delete(by);
@@ -353,6 +355,7 @@ export class Pilot {
   /** The button of the push-off legs: they do it once. (Everything else balances by itself, see `auto`.) */
   level(): void {
     if (this.mode !== 'rig' || this.gear !== 'legs') return;
+    this.moves();
     // (Said for every press: one that could not start in time has run out, and whoever lies there presses quickly.)
     this.goUntil = this.now() + GO_MS;
     this.sent.level = true;
@@ -368,6 +371,7 @@ export class Pilot {
 
   setGuards(c: Combat, seat: number, on: boolean): void {
     if (this.mode !== 'rig') return;
+    this.moves();
     this.guards = on;
     for (const p of c.rigs[seat]?.parts ?? []) if (isGuard(p.kind)) this.say(`guard ${p.at}`, { t: 'guard', part: p.at, on });
   }
@@ -375,6 +379,7 @@ export class Pilot {
   /** Two presses for what cannot be taken back. True when it is done. */
   twice(what: 'eject' | 'surge', angle: number): boolean {
     if (this.mode !== 'rig' && !(what === 'eject' && this.mode === 'eject')) return false;
+    this.moves();
     if (!this.armed(what)) { this.armedAt[what] = this.now(); return false; }
     delete this.armedAt[what];
     this.send({ t: what, angle });
@@ -386,6 +391,7 @@ export class Pilot {
   pick(c: Combat, seat: number, gun: JointKey | null, kin = false): void {
     const one = gunsLeft(c, seat).find(p => p.at === gun), all = c.rigs[seat]?.parts.filter(p => isWeapon(p.kind)) ?? [];
     if (gun !== null && !one) return;
+    this.moves();
     this.wish = !one ? null : kin ? { kind: one.kind } : { kind: one.kind, gun: one.at };
     // (Whoever has chosen every gun there is means all, also one bought later.)
     if (one && (kin ? all.every(p => p.kind === one.kind) : all.length === 1)) this.wish = null;

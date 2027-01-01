@@ -128,7 +128,7 @@ describe('what is synced', () => {
   it('the oldest builds are left out when there is no room, and do not count as deleted', () => {
     const big = (n: number): ReturnType<typeof build> => Array.from({ length: 500 }, () => build(n)[0]!);
     const ids = Array.from({ length: 60 }, (_, i) => `s${1 + Math.floor(i / 20)}m${10 + (i % 20)}`);
-    const copy: Copy = { progress: { missions: Object.fromEntries(ids.map(id => [id, { cogs: 0, tries: 0, fails: 0, build: big(1) }])) }, designs: [], known: true, unread: { builds: [], designs: [] }, loose: { builds: [], designs: false }, name: null, looseName: false, had: new Set() };
+    const copy: Copy = { progress: { missions: Object.fromEntries(ids.map(id => [id, { cogs: 0, tries: 0, fails: 0, build: big(1) }])) }, designs: [], known: true, unread: { builds: [], designs: [] }, loose: { builds: [], designs: false }, name: null, looseName: false, settings: {}, stats: null, had: new Set() };
     const noted = note(copy, newLedger('ann'), 1000), { versions } = noted;
     ids.forEach((id, i) => versions.builds.set(id, { ...versions.builds.get(id)!, at: 1000 + i }));
     const m = mergeSaves(copy, versions, {}, ids), there = Object.keys((JSON.parse(m.write.builds!.data) as { builds: Raw }).builds);

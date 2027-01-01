@@ -13,11 +13,12 @@ import { openGameScreen } from './game/screen';
 import type { GameScreen } from './game/screen';
 import { sound } from './game/sound';
 import { saveRecord } from './game/people';
-import { afterMatchLine, phaseLine, phaseTitle, standings, winningTeam } from './gameText';
+import { afterMatchLine, phaseLine, phaseTitle, winningTeam } from './gameText';
 import { COLORS, emblem, icon } from './icons';
 import { line } from './lines';
 import type { View } from './menuView';
 import { teamBadge } from './seatParts';
+import { resultTable } from './statsView';
 
 export function gameView(ctrl: AppController): View {
   // The page's own redraws never touch the live screen: it has a picture, and drags that must not break.
@@ -61,12 +62,7 @@ function matchOver(ctrl: AppController, room: Room, out: boolean): HTMLElement {
       h('p', { class: 'over-title', attrs: { 'aria-live': 'polite' }, text: phaseLine(room, ctrl.mySeat, false) }),
       members.length ? h('p', { class: 'members', text: listNames(members) }) : null,
       m ? h('p', { class: 'words', text: line(winner || team !== null ? 'won' : 'draw', m.seed + m.round, { a: winner?.name ?? (team === null ? '' : TEAM_NAMES[team]) }) }) : null),
-    h('ol', { class: 'standings' }, standings(room).map((s, i) => {
-      const rig = m?.rigs[s.index];
-      return h('li', { class: s.index === ctrl.mySeat ? 'mine' : '', style: `--seat:${COLORS[s.color]}` },
-        h('span', { class: 'place', text: String(i + 1) }), emblem(s.color), m?.teams ? teamBadge(m.teams[s.index] === 1 ? 1 : 0) : null, h('b', { class: 'nm', text: s.name }),
-        h('span', { class: 'meta', text: m && wonBy(m, s.index) ? 'Winner' : rig?.alive ? 'Still standing' : `Out in round ${rig?.outRound ?? 0}` }));
-    })),
+    resultTable(room, ctrl.stats.table(m), ctrl.mySeat),
     bets.length ? h('p', { class: 'bets' }, h('b', { text: 'Best guesses: ' }), bets.map(b => `${room.seats[b.seat]?.name ?? ''} ${b.right} of ${b.of}`).join(', ')) : null,
     h('div', { class: 'over-foot' },
       h('p', { class: 'hint', text: afterMatchLine(room, ctrl.isHost, ctrl.state.solo) }),

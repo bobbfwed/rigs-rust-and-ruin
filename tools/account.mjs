@@ -107,7 +107,7 @@ async function devices() {
     const over=q=>e.left<q.right&&e.right>q.left&&e.top<q.bottom&&e.bottom>q.top;return !document.querySelector('#name')&&!document.querySelector('.menu-tools [data-do=account]')&&e.top<30&&e.height>=44&&!over(x)&&!over(t)||[e.top,e.left,e.right,e.height,over(x),over(t)]})()`));
   // A lobby between tabs of this browser: nothing here needs the internet.
   await a.check('in the lobby one types a name, or signs in beside it', async () => {
-    await a.ev('__app.state={...__app.state,transportKind:"local"};1'); await a.press('[data-menu="host"]'); if (!await a.until('document.body.dataset.screen==="lobby"', 8000)) return a.text('.messages');
+    await a.ev('__app.state={...__app.state,transportKind:"local"};1'); await a.menu('host'); if (!await a.until('document.body.dataset.screen==="lobby"', 8000)) return a.text('.messages');
     const spare = await a.text('.seatcard.mine .nm'); await a.press('#name'); await a.send('Input.insertText', { text: 'Wren' }); await sleep(100); const top = await a.ev('document.querySelector(".name-row").getBoundingClientRect().bottom<=innerHeight&&scrollY===0'); await a.pic('lobby-out');
     const said = await a.until('document.querySelector(".seatcard.mine .nm").textContent==="Wren"', 4000), kept = await a.ev('document.activeElement.id+document.activeElement.value');
     await a.press('.name-row [data-do="account"]'); const panel = await a.until('!!document.querySelector(".account-box")', 4000); await a.do('close'); await a.closed();
@@ -134,7 +134,7 @@ async function devices() {
 
   // ---------------------------------------------------------------- the offer above the missions
   await a.check('the campaign offers to sign in, says that nobody has to, and it is in view', async () => {
-    await a.closePanel(); await a.press('[data-menu="campaign"]'); await a.until('document.body.dataset.screen==="campaign"'); await sleep(500); await a.pic('campaign-offer');
+    await a.closePanel(); await a.menu('campaign'); await a.until('document.body.dataset.screen==="campaign"'); await sleep(500); await a.pic('campaign-offer');
     const s = await a.text('[data-sign-in-note]'), f = await a.ev(`(()=>{const n=document.querySelector('[data-sign-in-note]').getBoundingClientRect(),b=[...document.querySelectorAll('[data-sign-in-note] button')].map(e=>e.getBoundingClientRect());
       return n.top>=0&&n.bottom<=innerHeight&&n.right<=innerWidth&&b.every(q=>q.height>=44&&q.width>=44)||[n.top,n.bottom,innerHeight,b.map(q=>q.height)]})()`);
     return (/Sign in with Google or GitHub.*do not have to.*not guaranteed to be saved/.test(s) && f === true) || [s, f];
@@ -142,7 +142,7 @@ async function devices() {
   await a.check('its button opens the panel', async () => { await a.press('[data-do="note-sign-in"]'); const o = await a.until('!!document.querySelector(".account-box")', 3000); await a.do('close'); return o && a.closed(); });
   await a.check('"Not now" puts it aside, and it stays so in the list', async () => {
     await a.press('[data-do="note-not-now"]'); const x = await a.until('!document.querySelector("[data-sign-in-note]")', 2000);
-    await a.press('[data-do="to-menu"]'); await a.until('document.body.dataset.screen==="menu"'); await a.press('[data-menu="campaign"]'); await a.until('document.body.dataset.screen==="campaign"');
+    await a.press('[data-do="to-menu"]'); await a.until('document.body.dataset.screen==="menu"'); await a.menu('campaign'); await a.until('document.body.dataset.screen==="campaign"');
     const y = await a.ev('!document.querySelector("[data-sign-in-note]")&&!!document.querySelector(".mission")'); await a.press('[data-do="to-menu"]'); return (x && y && await a.until('document.body.dataset.screen==="menu"')) || [x, y];
   });
 
@@ -158,7 +158,7 @@ async function devices() {
     await b.press('.profile-name input'); await b.ev('document.querySelector(".profile-name input").select()'); await b.send('Input.insertText', { text: 'Wrenna' }); await b.ev('document.activeElement.blur()'); await b.closePanel();
     return b.sent(`${won(1, [true, false, false, false])};${rig('Bumper')}`);
   });
-  await b.press('[data-menu="campaign"]'); await b.until('document.body.dataset.screen==="campaign"');
+  await b.menu('campaign'); await b.until('document.body.dataset.screen==="campaign"');
   await b.check('the campaign says where it is kept, and has the button, too', async () => { await b.ev('document.querySelector(".keep").scrollIntoView()'); await sleep(200); await b.pic('campaign-in'); return /are in your account/.test(await b.text('[data-said]')) && await b.text('.keep [data-do="account"]') === 'Synced'; });
   await a.check('A has them as soon as it is shown again (30 s after its last sync)', async () => {
     const wait = await a.ev('30500-(Date.now()-__app.accounts.state.syncedAt)'); if (wait > 0) await sleep(wait);
@@ -281,7 +281,7 @@ async function built() {
       await come(t); await sleep(3000);
       const words = `(()=>{const s=document.body.innerText;return /sign in|account|privacy|sync/i.test(s)||!!document.querySelector('[data-do=account],.account-host,.account-slot')})()`;
       const menu = await t.ev(words); await t.pic(config === 'null' ? 'built-without' : 'built-with');
-      await t.press('[data-menu="campaign"]'); await t.until('document.body.dataset.screen==="campaign"'); await sleep(500);
+      await t.menu('campaign'); await t.until('document.body.dataset.screen==="campaign"'); await sleep(500);
       const list = await t.ev(words), line = await t.text('[data-said]');
       if (config === 'null') {
         await t.check('nothing about accounts on the menu or in the campaign, whatever the address says', async () => (!menu && !list && line === 'Keeps your cogs and designs, or takes them to another device.') || [menu, list, line]);

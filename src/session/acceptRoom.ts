@@ -149,7 +149,7 @@ export function acceptRoom(x: unknown, own = false, pub = false): Room | null {
   return {
     v: 1, code: x.code, ...(pub ? { public: true as const, barred: barredOf(x.barred) } : {}), phase, hostSeat: x.hostSeat, gen: isInt(x.gen) && x.gen >= 0 ? x.gen : 0, seats, waiting, settings,
     match, battle, deadline: isNum(x.deadline) ? x.deadline : null,
-    ...(x.paused === true && (phase === 'planning' || phase === 'battle') ? { paused: true as const } : {}),
+    ...(x.paused === true && (phase === 'planning' || phase === 'battle') ? { paused: true as const, ...(x.waits === true && phase === 'battle' ? { waits: true as const } : {}) } : {}),
     ...(phase !== 'lobby' && Array.isArray(x.bets) ? { bets: betsOf(x.bets, n) } : {}), log: pub ? knownLines(log, seats.map(s => s.name)) : log, chat: normalizeChat(x.chat, n, pub),
   };
 }

@@ -6,6 +6,8 @@ import { ALL, bareRig, beam, result } from '../../campaign/__tests__/helpers';
 import { ManualScheduler, settle } from '../../session/__tests__/helpers';
 import type { KeyStore } from '../../session/store';
 import { memoryStore, webStore } from '../../session/store';
+import { PARTS, SettingsBook } from '../../settings';
+import { StatsBook } from '../../stats';
 import type { BuildOp, Rig } from '../../sim/types';
 import { jointKey } from '../../sim/types';
 import type { MemoryAccount, MemoryCloud } from '../memoryCloud';
@@ -55,6 +57,8 @@ export class Device {
   readonly clock = new ManualScheduler();
   service: MemoryAccount;
   campaign!: Campaign;
+  settings!: SettingsBook;
+  stats!: StatsBook;
   sync!: AccountSync;
   playing: string | null = null;
   names: string[] = [];
@@ -68,11 +72,14 @@ export class Device {
   /** The page, or one more tab with the same store. */
   open(): this {
     this.campaign = new Campaign(this.store, ALL);
+    this.settings = new SettingsBook(this.store);
+    this.stats = new StatsBook(this.store, { now: (): number => this.clock.t });
     this.sync = new AccountSync({
-      service: this.service, campaign: this.campaign, store: this.store, names: this.store, scheduler: this.clock,
+      service: this.service, campaign: this.campaign, store: this.store, names: this.store, settings: this.settings, stats: this.stats, scheduler: this.clock,
       online: (): boolean => this.online, playing: (): string | null => this.playing, onName: (name): void => { this.names.push(name); },
     });
     this.campaign.subscribe(() => this.sync.changed());
+    this.settings.subscribe(part => { if (part) this.sync.changed(); });
     this.sync.start();
     return this;
   }
@@ -106,7 +113,7 @@ export class Device {
   /** All that shall be the same everywhere. */
   get all(): string {
     const ids = Object.keys(this.campaign.progress.missions).sort();
-    return JSON.stringify([this.name, this.rigs, ids.map(id => { const m = this.campaign.mission(id); return [id, m.cogs, m.best ?? 0, m.least ?? 0, m.tries, m.fails, this.buildOf(id)]; })]);
+    return JSON.stringify([this.name, this.rigs, ids.map(id => { const m = this.campaign.mission(id); return [id, m.cogs, m.best ?? 0, m.least ?? 0, m.tries, m.fails, this.buildOf(id)]; }), PARTS.map(p => this.settings.partText(p)), this.stats.text()]);
   }
 }
 
@@ -160,6 +167,8 @@ export class Tab {
   readonly store: KeyStore;
   readonly service: MemoryAccount;
   readonly campaign: Campaign;
+  readonly settings: SettingsBook;
+  readonly stats: StatsBook;
   readonly sync: AccountSync;
   constructor(browser: Browser, person: Person | null) {
     const raw = browser.storageFor(this);
@@ -169,12 +178,17 @@ export class Tab {
     const { saves } = this.service, update = saves.update.bind(saves);
     saves.update = async (uid, change): Promise<void> => { await new Promise<void>(r => { browser.clock.setTimeout(r, browser.latency); }); await update(uid, change); };
     this.campaign = new Campaign(this.store, ALL);
-    this.sync = new AccountSync({ service: this.service, campaign: this.campaign, store: this.store, names: this.store, scheduler: browser.clock, lock: browser.lock });
+    this.settings = new SettingsBook(this.store);
+    this.stats = new StatsBook(this.store, { now: (): number => browser.clock.t });
+    this.sync = new AccountSync({ service: this.service, campaign: this.campaign, store: this.store, names: this.store, settings: this.settings, stats: this.stats, scheduler: browser.clock, lock: browser.lock });
     this.campaign.subscribe(() => this.sync.changed());
+    this.settings.subscribe(part => { if (part) this.sync.changed(); });
     this.sync.start();
   }
   hear(key: string): void {
     if (key === CAMPAIGN_KEY || key === DESIGNS_KEY) this.campaign.refresh();
+    this.settings.refresh();
+    this.stats.refresh();
     this.sync.storageChanged();
   }
   get rigs(): string[] { return this.campaign.designs.map(d => d.name).sort(); }

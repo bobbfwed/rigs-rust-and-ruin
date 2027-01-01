@@ -27,7 +27,9 @@ const make = (o: Parameters<typeof device>[1] = {}, identity: KeyStore = memoryS
 async function open(w: AppWorld, a: Device, id: string): Promise<void> { a.ctrl.openCampaign(); await run(w, a.ctrl.playMission(id)); await until(w, () => a.ctrl.mission === id && a.ctrl.mySeat === 0); }
 async function go(w: AppWorld, a: Device, build: BuildOp[] = WHEELS): Promise<void> {
   await run(w, a.ctrl.setReady(true, { build, orders: [] }));
-  await until(w, () => a.ctrl.room!.phase === 'battle' && a.ctrl.state.online!.runner.ticks > 10);
+  await until(w, () => a.ctrl.room!.phase === 'battle');
+  a.ctrl.firstMove();
+  await until(w, () => a.ctrl.state.online!.runner.ticks > 10);
 }
 const over = (w: AppWorld, a: Device): Promise<void> => until(w, () => a.ctrl.room!.phase === 'planning');
 
@@ -45,6 +47,35 @@ describe('a mission', () => {
     expect([a.ctrl.screen, a.ctrl.mission]).toEqual(['campaign', null]);
     a.ctrl.closeCampaign();
     expect(a.ctrl.screen).toBe('menu');
+  });
+
+  it('stands still until the player does something, and then has its full time', async () => {
+    const { w, a } = make();
+    await open(w, a, 's1m92');
+    await run(w, a.ctrl.setReady(true, { build: WHEELS, orders: [] }));
+    await until(w, () => a.ctrl.room!.phase === 'battle');
+    const runner = a.ctrl.state.online!.runner;
+    let minute = false;
+    w.clock.setTimeout(() => { minute = true; }, 60_000);
+    await until(w, () => minute);
+    expect([a.ctrl.waits, a.ctrl.paused, runner.running, runner.ticks]).toEqual([true, false, true, 0]);
+    // (Hidden and shown again meanwhile: it still waits, and nobody has to press Resume.)
+    a.ctrl.pageVisibility(true); a.ctrl.pageVisibility(false);
+    expect([a.ctrl.waits, a.ctrl.paused]).toEqual([true, false]);
+    a.ctrl.firstMove();
+    a.ctrl.live({ t: 'drive', dir: 1 });
+    await until(w, () => !a.ctrl.waits && runner.ticks > 0);
+    await over(w, a);
+    // The act counted from the very start, and the time before it was none.
+    expect(a.ctrl.tried!.result.won).toBe(true);
+    expect(a.ctrl.tried!.result.ticks).toBeLessThan(600);
+    // The next try waits again.
+    await run(w, a.ctrl.setReady(true, { build: WHEELS, orders: [] }));
+    await until(w, () => a.ctrl.room!.phase === 'battle');
+    expect(a.ctrl.waits).toBe(true);
+    expect(a.ctrl.retryMission()).toBe(true);
+    await over(w, a);
+    expect(a.ctrl.waits).toBe(false);
   });
 
   it('that is won is written down once, and the next one begins in the same room', async () => {

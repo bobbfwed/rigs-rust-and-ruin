@@ -1,30 +1,71 @@
 /* Public rooms: the list and opening one (publicView.ts), what is said there (chat/chatDock.ts), and the emoji over the rigs. */
 
 /* ---- the list ---- */
-.public { gap: 10px; }
+.public { align-items: center; gap: 0; }
+.public-box { width: min(900px, 100%); display: flex; flex-direction: column; gap: 10px; }
 .public h1 { margin: 0; font-size: 22px; letter-spacing: 0.02em; }
+.public .topbar { flex-wrap: nowrap; }
+.public .topbar-title { flex-basis: auto; }
 .public .topbar .btn .ic { width: 16px; height: 16px; }
-.public-about { margin: 0; color: var(--text-2); font-size: 15px; max-width: 95ch; }
-.public-about a { display: inline-block; padding: 12px 6px; margin: -12px -6px; }
-.public-host, .public-invite, .public-list { padding: 10px 12px; }
-.public-host { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; }
-.public-host p, .public-invite p, .public-list p { margin: 0; }
-.public-host p { flex: 1 1 260px; }
-.public-invite { display: flex; flex-direction: column; gap: 12px; }
+.public .foot { margin: -4px 2px; }
+.public .messages { display: flex; flex-direction: column; gap: 8px; }
+.public .messages:empty { display: none; }
+/* The name, and beside it what to do with it. */
+.public-top { display: grid; gap: 10px 24px; padding: 12px 14px; }
+.public-top .name-row { background: none; box-shadow: none; padding: 0; flex-wrap: wrap; align-content: flex-start; align-items: flex-start; }
+.public-top .name-row label { flex: 1 1 100%; flex-direction: column; align-items: stretch; }
+.public-top .name-row input { flex: none; }
+.public-host, .public-invite { display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.public-host p, .public-invite p { margin: 0; }
 .public-btns { display: flex; flex-wrap: wrap; gap: 10px; }
-.public-list { display: flex; flex-direction: column; gap: 8px; }
-.public-list .look { display: flex; align-items: center; gap: 8px; color: var(--text-2); min-height: 24px; }
-.public-list .look.warn { color: var(--warn); }
 .relay-down { display: flex; }
-.rooms { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 8px; }
-.room-row { display: flex; align-items: center; gap: 10px; padding: 6px 10px; min-height: 58px; border-radius: 10px; background: var(--panel-2); }
-.room-row .land { flex: none; width: 84px; }
-@media (max-width: 440px) { .room-row .land { display: none; } }
-.room-row .land svg { display: block; width: 100%; height: auto; border-radius: 6px; }
-.room-row .nm { overflow-wrap: anywhere; unicode-bidi: isolate; }
-.room-row .taken { flex: none; display: flex; flex-direction: column; align-items: center; line-height: 1.2; white-space: nowrap; }
-.room-row .taken small { color: var(--text-2); font-size: 13px; }
-.room-row .btn { flex: none; }
+.public-list { padding: 8px 14px 14px; }
+.list-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.list-head h2 { flex: 1 1 auto; margin: 0; }
+.list-head .spinner { width: 14px; height: 14px; border-width: 2px; }
+.list-head .spinner.still { visibility: hidden; animation: none; }
+.rooms { width: 100%; border-collapse: collapse; background: var(--well); border-radius: 8px; overflow: hidden; }
+.rooms th, .rooms td { padding: 6px 12px; text-align: left; vertical-align: middle; font-weight: inherit; }
+.rooms thead th { padding: 7px 12px; font-size: 13px; font-weight: 600; color: var(--text-2); background: var(--panel-2); white-space: nowrap; }
+.rooms tbody tr { border-top: 1px solid var(--line); }
+.rooms .host { width: 30%; }
+.rooms .nm { font-weight: 700; overflow-wrap: anywhere; unicode-bidi: isolate; }
+.rooms .meta { display: block; line-height: 1.25; }
+.rooms .folded { display: none; }
+.rooms .map-of { display: flex; align-items: center; gap: 10px; line-height: 1.2; }
+.rooms .land { flex: none; width: 76px; }
+.rooms .land svg, .rooms .land img, .rooms .land canvas { display: block; width: 100%; height: auto; border-radius: 6px; }
+.rooms .taken { white-space: nowrap; }
+.rooms .taken small { margin-left: 5px; font-size: 13px; color: var(--text-2); }
+.rooms .go { width: 1%; text-align: right; }
+.only-read { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (hover: hover) { .rooms .room-row:hover { background: var(--panel-2); } }
+.rooms .room-note td { height: 112px; padding: 14px; text-align: center; }
+.rooms .room-note.small td { height: auto; padding: 10px 14px; font-size: 15px; color: var(--text-2); }
+.rooms .room-note.warn p:first-child { color: var(--warn); }
+@media (min-width: 640px) { .public-top { grid-template-columns: 1fr 1fr; } }
+/* A narrow phone: map and battle go under the name. */
+@media (max-width: 559px) {
+  .rooms .map, .rooms .kind { display: none; }
+  .rooms .folded { display: block; }
+  .rooms .host { width: auto; }
+  .rooms th, .rooms td, .rooms thead th { padding: 6px 8px; }
+  .rooms .taken small { display: block; margin: 0; }
+  .public-list { padding: 8px 10px 10px; }
+  .list-head { flex-wrap: wrap; gap: 4px 8px; }
+  .list-head h2 { flex-basis: 100%; }
+  .list-head .spinner { order: 1; }
+  .list-head .btn { margin-left: auto; order: 2; }
+}
+/* A desk: a box over the sky, like a dialog, and the page no wider than what is in it. */
+@media (min-width: 900px) and (min-height: 501px) {
+  .public { padding-top: 5vh; padding-bottom: 5vh; }
+  .public-box { gap: 12px; padding: 14px 20px 12px; border-radius: 12px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line), inset 0 1px 0 1px var(--line-hi), 0 16px 48px var(--shadow); }
+  .public .topbar { position: static; }
+  .public .topbar::before { display: none; }
+  .public-top, .public-list { background: var(--panel-2); box-shadow: none; }
+  .rooms .map-of { white-space: nowrap; }
+}
 
 /* ---- the lobby ---- */
 .public-note { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; padding: 7px 12px; font-size: 15px; }
@@ -60,22 +101,3 @@
 .emoji-pop[hidden] { display: none; }
 @keyframes pop-in { from { transform: scale(0.4); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .emoji-pop span, .seat-emoji { animation: none; } }
-
-/* ---- the button in the menu ---- */
-.menu-buttons:has([data-menu="public"]) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-.menu-buttons:has([data-menu="public"]) .btn { grid-column: span 2; padding: 8px 4px; }
-.menu-buttons:has([data-menu="public"]) .campaign-btn { grid-column: 1 / -1; }
-/* Upright on a phone three do not fit beside each other. */
-@media (max-width: 479px) {
-  .menu-buttons:has([data-menu="public"]) .btn { grid-column: span 3; }
-  .menu-buttons:has([data-menu="public"]) .campaign-btn { grid-column: 1 / -1; }
-  .menu-buttons [data-menu="public"].btn { grid-column: 1 / -1; min-height: 52px; flex-flow: row wrap; column-gap: 8px; }
-}
-/* Held sideways: all four in one row, without their pictures. */
-@media (max-height: 500px) and (min-width: 640px) {
-  .menu-buttons:has([data-menu="public"]) { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-  .menu-buttons:has([data-menu="public"]) .btn { grid-column: auto; padding: 4px 2px; font-size: 15px; }
-  .menu-buttons:has([data-menu="public"]) .btn .ic { display: none; }
-  .menu-buttons:has([data-menu="public"]) .campaign-btn > span:nth-of-type(1) { font-size: 15px; }
-}
-@media (max-height: 500px) and (min-width: 640px) { .menu-buttons:has([data-menu="public"]) .btn .sub { font-size: 12.5px; } }

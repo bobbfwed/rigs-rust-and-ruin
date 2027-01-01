@@ -74,7 +74,7 @@ let aOpen = true;
 try {
   await picture(a, '1-menu');
   if (touch) ok('the menu: large enough for a finger', (await small(a)).length === 0, await small(a));
-  for (const t of [a, b, c]) { await t.press('[data-menu="public"]'); await t.until('__app.accounts.phase==="ready" && __app.found.known', 15000); }
+  for (const t of [a, b, c]) { await t.menu('public'); await t.until('__app.accounts.phase==="ready" && __app.found.known', 15000); }
   ok('the list is there without an account', await b.ev('__app.found.error') === null, await b.ev('__app.found'));
   ok('hosting asks for an account', await a.ev('!!document.querySelector(".public-host [data-do=account]")'));
   await picture(b, '2-list-empty');

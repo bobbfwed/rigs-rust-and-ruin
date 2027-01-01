@@ -15,6 +15,7 @@ import type { Mark } from '../game/miniMap';
 import { art } from '../game/pictures';
 import type { Art } from '../game/pictures';
 import { soundRow } from '../soundRow';
+import { settingsButton } from '../settings/settingsButton';
 import { DesignPanel } from './designs';
 import { metalsOf } from '../../render/metals';
 import { BALLAST_SEEN } from '../../render/devices';
@@ -189,7 +190,7 @@ export class MissionSide {
       h('div', { class: 'sheet-head' }, h('h2', { text: def.title }), o.button('help', 'How to play', () => o.help(), { id: 'help', text: o.small() ? 'Help' : 'How to play' }),
         h('button', { class: 'btn btn-quiet', attrs: { 'data-do': 'leave' }, onclick: () => this.leave() }, 'Missions'), x),
       h('div', { class: 'scrolls sheet-body' },
-        h('div', { class: 'menu-tools' }, soundRow(), fullScreenButton(o.ctrl)),
+        h('div', { class: 'menu-tools' }, soundRow(), settingsButton(o.ctrl), fullScreenButton(o.ctrl)),
         ed ? this.designs.render({
           campaign: o.ctrl.campaign, state, rig: ed.model.rig, editing: live, say: t => o.say(t), changed: () => o.changed(),
           load: (ops, name): void => { this.replace(ed, ops); o.say(`${name} is built. Undo brings back what you had.`); },

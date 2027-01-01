@@ -65,7 +65,7 @@ Thirty missions for one player, in three sections of ten. `src/sim/missions/type
 - `MissionDef.refuel` brings the player's fuel back so many times as fast, but only while the rig stands on the ground (`SeatRun.refuel`, always 1 in a match and for everybody else).
 
 ### The session
-A mission is a solo match on the in-memory link, like "Play solo": the foes are bot seats, and the host's page asks `mindFor` once per tick as it asks
+A mission is a solo match on the in-memory link, like "Play against bots": the foes are bot seats, and the host's page asks `mindFor` once per tick as it asks
 the live bots of a match (`gameRules.liveBot` gives the mind of a seat by itself, and `gameRules.botPlan` an empty plan). There is no planning limit.
 The session stops every battle after two minutes, so `secs` is 115 at most. The summary of the round is the card of the mission.
 `rrr.solo` never holds a mission.
@@ -86,7 +86,9 @@ The session stops every battle after two minutes, so `secs` is 115 at most. The 
 - The steps of all tries would add up until the rules take no more. `shorten` (`src/campaign/shorten.ts`) leaves out what came to nothing, when a try begins and when a plan gets long. It only
   takes a list that gives exactly the same rig for the same money, so a given beam that was taken off and bought again stays paid for.
 - If a mission has changed since its build was kept, only the steps that fail are left out (`stillBuilds`), and the page says how many. The kept build stays as it was until the player changes something.
-- `brief` stands under the title while building, and for three seconds over the start of the battle; the first hints about the controls wait for it.
+- **The battle waits for its player** (`Room.waits`, always together with `paused`): the host session stops it at tick 0 when it begins, and `AppController.firstMove()` lets it go. `Pilot` calls that before anything
+  that is done by a key or a button takes effect, so the first act still counts from the start. Aiming, zooming and the mouse do not count. The time before it is none: not for the clock, the foes, or the result.
+- `brief` stands under the title while building, with the words that everything waits, and for three seconds after the first move; the first hints about the controls wait for it.
 - A try that is won is written down at once when the page is hidden or left (`MissionDesk.mayGo`); its end adds what is new and does not count it twice.
 - `src/render/things.ts` draws cogs, lamps, mines, cans and the flag, while building from the mission and in a battle from `Combat.mission`. Sides have fixed colours: the player blue, friends
   green, foes red; a ward has a shield on its sign. `light` stands in for the round in the sky, `dark` for sight.

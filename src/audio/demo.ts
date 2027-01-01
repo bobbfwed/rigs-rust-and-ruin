@@ -8,6 +8,8 @@ import { AudioEngine, UI_SOUNDS } from './index';
 import { OPEN } from './place';
 import { SOUNDS, SOUND_IDS, isUi } from './sounds';
 import type { SoundId } from './sounds';
+import { localStorageStore } from '../session/store';
+import { SOUNDS as SETTING, SOUND_GROUPS, SettingsBook } from '../settings';
 
 const audio = new AudioEngine();
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -57,9 +59,18 @@ box = group('Interface');
 for (const name of UI_SOUNDS) button(box, name, () => audio.ui(name));
 
 $<HTMLInputElement>('far').oninput = (e): void => { far = Number((e.target as HTMLInputElement).value); };
-const level = $<HTMLInputElement>('level');
-level.value = String(audio.level);
-level.oninput = (): void => audio.setLevel(Number(level.value));
+// (The same settings as in the game: what is set here is set there, too.)
+const book = new SettingsBook(localStorageStore());
+audio.setLevels(book.now.sound);
+for (const g of SOUND_GROUPS) {
+  const label = document.createElement('label'), input = document.createElement('input');
+  Object.assign(input, { type: 'range', min: '0', max: '1', step: '0.01', value: String(book.now.sound[g]) });
+  input.dataset.level = g;
+  input.oninput = (): void => { book.setSound(g, Number(input.value)); audio.setLevels(book.now.sound); };
+  input.onchange = (): void => audio.sample(g);
+  label.append(SETTING[g].name, input);
+  $('levels').append(label);
+}
 const mute = $<HTMLButtonElement>('mute');
 const showMute = (): void => { mute.textContent = audio.muted ? 'Sound is off' : 'Sound is on'; mute.classList.toggle('on', !audio.muted); };
 mute.onclick = (): void => { audio.mute(!audio.muted); showMute(); };

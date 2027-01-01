@@ -5,6 +5,7 @@ import { ALL } from '../../campaign/__tests__/helpers';
 import { CAMPAIGN_KEY, DESIGNS_KEY } from '../../campaign';
 import type { Design } from '../../campaign';
 import { settle } from '../../session/__tests__/helpers';
+import { KEY_ACTIONS, PARTS } from '../../settings';
 import { makeRng, rngFloat } from '../../sim/fixed';
 import { ASKED_KEY, keyOf, loadLedger } from '../ledger';
 import { MemoryCloud } from '../memoryCloud';
@@ -19,8 +20,10 @@ async function play(seed: number, steps: number): Promise<void> {
   const offsets = [0, below(2) * -400 * DAY, below(2) * 3000 * DAY];
   const devices = offsets.map(o => new Device(cloud, null, 1_700_000_000_000 + o));
   const signedIn = new Set<Device>();
+  // (With a chance of their own, so that everything else happens as it did before there were settings.)
+  const other = makeRng(seed + 5000), pick = <T>(list: readonly T[]): T => list[Math.floor(rngFloat(other) * list.length)]!;
   let count = 0;
-  /** Rigs, builds and names that somebody has replaced or deleted on purpose, having seen them. */
+  /** Rigs, builds, names and parts of the settings that somebody has replaced or deleted on purpose, having seen them. */
   const past = new Set<string>();
   /** All rigs there ever were, and the one each took the place of: its player had seen that. And which were deleted. */
   const seen = new Set<number>(), before = new Map<number, number>(), deleted = new Set<number>(), quickly = new Map<Device, Map<string, Design>>();
@@ -31,7 +34,27 @@ async function play(seed: number, steps: number): Promise<void> {
   /** A rig and all those before it. */
   const line = (n: number): number[] => { const old = before.get(n); return old === undefined ? [n] : [n, ...line(old)]; };
 
+  /** One part of the settings is changed, or set back. What was there before has been seen by the player, and so must not come back. */
+  const set = (d: Device): void => {
+    const part = pick(PARTS), old = d.settings.partText(part), n = ++count;
+    if (pick([0, 0, 0, 1])) d.settings.reset(part);
+    else if (part === 'sound') { d.settings.setSound('battle', (n % 100) / 100); d.settings.setSound('wind', Math.floor(n / 100) / 100); }
+    else if (part === 'keys') d.settings.setKey(pick(KEY_ACTIONS), 0, `Test${n}`);
+    else if (part === 'pad') d.settings.setButton('fire', 1, n % 9);
+    else d.settings.setPlaces({ fire: { x: n, y: -n, s: 1 } });
+    // (Buttons, and what was set back, may be the same twice without having come back.)
+    if (old !== null && part !== 'pad' && !plain.has(old)) past.add(`${part} ${old}`);
+    touched.add(part);
+  };
+  const touched = new Set<(typeof PARTS)[number]>(), plain = new Set(['{}', '{"all":0.7}', '{"rim":true}']);
+
+  /** What was counted on all devices together. A battle may have been watched in two tabs, and is known by its key. */
+  let shots = 0;
+  const battle = (d: Device): void => { const n = pick([1, 2, 3]); if (d.stats.once([`r${++count}`], { rounds: 1, shots: n })) shots += n; };
+
   const edit = (d: Device): void => {
+    if (pick([0, 0, 1])) set(d);
+    if (pick([0, 0, 1])) battle(d);
     const what = below(10);
     d.clock.t += below(5000);
     if (what < 3) {
@@ -163,6 +186,8 @@ async function play(seed: number, steps: number): Promise<void> {
   for (const n of rigs) if (!unsure.has(n)) expect(past.has(`rig ${n}`), `rig ${n} is back`).toBe(false);
   for (const id of built) { const n = a!.buildOf(id); expect(n, id).toBeGreaterThan(0); expect(past.has(`build ${n}`), `build ${n} is back`).toBe(false); }
   if (a!.name) expect(past.has(`name ${a!.name}`)).toBe(false);
+  expect(a!.stats.totals.shots ?? 0).toBe(shots);
+  for (const p of touched) { const text = a!.settings.partText(p); expect(text, p).not.toBeNull(); expect(past.has(`${p} ${text}`), `${p} ${text} is back`).toBe(false); }
   // Every other rig is there. It may only have lost against what somebody else has made of the same older rig, or against its deletion.
   for (const n of seen) {
     if (rigs.has(n) || past.has(`rig ${n}`)) continue;

@@ -897,6 +897,8 @@ export class HostSession implements LiveDesk {
     this.lengthSure = false;
     this.reports.clear();
     this.room = { ...this.room, phase: 'battle', deadline: null, battle: { id: randomId(), plans, at: this.wake.now(), live: [], lag: LiveHost.lagFor(this.room), done: [] } };
+    // (A mission stands still until its player does something: `setPaused(false)` is the first move.)
+    if (match.mission !== undefined) { this.standBattle(this.room.battle!, true); this.room = { ...this.room, waits: true }; }
   }
 
   private beginPlanning(match: MatchState): void {

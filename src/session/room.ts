@@ -114,6 +114,8 @@ export interface Room {
   deadline: number | null;
   /** A solo match stands still because its page was hidden while the planning time or a battle ran, until the player resumes it. */
   paused?: true;
+  /** With `paused`: a mission whose battle has not begun to move, because its player has not done anything yet. */
+  waits?: true;
   /** What knocked-out players bet on, each round once it is over (bets.ts). Absent: no bets yet. */
   bets?: Bet[];
   log: LogEntry[];              // capped at LOG_CAP
@@ -232,6 +234,7 @@ export function withoutPause(room: Room): Room {
   if (!room.paused) return room;
   const rest = { ...room };
   delete rest.paused;
+  delete rest.waits;
   return rest;
 }
 

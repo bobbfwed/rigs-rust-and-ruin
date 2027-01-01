@@ -2,6 +2,23 @@
 
 What changed in each release, for players. Newest first.
 
+## 0.2.04 - 1 January 2027
+
+**Make the controls your own, play with a controller, and let a mission wait until you are ready.**
+
+- Settings, in the start menu and in the menu of every game. If you are signed in, they are the same on all your devices.
+- On a phone you can move every button of a battle to where your thumbs are, and make it larger or smaller.
+- Choose your own keys. The buttons on the screen and the help show them.
+- Handheld controllers work, everywhere: the sticks drive and aim, and in menus and while building the left stick moves a pointer. Its buttons can be changed, too.
+- A volume for each kind of sound: weapons and explosions, engines and creaking, buttons, and wind.
+- A mission stands still until you do something. Look around and aim in peace: the clock and the enemies start with your first move. So does every new try.
+- The start menu is shorter: Single Player, Multiplayer, Settings.
+- Statistics: how many shots you fired, how many hit, whose Core you destroyed. You see them after each round, for everybody at the end of a match, and all together in the settings.
+- The list of public rooms is a proper table, and it goes on refreshing by itself for an hour.
+- With two teams, the lobby shows each team in a box of its own.
+- Rude names in public rooms turn into bunnies, cupcakes and the like.
+- The maker of the game now counts how much it is played: sums for each day, without names. You can switch that off in the settings, under "Statistics".
+
 ## 0.2.03 - 31 December 2026
 
 **Play with strangers in public rooms, in another gravity if you like, with a rig that keeps its balance by itself.**

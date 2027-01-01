@@ -203,6 +203,15 @@ The session gets these functions as one object, `GameRules` (`src/session/rules.
 `src/session/gameRules.ts` (the simulation and the bots); `src/session/fakeRules.ts` stands in for tests. Solo
 play is the same host session on an in-memory link.
 
+## Settings and controls
+- `src/settings/actions.ts` is the table of everything that can be set; `SettingsBook` (`ctrl.settings`) holds what the player has changed, and only that, under `rrr.settings`. Its four parts go to the account
+  one by one ([accounts.md](accounts.md)). Whoever needs a setting reads `settings.now`; nobody keeps a copy.
+- Keys, mouse, fingers and controllers all end as the same wishes of `Pilot` (`hold`, `press`, `twice`, `aim`), each under a name of its own, so two of them never let go of what the other holds.
+- **Buttons on the glass** are laid out by the page as they were made; `touchPlaces.ts` then shifts those the player has moved (`transform`), so the others never move. A place is kept in pixels from the nearest edges. The stick and
+  the ring count a thumb in their own pixels, whatever their size. The screen for arranging draws the real `PilotPanel` over a battle that stands still.
+- **Controllers** (`src/ui/pad/`): `reader.ts` asks the browser once a frame while there is one. In a battle `PadHands` has it. Everywhere else `PadPointer` makes the events of a mouse, so no screen has to know
+  of it; they are not trusted events, so the browser does by itself neither sliders nor full screen nor the first sound. `padUse.on` says what the player uses right now: a move of the real mouse, a touch or a key ends it.
+
 ## One round over the network
 1. The host broadcasts the room: planning, deadline, `MatchState`.
 2. Each client sends its plan whenever it changes (at most once a second) and "ready". The host

@@ -8,7 +8,7 @@ import { REMOVED_PUBLIC_TEXT } from '../../online/onlineRoom';
 import type { KeyStore } from '../../session/store';
 import { memoryStore } from '../../session/store';
 import { NO_RELAY_TEXT, ROOM_GONE_TEXT } from '../controller';
-import { IDLE_MS, LISTED_KEY, LOOKS_MOST, LOOK_MS, PUT_GAP_MS, REFUSED_MS, RETRY_MS, SIGN_MS, STALE_MS } from '../publicList';
+import { IDLE_MS, LISTED_KEY, LOOKS_MOST, LOOK_FOR_MS, LOOK_MS, PUT_GAP_MS, REFUSED_MS, RETRY_MS, SIGN_MS, SLOW_LOOK_MS, STALE_MS } from '../publicList';
 import type { AppWorld, Device } from './helpers';
 import { device, run, until, world } from './helpers';
 
@@ -262,12 +262,42 @@ describe('looking at the list', () => {
     bob.ctrl.openPublic(); // (in again at once: what was found still stands)
     await t.wait(1000);
     expect(asked()).toBe(3);
-    await t.wait(LOOK_MS * 40);
-    expect(asked()).toBe(3 + LOOKS_MOST);
+  });
+
+  it('asks less often after five minutes and not at all after an hour, until somebody presses the button', async () => {
+    const t = table(), bob = t.page('Bob', null), asked = (): number => bob.service.rooms.calls.length;
+    const quick = LOOK_MS * LOOKS_MOST, slow = Math.floor((LOOK_FOR_MS - LOOK_MS * (LOOKS_MOST - 1)) / SLOW_LOOK_MS);
+    // (In steps: the tests' clock allows half an hour at a time.)
+    const wait = async (ms: number): Promise<void> => { for (let left = ms; left > 0; left -= LOOK_FOR_MS / 4) await t.wait(Math.min(left, LOOK_FOR_MS / 4)); };
+    bob.ctrl.openPublic();
+    await t.wait(quick - 1000);
+    expect(asked()).toBe(LOOKS_MOST);
+    await t.wait(SLOW_LOOK_MS * 2);
+    expect(asked()).toBe(LOOKS_MOST + 2);
+    expect(bob.ctrl.found!.resting).toBe(false);
+    await wait(LOOK_FOR_MS);
+    expect(asked()).toBe(LOOKS_MOST + slow);
     expect(bob.ctrl.found!.resting).toBe(true);
     bob.ctrl.refreshPublic();
+    await t.wait(LOOK_MS + 1000);
+    expect(asked()).toBe(LOOKS_MOST + slow + 2);
+    expect(bob.ctrl.found!.resting).toBe(false);
+  });
+
+  it('leaves a room that is shown where it is when the list comes anew', async () => {
+    const t = table(), ann = await hosting(t);
+    await t.wait(1000);
+    const dan = await hosting(t, 'Dan', 'dan'), bob = t.page('Bob', null), hosts = (): string[] => bob.ctrl.found!.rooms.map(r => r.host);
+    bob.ctrl.openPublic();
     await t.wait(100);
-    expect(asked()).toBe(4 + LOOKS_MOST);
+    expect(hosts()).toEqual(['Dan', 'Ann']);
+    await run(t.w, ann.ctrl.configure({ live: !ann.ctrl.room!.settings.live })); // (now hers is the newest sign of life)
+    await hosting(t, 'Fay', 'fay');
+    await t.wait(LOOK_MS + PUT_GAP_MS);
+    expect(hosts()).toEqual(['Dan', 'Ann', 'Fay']);
+    dan.ctrl.leave();
+    await t.wait(LOOK_MS + PUT_GAP_MS);
+    expect(hosts()).toEqual(['Ann', 'Fay']);
   });
 
   it('leaves out what is stale, full or nonsense, and counts rooms of another version', async () => {

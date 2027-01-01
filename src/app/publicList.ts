@@ -15,8 +15,11 @@ export const SIGN_MS = 90_000;
 export const STALE_MS = 4 * 60_000;
 /** While it is on the screen the list is asked for again so often ... */
 export const LOOK_MS = 20_000;
-/** ... but only so many times without anybody pressing anything: somebody may have walked away. */
+/** ... and after so many times less often, because somebody may have walked away ... */
 export const LOOKS_MOST = 15;
+export const SLOW_LOOK_MS = 60_000;
+/** ... and so long after the last press, or after the list was opened, not at all. */
+export const LOOK_FOR_MS = 60 * 60_000;
 /** The button does not ask more often than this. */
 export const PRESS_MS = 2_000;
 /** Changes of the own room are written down this far apart. */
@@ -32,7 +35,7 @@ const codeOf = (e: unknown): AccountErrorCode => (e instanceof AccountError ? e.
 // ── Looking ────────────────────────────────────────────────────────────────────
 
 export interface Found {
-  /** Rooms that can be joined, the newest sign of life first. */
+  /** Rooms that can be joined: those that were shown already where they were, then the others, the newest sign of life first. */
   rooms: readonly FoundRoom[];
   /** How many run another version of the game. */
   others: number;
@@ -62,6 +65,8 @@ export class RoomFinder {
   private open = false;
   private timer: unknown = null;
   private looks = 0;
+  /** When the list was opened, or the button last pressed. */
+  private since = 0;
   private lastAsked = -Infinity;
   private round = 0;
 
@@ -72,6 +77,7 @@ export class RoomFinder {
     if (this.open) return;
     this.open = true;
     this.looks = 0;
+    this.since = this.deps.sched.now();
     // (Going out and in again does not ask again: what was found a moment ago still stands.)
     const wait = this.lastAsked + LOOK_MS - this.deps.sched.now();
     if (this.found.known && wait > 0) { this.found = { ...this.found, resting: false }; this.again(wait); } else void this.ask();
@@ -86,6 +92,7 @@ export class RoomFinder {
   press(): void {
     if (!this.open || this.found.asking || this.deps.sched.now() - this.lastAsked < PRESS_MS) return;
     this.looks = 0;
+    this.since = this.deps.sched.now();
     void this.ask();
   }
   /** The page can be seen again, after the time to ask had come. */
@@ -109,16 +116,19 @@ export class RoomFinder {
       const all = (await this.deps.list.find(now - STALE_MS)).map(readRoom).filter((r): r is FoundRoom => r !== null && now - r.at < STALE_MS);
       // (Two entries with one code both stay: after a hand-over there is one of each host, and somebody may have written down another's room
       // falsely. Which one is right cannot be told from here, and both lead into the real room; to leave one out could hide it.)
-      const rooms = all.filter(r => r.app === this.deps.app);
+      // The list comes anew by itself: a room that is shown stays where it is, or its Join would change hands just as somebody presses it.
+      const was = this.found.rooms, place = (r: FoundRoom): number => { const i = was.findIndex(o => o.code === r.code && o.host === r.host); return i < 0 ? was.length : i; };
+      const rooms = all.filter(r => r.app === this.deps.app).map((r, i) => ({ r, i, at: place(r) })).sort((a, b) => a.at - b.at || a.i - b.i).map(x => x.r);
       const others = new Set(all.filter(r => r.app !== this.deps.app && !rooms.some(o => o.code === r.code)).map(r => r.code)).size;
       next = { rooms, others, error: null };
     } catch (e) { next = { rooms: [], others: 0, error: codeOf(e) }; }
     if (round !== this.round) return;
     this.looks++;
     // (A service that refuses is not asked again by itself: that would only use up more.)
-    const resting = this.looks >= LOOKS_MOST || (next.error != null && next.error !== 'OFFLINE');
+    const gap = this.looks < LOOKS_MOST ? LOOK_MS : SLOW_LOOK_MS;
+    const resting = sched.now() + gap - this.since > LOOK_FOR_MS || (next.error != null && next.error !== 'OFFLINE');
     this.found = { ...this.found, ...next, known: true, asking: false, resting };
-    if (!resting) this.again(LOOK_MS);
+    if (!resting) this.again(gap);
     this.deps.changed();
   }
 }

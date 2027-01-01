@@ -3,21 +3,6 @@
 
 :root { --brass: #ffcf63; --brass-low: #b8752a; --copper: #ff8f63; --goal: #a6f0a8; }
 
-/* ---- the menu ---- */
-.menu-buttons .campaign-btn { grid-column: 1 / -1; flex-flow: row wrap; column-gap: 10px; min-height: 64px; }
-.campaign-btn .ic { width: 28px; height: 28px; }
-.campaign-btn > span:nth-of-type(1) { font-size: 19px; }
-.campaign-btn .sub { flex: none; }
-@media (max-height: 500px) and (min-width: 640px) {
-  .menu-buttons:has(.campaign-btn) { grid-template-columns: 1.1fr 1fr 1fr; }
-  .menu-buttons .campaign-btn { grid-column: auto; min-height: 0; column-gap: 6px; row-gap: 0; align-content: center; }
-  .campaign-btn > span:nth-of-type(1) { font-size: 16px; }
-  .campaign-btn .ic { width: 20px; height: 20px; }
-  .campaign-btn .sub { flex-basis: 100%; }
-  .menu-buttons:has(.campaign-btn) .btn { padding: 4px 6px; }
-  .menu-buttons:has(.campaign-btn) .sub { font-size: 13px; }
-}
-
 /* ---- the list ---- */
 .campaign { min-height: 100dvh; }
 .campaign-body { display: flex; flex-direction: column; gap: 14px; width: 100%; max-width: 1240px; margin: 0 auto; flex: 1 1 auto; }

@@ -106,6 +106,8 @@ export function playNext(id, solution, { seed, touch, skill = 'average', less = 
   const wait = () => {
     if (window.__told !== told) return;
     const c = game().battle;
+    // (A mission waits for its player's first move. The solutions count their seconds from the start, so that is made here.)
+    if (c && c !== before) window.__app.firstMove();
     if (c && c !== before && c.tick >= 1 && !c.done && game().pilot.mode !== 'none') begin(c); else requestAnimationFrame(wait);
   };
   requestAnimationFrame(wait);

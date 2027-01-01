@@ -13,6 +13,8 @@ import type { AccountService, CloudSaves, Person, RoomList, SignIn } from '../ac
 import { AccountError } from '../account/types';
 import type { Scheduler } from '../session/scheduler';
 import type { KeyStore } from '../session/store';
+import { SETTINGS_KEY, SettingsBook } from '../settings';
+import { STATS_KEY, StatsBook } from '../stats';
 
 /** What the page has to give, where there are accounts. */
 export interface AccountDeps {
@@ -26,6 +28,10 @@ export interface AccountHost {
   /** Where the campaign is, and where the player's name is. */
   store: KeyStore;
   names: KeyStore;
+  /** The page's settings. (Without them those in the store are synced, but the page hears of it only when it looks there.) */
+  settings?: SettingsBook;
+  /** The same of the statistics. */
+  stats?: StatsBook;
   scheduler: Scheduler;
   /** The mission whose last build must stay as it is now. */
   playing: () => string | null;
@@ -115,14 +121,15 @@ export class Accounts {
   private readonly later = new Set<'shown' | 'networkBack'>();
 
   constructor(private readonly deps: AccountDeps, private readonly host: AccountHost) {
-    const { campaign, store, names } = host;
+    const { campaign, store, names, settings = new SettingsBook(host.store), stats = new StatsBook(host.store) } = host;
     this.timers = new CalmTimers(host.scheduler, host.busy);
     this.sync = new AccountSync({
-      service: this.service, campaign, store, names, scheduler: this.timers, playing: host.playing, onName: host.onName,
+      service: this.service, campaign, store, names, settings, stats, scheduler: this.timers, playing: host.playing, onName: host.onName,
       ...(deps.online ? { online: deps.online } : {}), ...(deps.lock ? { lock: deps.lock } : {}),
     });
     this.sync.subscribe(() => this.tell());
     campaign.subscribe(() => this.sync.changed());
+    settings.subscribe((part) => { if (part) this.sync.changed(); });
     this.sync.start();
     // Ready once it has said who is signed in: only then is a click on a provider sure to open its window.
     this.service.signIn.watch((person) => {
@@ -198,7 +205,7 @@ export class Accounts {
   hidden(): void { this.calm(); this.sync.hidden(); }
   /** Another tab has written this key (null: all are gone). At once, or this page would bring back what the player has taken off the device there. */
   storage(key: string | null): void {
-    if (key !== null && ![LEDGER_KEY, CAMPAIGN_KEY, DESIGNS_KEY, NAME_KEY].includes(key)) return;
+    if (key !== null && ![LEDGER_KEY, CAMPAIGN_KEY, DESIGNS_KEY, NAME_KEY, SETTINGS_KEY, STATS_KEY].includes(key)) return;
     if (key === null || key === NAME_KEY) this.host.onName(this.host.names.get(NAME_KEY) ?? '');
     this.sync.storageChanged();
     if (key === LEDGER_KEY && !this.host.busy()) this.loadIfOurs();

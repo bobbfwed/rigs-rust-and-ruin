@@ -6,6 +6,7 @@ import {
   shaken, silence, strike, swell, tone,
 } from './dsp';
 import type { Rnd } from './dsp';
+import type { SoundGroup } from '../settings/actions';
 
 export interface SoundRow {
   /** Loudness it is brought to (dsp.ts, `loudness`), as heard from nearby. */
@@ -726,6 +727,27 @@ export const SOUND_IDS = Object.keys(ROWS) as SoundId[];
 export const SOUNDS: readonly SoundRow[] = SOUND_IDS.map((id) => ROWS[id]);
 /** Number of each sound, for lists by number. */
 export const SOUND: Readonly<Record<SoundId, number>> = Object.fromEntries(SOUND_IDS.map((id, i) => [id, i])) as Record<SoundId, number>;
+
+/** What has a volume of its own in the settings, below the one over everything. */
+export type Kind = Exclude<SoundGroup, 'all'>;
+export const KINDS: readonly Kind[] = ['battle', 'engines', 'ui', 'wind'];
+/**
+ * Which volume each sound follows. `engines` is all that a rig does by itself; `battle` is what happens to it and around it, also how it comes down on the
+ * ground and the roar of the ruin; `wind` is the one while planning, which goes on softly in a battle. (A test checks that every sound is in here once.)
+ */
+export const MEMBERS: Readonly<Record<Kind, readonly SoundId[]>> = {
+  battle: [
+    'scatter', 'cannon', 'mortar', 'drill', 'cluster', 'emp', 'rail', 'charge', 'howitzer', 'surge', 'split', 'flak', 'airburst', 'boomSmall', 'boomMid', 'boomBig', 'pulse',
+    'dirt', 'spat', 'groundFall', 'crumble', 'stones', 'hitTimber', 'hitSteel', 'hitStone', 'hitCable', 'hitPlate', 'hitReactive', 'reactiveSpent',
+    'snapTimber', 'snapSteel', 'snapStone', 'snapCable', 'snapPlate', 'collapse', 'clatter', 'landLight', 'landHeavy', 'domeHit', 'domeOut', 'coreHit', 'coreBurn', 'coreOut', 'coreLost',
+    'crate', 'thunder', 'storm', 'flood', 'tankBlast', 'cog', 'lampHit', 'lampOut', 'mine', 'can',
+  ],
+  engines: ['creakTimber', 'creakSteel', 'creakStone', 'creakCable', 'groan', 'jet', 'sideOn', 'legsOut', 'legsIn', 'engine', 'wheels', 'tracks', 'tilt', 'dome', 'burnOn', 'burnOff', 'sputter', 'burn', 'hiss'],
+  ui: ['placeTimber', 'placeSteel', 'placeStone', 'placeCable', 'placePlate', 'placeReactive', 'remove', 'refused', 'part', 'order', 'ready', 'tick', 'round', 'out', 'win'],
+  wind: ['wind'],
+};
+/** The same by the number of the sound. */
+export const KIND_OF: readonly Kind[] = SOUND_IDS.map((id) => KINDS.find((k) => MEMBERS[k].includes(id)) ?? 'battle');
 
 /** Whether it belongs to the interface: those are heard past everything that dampens a battle. */
 export const isUi = (sound: number): boolean => sound >= SOUND.placeTimber && sound <= SOUND.win;

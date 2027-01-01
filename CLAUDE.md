@@ -41,6 +41,8 @@ physics simulation on a multi-level map whose ground can be blown apart. Last Co
   reconnecting, handing the room to another player when the host disappears.
 - `src/account/` - signing in and the same saves on every device (`docs/accounts.md`). Only `firebase.ts` knows Firebase.
   Never link a billing account to that project: it is free only as long as there is none.
+- `src/settings/` - volumes, keys, buttons: the tables of what can be set, and what the player has set. `src/stats/` - what the player has
+  done, and the sums of a day for the maker (`docs/statistics.md`). Both without DOM.
 - `src/render/` - draws the simulation's state and never changes it. `src/ui/` - menu, lobby,
   build screen, timeline, chat. `src/app/` - start-up and wiring.
 - `tools/` - screenshots, bot matches, benchmarks. `docs/` - documents published with the game.
@@ -83,6 +85,7 @@ and the players see different battles.
 - `npm run dev` - run locally. `npm run check` - types, lint, tests and build, all at once.
 - `node tools/realshot.mjs <url> <out.png> [waitMs] [width] [height] [--touch] [--dpr=N] [--gpu] [--eval=<js>]`
   - screenshot in headless Edge; prints page errors. Phone: `... 844 390 --touch --dpr=2`.
+- `node tools/settings.mjs` - keys, buttons on the glass, a made-up controller, and that a mission waits for its first move.
 - `--phone` with controls, building, hands or playmatch (`touch`, a page served on localhost): the same on an Android phone at the
   USB cable, in its real Chrome. In a tab it has only 750 x 298 px, in full screen 832 x 384. Never touch its other tabs or apps.
 - Checking scripts should finish in about a minute; split longer runs into parts that run at once.

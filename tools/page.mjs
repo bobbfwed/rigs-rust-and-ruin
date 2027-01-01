@@ -141,6 +141,18 @@ async function attach(address, { url, touch, width, height, dpr, phone = false }
     },
     /** Tap an element; throws if it is not there or covered. */
     async press(selector, button) { const q = await t.at(selector); if (!q) throw new Error(`cannot reach ${selector}`); await t.tap(q[0], q[1], button); return q; },
+    /** Press a button of the start menu, by its `data-menu`, after going to the page of the menu it is on. */
+    async menu(name) {
+      const on = { campaign: 'single', solo: 'single', continue: 'single', 'drop-solo': 'single', public: 'multi', host: 'multi', join: 'multi' }[name] ?? 'main';
+      if (await t.ev('__app.state.menu') !== on) {
+        if (await t.ev('__app.state.menu') !== 'main') await t.press('.menu-page:not(.off) [data-menu="back"]');
+        if (on !== 'main') await t.press(`[data-menu="${on}"]`);
+        await t.until(`__app.state.menu===${JSON.stringify(on)}&&!document.querySelector('[data-page="${on}"]').classList.contains('off')`, 3000);
+      }
+      // (On a busy computer the page of the menu is a few frames late.)
+      for (let i = 0; i < 30 && !await t.at(`[data-menu="${name}"]`); i++) await sleep(100);
+      return t.press(`[data-menu="${name}"]`);
+    },
     async picture(file) { const r = await send('Page.captureScreenshot', { format: 'png' }); mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, Buffer.from(r.result.data, 'base64')); },
   };
   return t;
@@ -208,7 +220,7 @@ export async function startSolo(t, settings = {}, { hints = false } = {}) {
   if (!await t.until('!!window.__app && !!document.querySelector("[data-menu=solo]")', 30000)) throw new Error('the menu did not come');
   if (!hints) await t.ev('localStorage.setItem("rrr.hints","1");localStorage.setItem("rrr.tips","flag,join,lift")');
   await enterName(t, 'Wren');
-  await t.press('[data-menu="solo"]');
+  await t.menu('solo');
   if (!await t.until('__app.screen==="lobby" && __app.room.seats.some(s=>s.kind==="bot")', 15000)) throw new Error('no lobby');
   if (Object.keys(settings).length) await t.ev(`__app.configure(${JSON.stringify(settings)})`);
   await sleep(300);

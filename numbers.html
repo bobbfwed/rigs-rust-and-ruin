@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="robots" content="noindex" />
+  <meta name="theme-color" content="#040714" />
+  <meta name="color-scheme" content="dark" />
+  <title>How much is played · Rigs, Rust, and Ruin</title>
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <style>
+    :root { --bg: #040714; --text: #dcebf7; --muted: #9db3cc; --warm: #ffb45e; --cool: #7fd0e2; --panel: #0d1730; --bad: #ff9d8f; --ink: #241203; color-scheme: dark; }
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { margin: 0; background: var(--bg); color: var(--text); font-family: Bahnschrift, "DIN Alternate", "Roboto Condensed", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    main { max-width: 1000px; margin: 0 auto; padding: 24px 16px 48px; }
+    h1 { margin: 0 0 8px; font-size: 1.6rem; }
+    p { color: var(--muted); line-height: 1.45; margin: 0 0 12px; max-width: 75ch; overflow-wrap: anywhere; }
+    .bad { color: var(--bad); }
+    button { background: var(--warm); color: var(--ink); min-height: 44px; border: 0; border-radius: 8px; padding: 8px 16px; margin: 0 8px 12px 0; font: inherit; font-weight: 700; cursor: pointer; }
+    a { color: var(--cool); }
+    .wide { overflow-x: auto; background: var(--panel); border-radius: 10px; padding: 6px 12px; }
+    table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+    th, td { padding: 7px 8px; text-align: right; white-space: nowrap; border-bottom: 1px solid rgba(140, 200, 225, 0.14); }
+    th { color: var(--muted); font-weight: 600; font-size: 0.9rem; }
+    th:first-child, td:first-child { text-align: left; }
+    tfoot td { font-weight: 700; border-bottom: 0; }
+    .bar { text-align: left; width: 26%; min-width: 120px; }
+    .bar i { display: block; height: 14px; border-radius: 0 4px 4px 0; background: var(--cool); min-width: 1px; }
+    dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; color: var(--muted); font-size: 0.95rem; }
+    dt { color: var(--text); font-weight: 600; } dd { margin: 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>How much is played</h1>
+    <div id="out"><p>Looking who is signed in…</p></div>
+    <p><a href="./">Back to the game</a></p>
+  </main>
+  <script type="module" src="./src/app/numbers.ts"></script>
+</body>
+</html>

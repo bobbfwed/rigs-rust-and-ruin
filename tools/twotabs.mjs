@@ -18,7 +18,7 @@ try {
     await t.until('!!window.__app && !!document.querySelector("[data-menu=host]")', 30000);
     await t.ev('localStorage.setItem("rrr.hints","1");localStorage.setItem("rrr.tips","flag,join,lift")');
   }
-  await a.press('[data-menu="host"]');
+  await a.menu('host');
   ok('a room opens', await a.until('__app.screen==="lobby" && !!__app.room', 10000));
   const code = await a.ev('__app.room.code');
   await b.ev(`__app.join(${JSON.stringify(code)})`);

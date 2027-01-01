@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { RATE, loudness, peak } from '../dsp';
 import { limitCurve } from '../player';
-import { SOUND, SOUNDS, SOUND_IDS, bake, bakeOrder } from '../sounds';
+import { KINDS, KIND_OF, MEMBERS, SOUND, SOUNDS, SOUND_IDS, bake, bakeOrder, isUi } from '../sounds';
 import type { SoundId } from '../sounds';
 
 const made = new Map<string, Float32Array>();
@@ -60,6 +60,14 @@ describe('the sounds themselves', () => {
     expect(new Set(jobs.map((j) => j.sound * 10 + j.take)).size).toBe(jobs.length);
     expect(jobs.findIndex((j) => j.sound === SOUND.order)).toBeLessThan(jobs.findIndex((j) => j.sound === SOUND.cannon));
   });
+});
+
+it('every sound follows one volume of the settings', () => {
+  const all = KINDS.flatMap((k) => MEMBERS[k]);
+  expect([...all].sort()).toEqual([...SOUND_IDS].sort());
+  // (Those of the interface go another way to the loudspeaker.)
+  for (const id of SOUND_IDS) expect(KIND_OF[SOUND[id]] === 'ui', id).toBe(isUi(SOUND[id]));
+  expect([KIND_OF[SOUND.coreLost], KIND_OF[SOUND.groan], KIND_OF[SOUND.wind]]).toEqual(['battle', 'engines', 'wind']);
 });
 
 it('the limit at the end leaves quiet sound alone and never reaches full scale', () => {

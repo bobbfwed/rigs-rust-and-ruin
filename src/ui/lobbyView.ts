@@ -14,6 +14,7 @@ import { GRAVITIES, PAYOUTS } from '../sim/constants';
 import { accountButton } from './accountPanel';
 import { chatMuted } from './chat/mutePref';
 import { EmojiPops, POP_MS } from './emojiPops';
+import { cleanPublicName, isNiceName } from '../session/publicRoom';
 import { publicNoteText } from './publicText';
 import './public.css';
 import { battleSketch } from './battleSketch';
@@ -25,7 +26,7 @@ import { actionButton, append, h, morph } from './dom';
 import { COLORS, COLOR_NAME, emblem, icon } from './icons';
 import { mapSketch } from './mapSketch';
 import type { View } from './menuView';
-import { choices, levelPicker, teamBadge, teamSwitch } from './seatParts';
+import { choices, levelPicker, teamBadge, teamGroups, teamSwitch } from './seatParts';
 
 /** The emoji beside the seats of a public room. */
 let pops = new EmojiPops();
@@ -54,11 +55,25 @@ export function nameView(ctrl: AppController, cls: string, content: () => Child[
     update(): void {
       const fresh = h('main', { class: `screen ${cls}` });
       append(fresh, content());
+      const held = heldSeat(el);
       morph(el, fresh);
+      if (held) holdSeat(el, held);
       const name = field();
       if (name && !typing() && name.value !== ctrl.state.name) name.value = ctrl.state.name;
     },
   };
+}
+
+// A redraw matches what is on the page by its place there, and seats change places (to the other team). The focus stays with the seat.
+interface Held { seat: string; button: number }
+function heldSeat(el: HTMLElement): Held | null {
+  const on = document.activeElement, card = on instanceof HTMLButtonElement && el.contains(on) ? on.closest<HTMLElement>('[data-seat]') : null;
+  return card ? { seat: card.dataset.seat!, button: [...card.querySelectorAll('button')].indexOf(on as HTMLButtonElement) } : null;
+}
+function holdSeat(el: HTMLElement, held: Held): void {
+  const b = el.querySelector(`[data-seat="${held.seat}"]`)?.querySelectorAll('button')[held.button];
+  // (To somebody who uses the keys the page follows; under a finger it stays where it is.)
+  if (b && b !== document.activeElement) b.focus({ preventScroll: document.activeElement?.matches(':focus-visible') !== true });
 }
 
 function render(ctrl: AppController, room: Room): Child[] {
@@ -75,7 +90,7 @@ function render(ctrl: AppController, room: Room): Child[] {
     h('div', { class: `lobby-grid${ctrl.chatAvailable ? ' with-chat' : ''}${out ? ' is-out' : ''}`, attrs: out ? { inert: '' } : {} },
       h('section', { class: 'panel seats-panel' },
         h('h2', { text: 'Seats' }),
-        h('div', { class: 'seats', style: `--seats:${room.seats.length}` }, room.seats.map(s => seatCard(ctrl, room, s, info.isHost))),
+        ctrl.teams ? teams(ctrl, room, info.isHost) : h('div', { class: 'seats', style: `--seats:${room.seats.length}` }, room.seats.map(s => seatCard(ctrl, room, s, info.isHost))),
         room.waiting.length > 0 ? h('p', { class: 'hint', text: `Waiting for a seat: ${room.waiting.map(w => w.name).join(', ')}` }) : null),
       h('section', { class: 'panel settings-panel' }, h('h2', { text: 'Settings' }), settings(ctrl, room, info.isHost)),
       // On a wide screen the chat stands open here (chat/chatDock.ts moves it in).
@@ -100,6 +115,14 @@ function publicNote(ctrl: AppController, isHost: boolean): HTMLElement {
       : state === 'idle' ? h('button', { class: 'btn btn-quiet', attrs: { 'data-do': 'list-again' }, onclick: () => ctrl.listAgain() }, 'List it again') : null);
 }
 
+/** The two teams apart: each in a frame of its own, with its badge, its name and who is in it. */
+function teams(ctrl: AppController, room: Room, isHost: boolean): HTMLElement {
+  return h('div', { class: 'teams' }, h('div', { class: 'teams-in' }, teamGroups(room).map(g => h('section', { class: `team t${g.team}`, attrs: { 'aria-label': `${TEAM_NAMES[g.team]}: ${g.who}`, 'data-team': String(g.team) } },
+    h('header', { class: 'team-head' }, teamBadge(g.team), h('h3', { text: TEAM_NAMES[g.team] }), g.seats.length ? h('span', { class: 'meta', text: g.who }) : null),
+    g.seats.map(s => seatCard(ctrl, room, s, isHost)),
+    g.seats.length ? null : h('p', { class: 'team-empty', text: 'Nobody yet' })))));
+}
+
 function seatCard(ctrl: AppController, room: Room, s: Seat, isHost: boolean): HTMLElement {
   const mine = s.index === ctrl.mySeat;
   const notes: string[] = [];
@@ -118,16 +141,17 @@ function seatCard(ctrl: AppController, room: Room, s: Seat, isHost: boolean): HT
     if (!ctrl.state.solo) state = s.ready ? h('span', { class: 'state ready' }, icon('check'), 'Ready') : h('span', { class: 'state', text: 'Not ready' });
     if (isHost && !mine) controls.push(removeButton(ctrl, s));
   }
-  if (ctrl.teams) notes.push(TEAM_NAMES[s.team]);
   const emoji = ctrl.isPublic ? pops.of(s.index) : null;
   return h('div', { class: `seatcard${s.kind === 'open' ? ' open' : ''}${mine ? ' mine' : ''}`, style: `--seat:${COLORS[s.color]}`, attrs: { 'data-seat': String(s.index) } },
     emblem(s.color),
-    !ctrl.teams ? null : isHost || mine ? teamSwitch(ctrl, s, s.kind === 'open' ? `Seat ${s.index + 1}` : s.name) : teamBadge(s.team),
     h('div', { class: 'who' },
       h('b', { class: 'nm', text: s.kind === 'open' ? 'Open seat' : s.name }),
-      h('span', { class: 'meta', text: [COLOR_NAME[s.color], ...notes].join(' · ') })),
+      h('span', { class: 'meta', text: [COLOR_NAME[s.color], ...notes].join(' · ') }),
+      // (Beside each other the teams are narrow: there the line under the name is the place for it.)
+      ctrl.teams ? state : null),
     emoji ? h('span', { class: 'seat-emoji', attrs: { 'aria-hidden': 'true', 'data-pop': String(s.index) }, text: emoji }) : null,
-    state,
+    ctrl.teams ? null : state,
+    ctrl.teams && (isHost || mine) ? teamSwitch(ctrl, s, s.kind === 'open' ? `Seat ${s.index + 1}` : s.name) : null,
     controls.length ? h('div', { class: 'seat-controls' }, controls) : null,
     mine ? h('div', { class: 'swatches', attrs: { role: 'group', 'aria-label': 'Your colour' } }, colorChoices(room, s.index).map(c => h('button', {
       class: `swatch${c.mine ? ' on' : ''}`, disabled: !c.free,
@@ -143,12 +167,15 @@ export function nameRow(ctrl: AppController, offer = !(ctrl.isPublic && ctrl.isH
     h('label', null, h('span', { text: 'Your name, for the other players' }), h('input', {
       class: 'name-input', type: 'text', value: ctrl.state.name, placeholder: ctrl.spareName, id: 'name',
       attrs: { maxlength: String(NAME_MAX), autocomplete: 'nickname', enterkeyhint: 'done', spellcheck: 'false' },
-      oninput: (e) => { ctrl.setName((e.currentTarget as HTMLInputElement).value); },
+      oninput: (e) => { const i = e.currentTarget as HTMLInputElement; ctrl.setName(i.value); const note = i.closest('.name-row')?.querySelector<HTMLElement>('.name-note'); if (note) { note.textContent = seenAs(ctrl); note.hidden = !note.textContent; } },
       onkeydown: (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); (e.currentTarget as HTMLInputElement).blur(); } },
       onblur: () => ctrl.sendName(),
     })),
-    signIn ? [h('span', { class: 'or', text: 'or' }), signIn] : null);
+    signIn ? [h('span', { class: 'or', text: 'or' }), signIn] : null,
+    (ctrl.isPublic || ctrl.screen === 'public') ? h('p', { class: 'name-note', attrs: { role: 'status' }, hidden: !seenAs(ctrl), text: seenAs(ctrl) }) : null);
 }
+/** In public rooms some words are swapped for nicer ones (src/session/nameFilter.ts), and whoever typed them is told. */
+const seenAs = (ctrl: AppController): string => (isNiceName(ctrl.state.name) ? '' : `Strangers will know you as ${cleanPublicName(ctrl.state.name)}. Much better.`);
 
 function removeButton(ctrl: AppController, s: Seat): HTMLElement {
   return h('button', {
@@ -186,7 +213,7 @@ function settings(ctrl: AppController, room: Room, isHost: boolean): HTMLElement
   return h('div', { class: 'settings' },
     choices('Kind of battle', (['live', 'planned'] as const).map(v => ({ v, label: BATTLE_LABEL[v], note: BATTLE_NOTE[v], picture: battleSketch(v === 'live') })), st.live ? 'live' : 'planned', v => ctrl.configure({ live: v === 'live' })),
     h('div', { class: 'set-pair' }, set('Players', 'People and bots', choices('Players', counts, st.playerCount, v => ctrl.configure({ playerCount: v }))),
-    set('Sides', st.teams ? 'The button beside a name changes sides' : 'The last one standing wins',
+    set('Sides', st.teams ? 'The button at a seat moves it to the other team' : 'The last one standing wins',
       choices('Sides', (['alone', 'teams'] as const).map(v => ({ v, label: SIDES_LABEL[v] })), st.teams ? 'teams' : 'alone', v => ctrl.configure({ teams: v === 'teams' })))),
     set('Map', 'Where it happens, and how the place shrinks', choices('Map', MAPS.map(m => ({ v: m.id, label: m.name, note: m.note, picture: mapSketch(m.id) })), st.map, v => ctrl.configure({ map: v }))),
     set('Gravity', gravityNote(st.gravity), choices('Gravity', GRAVITIES.map(g => ({ v: g.id, label: g.name })), st.gravity, v => ctrl.configure({ gravity: v }))),

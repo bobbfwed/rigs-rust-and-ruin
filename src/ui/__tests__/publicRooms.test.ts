@@ -4,22 +4,27 @@ import type { ChatEntry, Room } from '../../session/room';
 import { sayText } from '../../session/phrases';
 import type { SayId } from '../../session/phrases';
 import { EmojiPops, POP_MS } from '../emojiPops';
-import { listTrouble, lookText, publicNoteText } from '../publicText';
+import { listNote, listTrouble, publicNoteText, refreshText } from '../publicText';
 
 const found = (o: Partial<Found> = {}): Found => ({ rooms: [], others: 0, known: true, asking: false, error: null, resting: false, ...o });
 
-describe('the words above the list of public rooms', () => {
+describe('the words in the list of public rooms', () => {
   it('say why it is not there, and that rooms with a code work', () => {
-    for (const e of ['FULL', 'OFFLINE', 'DENIED', 'FAILED'] as const) expect(lookText(found({ error: e, resting: true }))).toBe(`${listTrouble(e)} Rooms with a code work as always.`);
+    for (const e of ['FULL', 'OFFLINE', 'DENIED', 'FAILED'] as const) expect(listNote(found({ error: e, resting: true }))).toEqual({ text: listTrouble(e), hint: 'Rooms with a code work as always.' });
     expect(listTrouble('FULL')).toContain('until tomorrow');
   });
   it('tell an empty list from one that is not known yet and from rooms of another version', () => {
-    expect(lookText(found({ known: false }))).toBe('Looking for rooms…');
-    expect(lookText(found())).toBe('No public room has a free seat at the moment.');
-    expect(lookText(found({ others: 1 }))).toMatch(/^No room runs your version of the game\. One room runs another version/);
-    expect(lookText(found({ others: 3, rooms: [{} as never] }))).toMatch(/^3 rooms run another version/);
-    expect(lookText(found({ rooms: [{} as never] }))).toBe('');
-    expect(lookText(found({ rooms: [{} as never], resting: true }))).toContain('Press Refresh');
+    expect(listNote(found({ known: false }))!.text).toBe('Looking for rooms…');
+    expect(listNote(found())).toEqual({ text: 'No public room has a free seat at the moment.', hint: 'Open one yourself, and others can find it here.' });
+    const other = listNote(found({ others: 1 }))!;
+    expect(other.text).toBe('No room runs your version of the game.');
+    expect(other.hint).toMatch(/^One room runs another version/);
+    expect(listNote(found({ others: 3, rooms: [{} as never] }))!.text).toMatch(/^3 rooms run another version/);
+    expect(listNote(found({ rooms: [{} as never] }))).toBeNull();
+  });
+  it('say whether it comes anew by itself', () => {
+    expect(refreshText(found())).toBe('Refreshes by itself');
+    expect(refreshText(found({ resting: true }))).toContain('Press Refresh');
   });
   it('tell the host, and only the host, how the room stands in the list', () => {
     expect(publicNoteText(true, 'listed', null)).toContain('is in the list');

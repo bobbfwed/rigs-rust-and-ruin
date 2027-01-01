@@ -2,6 +2,7 @@
 // that somebody else has written, except the players' names.
 
 import type { LogEntry } from './room';
+import { niceName } from './nameFilter';
 import { sha256 } from './sha256';
 import { LOG_TEXT_MAX, NAME_MAX, TEAM_NAMES, cleanName } from './room';
 
@@ -12,13 +13,23 @@ const UNSEEN = /[\p{Cf}\u115f\u1160\u2800\u3164\uffa0]/gu;
 const TOWER = /(\p{M}{2})\p{M}+/gu;
 const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
 
-/** A stranger's name as it is shown. May be empty. */
-export function cleanPublicName(raw: unknown): string {
+/** A name without what cannot be seen or hides something, cut to length. */
+function seenName(raw: unknown): string {
   if (typeof raw !== 'string') return '';
-  const seen = cleanName(raw.slice(0, 200).replace(/[\u0080-\u009f\u2028\u2029]/g, ' ').replace(UNSEEN, '').replace(TOWER, '$1'));
-  // (Cut first: half a character may be left at the end.)
-  return seen.slice(0, NAME_MAX).replace(LONE_SURROGATE, '').trim();
+  // (Until nothing changes: what is taken out may bring two halves of a character together, or the accents of a tower.)
+  let seen = raw.slice(0, 200);
+  for (let before = ''; before !== seen;) {
+    before = seen;
+    seen = cleanName(seen.replace(LONE_SURROGATE, '').replace(/[\u0080-\u009f\u2028\u2029]/g, ' ').replace(UNSEEN, '').replace(TOWER, '$1')).slice(0, NAME_MAX).trim();
+  }
+  return seen;
 }
+
+/** A stranger's name as it is shown, with cute words in the place of offensive ones. Once cleaned it stays as it is. May be empty. */
+export function cleanPublicName(raw: unknown): string { return niceName(seenName(raw)); }
+
+/** Whether the others in a public room see this name as it was written, without a cute word put into it. */
+export function isNiceName(raw: unknown): boolean { return cleanPublicName(raw) === seenName(raw); }
 
 /**
  * What a page says about its device in a public room instead of the device's token (which opens the seats of this player in every room):

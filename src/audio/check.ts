@@ -7,6 +7,8 @@ import { Bank } from './bank';
 import { RATE as RATE_OF, filter, loudness, peak } from './dsp';
 import { AudioEngine } from './index';
 import { OPEN } from './place';
+import { LEVELS } from './settings';
+import type { Levels } from './settings';
 import { SOUND, SOUNDS, SOUND_IDS, isUi } from './sounds';
 import type { SoundId } from './sounds';
 
@@ -20,18 +22,17 @@ export async function bankOfAll(): Promise<Bank> {
   return shared;
 }
 
-async function stage(seconds: number): Promise<{ ctx: OfflineAudioContext; audio: AudioEngine }> {
+const FULL: Levels = { ...LEVELS, all: 1 };
+async function stage(seconds: number, levels: Levels = FULL): Promise<{ ctx: OfflineAudioContext; audio: AudioEngine }> {
   const bank = await bankOfAll();
   const ctx = new OfflineAudioContext(2, Math.round(seconds * RATE), RATE);
-  const store = memoryStore();
-  store.set('rrr.sound', '{"level":1,"muted":false}');
-  return { ctx, audio: new AudioEngine({ context: ctx, store, bank }) };
+  return { ctx, audio: new AudioEngine({ context: ctx, store: memoryStore(), bank, levels }) };
 }
 
 /** One sound as heard close by at full volume, through everything up to the loudspeaker. */
-export async function render(id: SoundId): Promise<AudioBuffer> {
+export async function render(id: SoundId, levels?: Levels): Promise<AudioBuffer> {
   const r = SOUNDS[SOUND[id]]!;
-  const { ctx, audio } = await stage(r.loop ? 3 : (await bankOfAll()).pick(SOUND[id])!.duration * 1.02 + 0.1 + LEAD);
+  const { ctx, audio } = await stage(r.loop ? 3 : (await bankOfAll()).pick(SOUND[id])!.duration * 1.02 + 0.1 + LEAD, levels);
   void ctx.suspend(LEAD).then(() => {
     if (r.loop) audio.player!.level(SOUND[id], 1, OPEN, 0, 1);
     else if (isUi(SOUND[id])) audio.player!.playUi(SOUND[id]);
@@ -81,8 +82,8 @@ function spectra(x: Float32Array, size = 1024, hop = 256): Float64Array[] {
 
 const mono = (b: AudioBuffer): Float32Array => { const l = b.getChannelData(0), r = b.getChannelData(1); return l.map((v, i) => (v + r[i]!) * Math.SQRT1_2); };
 
-export async function measure(id: SoundId): Promise<Measure> {
-  const b = await render(id);
+export async function measure(id: SoundId, levels?: Levels): Promise<Measure> {
+  const b = await render(id, levels);
   const x = mono(b);
   const top = Math.max(peak(b.getChannelData(0)), peak(b.getChannelData(1)));
   let end = x.length - 1;
@@ -134,11 +135,9 @@ export async function pictures(ids: readonly SoundId[], seconds = 1.6, columns =
 
 export interface BattleMeasure { peak: number; parts: number[]; played: Record<string, number>; mostVoices: number }
 /** A whole battle through the chain, tick by tick. `piledUp`: all eight rigs in one place, the worst case. */
-export async function renderBattle(ticks: number, piledUp = false, voices = 22): Promise<BattleMeasure & { buffer: AudioBuffer }> {
+export async function renderBattle(ticks: number, piledUp = false, voices = 22, levels: Levels = FULL): Promise<BattleMeasure & { buffer: AudioBuffer }> {
   const { ctx } = await stage(ticks / 60);
-  const store = memoryStore();
-  store.set('rrr.sound', '{"level":1,"muted":false}');
-  const audio = new AudioEngine({ context: ctx, store, bank: await bankOfAll(), voices });
+  const audio = new AudioEngine({ context: ctx, store: memoryStore(), bank: await bankOfAll(), voices, levels });
   const b = battle();
   const played: Record<string, number> = {};
   let most = 0;

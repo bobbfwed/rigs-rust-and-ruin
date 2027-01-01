@@ -6,8 +6,12 @@ import { CAMPAIGN_KEY, DESIGNS_KEY } from '../campaign';
 import type { Scheduler } from '../session/scheduler';
 import { realScheduler } from '../session/scheduler';
 import type { KeyStore } from '../session/store';
-import type { Asked, Copy, Ledger, Versions } from './ledger';
-import { ASKED_KEY, ITEMS, LEDGER_KEY, entryFor, keyOf, loadLedger, newLedger, note, pendingOf, resultsMark, saveAsked, saveLedger, versionName } from './ledger';
+import type { SettingsBook } from '../settings';
+import { PARTS, SETTINGS_KEY } from '../settings';
+import type { StatsBook } from '../stats';
+import { STATS_KEY } from '../stats';
+import type { Asked, Copy, Ledger, PartTexts, Versions } from './ledger';
+import { ASKED_KEY, ITEMS, LEDGER_KEY, NAME, canWait, entryFor, hereOf, isCount, keyOf, loadLedger, newLedger, note, pendingOf, resultsMark, saveAsked, saveLedger, statsMark, versionName } from './ledger';
 import type { Introduced, Merged } from './merge';
 import { hasSaves, introduce, isEmpty, mergeSaves, noteSince, readName, renamed, settle, withSeen } from './merge';
 import type { AccountErrorCode, AccountService, CloudDocs, Person, ProviderId } from './types';
@@ -17,9 +21,9 @@ import { AccountError } from './types';
 export const NAME_KEY = 'rrr.name';
 
 const MINUTE = 60_000;
-/** After a change by the player it is written down, and sent if it is more than a last build. */
+/** After a change by the player it is written down, and sent unless it can wait (`canWait`). */
 const QUIET_MS = 3000;
-/** Last builds change all the time, and the free limit is for all players together: for these alone it asks so long after the last request. */
+/** Last builds and settings change all the time, and the free limit is for all players together: for these alone it asks so long after the last request. */
 const BUILDS_MS = MINUTE;
 /** When the page is shown again: not more often than this. */
 const SHOWN_MS = 30_000;
@@ -44,7 +48,7 @@ export interface AccountState {
   error: { code: AccountErrorCode; nextTry: number | null } | null;
   /** Designs in the account that have no room on this device. */
   waitingRigs: number;
-  /** There is something here that the account does not have yet. */
+  /** There is something here that the account does not have yet. (Not said of statistics alone: they wait for the end of the match.) */
   dirty: boolean;
 }
 /**
@@ -61,6 +65,10 @@ export interface AccountSyncOptions {
   store: KeyStore;
   /** The store of the player's name. */
   names: KeyStore;
+  /** The player's settings, in the store of the campaign. (They tell the page by themselves when something came from the account.) */
+  settings: Pick<SettingsBook, 'partText' | 'take' | 'refresh'>;
+  /** The player's statistics, in the same store. */
+  stats: Pick<StatsBook, 'text' | 'take' | 'refresh'>;
   scheduler?: Scheduler;
   online?: () => boolean;
   /** Runs it when no other tab is at it, and waits for that if need be. */
@@ -123,7 +131,7 @@ export class AccountSync {
   private had: ReadonlySet<string> = new Set();
   private quiet: unknown = null;
   private retry: unknown = null;
-  /** For last builds alone. */
+  /** For what can wait. */
   private late: unknown = null;
 
   constructor(private readonly o: AccountSyncOptions) { this.sched = o.scheduler ?? realScheduler; }
@@ -167,7 +175,7 @@ export class AccountSync {
     if (this.fresh().length > 0 && !this.expired) this.atOnce();
     this.emit();
   }
-  /** The player has ended a mission, and `playing` says so already. */
+  /** The player has ended a mission, and `playing` says so already; or a match is over, or left, and its statistics are counted. */
   missionOver(): void {
     if (!this.person && this.owner === null) return;
     this.look();
@@ -180,7 +188,7 @@ export class AccountSync {
     void this.sync();
   }
   networkBack(): void { if (this.mayAsk()) void this.sync(); }
-  /** The player has changed something: progress, a build, a design, or the name. May be called too often. */
+  /** The player has changed something: progress, a build, a design, the name, or a setting. May be called too often. */
   changed(): void {
     if (this.busy || (!this.person && this.owner === null)) return;
     // (The store did not take everything. What it has now is written down at once: later nobody could tell a design that never fitted from a deleted one.)
@@ -349,10 +357,14 @@ export class AccountSync {
   private copy(): Copy {
     let name: string | null = null;
     try { name = readName(this.o.names.get(NAME_KEY)); } catch { /* blocked */ }
-    const copy = this.o.campaign.copy(), had = this.had;
+    const copy = this.o.campaign.copy(), had = this.had, settings: PartTexts = {};
+    // (As with the name, what counts is what is stored: this page may not have heard yet what another tab has changed.)
+    this.o.settings.refresh();
+    this.o.stats.refresh();
+    for (const p of PARTS) { const text = this.o.settings.partText(p); if (text !== null) settings[p] = text; }
     this.loose = copy.loose.designs;
     this.had = new Set(copy.designs.map(d => keyOf(d.name)));
-    return { ...copy, name, looseName: this.looseName, had };
+    return { ...copy, name, looseName: this.looseName, settings, stats: this.o.stats.text(), had };
   }
 
   /**
@@ -360,6 +372,9 @@ export class AccountSync {
    * another tab has signed out: what this page still knows of it is forgotten. `quiet`: see `note`.
    */
   private look(quiet = false): Look {
+    // (First, because it may tell the page, and that may lead back here.)
+    this.o.settings.refresh();
+    this.o.stats.refresh();
     const found = loadLedger(this.o.store);
     if (found !== 'newer') {
       const owner = found?.uid ?? null, was = this.owner;
@@ -370,12 +385,12 @@ export class AccountSync {
     const copy = this.copy();
     if (found === 'newer' || found === null || found.first) {
       // (Before the first sync all of it is new.)
-      this.pending = pendingOf(note(copy, newLedger(''), 0).versions, '', copy);
+      this.pending = pendingOf(note(copy, newLedger(''), 0).versions, newLedger(''), copy);
       return { ledger: found, copy, versions: null };
     }
     const { ledger, versions } = note(copy, found, this.sched.now(), quiet);
     saveLedger(this.o.store, ledger);
-    this.pending = pendingOf(versions, ledger.results, copy);
+    this.pending = pendingOf(versions, ledger, copy);
     return { ledger, copy, versions };
   }
 
@@ -389,7 +404,10 @@ export class AccountSync {
   private startOver(): void {
     this.looseName = false;
     // (Also what the store did not take, and is only in the memory of this page.)
-    for (const key of [LEDGER_KEY, ASKED_KEY]) this.o.store.forget?.(key);
+    for (const key of [LEDGER_KEY, ASKED_KEY, SETTINGS_KEY, STATS_KEY]) this.o.store.forget?.(key);
+    this.o.settings.refresh();
+    // (Numbers that a full store never took are only in the book, which sees no change in the store then. What is stored now may be the next person's already.)
+    if (this.o.store.get(STATS_KEY) === null) this.o.stats.take(null); else this.o.stats.refresh();
     this.o.names.forget?.(NAME_KEY);
     this.had = new Set();
     this.tried.clear();
@@ -407,6 +425,8 @@ export class AccountSync {
     this.o.store.remove(CAMPAIGN_KEY);
     this.o.store.remove(DESIGNS_KEY);
     this.o.names.remove(NAME_KEY);
+    this.o.settings.take({ sound: null, keys: null, pad: null, touch: null });
+    this.o.stats.take(null);
     this.dropLedger();
     this.startOver();
   }
@@ -523,20 +543,23 @@ export class AccountSync {
     // 1. What is about to be written. At the first time that is not for the rules (a page that is closed now starts from the beginning, which loses nothing):
     //    it says whose copy this will be, and holds the room for the ledger. Saves of an account must never lie here without the name of their owner.
     const done = { synced: Math.max(now, start, 1), filled: !isEmpty(docs), waiting: m.waiting };
-    if (!saveLedger(store, { ...ledgerAfter(old, m, null), ...(known ? { ...done, first: true, results: resultsMark(m.progress) } : {}) })) return false;
+    if (!saveLedger(store, { ...ledgerAfter(old, m, null), ...(known ? { ...done, first: true, results: resultsMark(m.progress), stats: statsMark({ ...copy, stats: m.stats }) } : {}) })) return false;
     // 2. The saves.
     this.quietly(() => campaign.take(m.progress, m.designs));
     const renamedTo = m.name !== null && m.name !== copy.name ? m.name : null;
     if (renamedTo !== null) { try { this.looseName = !this.o.names.set(NAME_KEY, renamedTo); } catch { this.looseName = true; } }
+    const parts = PARTS.filter(p => m.settings[p] !== undefined && m.settings[p] !== copy.settings[p]);
+    if (parts.length > 0) this.o.settings.take(Object.fromEntries(parts.map(p => [p, m.settings[p]])));
+    if (m.stats !== null && m.stats !== copy.stats) this.o.stats.take(m.stats);
     // 3. That they are there.
     const after = this.copy();
     const ledger: Ledger = {
-      ...ledgerAfter(old, m, after), ...done, first: false, results: m.resultsThere ? resultsMark(after.progress) : old.results,
+      ...ledgerAfter(old, m, after), ...done, first: false, results: m.resultsThere ? resultsMark(after.progress) : old.results, stats: m.statsThere ? statsMark(after) : old.stats,
     };
     const kept = saveLedger(store, ledger);
     if (kept && store.get(ASKED_KEY) !== null) store.remove(ASKED_KEY);
     this.owner = this.readLedger()?.uid ?? null;
-    this.pending = pendingOf(m.versions, ledger.results, after);
+    this.pending = pendingOf(m.versions, ledger, after);
     this.heldBack = m.heldBack ? playing : null;
     if (renamedTo !== null) this.o.onName?.(renamedTo);
     return kept;
@@ -567,15 +590,15 @@ export class AccountSync {
   }
   private lookAndSend(): void {
     this.look();
-    const fresh = this.fresh();
+    const fresh = this.fresh().filter(p => !isCount(p));
     // (After an error the next try has its time already.)
     if (this.mayAsk() && !this.error) {
-      if (this.waitsForMission() || fresh.some(p => !p.startsWith('builds '))) void this.sync();
-      else if (fresh.length > 0) this.soonBuilds();
+      if (this.waitsForMission() || fresh.some(p => !canWait(p))) void this.sync();
+      else if (fresh.length > 0) this.sendLater();
     }
     this.emit();
   }
-  private soonBuilds(): void {
+  private sendLater(): void {
     if (this.late !== null) return;
     const now = this.sched.now(), last = Math.max(this.lastTry ?? 0, this.readLedger()?.synced ?? 0);
     if (last > now || now - last >= BUILDS_MS) { void this.sync(); return; }
@@ -603,7 +626,7 @@ export class AccountSync {
   }
   private emit(): void {
     const ledger = this.readLedger();
-    const next: AccountState = { status: this.status(), person: this.person, syncedAt: (!ledger?.first && ledger?.synced) || null, error: this.error, waitingRigs: ledger?.waiting ?? 0, dirty: this.pending.length > 0 };
+    const next: AccountState = { status: this.status(), person: this.person, syncedAt: (!ledger?.first && ledger?.synced) || null, error: this.error, waitingRigs: ledger?.waiting ?? 0, dirty: this.pending.some(p => !isCount(p)) };
     if (JSON.stringify(next) === JSON.stringify(this.now_)) return;
     this.now_ = next;
     for (const listener of [...this.listeners]) listener();
@@ -612,9 +635,11 @@ export class AccountSync {
 
 /** The ledger once `m` is on the device. `after`: the copy then, which knows what the store did not take; null: it is not written yet. */
 function ledgerAfter(old: Ledger, m: Merged, after: Copy | null): Ledger {
-  const entries: Ledger['entries'] = { builds: new Map(), designs: new Map(), profile: new Map() };
+  const entries: Ledger['entries'] = { builds: new Map(), designs: new Map(), profile: new Map() }, there = after && hereOf(after).profile.marks;
   for (const kind of ITEMS) {
-    const loose = (key: string): boolean => !after || (kind === 'builds' ? after.loose.builds.includes(key) : kind === 'designs' ? after.loose.designs : after.looseName);
+    // (Whether the store took the settings is seen from what is in it now.)
+    const loose = (key: string): boolean => !after || (kind === 'builds' ? after.loose.builds.includes(key) : kind === 'designs' ? after.loose.designs
+      : key === NAME ? after.looseName : there?.get(key) !== m.versions.profile.get(key)?.mark);
     if (!m.read[kind]) for (const [key, e] of old.entries[kind]) entries[kind].set(key, e);
     for (const key of m.skipped[kind]) { const e = old.entries[kind].get(key); if (e) entries[kind].set(key, e); }
     for (const [key, v] of m.versions[kind]) { const e = entryFor(old.entries[kind].get(key), v, loose(key)); if (e) entries[kind].set(key, e); }
@@ -623,7 +648,7 @@ function ledgerAfter(old: Ledger, m: Merged, after: Copy | null): Ledger {
 }
 /** The names `pendingOf` would give to what was sent. */
 function namesOf(versions: Versions, copy: Copy): Set<string> {
-  return new Set([...ITEMS.flatMap(kind => [...versions[kind]].map(([key, v]) => versionName(kind, key, v))), `results ${resultsMark(copy.progress)}`]);
+  return new Set([...ITEMS.flatMap(kind => [...versions[kind]].map(([key, v]) => versionName(kind, key, v))), `results ${resultsMark(copy.progress)}`, `stats ${statsMark(copy)}`]);
 }
 /** A device without any saves. */
-const nothingOf = (copy: Copy): Copy => ({ ...copy, progress: { missions: {} }, designs: [], known: false, unread: { builds: [], designs: [] }, name: null });
+const nothingOf = (copy: Copy): Copy => ({ ...copy, progress: { missions: {} }, designs: [], known: false, unread: { builds: [], designs: [] }, name: null, settings: {}, stats: null });

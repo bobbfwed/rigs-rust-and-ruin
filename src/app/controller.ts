@@ -27,6 +27,9 @@ import type { KeyStore } from '../session/store';
 import { sameRelease, versionDisplay, versionMismatchText } from '../session/versionText';
 import type { BuildOp, LiveAct, Plan } from '../sim/types';
 import { Campaign } from '../campaign';
+import { SettingsBook } from '../settings';
+import { DaysCounter, StatsBook, StatsDesk } from '../stats';
+import type { DaysDeps } from '../stats/days';
 import { MISSIONS } from '../sim/missions/index';
 import type { AccountDeps } from './account';
 import { Accounts } from './account';
@@ -38,6 +41,8 @@ import { Listing, RoomFinder, entryOf, stirOf } from './publicList';
 import type { SoloSummary } from './soloSave';
 import { SoloSave } from './soloSave';
 
+/** The pages of the start menu. */
+export type MenuPage = 'main' | 'single' | 'multi';
 export type Screen = 'menu' | 'campaign' | 'public' | 'lobby' | 'game';
 /** 'public': the internet, but only by way of the one relay (net/peer.ts). */
 export type TransportKind = 'internet' | 'public' | 'local' | 'solo';
@@ -76,6 +81,8 @@ export interface AppDeps {
   isOffline?: () => boolean;
   /** Full screen on phones (fullScreen.ts). */
   fullScreen?: FullScreen;
+  /** How the sums of a day get to the maker of the game (src/stats/days.ts). Left out: nothing is counted for that. */
+  days?: Pick<DaysDeps, 'send' | 'phone'>;
   /** The player's account (account.ts). Left out: there are none, and nothing of them is to be seen. */
   account?: AccountDeps;
   /** The time a server has, for the list of public rooms: the clock of a device may be wrong. Left out: that of the scheduler. */
@@ -116,6 +123,10 @@ export interface AppState {
   installNote: string | null;
   /** The panel of the account is open. */
   accountOpen: boolean;
+  /** Which page of the start menu is shown. */
+  menu: MenuPage;
+  /** The settings are open, over whatever screen there is. */
+  settingsOpen: boolean;
 }
 
 export interface Banner {
@@ -302,6 +313,12 @@ export class AppController {
   /** The campaign on this device, and the mission being played. */
   readonly campaign: Campaign;
   private readonly desk: MissionDesk;
+  /** Volumes, keys, buttons (src/settings). */
+  readonly settings: SettingsBook;
+  /** What the player has done so far, and the count of the match that runs (src/stats). */
+  readonly stats: StatsDesk;
+  /** What this device adds to the sums of the day, or null where nobody counts. */
+  readonly days: DaysCounter | null;
   /** The player's account, or null where there are none. */
   readonly accounts: Accounts | null;
   /** The name the room was last told, and the wait for the end of typing. */
@@ -323,6 +340,13 @@ export class AppController {
     this.campaign = new Campaign(store, deps.missions ?? MISSIONS.map(m => m.id));
     this.campaign.subscribe(() => this.emit());
     this.desk = new MissionDesk(this.campaign, store);
+    this.settings = new SettingsBook(store);
+    this.settings.subscribe(() => this.emit());
+    this.stats = new StatsDesk(new StatsBook(store));
+    this.stats.book.subscribe(() => this.emit());
+    this.days = deps.days ? new DaysCounter({ ...deps.days, store, sched: this.sched }) : null;
+    this.stats.book.counted = (more): void => this.days?.add(more);
+    this.days?.plan();
     const savedName = cleanName(deps.identity.get(NAME_KEY) ?? '').slice(0, NAME_MAX);
     let token = deps.identity.get(TOKEN_KEY) ?? '';
     if (!/^[0-9a-f]{32}$/.test(token)) {
@@ -339,9 +363,10 @@ export class AppController {
       transportKind: new URLSearchParams(deps.location.search).get('t') === 'local' ? 'local' : 'internet',
       busy: null, error: null, errorReload: false, notice: null, linkBox: null,
       online: null, connection: null, solo: false, list: false, publicOpen: invite !== null, invite, relayDown: false, installAvailable: false, installNote: null, accountOpen: false,
+      menu: joinCode ? 'multi' : 'main', settingsOpen: false,
     };
     this.accounts = deps.account ? new Accounts(deps.account, {
-      campaign: this.campaign, store, names: deps.identity, scheduler: this.sched,
+      campaign: this.campaign, settings: this.settings, stats: this.stats.book, store, names: deps.identity, scheduler: this.sched,
       playing: (): string | null => this.desk.id,
       busy: (): boolean => this.room?.phase === 'battle' && !this.paused && !this.hidden,
       onName: (name): void => { this.state = { ...this.state, name: cleanName(name).slice(0, NAME_MAX) }; this.sendName(); this.emit(); },
@@ -486,6 +511,23 @@ export class AppController {
     this.openAccount();
   }
 
+  // ── The menu and the settings ───────────────────────────────────────────────────
+
+  openMenu(page: MenuPage): void { if (!this.state.busy) this.set({ menu: page, error: null, focus: null }); }
+  /** From any screen. A solo battle waits meanwhile. */
+  openSettings(): void {
+    // (Also the time for planning, where it has a limit: else the battle would begin behind the settings.)
+    if (this.state.solo && this.state.online?.hostSession?.setPaused(true)) this.heldBySettings = true;
+    this.set({ settingsOpen: true });
+  }
+  closeSettings(): void {
+    if (!this.state.settingsOpen) return;
+    this.set({ settingsOpen: false });
+    if (this.heldBySettings && !this.hidden) this.state.online?.hostSession?.setPaused(false);
+    this.heldBySettings = false;
+  }
+  private heldBySettings = false;
+
   // ── Rooms ───────────────────────────────────────────────────────────────────────
 
   private options(kind: TransportKind, name: string): OnlineOptions {
@@ -508,6 +550,7 @@ export class AppController {
       online.onVersionRefused(r => this.notify(refusedVersionText(r.name, r.app, this.deps.appVersion))),
       online.client.onChatRefused(r => { for (const fn of [...this.chatRefusedListeners]) fn(r); }),
     ];
+    this.stats.look(online.client.room, online.client.seat, solo); // (it may be in the middle of a battle)
     this.set({ online, connection: online.status, solo, busy: null, error: null, accountOpen: false });
     this.keepSolo();
   }
@@ -524,6 +567,10 @@ export class AppController {
     if (o?.client.takeRejoinedFresh()) this.notify(REJOINED_FRESH_TEXT);
     this.showNews(o?.client.room ?? null);
     this.desk.look(o?.client.room ?? null);
+    const was = this.stats.last;
+    this.stats.look(o?.client.room ?? null, this.mySeat, this.state.solo);
+    // (What a match has brought goes to the account when it is over, not after every round.)
+    if (o?.client.room?.phase === 'finished' && this.stats.last !== was) this.accounts?.sync.missionOver();
     // (The planning time may begin while the page is hidden: a battle ended meanwhile.)
     if (this.hidden) this.pauseSolo();
     this.keepSolo();
@@ -709,6 +756,7 @@ export class AppController {
     const battle = this.state.online?.runner.battle;
     const now = this.room?.phase === 'battle' && battle ? this.deps.rules.missionResult?.(battle) : undefined;
     if (now) this.desk.gaveUp(now);
+    this.stats.stop(now);
   }
 
   /** The page is hidden or closed, perhaps for good: a try that is won already is not lost with it. */
@@ -722,9 +770,11 @@ export class AppController {
 
   /** One level up, for the Back of a phone: from a battle to building, from there to the list, from the list to the menu. False: nothing to do. */
   goBack(): boolean {
+    if (this.state.settingsOpen) { this.closeSettings(); return true; }
     if (this.state.accountOpen) { this.closeAccount(); return true; }
     if (this.mission !== null) { if (this.room?.phase === 'battle') this.retryMission(); else this.leave(); return true; }
-    if (this.room || !(this.state.list || this.state.publicOpen)) return false;
+    if (this.room) return false;
+    if (!this.state.list && !this.state.publicOpen) { if (this.state.menu === 'main') return false; this.openMenu('main'); return true; }
     if (this.state.publicOpen) this.closePublic(); else this.closeCampaign();
     return true;
   }
@@ -743,12 +793,12 @@ export class AppController {
   /** Leave the room on purpose and go back to the menu (from a mission: to the list). A solo room ends; a host hands over. */
   leave(): void {
     const { online, solo } = this.state, mission = this.mission !== null;
-    if (mission) { this.giveUpTry(); this.desk.end(); } else if (solo) this.soloSave.end();
+    if (mission) { this.giveUpTry(); this.desk.end(); } else { if (solo) this.soloSave.end(); this.stats.stop(); }
     this.detach();
     online?.leave(solo ? { endRoom: true } : {});
     this.set({ online: null, connection: null, solo: false, error: null, linkBox: null, focus: null });
     // (A build of this mission that came from the account meanwhile had to wait.)
-    if (mission) this.accounts?.sync.missionOver();
+    if (mission || online?.client.room?.match) this.accounts?.sync.missionOver();
     this.askForeign();
   }
 
@@ -786,7 +836,7 @@ export class AppController {
   /** True (with the error shown) when the room needs the internet and this device is offline. */
   private needsConnection(what: string, kind: TransportKind = this.state.transportKind): boolean {
     if (kind === 'local' || !this.deps.isOffline?.()) return false;
-    this.set({ error: `${what} needs an internet connection, and this device is offline. Play solo works without one.` });
+    this.set({ error: `${what} needs an internet connection, and this device is offline. Single Player works without one.` });
     return true;
   }
 
@@ -956,7 +1006,7 @@ export class AppController {
     if (hidden) this.keepWin();
     if (!this.state.solo) this.state.online?.setPageHidden(hidden);
     else if (hidden) { this.pauseSolo(); this.keepSolo(); }
-    if (hidden) this.accounts?.hidden(); else { this.accounts?.shown(); this.finder?.look(); }
+    if (hidden) { this.accounts?.hidden(); this.days?.hidden(); } else { this.accounts?.shown(); this.finder?.look(); }
   }
 
   /**
@@ -984,7 +1034,11 @@ export class AppController {
   }
 
   /** The solo match on screen is paused. */
-  get paused(): boolean { return this.state.solo && this.room?.paused === true; }
+  get paused(): boolean { return this.state.solo && this.room?.paused === true && !this.waits; }
+  /** The battle of a mission is there, but nothing in it moves before the player does something. */
+  get waits(): boolean { return this.state.solo && this.room?.waits === true; }
+  /** The player has done something: a mission that waits for that begins. */
+  firstMove(): void { if (this.waits) this.state.online?.hostSession?.setPaused(false); }
 
   /** Play on after a pause: the planning time starts again in full, a battle goes on from the same tick. */
   resume(): void { this.fullScreen?.goOn(); this.state.online?.hostSession?.setPaused(false); }

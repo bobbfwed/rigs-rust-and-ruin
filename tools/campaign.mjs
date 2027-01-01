@@ -31,7 +31,7 @@ async function open(query = '') {
   t.state = (goal) => t.ev(`document.querySelector('[data-goal="${goal}"]')?.dataset.state`);
   /** Two wheels on the feet of the cradle, by the shop. */
   t.wheels = async () => { for (const x of [-2, 2]) { await t.press('[data-tool="wheel"]'); await sleep(150); await t.rest(); await t.tap(...await t.joint(x, 2)); await sleep(200); } };
-  t.go = async () => { await t.press('[data-do="ready"]'); if (!await t.until('__app.room.phase==="battle"&&__game.battle?.tick>15', 10000)) throw new Error('no battle'); };
+  t.go = async () => { await t.press('[data-do="ready"]'); await t.until('__app.waits', 10000); await t.ev('__app.firstMove()'); if (!await t.until('__app.room.phase==="battle"&&__game.battle?.tick>15', 10000)) throw new Error('no battle'); };
   /** To the right, with the key or the thumb, until `js` is true. */
   t.drive = async (js, ms = 40000) => {
     if (!touch) {
@@ -52,9 +52,9 @@ async function open(query = '') {
 /** From the menu to the second mission. */
 async function play() {
   const t = await open();
-  await t.check('the menu has the campaign, before playing solo', () => t.ev('(()=>{const a=document.querySelector("[data-menu=campaign]"),b=document.querySelector("[data-menu=solo]");return a.getBoundingClientRect().height>=44&&(a.compareDocumentPosition(b)&4)>0&&/start here/.test(a.textContent)})()'));
+  await t.check('the menu has the campaign, before playing against bots', async () => await t.menu('single') && await t.ev('(()=>{const a=document.querySelector("[data-menu=campaign]"),b=document.querySelector("[data-menu=solo]");return a.getBoundingClientRect().height>=44&&(a.compareDocumentPosition(b)&4)>0&&/start here/i.test(a.textContent)})()'));
   await t.pic('menu');
-  await t.check('it opens the list, without a name', async () => { await t.press('[data-menu="campaign"]'); return await t.screen('campaign') && await t.ev('document.querySelectorAll("[data-section]").length===3'); });
+  await t.check('it opens the list, without a name', async () => { await t.menu('campaign'); return await t.screen('campaign') && await t.ev('document.querySelectorAll("[data-section]").length===3'); });
   await sleep(500); await t.pic('list');
   await t.check('the first mission stands out, its cogs are dim, and it can be tapped', () => t.ev('(()=>{const m=document.querySelector(".mission.next");return m?.dataset.mission===__app.campaign.ids[0]&&m.querySelectorAll(".cog").length===4&&!m.querySelector(".cog.on")&&m.getBoundingClientRect().height>=44})()'));
   await t.check('a closed section says how many cogs are missing, and nothing in it opens', async () => {
@@ -81,6 +81,7 @@ async function play() {
   await t.check('Again in the middle: the next try runs at once, with the same rig and without building', async () => {
     const was = await t.ev('__app.room.match.round');
     if (touch) await t.press('[data-do="again"]'); else await t.key('r');
+    await t.until(`__app.waits&&__app.room.match.round===${was + 1}`, 6000); await t.ev('__app.firstMove()');
     const on = await t.until(`__app.room.phase==="battle"&&__app.room.match.round===${was + 1}&&__game.battle?.tick>5&&__game.battle.tick<200`, 6000);
     return (on && await t.ev('__game.battle.rigs[0].parts.length') === 2 && await t.ev('!document.querySelector("[data-do=ready],.confirm-box,[data-sheet]")')) || await t.ev('[__app.room.phase,__app.room.match.round,__game.battle?.tick]');
   });
@@ -100,6 +101,7 @@ async function play() {
     await t.go(); await t.ev('(()=>{const c=__game.battle;c.world.rigHp[0]=0;c.world.rigAlive[0]=0})()');
     if (!await t.until('!!document.querySelector("[data-sheet=try]")', 60000)) return 'no second card';
     await sleep(500); await t.press('[data-do="again"]');
+    await t.until('__app.waits', 6000); await t.ev('__app.firstMove()');
     return await t.until('__app.room.phase==="battle"&&__game.battle?.tick>5&&!document.querySelector("[data-sheet]")', 6000) || 'no new battle';
   });
   await t.check('to the flag: won', async () => { return await t.drive('!!__game.battle?.mission?.won'); });
@@ -158,7 +160,7 @@ async function keep() {
       return (file !== '' && /Rollo/.test(readFileSync(join(dir, file), 'utf8'))) || 'no file';
     });
     const u = await open();
-    await u.press('[data-menu="campaign"]'); await u.screen('campaign');
+    await u.menu('campaign'); await u.screen('campaign');
     await u.check('loaded into an empty browser it brings cogs and design, and says so', async () => {
       const el = await u.send('Runtime.evaluate', { expression: 'document.querySelector(".file-pick")' });
       await u.send('DOM.enable'); await u.send('DOM.setFileInputFiles', { files: [join(dir, file)], objectId: el.result.result.objectId }); await sleep(600);

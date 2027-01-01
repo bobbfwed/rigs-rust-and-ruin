@@ -10,11 +10,14 @@ import { createMemoryHub } from '../net/memory';
 import { peerTransport } from '../net/peer';
 import { keepRelayChecked } from '../net/relayCheck';
 import { accountsPossible, loadAccounts } from '../account/load';
+import { ACCOUNT_CONFIG } from '../account/config';
 import { CAMPAIGN_KEY, DESIGNS_KEY } from '../campaign';
 import { gameRules } from '../session/gameRules';
 import type { KeyStore } from '../session/store';
 import { localStorageStore, sessionStorageStore } from '../session/store';
 import { mountApp } from '../ui/mount';
+import { daysRequest } from '../stats';
+import type { AppDeps } from './controller';
 import type { AccountDeps } from './account';
 import type { TransportKind } from './controller';
 import { AppController, TOKEN_KEY } from './controller';
@@ -109,8 +112,30 @@ function account(): { account?: AccountDeps } {
   };
 }
 
+/**
+ * The sums of the day, for the maker of the game (docs/statistics.md). Only the published page counts: not one under development, in a check, or in a copy
+ * that somebody runs elsewhere. Whoever tells every page to keep to itself is not counted either.
+ */
+function days(): Pick<AppDeps, 'days'> {
+  const config = ACCOUNT_CONFIG, nav = navigator as Navigator & { globalPrivacyControl?: boolean };
+  if (!config || !import.meta.env.PROD || window.location.hostname !== 'bobbfwed.github.io' || params.has('debug') || params.get('t') === 'local' || nav.webdriver || nav.globalPrivacyControl === true) return {};
+  return {
+    days: {
+      phone: window.matchMedia('(pointer: coarse)').matches,
+      send: async (add) => {
+        const { url, body } = daysRequest(config.projectId, config.apiKey, add);
+        // (Goes out even if the page is closed right now.)
+        const r = await fetch(url, { method: 'POST', body, keepalive: true, credentials: 'omit', referrerPolicy: 'strict-origin' });
+        if (r.status >= 500) throw new Error(`days: ${r.status}`);
+        return r.ok ? 'ok' : 'refused';
+      },
+    },
+  };
+}
+
 const ctrl = new AppController({
   ...account(),
+  ...days(),
   transport,
   serverNow,
   identity: identityStore(),
@@ -131,7 +156,7 @@ const root = document.getElementById('app');
 if (root) mountApp(root, ctrl, __APP_VERSION__);
 void ctrl.playFromAddress();
 // Another tab has written down something of the campaign.
-window.addEventListener('storage', (e) => { if (e.key === null || e.key === CAMPAIGN_KEY || e.key === DESIGNS_KEY) ctrl.campaign.refresh(); ctrl.accounts?.storage(e.key); });
+window.addEventListener('storage', (e) => { if (e.key === null || e.key === CAMPAIGN_KEY || e.key === DESIGNS_KEY) ctrl.campaign.refresh(); ctrl.settings.refresh(); ctrl.stats.book.refresh(); ctrl.accounts?.storage(e.key); });
 // A device that belongs to an account syncs once the page can be seen.
 if (ctrl.accounts) requestAnimationFrame(() => setTimeout(() => ctrl.accounts?.loadIfOurs(), 0));
 keepRelayChecked(); // quietly, so that hosting or joining later need not wait for it
@@ -139,7 +164,7 @@ keepRelayChecked(); // quietly, so that hosting or joining later need not wait f
 // The Back of a phone does not throw anybody out of a match.
 const backKey = new BackKey({
   push: (): void => { window.history.pushState(null, ''); },
-  holds: (): boolean => ctrl.room !== null || ctrl.screen === 'campaign' || ctrl.screen === 'public' || ctrl.state.accountOpen,
+  holds: (): boolean => ctrl.room !== null || ctrl.screen === 'campaign' || ctrl.screen === 'public' || ctrl.state.menu !== 'main' || ctrl.state.accountOpen || ctrl.state.settingsOpen,
   up: (): boolean => ctrl.goBack(),
   tell: (): void => ctrl.notify('Still here. To leave, use Leave in the menu.'),
 });

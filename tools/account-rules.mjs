@@ -24,7 +24,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function loadGamePart(dir) {
   const file = join(dir, 'account.cjs');
   await build({
-    stdin: { contents: "export * from './src/account/firebase'; export * from './src/account/config'; export * from './src/account/types'; export * as auth from 'firebase/auth'; export * as lite from 'firebase/firestore/lite'; export * as app from 'firebase/app';", resolveDir: root, loader: 'ts' },
+    stdin: { contents: "export * from './src/account/firebase'; export * from './src/account/config'; export * from './src/account/types'; export { daysRequest } from './src/stats/days'; export * as auth from 'firebase/auth'; export * as lite from 'firebase/firestore/lite'; export * as app from 'firebase/app';", resolveDir: root, loader: 'ts' },
     bundle: true, format: 'cjs', platform: 'node', outfile: file, logLevel: 'warning', define: { 'import.meta.env.DEV': 'true' },
   });
   return (await import(pathToFileURL(file).href)).default;
@@ -95,7 +95,7 @@ const ok = (name, good, why = '') => { if (good) passed++; else failed++; consol
 const outcome = async (promise) => { try { await promise; return 'ok'; } catch (e) { return e?.code ?? String(e); } };
 
 async function check(part) {
-  const { createAccounts, DEMO_CONFIG, EMULATORS, DOC_KINDS, auth: A, lite: L } = part;
+  const { createAccounts, DEMO_CONFIG, EMULATORS, DOC_KINDS, daysRequest, auth: A, lite: L } = part;
   const rest = `http://${EMULATORS.host}:${EMULATORS.firestore}`;
   // Refusals are what is asked for here; the SDK would print a page about each.
   part.app.setLogLevel('silent');
@@ -251,6 +251,30 @@ async function check(part) {
     await b.saves.erase(wren.uid);
     ok('deleting the saves takes the room along', (await asOwner(`rooms/${wren.uid}`)).status === 404);
     await part.app.deleteApp(anyoneApp);
+
+    console.log('\nHow much is played');
+    const today = new Date().toISOString().slice(0, 10), count = async (day, more, change = (b) => b) => { const q = daysRequest(DEMO_CONFIG.projectId, 'k', { [day]: more }, `http://${EMULATORS.host}:${EMULATORS.firestore}`); return (await fetch(q.url, { method: 'POST', body: JSON.stringify(change(JSON.parse(q.body))) })).status; };
+    ok('a device without an account makes the day', await count(today, { players: 1, fresh: 1, solo: 2, minutes: 9 }) === 200);
+    ok('and the next one adds to it', await count(today, { players: 1, code: 1, minutes: 5 }) === 200);
+    ok('ten at once, none lost', (await Promise.all(Array.from({ length: 10 }, () => count(today, { tries: 1 })))).every((s) => s === 200));
+    const sums = Object.fromEntries(Object.entries((await asOwner(`days/${today}`)).body.fields).map(([k, v]) => [k, Number(v.integerValue)]));
+    ok('the sums are right', JSON.stringify(Object.entries(sums).sort()) === JSON.stringify(Object.entries({ players: 2, fresh: 1, solo: 2, minutes: 14, code: 1, tries: 10 }).sort()), sums);
+    const no = async (name, promise) => { const got = await promise; ok(name, got === 403, got); };
+    await no('two players in one message', count(today, { players: 2 }));
+    await no('too many minutes', count(today, { minutes: 1501 }));
+    await no('less than before', count(today, { solo: -1 }));
+    await no('another field', count(today, { solo: 1 }, (b) => { b.writes[0].updateTransforms[0].fieldPath = 'name'; return b; }));
+    await no('a day long ago', count('2026-01-01', { solo: 1 }));
+    await no('a day to come', count(new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10), { solo: 1 }));
+    await no('no day at all', count('all', { solo: 1 }));
+    await no('writing it anew', count(today, { solo: 1 }, (b) => { b.writes = [{ update: { name: b.writes[0].update.name, fields: { solo: { integerValue: '1' } } } }]; return b; }));
+    await no('deleting it', count(today, { solo: 1 }, (b) => { b.writes = [{ delete: b.writes[0].update.name }]; return b; }));
+    await refused('reading it as a player', L.getDocs(L.query(L.collection(mine, 'days'), L.limit(30))));
+    await refused('making oneself the maker of the game', L.setDoc(L.doc(mine, 'admins', wren.uid), { a: 1 }));
+    ok('the game says so as well', await outcome(a.days(30)) === 'DENIED');
+    await asOwner(`admins/${wren.uid}`, { is: { booleanValue: true } });
+    const read = await a.days(30);
+    ok('the maker of the game reads it', read.length === 1 && read[0].day === today && read[0].sums.minutes === 14, read);
 
     console.log('\nTwo ways into one account');
     const c = device('c');

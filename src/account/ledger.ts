@@ -1,5 +1,5 @@
 // The ledger of an account on this device: whose copy the saves here are, and under which mark (a hash) and time each last build, each
-// design and the name were last known. What differs from its mark was changed here since. Pure but for reading and writing it.
+// design, the name and each part of the settings were last known. What differs from its mark was changed here since. Pure but for reading and writing it.
 // Why it is so: docs/accounts.md.
 
 import type { CampaignCopy, Design } from '../campaign';
@@ -10,6 +10,8 @@ import type { Obj } from '../campaign/read';
 import { isObj, readBuild } from '../campaign/read';
 import { RESULTS } from '../campaign/store';
 import type { KeyStore } from '../session/store';
+import type { Part } from '../settings';
+import { PARTS } from '../settings';
 import type { BuildOp } from '../sim/types';
 
 /** In the store of the campaign. */
@@ -17,11 +19,13 @@ export const LEDGER_KEY = 'rrr.account';
 /** Goes up when an older page could no longer make sense of it: that page then leaves the account alone. */
 const FORMAT = 1;
 
-/** What has a time of its own. (Results have none: of those the better ones are always kept.) */
+/** What has a time of its own. (Results and statistics have none: of those the better ones, or the greater numbers, are always kept.) */
 export const ITEMS = ['builds', 'designs', 'profile'] as const;
 export type Items = (typeof ITEMS)[number];
-/** The only key among the items of the profile. */
+/** Among the items of the profile; the others are the parts of the settings (`PARTS`), each with a time of its own. */
 export const NAME = 'name';
+/** The parts of the settings that were ever changed, as `SettingsBook.partText` gives them. */
+export type PartTexts = Partial<Record<Part, string>>;
 
 /**
  * `mark`: of the content; '' is a design that was deleted. `due`: made on this device, and the account does not have it yet. `fresh`: a design made under a
@@ -54,6 +58,8 @@ export interface Ledger {
   waiting: number;
   /** The mark of the results that the account has. */
   results: string;
+  /** The same of the statistics. */
+  stats: string;
   entries: Record<Items, Map<string, Entry>>;
 }
 
@@ -61,12 +67,15 @@ export interface Ledger {
 export interface Copy extends CampaignCopy {
   name: string | null;
   looseName: boolean;
+  settings: PartTexts;
+  /** The statistics, as `StatsBook.text` gives them. */
+  stats: string | null;
   /** Keys of the designs that this page had when it last looked. */
   had: ReadonlySet<string>;
 }
 
 export function newLedger(uid: string): Ledger {
-  return { uid, first: false, synced: 0, filled: false, erased: false, waiting: 0, results: '', entries: { builds: new Map(), designs: new Map(), profile: new Map() } };
+  return { uid, first: false, synced: 0, filled: false, erased: false, waiting: 0, results: '', stats: '', entries: { builds: new Map(), designs: new Map(), profile: new Map() } };
 }
 
 // ---------------------------------------------------------------- marks
@@ -96,6 +105,7 @@ export const cleanBuild = (build: readonly BuildOp[]): readonly BuildOp[] => rea
 export const cleanRig = (d: Design): Design => readDesign(plain(d)) ?? d;
 export const buildMark = (build: readonly BuildOp[]): string => markOf(cleanBuild(build));
 export const rigMark = (d: Design): string => markOf(cleanRig(d));
+export const partMark = (text: string): string => markOf(JSON.parse(text));
 
 /** Names of designs that are the same to the player have the same key (as `sameName`). */
 export const keyOf = (name: string): string => name.trim().toLowerCase();
@@ -132,10 +142,13 @@ export function hereOf(copy: Copy): Record<Items, Here> {
   const skip = skipOf(copy);
   const builds = new Map<string, string>();
   for (const [id, m] of Object.entries(copy.progress.missions)) if (m.build && !skip.builds.has(id)) builds.set(id, buildMark(m.build));
+  const profile = new Map<string, string>(copy.name === null ? [] : [[NAME, markOf(copy.name)]]);
+  for (const p of PARTS) { const text = copy.settings[p]; if (text !== undefined) profile.set(p, partMark(text)); }
   return {
     builds: { marks: builds, loose: id => copy.loose.builds.includes(id), skip: skip.builds, deletes: false, had: new Set(), names: false },
     designs: { marks: new Map(copy.designs.map(d => [keyOf(d.name), rigMark(d)])), loose: () => copy.loose.designs, skip: skip.designs, deletes: copy.known, had: copy.had, names: true },
-    profile: { marks: new Map(copy.name === null ? [] : [[NAME, markOf(copy.name)]]), loose: () => copy.looseName, skip: skip.profile, deletes: false, had: new Set(), names: false },
+    // (Settings that the store did not take are not in the copy either: it has what is stored.)
+    profile: { marks: profile, loose: key => key === NAME && copy.looseName, skip: skip.profile, deletes: false, had: new Set(), names: false },
   };
 }
 
@@ -210,11 +223,17 @@ export function note(copy: Copy, ledger: Ledger, now: number, quiet = false): { 
 }
 
 export const versionName = (kind: Items, key: string, v: Version): string => `${kind} ${key} ${v.at} ${v.mark}`;
-/** A name for each thing on this device that the account does not have. `known`: the mark of the results it has. */
-export function pendingOf(versions: Versions, known: string, copy: Copy): string[] {
+/** Of these names: what changes all the time, or with every step of a slider, and may wait a while. */
+export const canWait = (pending: string): boolean => pending.startsWith('builds ') || (pending.startsWith('profile ') && !pending.startsWith(`profile ${NAME} `));
+/** Numbers that only grow and are never lost by waiting: they go with whatever else is sent, and when a match or a mission is over. */
+export const isCount = (pending: string): boolean => pending.startsWith('stats ');
+export const statsMark = (copy: Copy): string => (copy.stats === null ? '' : markOf(copy.stats));
+/** A name for each thing on this device that the account does not have. `known`: the marks of the results and statistics it has. */
+export function pendingOf(versions: Versions, known: Pick<Ledger, 'results' | 'stats'>, copy: Copy): string[] {
   const out = ITEMS.flatMap(kind => [...versions[kind]].filter(([, v]) => v.due).map(([key, v]) => versionName(kind, key, v)));
-  const results = resultsMark(copy.progress);
-  if (results !== '' && results !== known) out.push(`results ${results}`);
+  const results = resultsMark(copy.progress), stats = statsMark(copy);
+  if (results !== '' && results !== known.results) out.push(`results ${results}`);
+  if (stats !== '' && stats !== known.stats) out.push(`stats ${stats}`);
   return out;
 }
 
@@ -297,7 +316,7 @@ export function loadLedger(store: KeyStore): Ledger | 'newer' | null {
     if (x.v !== FORMAT || typeof x.uid !== 'string' || x.uid === '') return null;
     return {
       uid: x.uid, first: x.first === true, synced: isTime(x.synced) ? x.synced : 0, filled: x.filled === true, erased: x.erased === true,
-      waiting: isTime(x.waiting) ? x.waiting : 0, results: typeof x.results === 'string' ? x.results : '',
+      waiting: isTime(x.waiting) ? x.waiting : 0, results: typeof x.results === 'string' ? x.results : '', stats: typeof x.stats === 'string' ? x.stats : '',
       entries: { builds: readEntries(x.builds), designs: readEntries(x.designs), profile: readEntries(x.profile) },
     };
   } catch {

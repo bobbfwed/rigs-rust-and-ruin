@@ -11,7 +11,7 @@ import {
 } from 'firebase/auth';
 import type { DocumentReference } from 'firebase/firestore/lite';
 import {
-  Timestamp, collection, connectFirestoreEmulator, deleteDoc, doc, getDocs, getFirestore, limit, orderBy, query, runTransaction, serverTimestamp,
+  Timestamp, collection, connectFirestoreEmulator, deleteDoc, doc, documentId, getDocs, getFirestore, limit, orderBy, query, runTransaction, serverTimestamp,
   setDoc, where, writeBatch,
 } from 'firebase/firestore/lite';
 import type { AccountConfig, Emulators } from './config';
@@ -40,7 +40,11 @@ const WINDOWS: Windows = {
 
 export interface AccountOptions { emulators?: Emulators | null; windows?: Windows; limitMs?: number; name?: string }
 /** `close` is for tests and tools: the game keeps its accounts as long as the page is open. */
-export type FirebaseAccounts = AccountService & { close(): Promise<void> };
+export type FirebaseAccounts = AccountService & {
+  close(): Promise<void>;
+  /** How much was played on the last days, newest first, as it is stored: only for the maker of the game (numbers.html, docs/statistics.md). */
+  days(most: number): Promise<{ day: string; sums: Record<string, unknown> }[]>;
+};
 
 // ---------------------------------------------------------------- errors
 
@@ -332,6 +336,10 @@ export function createAccounts(config: AccountConfig, { emulators = null, window
       connectAuthEmulator(auth, `http://${emulators.host}:${emulators.auth}`, { disableWarnings: true });
       connectFirestoreEmulator(db, emulators.host, emulators.firestore);
     }
-    return { signIn: signInOf(auth, windows, limitMs), saves: savesOf(auth, db, limitMs), rooms: roomsOf(auth, db, limitMs), close: () => deleteApp(app) };
+    return { signIn: signInOf(auth, windows, limitMs), saves: savesOf(auth, db, limitMs), rooms: roomsOf(auth, db, limitMs), days: (most) => within(limitMs, async () => {
+      // (Newest first would need an index that somebody has to make by hand.)
+      const since = new Date(Date.now() - most * 86_400_000).toISOString().slice(0, 10);
+      return (await getDocs(query(collection(db, 'days'), where(documentId(), '>=', since), limit(100)))).docs.map((d) => ({ day: d.id, sums: d.data() as Record<string, unknown> })).reverse();
+    }), close: () => deleteApp(app) };
   } catch (e) { throw toAccountError(e); }
 }

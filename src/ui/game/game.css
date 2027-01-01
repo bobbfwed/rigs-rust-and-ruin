@@ -690,3 +690,18 @@ body:has(.toast:not([hidden])) .game-live { --under-toast: 42px; }
 .pilot-tools { scroll-snap-type: x proximity; }
 .pilot-tools > :first-child { scroll-snap-align: start; }
 .pilot-tools > :last-child { scroll-snap-align: end; }
+/* A mission that waits for its player. */
+.note-line.waits { flex-direction: column; gap: 2px; text-align: center; box-shadow: inset 0 0 0 1px var(--cool), 0 6px 20px var(--shadow) !important; background: var(--panel-solid) !important; }
+.note-line.waits b + span { color: var(--text-2); }
+
+/* --- buttons on the glass that the player has moved (touchPlaces.ts) --- */
+.pilot [data-place="stick"] { transform: translate(var(--stick-x, 0), var(--stick-y, 0)) scale(var(--stick-s, 1)); transform-origin: calc(66px) calc(100% - 66px); }
+.pilot [data-place="ring"] { transform: translate(var(--ring-x, 0), var(--ring-y, 0)) scale(var(--ring-s, 1)); }
+.pilot [data-place="rim"] { transform: translate(var(--rim-x, 0), var(--rim-y, 0)) scale(var(--rim-s, 1)); }
+.pilot [data-place="fire"] { transform: translate(var(--fire-x, 0), var(--fire-y, 0)) scale(var(--fire-s, 1)); }
+.pilot [data-place="eject"] { transform: translate(var(--eject-x, 0), var(--eject-y, 0)) scale(var(--eject-s, 1)); }
+.pilot [data-place="surge"] { transform: translate(var(--surge-x, 0), var(--surge-y, 0)) scale(var(--surge-s, 1)); }
+.pilot [data-place="jump"] { transform: translate(var(--jump-x, 0), var(--jump-y, 0)) scale(var(--jump-s, 1)); }
+.pilot [data-place="brace"] { transform: translate(var(--brace-x, 0), var(--brace-y, 0)) scale(var(--brace-s, 1)); }
+.pilot [data-place="tools"] { transform: translate(var(--tools-x, 0), var(--tools-y, 0)) scale(var(--tools-s, 1)); }
+.pilot [data-place="bars"] { transform: translate(var(--bars-x, 0), var(--bars-y, 0)) scale(var(--bars-s, 1)); }

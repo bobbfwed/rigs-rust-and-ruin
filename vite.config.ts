@@ -78,6 +78,7 @@ export default defineConfig({
       input: {
         main: page('index.html'),
         netCheck: page('net-check.html'),
+        numbers: page('numbers.html'),
         // The simulation's test page, once it exists.
         ...(existsSync(page('sandbox.html')) ? { sandbox: page('sandbox.html') } : {}),
       },

@@ -83,6 +83,14 @@ order. Read it first and update it first.
 | 2026-12-31 | **In a public room nobody can type:** players choose from fixed phrases and a few emoji. They appear under their own names. |
 | 2026-12-31 | **Online, what a player does shows at once,** also for guests, and is taken back if the host does not take it ("client-side prediction"). The host's order stays the only one that counts. It was tried on both relays: from the key to the picture about 10 ms instead of 0.4 s (near) and 0.7 s (far). |
 | 2026-12-31 | (Maintainer:) only the own rig, its guns and its Core run ahead. Hits, damage, holes and everybody else are shown when the host has confirmed them: nobody sees a hit that is taken back. So opponents are still seen as late as before. |
+| 2027-01-01 | **Settings are a part of the menu, and follow the account** (replaces "all settings stay on their device" of 2026-12-29): volumes by kind of sound, keys, buttons of a controller, and place and size of the buttons on a phone. (Maintainer:) each of the four parts counts by itself, the newer one wins; mute, full screen and the first hints stay on the device. |
+| 2027-01-01 | **No music for now.** There are sliders only for the sounds that exist. One for music comes with the music. |
+| 2027-01-01 | **Controllers work for everything:** directly in a battle, and as a pointer in the menus and while building. |
+| 2027-01-01 | **A mission waits for its player's first move:** neither the clock nor anybody else in it starts before. (Maintainer:) driving, hopping, firing, choosing a gun and every other button count; moving the mouse, aiming, and zooming do not, so one can aim in peace. |
+| 2027-01-01 | **The start menu is Single Player, Multiplayer, Settings.** The ways to play with others are inside Multiplayer. |
+| 2027-01-01 | **Rude words in the names of players are replaced by cute ones, in public rooms only** (bunny, cupcake ...). How: `docs/public-rooms.md`. |
+| 2027-01-01 | The public rooms page says nothing of the relay any more; the link to the privacy page stays. |
+| 2027-01-01 | **Statistics of the player,** shown after a round and at the end of a match. **How much the game is played is counted for everybody, without names,** as sums for each day; players can switch it off. The totals of players with an account are kept for a leader board that may come later. How, and what the owner has to do once: `docs/statistics.md`. |
 
 ## 2. The game
 
@@ -462,3 +470,6 @@ Thirty missions for one player; the rules and the code are in `docs/campaign.md`
    planned battles could be the default there, or direct links could be allowed for players who agree to it. The list shares the free limits of Firebase with the accounts (question 11).
 13. **The groove of the beam behind solid ground.** A beam (Overcharge) that strikes an anchor still cuts its groove, 180 long, into the rock behind it: seen under the floor of Look Out Below. It can only be seen, nobody gets there.
    Recommendation: end the groove at the first anchor, together with the next change of the physics, because all missions are measured again then.
+14. **A leader board?** (Asked by the owner on 2027-01-01, for later.) Each browser reports about itself, so a list of shots or wins can be faked by anybody who can program. Recommendation: make it one of best times and cogs of the campaign, where a time
+   can be proved: with the plan and the acts of the try, any browser can compute the mission again. Names on it are public, so players have to agree first. What it needs: `docs/statistics.md`.
+15. **How do the controller's defaults feel?** They were tried with a made-up controller in a browser, never with a real one in a hand. Power is on the shoulder buttons because the right stick springs back and could not hold a half pull. Recommendation: the owner plays some battles with one and says what is in the wrong place.

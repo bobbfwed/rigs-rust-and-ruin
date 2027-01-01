@@ -2,6 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { TICK_RATE } from '../../../sim/index';
 import { HandHints } from '../handHints';
+import { memoryStore } from '../../../session/store';
+import { SettingsBook } from '../../../settings';
 import { helpParts } from '../helpText';
 import { AIM_SECONDS, LimitWord, beyond, firstStretch, mouseAim } from '../liveAim';
 import { STICK_R, Thumb, stickLean, stickLift, stickSide } from '../stick';
@@ -198,8 +200,8 @@ describe('the hints of the first live battle', () => {
 });
 
 it('the help speaks of the battle of this match', () => {
-  const text = (live: boolean): string => JSON.stringify(helpParts(live));
-  expect(text(true)).toContain('Space or left button');
+  const text = (live: boolean): string => JSON.stringify(helpParts(live, false, new SettingsBook(memoryStore()).now));
+  expect(text(true)).toContain('Space, left button');
   expect(text(true)).not.toContain('timeline');
   expect(text(false)).toContain('timeline');
 });

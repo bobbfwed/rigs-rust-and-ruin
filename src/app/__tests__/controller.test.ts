@@ -151,7 +151,7 @@ describe('hosting and joining', () => {
     const w = world();
     const d = device(w, { name: 'Ann', offline: true });
     await d.ctrl.host();
-    expect(d.ctrl.state.error).toMatch(/Hosting a game needs an internet connection.*Play solo works without one/);
+    expect(d.ctrl.state.error).toMatch(/Hosting a game needs an internet connection.*Single Player works without one/);
     await d.ctrl.join('KQMTV');
     expect(d.ctrl.state.error).toMatch(/Joining a game needs an internet connection/);
     expect(d.asked).toEqual([]);
