@@ -236,8 +236,8 @@ export class HostSession implements LiveDesk {
     this.wake = new HostClock(this.realClock);
     this.live = new LiveHost({
       rules: this.rules, now: (): number => this.wake.now(), timers: this.realClock, complain,
-      // (This host's own page reads the acts straight from the room: see liveOf.)
-      send: (msg): void => { for (const [conn, info] of this.conns) if (info.token !== null && !this.localConns.has(conn)) this.send(conn, msg); },
+      // (This host's own page reads the acts straight from the room, see liveOf, and only needs to hear what became of its own.)
+      send: (msg): void => { for (const [conn, info] of this.conns) if (info.token !== null && (!this.localConns.has(conn) || (msg.t === 'live' && msg.seen?.some(s => s[0] === info.seat)))) this.send(conn, msg); },
     });
     this.wake.onNeedLease = (): void => this.leaseEvents?.needLease(false);
     this.wake.onActivity = (): void => this.leaseEvents?.activity();
@@ -528,7 +528,9 @@ export class HostSession implements LiveDesk {
 
   liveOf(battle: string): readonly LiveInput[] | null {
     const b = this.room.battle;
-    return !this.disposed && b?.id === battle ? b.live : null;
+    if (this.disposed || b?.id !== battle) return null;
+    this.live.ready();
+    return b.live;
   }
   get liveFree(): boolean { return this.live.free; }
   ranTo(battle: unknown, ticks: number): void { this.live.ranTo(battle, ticks); }
@@ -634,7 +636,7 @@ export class HostSession implements LiveDesk {
     if (msg.t === 'live' || msg.t === 'quiet') {
       const seat = info.seat;
       if (seat === null || this.seatConn.get(seat) !== conn) return;
-      if (msg.t === 'live') this.live.person(seat, msg.battle, msg.acts); else this.live.giveUp(seat, msg.battle);
+      if (msg.t === 'live') this.live.person(seat, msg.battle, msg.acts, msg.ask); else this.live.giveUp(seat, msg.battle);
       return;
     }
     if (msg.t === 'chat' || msg.t === 'say') { this.onChat(conn, info, msg.t === 'say' ? msg.say : msg.text, msg.team === true, id, msg.t === 'say'); return; }

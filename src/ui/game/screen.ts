@@ -24,6 +24,8 @@ import { EV, EV_STRIDE, LOST, rigMass, rigTilt } from '../../sim/physics';
 import { HINTS, line } from '../lines';
 import type { LineKind } from '../lines';
 import { BattleCam } from './battleCam';
+import { Shown } from './shown';
+import type { AheadNews } from '../../session/aheadRun';
 import { Dock, KIND_NAME, LOW, howSign } from './dock';
 import { Editor, HIGH_MOST, HIGH_STEP, MATS, NOBODY, MAT_NAME, kindOf } from './editor';
 import type { Tool } from './editor';
@@ -176,6 +178,12 @@ export class GameScreen {
   private sceneKey = '';
   private battle: Combat | null = null;
   private battleBefore: MatchState | null = null;
+  /** With several people: the same battle with the own rig ahead of it, as it is drawn and heard. Null: the battle is drawn as it is. */
+  private shown: Shown | null = null;
+  /** The battle as the picture, the sound and the camera have it. */
+  private get seen(): Combat | null { return this.battle && (this.shown?.view ?? this.battle); }
+  /** The own rig as it is now, with what its player did a moment ago: for the hands and all that they read. */
+  private get own(): Combat | null { return this.battle && ((this.shown && (this.runner?.ahead?.mine as Combat | null | undefined)) || this.battle); }
   private runner: BattleRunner | null = null;
   private orders: { key: string; list: Order[] } = { key: '', list: [] };
   private panel: PanelId = 'none';
@@ -239,7 +247,7 @@ export class GameScreen {
     this.panelOf = new PilotPanel(this.pilot, {
       auto: (): void => this.setAuto(!this.pilot.auto),
       rim: (): boolean => this.rim, setRim: (on): void => { this.rim = on; saveRing(deviceStore(), on); },
-      touch: this.touch, seat: (): number => this.ctrl.mySeat ?? -1, battle: (): Combat | null => (this.battleRuns() ? this.battle : null), changed: (): void => { this.lastTouch = performance.now(); },
+      touch: this.touch, seat: (): number => this.ctrl.mySeat ?? -1, battle: (): Combat | null => (this.battleRuns() ? this.own : null), changed: (): void => { this.lastTouch = performance.now(); },
       eject: (): void => this.eject(), surge: (): void => { this.pilot.twice('surge', Math.round(this.pilot.aim.angle)); }, danger: (): ReturnType<GameScreen['fleeing']> => this.fleeing(), lesson: (): string | null => this.lesson, back: (): void => { this.unfocus(); if (this.cam.follow !== 'me') { this.cam.follow = 'me'; this.dirty = true; } },
     });
     const turn = h('div', { class: 'turn' }, h('p', { text: 'Turn your phone sideways to play.' }));
@@ -300,7 +308,7 @@ export class GameScreen {
     this.hush(false);
     sound.ambience(false);
     this.send(true);
-    if (this.runner) this.runner.onTick = null;
+    this.leaveRunner();
     for (const f of this.off) f();
     this.ptr.dispose();
     this.panelOf.dispose();
@@ -320,9 +328,10 @@ export class GameScreen {
     // Somebody with a rig in play sees every battle as it happens (the runner sees to its own speed).
     if (this.ctrl.mySeat !== null && stillIn(room, this.ctrl.mySeat)) this.rush = false;
     if (this.runner !== online.runner) {
-      if (this.runner) this.runner.onTick = null;
+      this.leaveRunner();
       this.runner = online.runner;
       this.runner.onTick = (): void => this.tick();
+      if (this.runner.ahead) this.runner.ahead.on = (news): void => this.ahead(news);
     }
     if (room.phase === 'battle') this.followBattle(room);
     if (room.phase === 'planning') this.followPlanning(room, room.match);
@@ -501,8 +510,11 @@ export class GameScreen {
     this.battleBefore = room.match;
     this.planKey = '';
     this.sceneKey = '';
-    this.pic.loadFight(c, room.match!, this.who());
-    this.pic.r.look(c, this.ctrl.mySeat ?? -1, true);
+    this.shown = this.runner!.ahead && (room.battle?.lag ?? 0) > 1 ? new Shown(c, seat ?? -1) : null;
+    const mine = this.shown && (this.runner!.ahead!.mine as Combat | null);
+    if (mine) this.shown!.begin(mine);
+    this.pic.loadFight(this.seen!, room.match!, this.who());
+    this.pic.r.look(this.seen!, this.ctrl.mySeat ?? -1, true);
     const big = c.mission?.def.foes.findIndex(f => f.inView) ?? -1;
     this.cam.guardian = big < 0 ? -1 : c.rigOf[big + 1] ?? -1;
     if (!again) {
@@ -520,7 +532,7 @@ export class GameScreen {
     this.fast = false;
     this.sizeDirty = true;
     this.pic.r.camera.speed = 2.2;
-    this.pilot.begin(c, this.ctrl.mySeat ?? -1);
+    this.pilot.begin(this.own!, this.ctrl.mySeat ?? -1);
     if (!again) this.pilot.carryOver(this.keysDown, seat !== null && (c.rigOf[seat] ?? -1) >= 0 && flies(c, seat));
     // (The Ready button may still have the focus, and Space would press whatever stands there now. The mouse aims once it moves.)
     if (!again) { this.cam.hands = null; this.mouse = null; this.unfocus(); }
@@ -671,8 +683,27 @@ export class GameScreen {
     if (why !== null) { this.log!.news = null; if (c === this.battle && performance.now() - this.stoppedAt > 5000) { this.stoppedAt = performance.now(); this.remark(`${why.charAt(0).toUpperCase()}${why.slice(1)}`, 3000); } }
     if (c !== this.battle) return;
     // (Reading the whole ground afresh afterwards would take so long that the next ticks are missed as well, and so on for ever.)
-    if (this.runner!.behind > 30) { this.missed = true; if (this.pic.world === c.world) this.pic.r.unseen(c.world); return; }
-    this.show(c);
+    if (this.runner!.behind > 30) { this.missed = true; this.shown?.skip(); if (this.pic.world === this.seen!.world) this.pic.r.unseen(c.world); return; }
+    if (this.shown) { this.shown.take(); if (!this.runner!.ahead!.mine) this.showTick(); } else this.show(c);
+  }
+  /** The next tick of the picture that has the own rig ahead. */
+  private showTick(): void { this.shown!.tick(); this.show(this.shown!.view); }
+  private ahead(news: AheadNews): void {
+    const q = this.shown, mine = this.runner?.ahead?.mine as Combat | null | undefined;
+    if (!q || (this.runner?.battle !== (this.battle as unknown) && news !== 'end')) return;
+    switch (news) {
+      case 'begin': if (mine) q.begin(mine); break;
+      case 'tick': q.fired(); this.showTick(); break;
+      case 'back': q.back(); break;
+      case 'retick': q.fired(true); break;
+      case 'again': if (mine) q.again(mine); break;
+      case 'end': q.end(); break;
+    }
+  }
+  private leaveRunner(): void {
+    if (!this.runner) return;
+    this.runner.onTick = null;
+    if (this.runner.ahead) this.runner.ahead.on = null;
   }
   private stoppedAt = -1e9;
   private hurry = false;
@@ -719,7 +750,7 @@ export class GameScreen {
 
   /** The middle of the upper edge of a player's rig on the screen. */
   private readonly topOf = (seat: number, at: { x: number; y: number }): boolean => {
-    const c = this.battle, shown = c !== null && this.battleShown(), rig = this.room.match?.rigs[seat], cam = this.pic.r.camera;
+    const c = this.seen, shown = c !== null && this.battleShown(), rig = this.room.match?.rigs[seat], cam = this.pic.r.camera;
     if (!rig?.alive && !shown) return false;
     const r = shown ? c.rigOf[seat] ?? -1 : -1;
     if (shown && r < 0) return false;
@@ -764,9 +795,10 @@ export class GameScreen {
   /** Every frame: who steers what, and where the camera looks. */
   private steer(c: Combat): void {
     const seat = this.ctrl.mySeat ?? -1, w = c.world, p = this.pilot, was = p.mode;
+    // (`c`: as it is drawn.)
     if (!this.battleRuns()) { if (p.mode !== 'none') { p.pause(); this.dirty = true; } if (!this.ctrl.paused) this.cam.hands = null; this.panelOf.render(this.small()); return; }
     const armed = p.guns.length > 0;
-    if (p.look(c, seat)) { this.remark(c.mission && this.side.hopeless(c.mission.def, c) ? 'The Core has to arrive in its cradle' : 'Your Core is loose: steer it!'); this.cam.follow = 'me'; this.near = null; }
+    if (p.look(this.own!, seat)) { this.remark(c.mission && this.side.hopeless(c.mission.def, c) ? 'The Core has to arrive in its cradle' : 'Your Core is loose: steer it!'); this.cam.follow = 'me'; this.near = null; }
     if (p.mode !== was) { this.dirty = true; this.sizeDirty = true; if (was === 'none' && p.mode === 'rig' && this.handsIn !== this.battleKey) { this.handsIn = this.battleKey; this.cam.follow = 'me'; this.near = null; } }
     this.aimNow(c);
     this.teachHands();
@@ -792,7 +824,7 @@ export class GameScreen {
   private stuckTold = -1;
   /** The edge of the ruin is near, or one is in it: which way to go. */
   private fleeing(): { text: string; dir: -1 | 0 | 1 } | null {
-    const c = this.battle, r = c?.rigOf[this.ctrl.mySeat ?? -1] ?? -1;
+    const c = this.seen, r = c?.rigOf[this.ctrl.mySeat ?? -1] ?? -1;
     if (!c || r < 0) return null;
     const j = c.world.rigCore[r]!, x = c.world.jx[j]!, y = c.world.jy[j]!, q = c.ruin, name = q.kind === 'flood' ? 'Water' : q.kind === 'crumble' ? 'The edge breaks' : 'Storm', wide = (c.world.terrain?.w ?? 1e6) * CELL;
     const l = q.left > 0 ? x - q.left : Infinity, e = q.right < wide ? q.right - x : Infinity, w = q.floor - y;
@@ -839,7 +871,7 @@ export class GameScreen {
 
   /** Out of its cradle, up and a little toward where it will be safe. */
   private eject(): void {
-    const c = this.battle, seat = this.ctrl.mySeat ?? -1;
+    const c = this.seen, seat = this.ctrl.mySeat ?? -1;
     if (!c || !this.battleRuns()) return;
     const core = c.world.rigCore[c.rigOf[seat] ?? -1], n = c.ruin.next;
     const to = core === undefined ? 0 : (n.left + n.right) / 2 - c.world.jx[core]!;
@@ -861,7 +893,7 @@ export class GameScreen {
     if (m.x !== this.aimedX || m.y !== this.aimedY) { this.aimedX = m.x; this.aimedY = m.y; this.steady = false; } else if (this.cam.turning) this.steady = true;
     if (this.steady) return;
     // (Without a gun the Core's own beam is aimed, as long as it is to be had.)
-    const seat = this.ctrl.mySeat ?? -1, g = p.lead !== undefined ? gunNow(c, seat, p.lead, p.aim.angle) : surgeReady(c, seat) ? this.coreAt(c, seat) : null, cam = this.pic.r.camera;
+    const seat = this.ctrl.mySeat ?? -1, g = p.lead !== undefined ? gunNow(c, seat, p.lead, p.aim.angle) : surgeReady(this.own!, seat) ? this.coreAt(c, seat) : null, cam = this.pic.r.camera;
     // (Without the shaking of the picture: that must not move the aim.)
     const a = g && mouseAim((g.x - cam.x) * cam.k + this.W / 2, (g.y - cam.y) * cam.k + this.H / 2, m.x, m.y, this.W, this.H);
     if (a) p.aim = a;
@@ -886,7 +918,8 @@ export class GameScreen {
   private readonly limitWord = new LimitWord();
   /** The arrow of the aim with the first bit of the flight, the hop that is being charged, and what one has to know while flying. */
   private drawHands(g: CanvasRenderingContext2D, c: Combat): void {
-    const p = this.pilot, seat = this.ctrl.mySeat ?? -1, cam = this.pic.r.camera, w = c.world, r = c.rigOf[seat] ?? -1;
+    // (`own`: what is loaded and how much fuel there is, as its player has it now.)
+    const p = this.pilot, seat = this.ctrl.mySeat ?? -1, cam = this.pic.r.camera, w = c.world, r = c.rigOf[seat] ?? -1, own = this.own!;
     if (p.mode !== 'rig' || r < 0 || !w.terrain) return;
     const dots = (path: readonly number[], color: string, every: number): void => {
       g.fillStyle = color;
@@ -901,14 +934,14 @@ export class GameScreen {
       const q = gunNow(c, seat, k, p.aim.angle), shell = q && PARTS[partIndex(gunKind(c, seat, k)!)]!.shell;
       if (!q || !shell) continue;
       this.pic.r.aimGun(r, k, q.angle, 0.3);
-      drawLoading(g, cam.toScreenX(q.x), cam.toScreenY(q.y), loaded(c, seat, k), this.small());
+      drawLoading(g, cam.toScreenX(q.x), cam.toScreenY(q.y), loaded(own, seat, k), this.small());
       if (paths++ >= 4) continue;
       const a = (q.angle * Math.PI) / 180, kind = shellIndex(shell), path = shellPath(w.terrain!, w.wind, w.gravity, kind, q.x + Math.cos(a) * (q.r + 3), q.y - Math.sin(a) * (q.r + 3), q.angle, Math.round(p.aim.power), SHELLS[kind]!.split > 0 ? 70 : 0).points;
       drawStretch(g, path, x => cam.toScreenX(x), y => cam.toScreenY(y), k === first);
     }
     const q = first === undefined ? null : gunNow(c, seat, first, p.aim.angle), words = this.limitWord.say(performance.now(), q !== null && beyond(p.aim.angle, q.angle));
-    if (q) drawLiveAim(g, { x: cam.toScreenX(q.x), y: cam.toScreenY(q.y), angle: q.angle, wanted: p.aim.angle, mid: q.mid, half: q.half, power: p.aim.power, ready: loaded(c, seat, first!), small: this.small(), words, W: this.W, H: this.H });
-    if (first === undefined && surgeReady(c, seat) && (p.armed('surge') || targets(c))) {
+    if (q) drawLiveAim(g, { x: cam.toScreenX(q.x), y: cam.toScreenY(q.y), angle: q.angle, wanted: p.aim.angle, mid: q.mid, half: q.half, power: p.aim.power, ready: loaded(own, seat, first!), small: this.small(), words, W: this.W, H: this.H });
+    if (first === undefined && surgeReady(own, seat) && (p.armed('surge') || targets(c))) {
       // No gun: the arrow is that of the Core's beam, which goes straight and far.
       const at = this.coreAt(c, seat), x = cam.toScreenX(at.x), y = cam.toScreenY(at.y), a = (p.aim.angle * Math.PI) / 180, far = 900 * cam.k;
       g.setLineDash([3, 11]); g.lineCap = 'round'; g.strokeStyle = 'rgba(255,232,196,.6)'; g.lineWidth = 2.4;
@@ -916,11 +949,11 @@ export class GameScreen {
       drawLiveAim(g, { x, y, angle: p.aim.angle, wanted: p.aim.angle, mid: p.aim.angle, half: 360, power: 100, ready: 1, small: this.small(), words: false, beam: p.armed('surge') ? 'Press again' : 'Overcharge', W: this.W, H: this.H });
     }
     if (p.flies && (p.air || p.burning)) {
-      const to = p.air ? comesDown(c, seat) : null;
+      const to = p.air ? comesDown(own, seat) : null;
       // (Right above the ground one sees it anyway.)
       if (to && to.y - w.rigY1[r]! > 45) drawLanding(g, cam.toScreenX(to.x), cam.toScreenY(to.y), ((w.rigX1[r]! - w.rigX0[r]!) * cam.k) / 2, to.speed >= HARD);
-      const s = gauges(c, seat), part = s.fuel / Math.max(1, s.most);
-      drawFlight(g, { x: cam.toScreenX(w.jx[w.rigCore[r]!]!), right: cam.toScreenX(w.rigX1[r]!), low: cam.toScreenY(w.rigY1[r]!), part, seconds: s.seconds ?? 0, short: shortOf(s.seconds, part), hard: fallsHard(c, seat), dry: s.dry, small: this.small(), now: performance.now(), W: this.W, floor: this.H - this.pads.b });
+      const s = gauges(own, seat), part = s.fuel / Math.max(1, s.most);
+      drawFlight(g, { x: cam.toScreenX(w.jx[w.rigCore[r]!]!), right: cam.toScreenX(w.rigX1[r]!), low: cam.toScreenY(w.rigY1[r]!), part, seconds: s.seconds ?? 0, short: shortOf(s.seconds, part), hard: fallsHard(own, seat), dry: s.dry, small: this.small(), now: performance.now(), W: this.W, floor: this.H - this.pads.b });
     }
     const h = p.charge;
     if (h) {
@@ -938,7 +971,7 @@ export class GameScreen {
   }
   /** Keys of the battle. True if it was one. */
   private handKey(e: KeyboardEvent): boolean {
-    const held = this.holdOf(e), p = this.pilot, c = this.battle, seat = this.ctrl.mySeat ?? -1;
+    const held = this.holdOf(e), p = this.pilot, c = this.own, seat = this.ctrl.mySeat ?? -1;
     if (held) {
       // (It may have been down since before the battle, or since the window lost the keyboard.)
       if (!e.repeat || (!this.keysDown.has(e.code) && takesRepeat(held, p.jumpGoesOn))) { this.cam.follow = 'me'; this.keysDown.set(e.code, held); p.hold(held, true, e.code); }
@@ -977,10 +1010,13 @@ export class GameScreen {
     // (Somebody comes into sight, or a shell: that is worth seeing as it happens.)
     if (this.fast && !calm) { this.fast = false; run.hasten(1); this.dirty = true; }
     if (late) return; // catching up: the picture waits
-    if (this.missed) { this.missed = false; this.pic.r.catchUp(c.world); }
+    // (The battle is over here, and the own rig has still to glide to where it ended.)
+    if (this.shown && !live && this.shown.gliding) this.showTick();
+    const see = this.seen!;
+    if (this.missed) { this.missed = false; if (this.shown) { this.shown.tick(); this.shown.tick(); } this.pic.r.catchUp(see.world); }
     const seat = this.ctrl.mySeat ?? -1;
-    this.pic.r.look(c, seat);
-    const w = c.world, hidden = this.pic.r.eyes.hidden;
+    this.pic.r.look(see, seat);
+    const w = see.world, hidden = this.pic.r.eyes.hidden;
     if (!this.ptr.drag?.pans) this.cam.update(w, c.rigOf[seat] ?? -1, typeof this.cam.follow === 'number' ? c.rigOf[this.cam.follow] ?? -1 : -1, i => hidden[i] === 0);
     if (c.mission) {
       const { def } = c.mission, p = this.pilot;
@@ -988,11 +1024,11 @@ export class GameScreen {
       if (this.side.news(def, c)) this.dirty = true;
       this.pic.r.things.dim = def.goal.t === 'reach' && this.side.hopeless(def, c);
     }
-    this.pic.drawFight(c, live ? Math.min(1, run.behind) : 1, this.ctrl.paused ? 0 : dt, nextText(c.before.ruin, c.mission !== null));
+    this.pic.drawFight(see, !live ? 1 : this.shown && run.ahead?.mine ? run.ahead.part : Math.min(1, run.behind), this.ctrl.paused ? 0 : dt, nextText(c.before.ruin, c.mission !== null));
     drawCrates(this.pic.overlay(), this.pic.r.camera, c.crates, this.lastFrame / 1000);
-    this.steer(c);
-    this.drawHands(this.pic.overlay(), c);
-    this.drawMini(c);
+    this.steer(see);
+    this.drawHands(this.pic.overlay(), see);
+    this.drawMini(see);
     this.moveStrip(c, live ? Math.min(1, run.behind) : 0);
   }
 
@@ -1158,7 +1194,7 @@ export class GameScreen {
       if (p.touch || button === 2) return null;
       const up = (): void => this.pilot.hold('fire', false, 'mouse');
       this.mouse = { x: p.x0, y: p.y0 };
-      this.aimNow(this.battle!);
+      this.aimNow(this.seen!);
       this.pilot.hold('fire', true, 'mouse');
       return { move: () => undefined, up, cancel: up };
     }

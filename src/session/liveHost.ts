@@ -9,7 +9,7 @@
 import type { LiveAct, LiveInput } from '../sim/types';
 import { TICK_RATE } from '../sim/types';
 import type { BotLevel } from './botLevels';
-import type { HostMsg } from './protocol';
+import type { HostMsg, LiveAsk, LiveSeen } from './protocol';
 import type { Room, Seat } from './room';
 import { onlyHostPlays, seatBotLevel, stillIn } from './room';
 import type { GameRules, LivePilot } from './rules';
@@ -29,6 +29,8 @@ export const LIVE_RATE = { planned: { perSecond: 14, burst: 24 }, live: { perSec
 const LIVE_MAX = 15_000;
 /** Holding acts kept back per seat while it is over its limit. */
 const HELD_BACK_MAX = 16;
+/** A page may ask for a tick so far ahead of the first free one; it needs two or three, for an uneven link. */
+export const ASK_MOST = 15;
 
 /** What an act sets until the next one of the same kind (then only the newest matters), or null for one that happens once. */
 export function holdKey(a: LiveAct): string | null {
@@ -76,6 +78,8 @@ export interface LiveHostDeps {
 }
 
 interface Bucket { tokens: number; at: number; back: Map<string, LiveAct> }
+/** An act that waits for the tick it was asked for; without `act` only its number counts (it is not valid, or over the limit). */
+interface InLine { tick: number; seat: number; act: LiveAct | null; n: number }
 type Driver = 'person' | 'bot' | 'nobody';
 
 export class LiveHost {
@@ -97,6 +101,11 @@ export class LiveHost {
   private botSeats: Seat[] = [];
   private people = 0;
   private out: LiveInput[] = [];
+  /** Acts for ticks still to come, by seat; within a seat in the order in which they came. */
+  private readonly line = new Map<number, InLine[]>();
+  /** By seat: number of the last act dealt with, and how early the last message was. And which of them have news. */
+  private readonly seen = new Map<number, { last: number; early: number }>();
+  private readonly news = new Set<number>();
   private timer: unknown = null;
   private hidden = false;
   /** A solo match stands still (Room.paused): no promises, no acts, until it goes on. */
@@ -143,7 +152,7 @@ export class LiveHost {
     if (on) {
       this.deps.timers.clearTimeout(this.timer);
       this.timer = null;
-      if (!this.closed) for (const [seat, d] of this.drivers) if (d === 'person') { this.letGo(seat, true); this.buckets.delete(seat); }
+      if (!this.closed) for (const [seat, d] of this.drivers) if (d === 'person') { this.line.delete(seat); this.letGo(seat, true); this.buckets.delete(seat); }
     }
     this.still = on;
   }
@@ -160,7 +169,7 @@ export class LiveHost {
     this.people = 0;
     this.botSeats = [];
     this.out = [];
-    for (const m of [this.quiet, this.buckets, this.drivers, this.holding, this.bots]) m.clear();
+    for (const m of [this.quiet, this.buckets, this.drivers, this.holding, this.bots, this.line, this.seen, this.news]) m.clear();
   }
 
   setHidden(hidden: boolean): void { this.hidden = hidden; if (this.timer !== null) this.flush(); }
@@ -173,22 +182,57 @@ export class LiveHost {
     return this.id === null ? null : { t: 'live', battle: this.id, inputs: [], upTo: Math.max(0, this.closed ? MAX_BATTLE_TICKS : this.upTo) };
   }
 
-  /** Acts of a seated person. */
-  person(seat: number, battle: string, raw: readonly unknown[]): void {
+  /** Acts of a seated person. `ask`: for which ticks (protocol.ts). */
+  person(seat: number, battle: string, raw: readonly unknown[], ask?: LiveAsk): void {
     if (battle !== this.id || this.closed || this.still || this.drivers.get(seat) !== 'person') return;
     const bucket = this.bucket(seat);
-    for (const r of raw) {
+    if (ask) {
+      const s = this.seen.get(seat) ?? { last: 0, early: 0 };
+      s.early = Math.max(-999, Math.min(999, (ask.at[0] ?? ask.now) - this.edge() - 1));
+      this.seen.set(seat, s);
+      this.news.add(seat);
+    }
+    raw.forEach((r, i) => {
       const act = this.deps.rules.readLive(r);
-      if (!act) continue;
-      const key = holdKey(act);
-      if (bucket.tokens >= 1) {
+      const key = act && holdKey(act), free = bucket.tokens >= 1;
+      if (act && free) {
         bucket.tokens--;
         if (key !== null) bucket.back.delete(key);
-        this.give(seat, act);
-      } else if (key !== null && (bucket.back.has(key) || bucket.back.size < HELD_BACK_MAX)) bucket.back.set(key, act);
-    }
+      } else if (act && key !== null && (bucket.back.has(key) || bucket.back.size < HELD_BACK_MAX)) bucket.back.set(key, act);
+      this.inLine(seat, free ? act : null, ask?.at[i], ask ? ask.from + i : 0);
+    });
     this.flush();
   }
+
+  /** An act gets the tick it was asked for, if nobody can have run that yet, and never one before an earlier act of the same seat. Until then it waits here. */
+  private inLine(seat: number, act: LiveAct | null, at: number | undefined, n: number): void {
+    const first = this.edge() + 1, q = this.line.get(seat) ?? [];
+    this.release(first);
+    const tick = Math.max(first, Math.min(first + ASK_MOST, at ?? first), q.at(-1)?.tick ?? 0);
+    if (tick <= first && q.length === 0) { this.settle({ tick, seat, act, n }); return; }
+    q.push({ tick, seat, act, n });
+    this.line.set(seat, q);
+  }
+
+  /** Acts whose tick has come go into the list: everything up to `to`, in the order of the ticks. */
+  private release(to: number): void {
+    for (;;) {
+      let next: InLine[] | null = null;
+      for (const q of this.line.values()) if (q.length > 0 && q[0]!.tick <= to && (!next || q[0]!.tick < next[0]!.tick)) next = q;
+      if (!next) return;
+      this.settle(next.shift()!);
+    }
+  }
+  private settle(a: InLine): void {
+    if (a.act) this.put(a.seat, a.act, a.tick);
+    const s = this.seen.get(a.seat);
+    if (!s || a.n === 0) return;
+    s.last = a.n;
+    this.news.add(a.seat);
+  }
+
+  /** This page is about to run the battle on: what counts by now has to be in the list. */
+  ready(): void { if (this.id !== null && !this.still && !this.closed) this.release(this.edge()); }
 
   /** A player gives up acting in this battle. */
   giveUp(seat: number, battle: string): void {
@@ -225,11 +269,14 @@ export class LiveHost {
   flush(): void {
     if (this.id === null || this.still) return; // (standing still, the clock says nothing)
     const upTo = this.closed ? MAX_BATTLE_TICKS : this.edge();
-    if (this.out.length === 0 && upTo <= this.upTo) return;
+    if (!this.closed) this.release(upTo);
+    if (this.out.length === 0 && upTo <= this.upTo && this.news.size === 0) return;
     this.upTo = Math.max(this.upTo, upTo);
     const inputs = this.out;
     this.out = [];
-    this.deps.send({ t: 'live', battle: this.id, inputs, upTo: this.upTo });
+    const seen = [...this.news].flatMap((seat): LiveSeen[] => { const s = this.seen.get(seat); return s ? [[seat, s.last, s.early]] : []; });
+    this.news.clear();
+    this.deps.send({ t: 'live', battle: this.id, inputs, upTo: this.upTo, ...(seen.length > 0 ? { seen } : {}) });
   }
 
   private clock(): number { return Math.floor(((this.deps.now() - this.room!.battle!.at) * TICK_RATE) / 1000); }
@@ -240,9 +287,15 @@ export class LiveHost {
   }
 
   private give(seat: number, act: LiveAct): void {
+    const tick = this.edge() + 1;
+    this.release(tick); // (ticks in the list never go down)
+    this.put(seat, act, tick);
+  }
+
+  private put(seat: number, act: LiveAct, at: number): void {
     const live = this.room!.battle!.live;
     if (live.length >= LIVE_MAX) return;
-    const input: LiveInput = { tick: Math.max(this.edge() + 1, live.at(-1)?.tick ?? 0), seat, act };
+    const input: LiveInput = { tick: Math.max(at, live.at(-1)?.tick ?? 0), seat, act };
     live.push(input);
     this.out.push(input);
     this.hold(seat, act);
@@ -280,6 +333,9 @@ export class LiveHost {
       this.drivers.set(s.index, now);
       if (before === undefined || before === now) continue;
       if (now === 'bot') this.bots.delete(s.index);
+      // What the one before still had in line is not for the one who has the seat now.
+      this.line.delete(s.index);
+      this.seen.delete(s.index);
       if (this.closed) continue;
       this.letGo(s.index);
       this.buckets.delete(s.index);

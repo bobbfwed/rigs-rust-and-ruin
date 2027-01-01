@@ -69,7 +69,10 @@ export type ClientMsg =
   // Lobby: a seat's team. The host for every seat, a player for their own.
   | { t: 'team'; seat: number; team: Team; id?: string }
   // What the player does in the running battle, in this order. Never answered: what counts comes back as `live`.
-  | { t: 'live'; battle: string; acts: LiveAct[]; id?: string }
+  // `ask`: this page shows its own rig ahead of the battle (aheadRun.ts). `now`: the tick at which it is there; `at`: for each act the
+  // tick at which it counted there, which the host grants if nobody can have run it yet; `from`: the number of the first act, the others follow.
+  // Without acts it only asks how early the page is.
+  | { t: 'live'; battle: string; acts: LiveAct[]; ask?: LiveAsk; id?: string }
   // The player does not want to watch, and does nothing more in this battle. Never answered.
   | { t: 'quiet'; battle: string; id?: string }
   | { t: 'sync'; id?: string }
@@ -93,6 +96,10 @@ export type ClientMsg =
   | { t: 'assign'; waitingId: string; seat: number; id?: string }
   | { t: 'botLevel'; seat: number; botId: BotLevel; id?: string }
   | { t: 'kick'; seat: number; id?: string };
+
+export interface LiveAsk { now: number; from: number; at: number[] }
+/** To a seat that asks for ticks: the number of its last act that the host has dealt with (it is in the list, or never will be), and how many ticks early its last message came (below 0: too late). */
+export type LiveSeen = [seat: number, last: number, early: number];
 
 // ── Host → client ─────────────────────────────────────────────────────────────
 
@@ -121,7 +128,7 @@ export type HostMsg =
   | { t: 'hostAway'; hidden: boolean; leaving?: true }
   // Live acts of the running battle with the tick at which each counts, and the promise that every act up to and
   // including tick `upTo` has been sent by now: a page may run the battle that far (liveHost.ts).
-  | { t: 'live'; battle: string; inputs: LiveInput[]; upTo: number }
+  | { t: 'live'; battle: string; inputs: LiveInput[]; upTo: number; seen?: LiveSeen[] }
   // This browser's result of `battle` differed from the host's: the host's state after it.
   | { t: 'fix'; battle: string; state: MatchState };
 
@@ -135,6 +142,8 @@ const optId = (x: unknown): boolean => x === undefined || typeof x === 'string';
 /** More acts than any page sends at once. */
 export const LIVE_BATCH_MAX = 32;
 const isAct = (x: unknown): boolean => isObj(x) && typeof x.t === 'string';
+const isAsk = (x: unknown, acts: number): boolean => isObj(x) && isInt(x.now) && isInt(x.from) && Array.isArray(x.at) && x.at.length === acts && x.at.every(isInt);
+const isSeen = (x: unknown): boolean => Array.isArray(x) && x.every(s => Array.isArray(s) && s.length === 3 && s.every(isInt));
 const shortStr = (x: unknown): x is string => typeof x === 'string' && x.length > 0 && x.length <= 64;
 
 /** Returns the message if it has a known shape, else null. What a plan says is judged by the rules. */
@@ -163,7 +172,7 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
     case 'team':
       return ok(isInt(raw.seat) && (raw.team === 0 || raw.team === 1));
     case 'live':
-      return ok(shortStr(raw.battle) && Array.isArray(raw.acts) && raw.acts.length <= LIVE_BATCH_MAX && raw.acts.every(isAct));
+      return ok(shortStr(raw.battle) && Array.isArray(raw.acts) && raw.acts.length <= LIVE_BATCH_MAX && raw.acts.every(isAct) && (raw.ask === undefined || isAsk(raw.ask, raw.acts.length)));
     case 'quiet':
       return ok(shortStr(raw.battle));
     case 'sync': case 'start': case 'again': case 'bye':
@@ -210,7 +219,7 @@ export function parseHostMsg(raw: unknown): HostMsg | null {
       return ok(typeof raw.hidden === 'boolean' && (raw.leaving === undefined || raw.leaving === true));
     case 'live':
       return ok(shortStr(raw.battle) && isInt(raw.upTo) && Array.isArray(raw.inputs)
-        && raw.inputs.every(i => isObj(i) && isInt(i.tick) && isInt(i.seat) && isAct(i.act)));
+        && raw.inputs.every(i => isObj(i) && isInt(i.tick) && isInt(i.seat) && isAct(i.act)) && (raw.seen === undefined || isSeen(raw.seen)));
     case 'fix':
       return ok(shortStr(raw.battle) && isObj(raw.state));
     default:

@@ -232,6 +232,11 @@ export interface World {
   /** Build screen test: no breaking, no sleeping, extra damping. */
   calm: boolean;
   calmPeak: number;
+  /**
+   * It only looks ahead for the player at this screen (ahead.ts) and shares its ground with the real battle: nothing in it makes a hole,
+   * and shells fired in it stay at the muzzle.
+   */
+  ahead: boolean;
 
   nj: number;
   jx: Float64Array; jy: Float64Array;
@@ -537,6 +542,7 @@ export function createWorld(setup: WorldSetup): World {
     rng: makeRng(seed ^ 0x51ed270b),
     calm: false,
     calmPeak: 0,
+    ahead: false,
     nj: 0,
     jx: new Float64Array(J), jy: new Float64Array(J), jpx: new Float64Array(J), jpy: new Float64Array(J),
     jsx: new Float64Array(J), jsy: new Float64Array(J), jvx: new Float64Array(J), jvy: new Float64Array(J),
@@ -2279,7 +2285,7 @@ function loadPass(w: World): void {
 
 function carve(w: World, shape: Carve['shape'], x: number, y: number, r: number, x2: number, y2: number): void {
   const t = w.terrain;
-  if (t === null || r <= 0) return;
+  if (t === null || r <= 0 || w.ahead) return;
   // (+ 0: rounding can give -0, which JSON does not keep, and then two browsers hold different states.)
   const c: Carve = {
     shape, x: Math.round(x) + 0, y: Math.round(y) + 0, r,
@@ -2295,7 +2301,7 @@ function carve(w: World, shape: Carve['shape'], x: number, y: number, r: number,
  */
 export function breakAway(w: World, x: number, x2: number, n: number): void {
   const t = w.terrain;
-  if (t === null) return;
+  if (t === null || w.ahead) return;
   const c: Carve = { shape: 'fall', x, y: 0, r: 0, x2: Math.round(x2) + 0, y2: t.h * CELL, n };
   if (fallAway(t, c)) afterHole(w, t, c);
 }
@@ -2702,6 +2708,7 @@ function meet(w: World, i: number, x0: number, y0: number, x1: number, y1: numbe
 }
 
 function shellPass(w: World): void {
+  if (w.ahead) return;
   const t = w.terrain;
   for (let i = 0; i < w.ns; i++) {
     if (w.shLive[i] === 0) continue;

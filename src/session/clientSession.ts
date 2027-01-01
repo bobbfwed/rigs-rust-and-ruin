@@ -14,6 +14,7 @@ import type { HostOptions } from './hostSession';
 import { HostSession } from './hostSession';
 import { holdKey } from './liveHost';
 import type { ClientMsg, ClosedWhy, HostMsg, OwnDraft, WireError } from './protocol';
+import type { LiveAsk } from './protocol';
 import { LIVE_BATCH_MAX, PROTOCOL, parseHostMsg } from './protocol';
 import type { Room, RoomSettings, SeatColor, Team } from './room';
 import { inMatch, stillIn } from './room';
@@ -39,6 +40,10 @@ export interface ChatRefusal { code: string; text: string }
 
 /** Live acts go to the host at most this often, in planned and in live rounds; several may go together. */
 export const LIVE_SEND_MS = { planned: 80, live: 40 } as const;
+/** A page that shows its rig ahead asks at least this often how early it is, also without acts. */
+const ASK_EVERY_MS = 400;
+/** An act of this player that the host has not dealt with yet. `at`: the tick at which it counted on this page; `n`: its number, 0 until it is sent. */
+export interface WaitingAct { n: number; at: number; act: LiveAct }
 /** More waiting acts than this are not kept (a stuck key, a broken page). */
 const LIVE_WAITING_MAX = 64;
 
@@ -129,7 +134,22 @@ export class ClientSession {
   /** How many messages about live acts have come in the running battle, and up to which tick all acts are known (-1: nothing yet). */
   readonly liveHeard = { count: 0, upTo: -1 };
   /** Acts of this player not sent yet; what they hold now (to say again to a host that lost it); the battle both are for. */
-  private acts: LiveAct[] = [];
+  private acts: { act: LiveAct; wait: WaitingAct | null }[] = [];
+  /**
+   * While this page shows its own rig ahead of the battle (aheadRun.ts): the tick that an act made now counts at there, else null.
+   * `waiting`: what the host has not dealt with yet, in order. `overruled`: how often it has decided otherwise than this page had shown.
+   */
+  tickNow: (() => number | null) | null = null;
+  waiting: WaitingAct[] = [];
+  overruled = 0;
+  /** Told how many ticks early the last message of this page was at the host. */
+  onEarly: ((ticks: number) => void) | null = null;
+  /** How long a request and its answer take on this link, in ms; 0 until it is known. */
+  roundTrip = 0;
+  private readonly askedAt = new Map<string, number>();
+  /** Numbers of this page's acts. They begin anywhere, so those of an earlier page of the same player are never taken for its own. */
+  private nextAct = 1 + Math.floor(Math.random() * 1e9);
+  private readonly firstAct = this.nextAct;
   private readonly holds = new Map<string, LiveAct>();
   private actsFor: string | null = null;
   private actTimer: unknown = null;
@@ -248,9 +268,11 @@ export class ClientSession {
     this.welcomed = false;
     this.staleSaid = false;
     this.unanswered.clear();
+    this.askedAt.clear();
     this.stopAnswerClock();
     this.stopDraftTimer();
     this.chatSent.clear(); // chat messages sent on the old connection will not be answered
+    this.forgetActs();
     this.attach(conn);
     this.emit();
   }
@@ -287,11 +309,16 @@ export class ClientSession {
     if (!this.welcomed || this.status !== 'joined') return;
     if (this.unanswered.size === 0) this.answerCounted = this.sched.now();
     this.unanswered.set(id, 0);
+    this.askedAt.set(id, this.sched.now());
     if (this.answerTimer === null) this.answerTimer = this.sched.setTimeout(() => this.countWait(), ANSWER_TICK_MS);
   }
 
   private answered(id: string | null): void {
     if (id === null || !this.unanswered.delete(id)) return;
+    const asked = this.askedAt.get(id), took = this.sched.now() - (asked ?? 0);
+    this.askedAt.delete(id);
+    // (Half the old, half the new; an answer that took seconds says nothing about the link.)
+    if (asked !== undefined && took < 2000) this.roundTrip = this.roundTrip === 0 ? took : (this.roundTrip + took) / 2;
     if (this.unanswered.size === 0) this.stopAnswerClock();
   }
 
@@ -490,14 +517,45 @@ export class ClientSession {
   act(act: LiveAct): void {
     const r = this.room, b = r?.battle;
     if (!b || this.seat === null || !stillIn(r, this.seat) || this.gaveUp === b.id || this.lastResult?.battle === b.id) return;
-    if (this.actsFor !== b.id) { this.actsFor = b.id; this.acts = []; this.holds.clear(); }
-    const key = holdKey(act);
+    if (this.actsFor !== b.id) { this.actsFor = b.id; this.acts = []; this.waiting = []; this.holds.clear(); }
+    const key = holdKey(act), at = this.tickNow?.() ?? null;
     if (key !== null) {
       this.holds.set(key, act);
-      this.acts = this.acts.filter(a => holdKey(a) !== key); // only the newest counts
+      // Only the newest counts. (One that this page has shown already goes out as well: a short tap is a short tap for everybody.)
+      const old = this.acts.filter(a => holdKey(a.act) === key && (a.wait === null || a.wait.at === at));
+      if (old.length > 0) { this.acts = this.acts.filter(a => !old.includes(a)); this.waiting = this.waiting.filter(w => !old.some(a => a.wait === w)); }
     }
-    if (this.acts.length < LIVE_WAITING_MAX) this.acts.push(act);
+    if (this.acts.length < LIVE_WAITING_MAX) {
+      const wait = at === null ? null : { n: 0, at, act };
+      this.acts.push({ act, wait });
+      if (wait) this.waiting.push(wait);
+    }
     this.sendActs();
+  }
+
+  /** Nothing that waits will be dealt with any more: the link or the host is another one. */
+  private forgetActs(): void {
+    if (this.waiting.length > 0) this.overruled++;
+    this.waiting = [];
+    this.acts = [];
+  }
+
+  /** From time to time, while nothing is done: whether this page is early enough. */
+  askEarly(): void {
+    const b = this.room?.battle, now = this.tickNow?.() ?? null;
+    if (!b || now === null || this.status !== 'joined' || !this.conn.open || this.acts.length > 0 || this.sched.now() - this.lastActAt < ASK_EVERY_MS) return;
+    this.lastActAt = this.sched.now();
+    this.conn.send({ t: 'live', battle: b.id, acts: [], ask: { now, from: this.nextAct, at: [] } } satisfies ClientMsg);
+  }
+
+  /** The host's word about our acts: up to number `last` they are in the list (`inputs`) with these ticks, or nowhere. */
+  private dealtWith(last: number, inputs: readonly { tick: number; seat: number }[]): void {
+    if (last < this.firstAct || last >= this.nextAct) return;
+    const done = this.waiting.filter(w => w.n > 0 && w.n <= last);
+    if (done.length === 0) return;
+    this.waiting = this.waiting.filter(w => !done.includes(w));
+    const ticks = inputs.filter(i => i.seat === this.seat);
+    if (ticks.length !== done.length || done.some((w, i) => w.at !== ticks[i]!.tick)) this.overruled++;
   }
 
   /** The player does nothing more in this battle, so nobody has to wait for them. */
@@ -514,9 +572,15 @@ export class ClientSession {
     if (wait > 0) { this.actTimer = this.sched.setTimeout(() => { this.actTimer = null; this.sendActs(); }, wait); return; }
     const acts = this.acts.splice(0, LIVE_BATCH_MAX);
     // Not connected: what happens once is lost, what is held is said again after the welcome.
-    if (this.status !== 'joined' || !this.conn.open || r.battle?.id !== this.actsFor) { this.acts = []; return; }
+    if (this.status !== 'joined' || !this.conn.open || r.battle?.id !== this.actsFor) { this.forgetActs(); return; }
     this.lastActAt = this.sched.now();
-    this.conn.send({ t: 'live', battle: r.battle!.id, acts } satisfies ClientMsg);
+    // (All of a battle are made ahead, or none. Before the first of a planned battle there may be one that was not.)
+    let ask: LiveAsk | undefined;
+    if (acts.every(a => a.wait !== null)) {
+      ask = { now: this.tickNow?.() ?? acts.at(-1)!.wait!.at, from: this.nextAct, at: acts.map(a => a.wait!.at) };
+      for (const a of acts) a.wait!.n = this.nextAct++;
+    } else this.waiting = this.waiting.filter(w => !acts.some(a => a.wait === w));
+    this.conn.send({ t: 'live', battle: r.battle!.id, acts: acts.map(a => a.act), ...(ask ? { ask } : {}) } satisfies ClientMsg);
     this.sendActs();
   }
 
@@ -666,6 +730,8 @@ export class ClientSession {
         const b = this.room?.battle;
         if (!b || b.id !== msg.battle) return;
         const seats = this.room!.seats.length;
+        for (const [seat, last, early] of msg.seen ?? []) if (seat === this.seat) { this.dealtWith(last, msg.inputs); this.onEarly?.(early); }
+        if (this.local) return; // (the host session is on this page: its own list is the one that counts)
         for (const i of msg.inputs) if (i.seat >= 0 && i.seat < seats && i.tick >= (b.live.at(-1)?.tick ?? 0)) b.live.push(i);
         this.liveHeard.count++;
         this.liveHeard.upTo = Math.max(this.liveHeard.upTo, msg.upTo);
@@ -759,6 +825,7 @@ export class ClientSession {
     this.stopAnswerClock();
     this.stopDraftTimer();
     this.welcomed = false;
+    this.forgetActs();
     this.failAll('Lost the connection to the host.');
     for (const fn of [...this.hostLost]) fn();
     this.emit();

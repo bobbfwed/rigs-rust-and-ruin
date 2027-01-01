@@ -26,6 +26,9 @@ import type { WakeSentinel } from './wakeLock';
 import { ScreenKeeper } from './wakeLock';
 
 const params = new URLSearchParams(window.location.search);
+/** With ?debug&ahead=off the own rig waits for the host like everything else, to compare the two (tools/ahead.mjs). */
+const rules = { ...gameRules };
+if (params.has('debug') && params.get('ahead') === 'off') delete rules.ahead;
 
 function transport(kind: TransportKind): Transport {
   if (kind === 'solo') return createMemoryHub().transport();
@@ -113,7 +116,7 @@ const ctrl = new AppController({
   identity: identityStore(),
   // (Two tabs with a player each, for testing, have a campaign each.)
   ...(params.get('t') === 'local' ? {} : { progress: localStorageStore() }),
-  rules: gameRules,
+  rules,
   appVersion: __APP_VERSION__,
   location: { search: window.location.search, base: window.location.origin + window.location.pathname },
   download,

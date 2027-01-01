@@ -25,6 +25,9 @@ export { allied, teamOf, wonBy } from './teams';
 
 export type { Combat, CombatOptions, Guard } from './combat';
 
+// The own rig ahead of a battle that waits for the host: only for the picture and the hands.
+export { Overlay, aheadOf, companyOf, rigMark, shellWay, stepAhead, takeOver } from './ahead';
+
 // Jump fuel and flying.
 export { flightOf, fuelCost, fuelTank } from './fuel';
 export type { FlightOf } from './fuel';

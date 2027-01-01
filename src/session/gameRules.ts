@@ -3,7 +3,7 @@
 import { SeatPilot } from '../bots/minds';
 import { botPlan, planSteps } from '../bots/simple';
 import {
-  applyBuild, checkPlan, combatDone, combatTicks, createMatch, createMission, finishCombat, giveLive, hashState, missionOf, missionResult, readLive, startCombat, stepCombat,
+  aheadOf, applyBuild, checkPlan, combatDone, combatTicks, createMatch, createMission, finishCombat, giveLive, hashState, missionOf, companyOf, missionResult, readLive, rigMark, startCombat, stepAhead, stepCombat, takeOver,
 } from '../sim/index';
 import type { Combat, Plan } from '../sim/index';
 import type { GameRules } from './rules';
@@ -17,4 +17,5 @@ export const gameRules: GameRules<Combat> = {
   botPlan: (state, seat, level) => (state.mission === undefined ? botPlan(state, seat, level) : nothing()),
   *planSteps(state, seat, level) { return state.mission === undefined ? yield* planSteps(state, seat, level) : nothing(); },
   liveBot: (seat, level) => new SeatPilot(seat, level),
+  ahead: { start: aheadOf, take: takeOver, company: companyOf, step: stepAhead, mark: rigMark },
 };

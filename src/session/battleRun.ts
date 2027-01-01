@@ -8,6 +8,7 @@
 
 import type { LiveInput, Plan } from '../sim/types';
 import { TICK_RATE } from '../sim/types';
+import { AheadRun } from './aheadRun';
 import type { ClientSession } from './clientSession';
 import { stillIn } from './room';
 import type { BattleInfo, Room } from './room';
@@ -48,6 +49,8 @@ export interface RunnerOptions {
   desk?: () => LiveDesk | null;
   /** Measures the working time of a step; injectable for tests. */
   workClock?: () => number;
+  /** False: the own rig waits for the host like everything else (for comparing the two). */
+  ahead?: boolean;
 }
 
 export class BattleRunner<B = unknown> {
@@ -60,6 +63,8 @@ export class BattleRunner<B = unknown> {
   last: B | null = null;
   /** Told after every single tick, also while catching up: what happened in it is only there until the next. */
   onTick: (() => void) | null = null;
+  /** The own rig ahead of the battle (aheadRun.ts); null if the rules cannot do that. */
+  readonly ahead: AheadRun<B> | null;
 
   private timer: unknown = null;
   private lastStep = 0;
@@ -91,6 +96,12 @@ export class BattleRunner<B = unknown> {
     this.frameMs = opts.frameMs ?? FRAME_MS;
     this.work = opts.workClock ?? ((): number => performance.now());
     this.desk = opts.desk ?? ((): null => null);
+    this.ahead = rules.ahead && opts.ahead !== false ? new AheadRun(client, rules, () => this.sched.now(), this.work) : null;
+    if (this.ahead) {
+      const { ahead } = this;
+      client.tickNow = (): number | null => this.tickNow(ahead);
+      client.onEarly = (ticks): void => ahead.heard(ticks);
+    }
     this.unsubscribe = client.subscribe(() => this.follow());
     this.follow();
   }
@@ -175,6 +186,34 @@ export class BattleRunner<B = unknown> {
     return this.battle && info ? Math.max(0, Math.min(this.due(), this.known(info) + 1) - this.ticks) : 0;
   }
 
+  /**
+   * The tick at which an act made now counts for the own rig that is ahead; null: nothing is ahead. In a planned battle nothing is until the
+   * player does something: by hand that is only the Core, and until then everybody is seen at the same moment.
+   */
+  private tickNow(ahead: AheadRun<B>): number | null {
+    if (!ahead.mine && !this.goAhead()) return null;
+    return ahead.at;
+  }
+  private goAhead(): boolean {
+    const info = this.client.room?.battle, { seat } = this.client;
+    if (!this.ahead || !this.battle || !info || seat === null || !this.mayAhead(info)) return false;
+    return this.ahead.begin(this.battle, seat, this.ticks, this.due(), info.lag, this.actsOf(info), this.next);
+  }
+  /** Only for somebody who steers, at normal speed, in step with the others, and when there is anything to wait for. */
+  private mayAhead(info: BattleInfo): boolean {
+    return info.lag > 1 && this.pace === 1 && this.still === null && !this.skipping && this.playing() && this.client.status === 'joined' && !this.client.hostHidden
+      && this.wanted - this.ticks < SAME_CLOCK && this.due() > -info.lag - TICK_RATE;
+  }
+  private actsOf(info: BattleInfo): readonly LiveInput[] { return this.desk()?.liveOf(info.id) ?? info.live; }
+  /** After the battle has run on: the own rig as well. */
+  private runAhead(info: BattleInfo): void {
+    const { ahead } = this;
+    if (!ahead || !this.battle) return;
+    if (!this.mayAhead(info)) { ahead.end(); return; }
+    if (!ahead.mine && !(this.client.room?.match?.live && this.goAhead())) return;
+    ahead.advance(this.battle, this.ticks, this.due(), this.actsOf(info), this.next, this.ownDesk() ? -1 : this.client.liveHeard.upTo);
+  }
+
   /** The picture is about to be drawn: step now, instead of when the timer fires. */
   pump(): void {
     if (!this.battle || this.still !== null) return;
@@ -248,6 +287,7 @@ export class BattleRunner<B = unknown> {
 
   /** The battle from its first tick. False when this browser cannot run it. */
   private begin(room: Room, info: BattleInfo): boolean {
+    this.ahead?.end();
     try {
       const battle = this.rules.startCombat(room.match!, this.plansOf(room, info));
       if (this.battle) this.last = this.battle;
@@ -320,12 +360,13 @@ export class BattleRunner<B = unknown> {
         this.next = giveDue(this.rules, battle, acts, this.next, this.ticks);
         this.rules.stepCombat(battle);
         this.ticks++;
+        this.ahead?.ran(battle, this.ticks);
         desk?.ranTo(battle, this.ticks);
         this.onTick?.();
         if (this.work() >= until) break;
       }
       desk?.flushLive();
-      if (!this.rules.combatDone(battle) && this.ticks < MAX_BATTLE_TICKS) { this.plan(this.frameMs); return; }
+      if (!this.rules.combatDone(battle) && this.ticks < MAX_BATTLE_TICKS) { this.runAhead(info); this.plan(this.frameMs); return; }
       const after = this.rules.finishCombat(battle);
       this.stop();
       this.client.reportResult(id, after, this.ticks);
@@ -345,6 +386,7 @@ export class BattleRunner<B = unknown> {
   private stop(): void {
     this.sched.clearTimeout(this.timer);
     this.timer = null;
+    this.ahead?.end();
     if (this.battle) this.last = this.battle;
     this.battle = null;
     this.skipping = false;

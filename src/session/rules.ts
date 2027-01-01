@@ -35,6 +35,20 @@ export interface GameRules<B = unknown> {
   planSteps?(state: MatchState, seat: number, level: BotLevel): Generator<void, Plan>;
   /** A bot that drives and fires by hand in a live battle. */
   liveBot?(seat: number, level: BotLevel): LivePilot<B>;
+  /** One rig alone ahead of the battle, for the picture of its player only (aheadRun.ts). */
+  ahead?: AheadRules<B>;
+}
+
+export interface AheadRules<B = unknown> {
+  /** The rig of a seat and those of `seats` (itself among them) as they are now in the battle, as a battle of their own; null if it has none. Never changes `battle`. */
+  start(battle: B, seat: number, seats: readonly number[]): B | null;
+  /** The same rigs once more as they are now. */
+  take(ahead: B, battle: B): void;
+  /** Which seats belong in it now: whoever the own rig could touch. */
+  company(battle: B, ahead: B | null, seat: number): number[];
+  step(ahead: B): void;
+  /** Equal numbers: the rig is the same in both. NaN when it is lost. */
+  mark(battle: B, seat: number): number;
 }
 
 /** Asked once per tick of the battle on the host's page. */
