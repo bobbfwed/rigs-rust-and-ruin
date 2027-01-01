@@ -22,8 +22,8 @@ export interface PrecacheEntry {
 }
 
 /**
- * Files never stored by the worker at install: the worker itself, source maps, hidden files, and the part for accounts
- * (src/account/firebase.ts), which only players who sign in download.
+ * Files never stored by the worker at install: the worker itself, source maps, hidden files, the part for accounts
+ * (src/account/firebase.ts), which only players who sign in download, and the pictures behind the menu.
  */
 export function isPrecached(path: string): boolean {
   const p = path.replace(/\\/g, '/').replace(/^\.?\//, '');
@@ -31,6 +31,8 @@ export function isPrecached(path: string): boolean {
   if (p === 'sw.js') return false;
   if (name.endsWith('.map')) return false;
   if (/^firebase-.*\.js$/.test(name)) return false;
+  // (The pictures behind the menu are a megabyte of decoration: the worker keeps each once it has been seen, and without them there is the sky.)
+  if (/^assets\/.*\.webp$/.test(p)) return false;
   if (p.split('/').some(part => part.startsWith('.'))) return false;
   return p.length > 0;
 }

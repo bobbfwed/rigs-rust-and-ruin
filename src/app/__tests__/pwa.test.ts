@@ -31,6 +31,7 @@ describe('the offline file list', () => {
     expect(isPrecached('./maps/b.json')).toBe(true);
     expect(isPrecached('assets/firebase-abc.js')).toBe(false);
     expect(isPrecached('icons/firebase.png')).toBe(true);
+    expect([isPrecached('assets/bang-abc.webp'), isPrecached('icons/bang.webp')]).toEqual([false, true]);
   });
 
   it('gives a file the same revision while it is unchanged, and another when it changes', () => {

@@ -12,7 +12,7 @@ What changed in each release, for players. Newest first.
 - Handheld controllers work, everywhere: the sticks drive and aim, and in menus and while building the left stick moves a pointer. Its buttons can be changed, too.
 - A volume for each kind of sound: weapons and explosions, engines and creaking, buttons, and wind.
 - A mission stands still until you do something. Look around and aim in peace: the clock and the enemies start with your first move. So does every new try.
-- The start menu is shorter: Single Player, Multiplayer, Settings.
+- The start menu is shorter: Single Player, Multiplayer, Settings. Behind it, battles hit you in the eye: drawn moments from real matches, in panels that move slowly and change every few seconds.
 - Statistics: how many shots you fired, how many hit, whose Core you destroyed. You see them after each round, for everybody at the end of a match, and all together in the settings.
 - The list of public rooms is a proper table, and it goes on refreshing by itself for an hour.
 - With two teams, the lobby shows each team in a box of its own.

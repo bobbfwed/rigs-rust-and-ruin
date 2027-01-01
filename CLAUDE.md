@@ -85,6 +85,7 @@ and the players see different battles.
 - `npm run dev` - run locally. `npm run check` - types, lint, tests and build, all at once.
 - `node tools/realshot.mjs <url> <out.png> [waitMs] [width] [height] [--touch] [--dpr=N] [--gpu] [--eval=<js>]`
   - screenshot in headless Edge; prints page errors. Phone: `... 844 390 --touch --dpr=2`.
+- `node tools/menuart.mjs` - makes the pictures behind the start menu (`src/ui/menuArt/`, never changed by hand). Needs the dev server.
 - `node tools/settings.mjs` - keys, buttons on the glass, a made-up controller, and that a mission waits for its first move.
 - `--phone` with controls, building, hands or playmatch (`touch`, a page served on localhost): the same on an Android phone at the
   USB cable, in its real Chrome. In a tab it has only 750 x 298 px, in full screen 832 x 384. Never touch its other tabs or apps.

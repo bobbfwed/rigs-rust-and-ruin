@@ -1,7 +1,7 @@
 /* The interface: menu, lobby, end of the match, dialogs. Phone held sideways first; wider screens
    get more room. Colours only through the variables in src/app/style.css. */
 
-/* The sky behind everything: one still picture, no filter and no movement, so it costs no battery. */
+/* The sky behind everything (behind the start menu there are pictures over it, backdrop.ts): one still picture, no filter and no movement, so it costs no battery. */
 .sky { position: fixed; inset: 0; z-index: -1; background: var(--night) url('./sky.svg') 50% 100% / cover no-repeat; }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -374,3 +374,4 @@ body[data-screen="menu"] .toast, body[data-screen="menu"] .update-notice { botto
 @media (max-width: 520px) { .account-row { flex-wrap: wrap; } }
 .name-row:has(.name-note) { flex-wrap: wrap; }
 .name-note { flex: 1 1 100%; margin: 0; color: var(--warn); font-size: 15px; }
+.menu .foot a { white-space: nowrap; }

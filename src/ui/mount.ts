@@ -4,6 +4,8 @@
 
 import type { AppController, LinkBox, Screen } from '../app/controller';
 import { accountPanel } from './accountPanel';
+import { backdrop } from './backdrop';
+import { ART } from './menuArt/list';
 import { campaignView } from './campaign/campaignView';
 import { createChatDock } from './chat/chatDock';
 import { closeConfirm, refreshConfirm } from './confirmDialog';
@@ -30,9 +32,11 @@ export function mountApp(root: HTMLElement, ctrl: AppController, version: string
   const chatRoot = h('div', { class: 'chat-root', id: 'chat-root' });
   // The night sky behind every screen: one still picture (sky.svg), drawn once by the browser.
   const sky = h('div', { class: 'sky', attrs: { 'aria-hidden': 'true' } });
+
+  const pictures = backdrop(ART);
   const account = ctrl.accounts ? accountPanel(ctrl) : null;
   const settings = settingsPanel(ctrl);
-  root.replaceChildren(sky, screenHost, toast, chatRoot, ...(account ? [account.el] : []), settings.el, overlay);
+  root.replaceChildren(sky, pictures.el, screenHost, toast, chatRoot, ...(account ? [account.el] : []), settings.el, overlay);
   followSettings(ctrl.settings);
   startPads(ctrl, root);
   const chat = createChatDock(chatRoot, ctrl);
@@ -54,6 +58,8 @@ export function mountApp(root: HTMLElement, ctrl: AppController, version: string
       view.update();
       screenHost.replaceChildren(view.el);
       document.body.dataset.screen = screen;
+      // (On a small screen the list of rooms covers everything but a few slits: there the quiet sky.)
+      pictures.show(screen === 'menu' || (screen === 'public' && innerWidth >= 900 && innerHeight > 500));
       window.scrollTo(0, 0);
       view.mounted?.();
     } else {

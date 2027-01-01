@@ -1,0 +1,17 @@
+/* The pictures behind the start menu (backdrop.ts). */
+.backdrop { position: fixed; inset: 0; z-index: -1; overflow: hidden; background: #03050c; animation: art-in 0.9s ease-out; }
+.backdrop[hidden] { display: none; }
+@keyframes art-in { from { opacity: 0; } }
+.art-panel { position: absolute; overflow: hidden; background: #070c1c; }
+.art { position: absolute; background: center / 100% 100% no-repeat; will-change: transform; }
+/* A little darker where words stand on it: the title, the corner with the account, and around the menu itself. */
+.backdrop::after { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse max(300px, 22%) 64% at 50% 46%, rgba(3, 6, 18, 0.72), rgba(3, 6, 18, 0.45) 60%, transparent 100%), linear-gradient(180deg, rgba(3, 6, 18, 0.25), transparent 16% 86%, rgba(3, 6, 18, 0.25)); }
+@media (max-height: 519px) and (min-width: 640px) { .backdrop::after { background: linear-gradient(90deg, rgba(3, 6, 18, 0.2), rgba(3, 6, 18, 0.3)); } }
+/* Where the title lies right on a picture: a dark patch behind it that fades out, as wide as its words. */
+.with-art .menu-title { position: relative; isolation: isolate; }
+.with-art .menu-title::before { content: ""; position: absolute; z-index: -1; inset: -14px -30px -12px; background: radial-gradient(closest-side, rgba(3, 5, 12, 0.66), rgba(3, 5, 12, 0.5) 60%, transparent); }
+.with-art .menu-title h1 { text-shadow: 0 2px 0 #03050c, 0 0 18px #03050c, 0 0 34px #03050c; }
+.with-art .menu .version-tag { text-shadow: 0 0 8px #03050c, 0 0 14px #03050c; }
+.with-art .menu .menu-box { background: linear-gradient(180deg, rgba(13, 22, 47, 0.94), rgba(6, 10, 24, 0.95)); }
+.with-art .menu-corner .btn { background: rgba(13, 22, 47, 0.92); }
+@media (min-width: 900px) and (min-height: 501px) { .with-art .public .public-box { background: linear-gradient(180deg, rgba(13, 22, 47, 0.97), rgba(6, 10, 24, 0.97)); } }

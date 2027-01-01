@@ -212,6 +212,11 @@ play is the same host session on an in-memory link.
 - **Controllers** (`src/ui/pad/`): `reader.ts` asks the browser once a frame while there is one. In a battle `PadHands` has it. Everywhere else `PadPointer` makes the events of a mouse, so no screen has to know
   of it; they are not trusted events, so the browser does by itself neither sliders nor full screen nor the first sound. `padUse.on` says what the player uses right now: a move of the real mouse, a touch or a key ends it.
 
+## The pictures behind the start menu
+`src/ui/backdrop.ts` shows them in the panels of `panels.ts`, while the screen is the menu or, on a large screen, the public rooms. They are fetched one by one after the menu stands there, and are not in the list for offline play: the service worker
+keeps what has been seen, and without any there is the sky. Only `transform` and `opacity` move. The pictures come from `tools/menuart.mjs`: `hunt.ts` finds hard hits in matches of bots (a battle is the same every time, so a
+moment is the state before it, the acts and a tick), `shoot.ts` renders it without effects, twice as fine as needed, and `art.ts` draws over it.
+
 ## One round over the network
 1. The host broadcasts the room: planning, deadline, `MatchState`.
 2. Each client sends its plan whenever it changes (at most once a second) and "ready". The host
