@@ -106,7 +106,7 @@ Places are rounded to about 10 units, as by eye.
 | ... while you charge a hop | `hop: { power, x, y }`: where the dots of the hop end. Otherwise null |
 | `v.rigs`, `v.rig('Name')` | the others: `name friend x y vx vy lean hurt` ("whole", "scratched", "hurt", "nearly gone") `parts loose` |
 | `v.things`, `v.thing('cog1')` | what is still there: `name t x y vx vy`; `t` is `cog lamp mine can`; `colour`, if there are cogs of two |
-| `v.gone('lamp1')`, `v.hurt('Name')` | it was taken, shot or destroyed (also for rigs); in a word: "whole" ... "nearly gone", "destroyed", "not to be seen" |
+| `v.gone('lamp1')`, `v.hurt('Name')` | it was taken, shot, or destroyed (also for rigs); in a word: "whole" ... "nearly gone", "destroyed", "not to be seen" |
 | `v.shells`, `v.shots` | shells in the air: `x y vx vy mine`; where yours came down: `n x y hit t path` |
 | `v.zone`, `v.edge` | the green box: `x y w h`; the storm or the water: `kind left right floor` |
 | `v.ground(x)` | height of the ground at x, below your own height; `v.ground(x, y)`: below y; null: none |
@@ -119,7 +119,7 @@ These do what somebody does after a little practice, with the same two hands and
 - `me.flyTo(x, y, { secs, near, through })`: flies in a straight line to a place in the air and stops there (`through`: passes it, not too fast to turn there). From the ground it lifts off first, and with an empty tank it rests there until there is enough for the way. It does not see what is in the way:
   fly around things in several steps. `me.hover(secs)` stays about where it is, `me.land({ x })` comes down (at x). When `flyTo` or `hover` ends, arrived or not, your hand lets go of
   `up`: say at once what comes next, or you fall.
-- `me.aimAt(target, { lob, angle })`: aims at `'Name'`, `'lamp1'` or a place `{ x, y }`, guessing the distance; every shot that was seen to miss makes the next guess better.
+- `me.aimAt(target, { lob, angle })`: aims at `'Name'`, `'lamp1'`, or a place `{ x, y }`, guessing the distance; every shot that was seen to miss makes the next guess better.
   By itself it takes a middling bow, and shoots flat at a place in plain view. `lob`: high, over what is between. `angle`: your own choice, in degrees above the ground, to either side.
 - `me.shootAt(target, { shots, secs, lob, angle })`: aims, waits until loaded, fires, watches, corrects. What moves and is out of reach for a moment, it waits for. True once the target is gone
   (a place never is). If the angle does not carry that far, it takes the nearest one that does, and the story says so.
@@ -168,9 +168,9 @@ rolls, each with the first rig and nothing spent. It ends with an error unless t
 nothing wins without thinking. Where that is meant to be, a file `rules.json` beside the solutions says so: `{ "trivial-ok": true }`, or a list of names such as `["right"]`.
 The same file can give a mission a range of its own for its best solution instead of the 60%: `{ "wins": [0.4, 0.6] }`. (Which missions have it, and why, stands in `PLAN.md`:
 players read this file.) With 20 tries the number is off by up to 20 points; before saying that such a mission is right, take `--n=200`.
-`skill <mission or s1>` plays every solution with casual, average and good hands and says how skilled the hands have to be once one knows how.
+`skill <mission or s1>` plays every solution with casual, average, and good hands and says how skilled the hands have to be once one knows how.
 `table` shows all missions with their last `solve`, and how many tries the players needed. `hands` measures whether the hands keep to their limits. What players did
 is in `.claude/playtests/<mission>/`: a line for each try in `<player>.jsonl`, and their files and films. What `solve` found is in `.claude/playtests/_solve/`: it names the solutions, so blind players
-stay out of there. `solve`, `skill` and `hands` use half of the processor cores, or `--jobs=N`.
+stay out of there. `solve`, `skill`, and `hands` use half of the processor cores, or `--jobs=N`.
 
-`node tools/playpage.mjs <mission|s1|all> [mouse|touch] [address] [--pages=3]` plays the most reliable solution on the running page, with real keys, mouse or fingers, and checks what the page shows; with `--cogs` it goes for all three challenges of each mission. The first lines of the file say more.
+`node tools/playpage.mjs <mission|s1|all> [mouse|touch] [address] [--pages=3]` plays the most reliable solution on the running page, with real keys, mouse, or fingers, and checks what the page shows; with `--cogs` it goes for all three challenges of each mission. The first lines of the file say more.

@@ -25,11 +25,11 @@ are seen later than over a near link. (The page does not explain this; the priva
 ## What strangers can say
 A page sends the id of a phrase or an emoji (`{ t: 'say' }`), never text. The host refuses typed text and unknown ids, with the rate limit of the chat. As the host is
 a stranger, too, a page takes no words from it: `acceptRoom` puts in its own words for the ids, and drops everything else, also sentences of the log that the game does not write.
-Names are the one thing that players write. Direction controls, characters that cannot be seen and towers of accents are taken out of them (`cleanPublicName`), by the host and by every page.
+Names are the one thing that players write. Direction controls, characters that cannot be seen, and towers of accents are taken out of them (`cleanPublicName`), by the host and by every page.
 
 Offensive words in names become cute ones: "Big<bad>99" is shown as "BigBunny99" (`src/session/nameFilter.ts`, called by `cleanPublicName`). Every page does this itself, so a stranger's changed
 program cannot get around it for anybody else, and the same name gives the same cute word everywhere. Rooms with a code are not filtered.
-- The name is folded first, so accents, look-alike letters of other scripts, styled letters, digits and signs used as letters, repeated letters and gaps between letters do not hide a word.
+- The name is folded first, so accents, look-alike letters of other scripts, styled letters, digits and signs used as letters, repeated letters, and gaps between letters do not hide a word.
 - One list of words is looked for anywhere, the other only as whole words, because innocent names contain them. A third list holds innocent words that contain one of the first two. The lists are
   turned by 13 letters, because this repository is public; the head of the file says how to add a word.
 - Mild words (damn, hell, crap, butt) stay. So do neutral words for groups of people, and two-digit numbers, which may be a year of birth.
@@ -58,7 +58,7 @@ Firestore, in the project of the accounts, one document `rooms/{uid}` for each h
 | `map`, `live`, `teams`, `gravity`, `payout`, `seats`, `taken` | what the list shows |
 | `at` | the last sign of life, by the clock of the service |
 
-- A room is in it only in the lobby and with a free seat. It goes out when it is full, started, closed or left, and comes back when a seat is free again.
+- A room is in it only in the lobby and with a free seat. It goes out when it is full, started, closed, or left, and comes back when a seat is free again.
 - The host writes when something changes (at most every 5 s, also if the room was taken out in between) and as a sign of life every 90 s. After 4 minutes without one nobody is shown the room.
 - When the service refuses or the limit is used up, the page waits 10 minutes, whatever happens to the room meanwhile.
 - When nothing has changed in the lobby for an hour, the page takes the room out and says so, with a button to list it again: a forgotten page would write all day.
@@ -73,7 +73,7 @@ Firestore, in the project of the accounts, one document `rooms/{uid}` for each h
 - After a hand-over the new host lists the room under its own account. Without one the room goes on, and the lobby says that it is not in the list.
 
 The free plan has 50,000 reads and 20,000 writes a day for all players together, accounts included. Looking at a list of 10 rooms for five minutes takes about 150 reads, for a whole hour about 700. A lobby open for
-an hour costs about 40 writes. When it is used up the list says that it is closed until tomorrow; open rooms, invite links and rooms with a code go on working. The rules (`firestore.rules`) check every field, let a
+an hour costs about 40 writes. When it is used up the list says that it is closed until tomorrow; open rooms, invite links, and rooms with a code go on working. The rules (`firestore.rules`) check every field, let a
 host write only its own document, and give out at most 30 at a time.
 
 **What the rules cannot prevent.** The 2 s between two writes hold only for changing an entry: somebody with a program of their own can delete and create theirs as often as they like. And anybody, also
@@ -101,5 +101,5 @@ entry can be deleted under the tab **Data**, collection `rooms`.
 ## Checking it
 - `node tools/account-rules.mjs`: the rules and the page's part, against Firebase's stand-ins on this computer.
 - `node tools/account-rules.mjs --keep` and `npm run dev`, then `node tools/public-links.mjs mouse` or `touch`: three real browsers find each other in the list of the stand-in, play over the real
-  relay and lose their host. It asks the browsers which way the bytes go and fails if one of them is not the relay.
+  relay, and lose their host. It asks the browsers which way the bytes go and fails if one of them is not the relay.
 - `net-check.html` says whether the relay of public rooms answers from this device, and how fast.

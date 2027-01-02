@@ -17,11 +17,11 @@ tried on only one real phone so far. There is also a
 - **Build.** Your rig is made of beams and joints around a fragile Core. Put them wherever you
   like: tall, wide, lopsided. Triangles hold, squares fold, and the beams change color to show
   what they are carrying. Every round brings more to build with.
-- **Fight.** Drive, hop, fly, aim and fire yourself, all at the same time. Or choose planned battles: click
+- **Fight.** Drive, hop, fly, aim, and fire yourself, all at the same time. Or choose planned battles: click
   where your rig should go, set your shots on a timeline of 20 seconds, and watch all plans
   play out at once.
 - **Ruin.** Crossfire, recoil, collisions, collapsing towers. Whatever is still attached to your Core afterwards is yours to rebuild.
-- **The ground goes too.** Maps have several levels, with caves, ledges and bridges, and every
+- **The ground goes too.** Maps have several levels, with caves, ledges, and bridges, and every
   weapon damages the ground in its own way. On some maps the safe area shrinks each round and
   drives everyone toward the middle.
 
@@ -37,7 +37,7 @@ The last Core standing wins, or the last team with a Core.
 
 ![The same on a phone: tap where the rig should go, and the line shows how it gets there](docs/screens/phone-route.png)
 
-**Alone:** a campaign of thirty missions. Each has its own money, parts and trouble, more than one
+**Alone:** a campaign of thirty missions. Each has its own money, parts, and trouble, more than one
 way out of it, and four cogs to earn. The title is all the instruction there is, or nearly.
 
 ![The campaign: thirty missions in three sections, and the cogs earned so far](docs/screens/campaign.png)
@@ -65,9 +65,9 @@ A campaign for one player, and progress that can follow you from one device to a
 
 - **0.2.04** (1 January 2027): Make the controls your own, play with a controller, and let a mission wait until you are ready.
   - Settings: move and resize the buttons on a phone, choose your own keys, and set a volume for each kind of sound. With an account they are the same on all your devices.
-  - Handheld controllers work in battles, in the menus and while building.
+  - Handheld controllers work in battles, in the menus, and while building.
   - A mission stands still until your first move: time to look around and aim.
-  - Shots, hits and destroyed Cores are counted, and shown after each round and at the end of a match. The settings have all your numbers, also of missions and cogs.
+  - Shots, hits, and destroyed Cores are counted, and shown after each round and at the end of a match. The settings have all your numbers, also of missions and cogs.
   - A new start menu, in front of moments from real battles. It is shorter, too. The list of public rooms is a proper table, and the lobby shows two teams as two teams.
 - **0.2.03** (31 December 2026): Public rooms, other gravities, and a rig that keeps its balance by itself.
   - Public rooms: find a game with other players in a list and join it, no code and no account needed. You talk with phrases and emoji there.
@@ -83,7 +83,7 @@ A campaign for one player, and progress that can follow you from one device to a
   - "Glass Cannon" and "Look Out Below" are largely new: one shot across an abyss, and a quicker, fairer fight at the bottom of the well.
   - On a phone "Overcharge" has a place of its own in reach of your aiming thumb, and the power of your shot stays readable when you aim steeply.
 - **0.2.01** (29 December 2026): Start on one device, go on with another.
-  - Sign in with Google or GitHub if you like, and your cogs, best results, saved rigs and name are the same on every device.
+  - Sign in with Google or GitHub if you like, and your cogs, best results, saved rigs, and name are the same on every device.
   - Nobody has to: without an account everything works as before and stays on your device.
   - What you have already done is added to your account the first time. If two devices know the same mission, the better result counts.
   - It works offline, too, and catches up when you are back.
@@ -116,16 +116,16 @@ A campaign for one player, and progress that can follow you from one device to a
   - Fuel comes back during a battle, a moment after you last used some.
   - New fuel tanks keep you in the air for longer. They explode when they are shot.
   - While you build, you see whether your rig flies and for how long.
-  - Planned battles: click where your rig should go, and the game works out how to drive, hop or fly there.
+  - Planned battles: click where your rig should go, and the game works out how to drive, hop, or fly there.
   - Some bots fly, too.
 - **0.1.06** (24 December 2026): Drive over the holes, build longer, and take the wheel yourself.
-  - Live battles are the default: you drive, aim and fire yourself, with new keys, or with a stick on a phone.
-  - Big wheels, giant wheels and tracks are new, and small shell holes no longer stop a rig.
-  - Getting level with the ground is one button, with a choice of gyro, side jets or push-off legs.
+  - Live battles are the default: you drive, aim, and fire yourself, with new keys, or with a stick on a phone.
+  - Big wheels, giant wheels, and tracks are new, and small shell holes no longer stop a rig.
+  - Getting level with the ground is one button, with a choice of gyro, side jets, or push-off legs.
   - Beams can be up to three times as long, and a joint can go anywhere on a beam.
   - Lift the rig off the ground to build under the Core, and use "Mirror" to build both sides at once.
 - **0.1.05** (23 December 2026): Live rounds, teams, and a timeline that shows you the future.
-  - Live rounds: drive, hop, aim and fire by hand. Planning is then only for building.
+  - Live rounds: drive, hop, aim, and fire by hand. Planning is then only for building.
   - Two teams of any size, with bots too. Teammates share what they see and have a chat of their own.
   - Rehearse on the timeline: press play, or drag the marker to see your rig at any second.
   - Set a hop by dragging the outline of your rig to where it should land.
@@ -138,24 +138,24 @@ A campaign for one player, and progress that can follow you from one device to a
 - **0.1.03** (23 December 2026): You have to look for the others, and the game tells you more plainly what your plan will do.
   - You see less far, and a shot far away only tells you the direction it came from. Bots have to look for you, too.
   - Aiming on a phone: a small window shows the target and where the shot lands, while your rig stays in view.
-  - Moves say when they end in the storm, in the water or over the edge, and what gets you out.
+  - Moves say when they end in the storm, in the water, or over the edge, and what gets you out.
   - The last round gets its summary, too, with what knocked you out.
   - Big rigs fit through the main tunnels.
 - **0.1.02** (23 December 2026): Three ways to get back on your feet, to try on the test page.
-  - Rigs with side jets, tracks and push-off legs, a button that knocks a rig over, and a hill to climb.
+  - Rigs with side jets, tracks, and push-off legs, a button that knocks a rig over, and a hill to climb.
 - **0.1.01** (23 December 2026): You can learn to hit something, stay on your wheels, and meet bots with a character of their own.
   - Aiming shows where the shot lands and by how much it misses.
-  - A rig can hold an angle or stay upright, on slopes, when braking and after a fall.
-  - Clear warnings before the storm, the crumbling edge or the water reaches you.
+  - A rig can hold an angle or stay upright, on slopes, when braking, and after a fall.
+  - Clear warnings before the storm, the crumbling edge, or the water reaches you.
   - Rebuild puts back what the last battle took, in one tap.
   - Seven kinds of bots with their own way of building and fighting, on three levels.
   - A healthy Core is rarely lost in a single round any more.
 - **0.1.00** (22 December 2026): The first real matches: build, plan, and watch it all happen at once, alone against bots or online.
   - Build freely from six materials, with colors that show what each beam carries.
-  - Eight weapons, a dome, a flak gun and a repair bay; the heavier ones arrive in later rounds.
-  - Lay out driving, jumps and every shot on a 20-second timeline, and rehearse it before you commit.
-  - Four large maps with caves, islands and tunnels, which shrink in different ways.
-  - Knocked-out players watch, chat and bet on the winner.
+  - Eight weapons, a dome, a flak gun, and a repair bay; the heavier ones arrive in later rounds.
+  - Lay out driving, jumps, and every shot on a 20-second timeline, and rehearse it before you commit.
+  - Four large maps with caves, islands, and tunnels, which shrink in different ways.
+  - Knocked-out players watch, chat, and bet on the winner.
   - First sound effects.
 
 </details>
@@ -169,7 +169,7 @@ A campaign for one player, and progress that can follow you from one device to a
   - Hops use up jump fuel, so a rig can no longer fly forever.
 - **0.0.01** (22 December 2026): A first look: menu, lobby, chat, and a test page for the physics.
   - Host a room or join one with a code, up to 8 seats, with bots and chat. There is no real match to play yet.
-  - The test page has rigs that stand, drive, hop, shoot and fall apart on ground that can be blown to pieces.
+  - The test page has rigs that stand, drive, hop, shoot, and fall apart on ground that can be blown to pieces.
 
 </details>
 
@@ -182,10 +182,10 @@ npm install
 npm run dev
 ```
 
-`npm run check` runs the type check, the linter, the tests and a build.
+`npm run check` runs the type check, the linter, the tests, and a build.
 
 ## License
 
-[PolyForm Noncommercial License 1.0.0](LICENSE.md). You may play, study, change and share the game
+[PolyForm Noncommercial License 1.0.0](LICENSE.md). You may play, study, change, and share the game
 for any noncommercial purpose, as long as you credit Brandon Nimon. Selling it or using it
 commercially is not allowed without permission.
