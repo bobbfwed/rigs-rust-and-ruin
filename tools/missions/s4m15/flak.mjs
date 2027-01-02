@@ -1,0 +1,10 @@
+// The way through the valley: long enough for the hole, low enough for the broken pier, and a flak gun that is switched on behind the pier.
+export const build = (b) => {
+  b.mirror((m) => {
+    m.beam(2, 2, 9, 2, 'steel'); m.beam(9, 2, 17, 1, 'steel'); m.beam(2, -2, 6, -4, 'steel'); m.beam(6, -4, 13, -3, 'steel');
+    m.beam(2, 2, 6, -4, 'steel'); m.beam(6, -4, 9, 2, 'steel'); m.beam(9, 2, 13, -3, 'steel'); m.beam(13, -3, 17, 1, 'steel');
+    m.part(2, 2, 'wheel'); m.part(9, 2, 'wheel'); m.part(17, 1, 'wheel');
+  });
+  b.part(2, -2, 'flak');
+};
+export function* play(me) { me.hold('right'); yield* me.until((v) => v.me.x > 2270, 60); me.guard(true); yield* me.until((v) => v.me.x > 3810, 60); me.release(); yield* me.wait(4); }
