@@ -445,7 +445,7 @@ export class Editor {
   settling(): { x: number; y: number; tilt: number; text: string; bad: boolean; folds?: true } | null {
     const e = this.restBuilt === this.model.built ? this.rest.end() : null;
     if (!e) return null;
-    const dx = e.x - this.ground.x, dy = e.y - this.ground.y, lean = Math.abs(e.tilt), low = this.body().low, sinks = dy > low / 3;
+    const dx = e.x - this.ground.x, dy = e.y - this.ground.y, lean = Math.abs(e.tilt);
     const say = (text: string): { x: number; y: number; tilt: number; text: string; bad: boolean } => ({ ...e, text, bad: true });
     // (What folds up has another shape then: no outline of it can be shown, only where it stands.)
     const folds = (text: string): { x: number; y: number; tilt: number; text: string; bad: boolean; folds: true } => ({ ...this.ground, tilt: 0, text, bad: true, folds: true });
@@ -454,11 +454,11 @@ export class Editor {
     if (fault === 'legs') return folds('The legs will fold: brace them crosswise');
     // (A rig that sits down or leans over as one piece comes down, too, but nothing folds.)
     const gone = this.rest.bent(feet) > FOLDED || e.lost === 'broken';
-    if (gone || lean > LEANS || (sinks && lean <= 6)) {
+    if (gone || lean > LEANS) {
       if (fault === 'cable') return folds('Cables cannot carry it: stand it on timber or steel');
       if (lean >= 60) return say('Falls over as soon as the battle starts. Give it a wider stand');
       if (lean > LEANS) return say(`Will lean ${lean}° at the start: give it a wider stand, or build it level`);
-      return folds(!gone ? 'Will sink down at the start: give it more to stand on' : 'Will fold up at the start: brace it crosswise');
+      return folds('Will fold up at the start: brace it crosswise');
     }
     if (Math.abs(dx) > 70) return say(`Slides ${distanceText(Math.abs(dx))} to the ${dx > 0 ? 'right' : 'left'} at the start. Brace would hold it.`);
     return this.high === 0 && (Math.abs(dx) + Math.abs(dy) > 9 || lean > 6) ? { ...e, text: lean > 6 ? `settles like this, leaning ${lean}°` : 'settles like this', bad: false } : null;
