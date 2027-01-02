@@ -41,6 +41,7 @@ physics simulation on a multi-level map whose ground can be blown apart. Last Co
   reconnecting, handing the room to another player when the host disappears.
 - `src/account/` - signing in and the same saves on every device (`docs/accounts.md`). Only `firebase.ts` knows Firebase.
   Never link a billing account to that project: it is free only as long as there is none.
+- `src/profiles/` - several players on one device and in one account; `keys.ts` lists what belongs to a player (`docs/accounts.md`).
 - `src/settings/` - volumes, keys, buttons: the tables of what can be set, and what the player has set. `src/stats/` - what the player has
   done, and the sums of a day for the maker (`docs/statistics.md`). Both without DOM.
 - `src/render/` - draws the simulation's state and never changes it. `src/ui/` - menu, lobby,
@@ -130,6 +131,7 @@ undecided points under "Open questions" with a recommendation instead of decidin
 - Hot paths (physics, ground, drawing) use typed arrays and create no objects per tick or frame.
 - Materials, parts, maps and orders are rows in tables, so new ones are cheap to add.
 - After any interface change, try every control on the running page, with mouse and with touch.
+- **Always use the Oxford comma** ("red, white, and blue"): in the documentation, in every text of the game, in comments, commit messages, and release notes.
 - Comments explain why, in plain words. Edit files with the editor tools, not PowerShell
   `Get-Content`/`Set-Content` (they corrupt special characters).
 - `LICENSE.md` is the PolyForm Noncommercial License 1.0.0 with a "Required Notice" crediting

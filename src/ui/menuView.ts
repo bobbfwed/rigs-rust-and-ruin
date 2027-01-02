@@ -4,6 +4,7 @@
 import type { AppController, MenuPage } from '../app/controller';
 import { PRIVACY_PAGE, profileButton } from './accountPanel';
 import type { Child } from './dom';
+import { whoButton } from './profilesPanel';
 import { h, morph, on } from './dom';
 import { art } from './game/pictures';
 import { fullScreenButton } from './fullScreenButton';
@@ -90,7 +91,7 @@ export function menuView(ctrl: AppController, version: string): View {
   };
   const fullScreen = h('div', { class: 'full-screen-slot' });
   const like = rating(ctrl);
-  const account = ctrl.accounts ? h('div', { class: 'menu-corner' }) : null;
+  const account = ctrl.accounts || ctrl.profiles ? h('div', { class: 'menu-corner' }) : null;
   // Every page lies in the same place, so the box keeps its size when one goes to another (app.css).
   const backBtns: HTMLButtonElement[] = [];
   const page = (name: MenuPage, title: string, ...content: Child[]): HTMLElement => {
@@ -150,8 +151,7 @@ export function menuView(ctrl: AppController, version: string): View {
     messages.replaceChildren(...(strip ? [strip] : []));
     const fill = fullScreenButton(ctrl), old = fullScreen.firstElementChild;
     if (!fill) fullScreen.replaceChildren(); else if (old) morph(old, fill); else fullScreen.append(fill);
-    const mine = profileButton(ctrl), was = account?.firstElementChild;
-    if (mine) { if (was) morph(was, mine); else account?.append(mine); }
+    if (account) morph(account, h('div', { class: 'menu-corner' }, whoButton(ctrl), profileButton(ctrl)));
     if (codeInput.value !== s.joinCode && document.activeElement !== codeInput) { codeInput.value = s.joinCode; drawBoxes(); }
     const key = `${s.installAvailable}|${s.installNote ?? ''}`;
     if (key === lastInstall) return;

@@ -138,14 +138,14 @@ export function accountPanel(ctrl: AppController): AccountPanel {
   const privacy = (): HTMLElement => h('a', { class: 'account-link', text: 'What is stored, and where', attrs: { href: PRIVACY_PAGE, target: '_blank', rel: 'noopener' } });
   const saveFile = (): HTMLElement => button('save-file', [icon('download'), 'Save to file'], () => { ctrl.saveCampaign(); say('Your cogs and designs are in the file.', false); update(); });
   const signOut = (label: string, how: 'sign-out' | 'keep-here' | 'lose' = 'sign-out'): HTMLElement =>
-    button(how, label, () => { const { sync } = ctrl.accounts!; act('signOut', () => sync.signOut({ lose: how === 'lose', keep: how === 'keep-here' }), how === 'keep-here' ? 'You are signed out. Your progress is still here.' : 'You are signed out.'); }, how === 'lose' ? 'btn-danger' : 'btn-quiet', doing !== null);
+    button(how, label, () => { const a = ctrl.accounts!; act('signOut', () => a.signOut({ lose: how === 'lose', keep: how === 'keep-here' }), how === 'keep-here' ? 'You are signed out. Your progress is still here.' : 'You are signed out.'); }, how === 'lose' ? 'btn-danger' : 'btn-quiet', doing !== null);
   const adopt = (): HTMLElement => button('adopt', 'Add what is here to my account', () => { const { sync } = ctrl.accounts!; act('adopt', () => sync.adoptForeign(), null); }, 'btn-quiet', doing !== null);
   /** One for each way this person has into the account; it opens the same window as signing in. */
   const eraseButtons = (): Child[] => {
     const ways = ctrl.accounts!.state.person?.providers ?? [];
     return (ways.length ? ways : PROVIDERS).map(p => button(`erase-${p}`, `Confirm with ${PROVIDER_NAME[p]} and delete`, () => {
-      const { sync } = ctrl.accounts!;
-      act('delete', () => sync.deleteAccount(p), 'Your account is deleted. What is on this device stays.', p);
+      const a = ctrl.accounts!;
+      act('delete', () => a.deleteAccount(p), 'Your account is deleted. What is on this device stays.', p);
     }, 'btn-danger', !ready() || ctrl.accounts!.state.status === 'syncing'));
   };
   /** What the service is doing, while nothing can be pressed because of that. */
@@ -162,7 +162,7 @@ export function accountPanel(ctrl: AppController): AccountPanel {
     if (step === 'delete' && s.person) {
       return {
         title: 'Delete your account?', body: [
-          h('p', { text: 'Deleted for good: your account, with the cogs, times, rigs and player name kept in it. Your other devices no longer sync.' }),
+          h('p', { text: `Deleted for good: your account, with the cogs, times, rigs and player name kept in it${(ctrl.profiles?.all.length ?? 1) > 1 ? ', of all its players' : ''}. Your other devices no longer sync.` }),
           h('p', { text: 'What stays: everything on this device. You go on playing here without an account.' }),
           h('div', { class: 'account-btns' }, eraseButtons(), button('back', 'Cancel', () => go('main'))),
         ],
@@ -248,7 +248,7 @@ export function accountPanel(ctrl: AppController): AccountPanel {
         ],
       };
       default: {
-        const waits = waitingText(s.waitingRigs), { book } = ctrl.stats, full = s.error?.code === 'FULL', { person } = s;
+        const several = (ctrl.profiles?.all.length ?? 1) > 1, waits = waitingText(s.waitingRigs), { book } = ctrl.stats, full = s.error?.code === 'FULL', { person } = s;
         return {
           title: 'Your profile', body: [
             h('div', { class: 'profile-top' }, nameField(), cogs()),
@@ -260,7 +260,7 @@ export function accountPanel(ctrl: AppController): AccountPanel {
               button('sync', 'Sync now', () => a.sync.networkBack(), 'btn-quiet', s.status === 'syncing' || full || doing !== null),
               s.status !== 'syncing' && (s.dirty || s.status === 'waiting') ? saveFile() : null,
               signOut('Sign out'), button('delete', 'Delete my account', () => { a.sync.prepareWindow(); go('delete'); }, 'btn-quiet', doing !== null)),
-            h('div', { class: 'account-row' }, h('p', { class: 'hint', text: 'Signing out takes your progress off this device. It stays in the account.' }), privacy()),
+            h('div', { class: 'account-row' }, h('p', { class: 'hint', text: several ? 'Signing out takes the progress of all players of this account off this device. It stays in the account.' : 'Signing out takes your progress off this device. It stays in the account.' }), privacy()),
           ],
         };
       }

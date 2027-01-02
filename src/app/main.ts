@@ -14,7 +14,9 @@ import { ACCOUNT_CONFIG, accountPlace } from '../account/config';
 import { CAMPAIGN_KEY, DESIGNS_KEY } from '../campaign';
 import { gameRules } from '../session/gameRules';
 import type { KeyStore } from '../session/store';
-import { localStorageStore, sessionStorageStore } from '../session/store';
+import { letGo, plainOf, playAs } from '../profiles/keys';
+import { PROFILES_KEY, Profiles } from '../profiles/profiles';
+import { localStorageStore, sessionStorageStore, slotStore } from '../session/store';
 import { artSeen } from '../ui/backdrop';
 import { mountApp } from '../ui/mount';
 import { daysRequest } from '../stats';
@@ -34,6 +36,11 @@ import { installAdvice } from './install';
 import { registerServiceWorker, watchInstall } from './pwa';
 import type { WakeSentinel } from './wakeLock';
 import { ScreenKeeper } from './wakeLock';
+
+/** Who plays here (src/profiles). Known before anything else is read from the device. Not with a player in every tab. */
+const profiles = new URLSearchParams(window.location.search).get('t') === 'local' ? null : new Profiles({ device: slotStore(''), of: slotStore });
+if (profiles) playAs(profiles.slot);
+const whose = profiles?.mine.born;
 
 const params = new URLSearchParams(window.location.search);
 /** With ?debug&ahead=off the own rig waits for the host like everything else, to compare the two (tools/ahead.mjs). */
@@ -171,6 +178,8 @@ const ctrl = new AppController({
   transport,
   serverNow,
   identity: identityStore(),
+  ...(profiles ? { profiles } : {}),
+  reload: (): void => window.location.reload(),
   // (Two tabs with a player each, for testing, have a campaign each.)
   ...(params.get('t') === 'local' ? {} : { progress: localStorageStore() }),
   rules,
@@ -190,7 +199,16 @@ errors.heard = (text): void => ctrl.visit?.error(text);
 startVisit(ctrl);
 void ctrl.playFromAddress();
 // Another tab has written down something of the campaign.
-window.addEventListener('storage', (e) => { if (e.key === null || e.key === CAMPAIGN_KEY || e.key === DESIGNS_KEY) ctrl.campaign.refresh(); ctrl.settings.refresh(); ctrl.stats.book.refresh(); ctrl.accounts?.storage(e.key); });
+window.addEventListener('storage', (e) => {
+  // (There, the player of this page was deleted or has got another place.)
+  if (profiles && (e.key === null || e.key === PROFILES_KEY) && !profiles.all.some(p => p.slot === profiles.slot && p.born === whose)) { letGo(); window.location.reload(); return; }
+  const key = e.key === null ? null : plainOf(profiles?.slot ?? '', e.key);
+  if (e.key !== null && key === null) return; // (of another player)
+  if (key === null || key === CAMPAIGN_KEY || key === DESIGNS_KEY) ctrl.campaign.refresh();
+  ctrl.settings.refresh();
+  ctrl.stats.book.refresh();
+  ctrl.accounts?.storage(key);
+});
 // A device that belongs to an account syncs once the page can be seen.
 if (ctrl.accounts) requestAnimationFrame(() => setTimeout(() => ctrl.accounts?.loadIfOurs(), 0));
 keepRelayChecked(); // quietly, so that hosting or joining later need not wait for it
@@ -198,7 +216,7 @@ keepRelayChecked(); // quietly, so that hosting or joining later need not wait f
 // The Back of a phone does not throw anybody out of a match.
 const backKey = new BackKey({
   push: (): void => { window.history.pushState(null, ''); },
-  holds: (): boolean => ctrl.room !== null || ctrl.screen === 'campaign' || ctrl.screen === 'public' || ctrl.state.menu !== 'main' || ctrl.state.accountOpen || ctrl.state.settingsOpen || ctrl.state.reportOpen,
+  holds: (): boolean => ctrl.room !== null || ctrl.screen === 'campaign' || ctrl.screen === 'public' || ctrl.state.menu !== 'main' || ctrl.state.accountOpen || ctrl.state.profilesOpen || ctrl.state.settingsOpen || ctrl.state.reportOpen,
   up: (): boolean => ctrl.goBack(),
   tell: (): void => ctrl.notify('Still here. To leave, use Leave in the menu.'),
 });

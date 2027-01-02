@@ -6,10 +6,10 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Four documents for each player, and nobody but that player sees or changes them.
+    // Four documents for each player and for each further profile of the account (places 2 to 6), and one that lists the profiles. Nobody but that player sees or changes them.
     match /players/{uid}/saves/{kind} {
       function mine() {
-        return request.auth != null && request.auth.uid == uid && kind in ['progress', 'builds', 'designs', 'profile'];
+        return request.auth != null && request.auth.uid == uid && (kind == 'people' || kind.matches('^(progress|builds|designs|profile)(-[2-6])?$'));
       }
       // { v, data } and nothing else. A string is measured in characters.
       function sound(d) {

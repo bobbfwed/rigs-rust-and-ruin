@@ -12,6 +12,9 @@ import type { KeyStore } from '../../session/store';
 import { memoryStore } from '../../session/store';
 import { SettingsBook } from '../../settings';
 import { StatsBook } from '../../stats';
+import type { Slot } from '../../profiles/keys';
+import { keyIn } from '../../profiles/keys';
+import { Profiles } from '../../profiles/profiles';
 import { ANCHOR, DIRT, addMission, jointKey } from '../../sim/index';
 import type { BuildOp, MissionDef } from '../../sim/index';
 import { piece, slab } from '../../sim/pieces';
@@ -34,12 +37,12 @@ const HOBB: Person = { uid: 'u-hobb', name: 'Hobb', email: null, providers: ['gi
 
 interface Page extends Device { w: AppWorld; service: MemoryAccount; loads: () => number; settle: (ms?: number) => Promise<void> }
 /** A page on a device with this storage; `person` is signed in there. */
-function page(cloud: MemoryCloud, o: { identity?: KeyStore; person?: Person | null; load?: () => Promise<AccountService> } = {}): Page {
+function page(cloud: MemoryCloud, o: { identity?: KeyStore; person?: Person | null; load?: () => Promise<AccountService>; profiles?: Profiles; reload?: () => void } = {}): Page {
   const w = world(), service = memoryAccount(cloud, o.person ?? null);
   service.signIn.people.google = WREN;
   service.signIn.people.github = HOBB;
   const load = vi.fn(o.load ?? ((): Promise<AccountService> => Promise.resolve(service)));
-  const d = device(w, { rules: gameRules as never, missions: [ID, 's1m82'], identity: o.identity ?? memoryStore(), account: { load } });
+  const d = device(w, { rules: gameRules as never, missions: [ID, 's1m82'], identity: o.identity ?? memoryStore(), account: { load }, ...(o.profiles ? { profiles: o.profiles } : {}), ...(o.reload ? { reload: o.reload } : {}) });
   /** Lets so much time pass (none: only what is under way ends). */
   const settle = async (ms = 0): Promise<void> => {
     await tick();
@@ -244,5 +247,134 @@ describe('settings and statistics', () => {
     expect([new SettingsBook(b).now.keys.fire, new StatsBook(b).totals.shots]).toEqual([['KeyV'], 3]);
     expect(await two.ctrl.accounts!.sync.signOut()).toEqual({ ok: true });
     expect([new SettingsBook(b).partText('keys'), new StatsBook(b).empty]).toEqual([null, true]);
+  });
+});
+
+// Several players on one device and in one account (src/profiles, src/account/people.ts).
+describe('profiles', () => {
+  /** A phone: what is kept on it, and the page of whoever plays. A reload is a new page. */
+  const phone = (cloud: MemoryCloud, person: Person | null = WREN): { raw: KeyStore; of: (s: Slot) => KeyStore; open: () => Promise<Page>; reloads: () => number; cogs: (s: Slot, n: number) => void } => {
+    const raw = memoryStore(), of = (s: Slot): KeyStore => ({ get: k => raw.get(keyIn(s, k)), set: (k, v) => raw.set(keyIn(s, k), v), remove: (k) => { raw.remove(keyIn(s, k)); } });
+    let reloads = 0;
+    return {
+      raw, of, reloads: () => reloads,
+      cogs: (s, n) => { of(s).set('rrr.campaign', JSON.stringify({ v: 1, missions: { [ID]: { cogs: n, tries: 3, fails: 0, best: 500, least: 50 } } })); },
+      open: async () => {
+        const profiles = new Profiles({ device: raw, of }), p = page(cloud, { identity: of(profiles.slot), person, profiles, reload: () => { reloads++; } });
+        p.ctrl.accounts!.loadIfOurs();
+        if (person) p.ctrl.openAccount();
+        await p.settle(); await p.settle(4000);
+        p.ctrl.closeAccount();
+        return p;
+      },
+    };
+  };
+  const names = (p: Page): unknown[] => p.ctrl.profiles!.all.map(q => [q.slot, q.name, q.away]);
+  const switchTo = async (p: Page, slot: Slot): Promise<void> => { await Promise.all([p.ctrl.switchProfile(slot), p.settle(5000)]); };
+
+  it('a child beside a parent: each with progress, name, and saves in the account of their own, on every device', async () => {
+    const cloud = new MemoryCloud(), a = phone(cloud);
+    a.of('').set('rrr.name', 'Ann'); a.cogs('', 15);
+    const ann = await a.open();
+    expect(ann.ctrl.campaign.cogs.have).toBe(4);
+    expect(ann.ctrl.addProfile('  ')).toBe('Type a name first.');
+    expect(ann.ctrl.addProfile('ann')).toMatch(/already/);
+    expect(ann.ctrl.addProfile('Ben')).toBeNull();
+    await ann.settle(5000);
+    expect(a.reloads()).toBe(1);
+    const ben = await a.open();
+    expect([ben.ctrl.state.name, ben.ctrl.campaign.cogs.have, ben.ctrl.accounts!.state.status]).toEqual(['Ben', 0, 'synced']);
+    await play(ben);
+    await until(ben.w, () => ben.ctrl.room!.phase === 'planning');
+    ben.ctrl.leave();
+    await ben.settle(5000);
+    const has = ben.ctrl.campaign.mission(ID).tries;
+    expect(has).toBe(1);
+    expect([cloud.docs('u-wren').progress?.data.includes('"cogs":15'), cloud.docs('u-wren', '2').progress?.data.includes('"tries":1')]).toEqual([true, true]);
+    // Another device of the same account finds both, and Ben there is Ben.
+    const b = phone(cloud), first = await b.open();
+    expect(names(first)).toEqual([['', 'Ann', false], ['2', 'Ben', true]]);
+    expect(first.ctrl.campaign.cogs.have).toBe(4);
+    await switchTo(first, '2');
+    const there = await b.open();
+    expect([there.ctrl.state.name, there.ctrl.campaign.cogs.have, there.ctrl.campaign.mission(ID).tries]).toEqual(['Ben', 0, 1]);
+    // And Ann's things were touched by none of it.
+    await switchTo(there, '');
+    expect((await b.open()).ctrl.campaign.mission(ID)).toMatchObject({ cogs: 15, tries: 3 });
+  });
+
+  it('two devices put somebody into the same place without a network: nobody is mixed up, both stay', async () => {
+    const cloud = new MemoryCloud(), a = phone(cloud), b = phone(cloud, null);
+    a.of('').set('rrr.name', 'Ann');
+    (await a.open()).ctrl.addProfile('Ben'); new Profiles({ device: a.raw, of: a.of }).use('2'); a.cogs('2', 3);
+    await a.open();
+    const q = new Profiles({ device: b.raw, of: b.of });
+    q.create('Cat'); q.use('2'); b.cogs('2', 7);
+    // Now the second device signs in, as Cat.
+    const online = phone(cloud);
+    for (const key of ['rrr.profiles', 'rrr.2.name', 'rrr.2.campaign']) online.raw.set(key, b.raw.get(key)!);
+    await online.open();
+    expect(online.reloads()).toBe(1);
+    expect(cloud.docs('u-wren', '2').progress?.data).toContain('"cogs":3');
+    const cat = await online.open();
+    expect([cat.ctrl.profiles!.slot, cat.ctrl.state.name, cat.ctrl.campaign.mission(ID).cogs]).toEqual(['3', 'Cat', 7]);
+    expect(cloud.docs('u-wren', '3').progress?.data).toContain('"cogs":7');
+    expect(names(cat).map(x => (x as unknown[])[1])).toContain('Ben');
+  });
+
+  it('deleted on one device, gone on the other; not without the account', async () => {
+    const cloud = new MemoryCloud(), a = phone(cloud), b = phone(cloud);
+    a.of('').set('rrr.name', 'Ann');
+    const ann = await a.open();
+    ann.ctrl.addProfile('Ben'); await ann.settle(5000); await a.open();
+    await switchTo(await b.open(), '2');
+    expect((await b.open()).ctrl.state.name).toBe('Ben');
+    new Profiles({ device: a.raw, of: a.of }).use('');
+    const again = await a.open();
+    again.service.saves.online = false;
+    expect(await again.ctrl.dropProfile('2')).toMatchObject({ ok: false, code: 'OFFLINE' });
+    expect(names(again)).toHaveLength(2);
+    again.service.saves.online = true;
+    expect(await again.ctrl.dropProfile('2')).toEqual({ ok: true });
+    expect([names(again).length, cloud.docs('u-wren', '2').profile, a.raw.get('rrr.2.name')]).toEqual([1, undefined, null]);
+    await b.open();
+    expect([b.reloads(), new Profiles({ device: b.raw, of: b.of }).slot, b.raw.get('rrr.2.name')]).toEqual([2, '', null]);
+    // (The own one and the first cannot be deleted.)
+    expect([(await again.ctrl.dropProfile('')).ok]).toEqual([false]);
+  });
+
+  it('signing out takes all of the account off, after everything of everybody has gone there; a profile of nobody\'s account stays', async () => {
+    const cloud = new MemoryCloud(), a = phone(cloud);
+    a.of('').set('rrr.name', 'Ann'); a.cogs('', 15);
+    const ann = await a.open();
+    ann.ctrl.addProfile('Ben'); await ann.settle(5000); await a.open();
+    // Ben has played without a network since.
+    a.cogs('2', 7);
+    new Profiles({ device: a.raw, of: a.of }).use('');
+    const p = await a.open();
+    const done = p.ctrl.accounts!.signOut();
+    await p.settle(3000);
+    expect(await done).toEqual({ ok: true });
+    expect(cloud.docs('u-wren', '2').progress?.data).toContain('"cogs":7');
+    expect([a.raw.get('rrr.campaign'), a.raw.get('rrr.2.campaign'), a.raw.get('rrr.2.name'), names(p).length]).toEqual([null, null, null, 1]);
+  });
+
+  it('signing out without an answer asks first and takes nothing; keeping leaves everybody here', async () => {
+    const cloud = new MemoryCloud(), a = phone(cloud);
+    a.of('').set('rrr.name', 'Ann'); a.cogs('', 15);
+    const ann = await a.open();
+    ann.ctrl.addProfile('Ben'); await ann.settle(5000); await a.open();
+    a.cogs('2', 7);
+    new Profiles({ device: a.raw, of: a.of }).use('');
+    const p = await a.open();
+    p.service.saves.online = false;
+    let done = p.ctrl.accounts!.signOut();
+    await p.settle(3000);
+    expect((await done).ok).toBe(false);
+    expect([a.raw.get('rrr.2.campaign')?.includes('"cogs":7'), a.raw.get('rrr.campaign')?.includes('"cogs":15')]).toEqual([true, true]);
+    done = p.ctrl.accounts!.signOut({ keep: true });
+    await p.settle(3000);
+    expect(await done).toEqual({ ok: true });
+    expect([names(p), a.raw.get('rrr.2.campaign')?.includes('"cogs":7'), a.raw.get('rrr.2.account'), p.ctrl.profiles!.uid]).toEqual([[['', 'Ann', false], ['2', 'Ben', false]], true, null, null]);
   });
 });

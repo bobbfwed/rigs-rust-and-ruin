@@ -2,6 +2,23 @@
 
 What changed in each release, for players. Newest first.
 
+## 0.2.05 - 1 January 2027
+
+**Forty-five missions with cogs that are worth a fight, two new maps, and a profile for everybody in the family.**
+
+- Fifteen new missions, five in each section. Some of them are large, and lead up and down.
+- Two or three cogs of a mission are as easy to get as before, but one or two take several tries and another rig. Where a challenge has become harder, its cog has to be earned again.
+- The campaign opens with its three sections, and shows the cogs and the completed missions of each. A section opens with 38 of the 60 cogs of the one before.
+- Two new maps for matches.
+- Several players on one device: "Who is playing?", in the corner of the start menu. Everybody has their own name, progress, rigs, statistics, and settings, and with an account they are there on all your devices.
+- Opening the menu, the help, or the settings pauses a mission and a match against bots. In a battle the menu button is a pause button.
+- On a phone the game is played sideways only: the installed app turns by itself, and in a browser you are asked to turn the phone.
+- The settings and the account panel can be scrolled on a phone.
+- Buttons on the glass that you never use can be removed, under "Arrange the buttons".
+- "Report a problem": tell the maker of the game what went wrong, with a picture of the game if you want.
+- The maker now also sees how long and on what kind of device the game is played, still without your name and without anything that could tell who you are. The switch in the settings turns all of it off.
+- The pictures behind the start menu are there on phones that save power or data, too, and the installed app goes over to a new version by itself.
+
 ## 0.2.04 - 1 January 2027
 
 **Make the controls your own, play with a controller, and let a mission wait until you are ready.**

@@ -11,10 +11,12 @@ import {
 } from 'firebase/auth';
 import type { DocumentReference } from 'firebase/firestore/lite';
 import {
-  Timestamp, collection, connectFirestoreEmulator, deleteDoc, doc, documentId, getDocs, getFirestore, limit, orderBy, query, runTransaction, serverTimestamp,
+  Timestamp, collection, connectFirestoreEmulator, deleteDoc, doc, documentId, getDoc, getDocs, getFirestore, limit, orderBy, query, runTransaction, serverTimestamp,
   setDoc, startAfter, updateDoc, where, writeBatch,
 } from 'firebase/firestore/lite';
 import type { Shelf } from '../stats/slots';
+import type { Slot } from '../profiles/keys';
+import { SLOTS } from '../profiles/keys';
 import type { AccountConfig, Emulators } from './config';
 import type { AccountErrorCode, AccountService, CloudDoc, CloudDocs, CloudSaves, DocKind, Person, ProviderId, RoomList, SignIn } from './types';
 import { AccountError, DOC_KINDS, DOC_MAX, FIND_MOST } from './types';
@@ -250,38 +252,39 @@ const NOTHING_TO_WRITE = new Error('nothing to write');
 const collided = (e: unknown): boolean => ['aborted', 'failed-precondition', 'already-exists'].includes(codeOf(e));
 
 function savesOf(auth: Auth, db: ReturnType<typeof getFirestore>, limitMs: number): CloudSaves {
-  const at = (uid: string, kind: DocKind): DocumentReference => doc(db, 'players', uid, 'saves', kind);
+  const at = (uid: string, kind: DocKind | 'people', slot: Slot = ''): DocumentReference => doc(db, 'players', uid, 'saves', slot === '' || kind === 'people' ? kind : `${kind}-${slot}`);
+  const KINDS = [...DOC_KINDS, 'people'] as const;
   /** Asking for somebody else's documents would only be refused, and without anybody signed in as well. */
   const known = async (uid: string): Promise<void> => {
     await auth.authStateReady();
     if (auth.currentUser?.uid !== uid) throw new AccountError('EXPIRED', 'this player is not signed in');
   };
 
-  const once = (uid: string, change: (found: CloudDocs) => CloudDocs, late: () => boolean): Promise<void> => runTransaction(db, async (t) => {
-    const read = await Promise.all(DOC_KINDS.map(async (kind) => [kind, readDoc((await t.get(at(uid, kind))).data())] as const));
+  const once = (uid: string, change: (found: CloudDocs) => CloudDocs, late: () => boolean, slot: Slot): Promise<void> => runTransaction(db, async (t) => {
+    const read = await Promise.all(KINDS.map(async (kind) => [kind, readDoc((await t.get(at(uid, kind, slot))).data())] as const));
     if (late()) throw NOTHING_TO_WRITE;
     const found: CloudDocs = {};
     for (const [kind, d] of read) if (d) found[kind] = d;
     const unreadable = new Set(read.filter(([, d]) => d?.v === UNREADABLE.v).map(([kind]) => kind));
     const wanted = change(found);
     let writes = 0;
-    for (const kind of DOC_KINDS) {
+    for (const kind of KINDS) {
       const d = wanted[kind];
       if (!d) continue;
       if (unreadable.has(kind)) throw new AccountError('FAILED', `${kind} cannot be read and must stay as it is`);
       if (!goodVersion(d.v) || d.data.length > DOC_MAX) throw new AccountError('FAILED', `${kind} is too large or has no version`);
-      t.set(at(uid, kind), { v: d.v, data: d.data });
+      t.set(at(uid, kind, slot), { v: d.v, data: d.data });
       writes++;
     }
     if (writes === 0) throw NOTHING_TO_WRITE;
   }, { maxAttempts: 1 });
 
   return {
-    update: (uid, change) => within(limitMs, async (late) => {
+    update: (uid, change, slot = '') => within(limitMs, async (late) => {
       await known(uid);
       // The SDK could try again by itself, but it does so after any error and waits up to a minute in between: a used-up limit would look like no network.
       for (let n = 1; !late(); n++) {
-        try { return await once(uid, change, late); } catch (e) {
+        try { return await once(uid, change, late, slot); } catch (e) {
           if (e === NOTHING_TO_WRITE) return;
           if (n >= TRIES || !collided(e)) throw e;
         }
@@ -295,9 +298,20 @@ function savesOf(auth: Auth, db: ReturnType<typeof getFirestore>, limitMs: numbe
       // What may still stand in the list of public rooms. (Where the rules for it are not in force there is nothing of it.)
       await deleteDoc(doc(db, 'rooms', uid)).catch((e: unknown) => { if ((e as { code?: unknown } | null)?.code !== 'permission-denied') throw e; });
       const batch = writeBatch(db);
-      for (const kind of DOC_KINDS) batch.delete(at(uid, kind));
+      for (const slot of SLOTS) for (const kind of DOC_KINDS) batch.delete(at(uid, kind, slot));
+      batch.delete(at(uid, 'people'));
       await batch.commit();
     }),
+    drop: (uid, slot, people) => within(limitMs, async (late) => {
+      await known(uid);
+      if (late()) return;
+      await runTransaction(db, async (t) => {
+        const next = people(readDoc((await t.get(at(uid, 'people'))).data()));
+        for (const kind of DOC_KINDS) t.delete(at(uid, kind, slot));
+        if (next) t.set(at(uid, 'people'), { v: next.v, data: next.data });
+      }, { maxAttempts: TRIES });
+    }),
+    people: (uid) => within(limitMs, async () => { await known(uid); return readDoc((await getDoc(at(uid, 'people'))).data()); }),
   };
 }
 

@@ -1,7 +1,8 @@
 // Accounts in the memory of this page, for tests and for trying things out: several devices with one cloud. They can be slow, fail, go
 // offline, lose an answer, and meet another device that writes at the same time.
 
-import type { AccountErrorCode, AccountService, CloudDocs, CloudSaves, ListedRoom, Person, ProviderId, RawRoom, RoomList, SignIn } from './types';
+import type { Slot } from '../profiles/keys';
+import type { AccountErrorCode, AccountService, CloudDoc, CloudDocs, CloudSaves, ListedRoom, Person, ProviderId, RawRoom, RoomList, SignIn } from './types';
 import { AccountError, DOC_KINDS, DOC_MAX, FIND_MOST } from './types';
 
 const copyOf = (docs: CloudDocs | undefined): CloudDocs => JSON.parse(JSON.stringify(docs ?? {})) as CloudDocs;
@@ -14,7 +15,9 @@ export class MemoryCloud {
   now: () => number = () => Date.now();
   /** Updates that have written something. */
   writes = 0;
-  docs(uid: string): CloudDocs { return copyOf(this.players.get(uid)); }
+  /** Of the profile in this place, with the list of all of them. */
+  docs(uid: string, slot: Slot = ''): CloudDocs { const own = copyOf(this.players.get(slot === '' ? uid : `${uid}/${slot}`)), people = this.people.get(uid); return people ? { ...own, people: { ...people } } : own; }
+  readonly people = new Map<string, CloudDoc>();
 }
 
 /** One device's way to the cloud. */
@@ -47,28 +50,39 @@ export class MemorySaves implements CloudSaves {
     return () => { this.gate = null; open(); };
   }
 
-  async update(uid: string, change: (found: CloudDocs) => CloudDocs): Promise<void> {
+  async update(uid: string, change: (found: CloudDocs) => CloudDocs, slot: Slot = ''): Promise<void> {
     await this.begin();
     if (this.twice) {
-      change(this.cloud.docs(uid));
+      change(this.cloud.docs(uid, slot));
       this.between?.();
     }
-    const found = this.cloud.docs(uid), write = copyOf(change(this.cloud.docs(uid)));
+    const found = this.cloud.docs(uid, slot), { people, ...write } = copyOf(change(this.cloud.docs(uid, slot)));
     for (const kind of DOC_KINDS) {
       const doc = write[kind];
       if (doc && (doc.data.length > DOC_MAX || doc.v < (found[kind]?.v ?? 1))) throw new AccountError('FAILED', 'too large, or older than what is there');
     }
     if (Object.keys(write).length > 0) {
-      this.cloud.players.set(uid, { ...found, ...write });
+      delete found.people;
+      this.cloud.players.set(slot === '' ? uid : `${uid}/${slot}`, { ...found, ...write });
       this.cloud.writes++;
     }
+    if (people) this.cloud.people.set(uid, people);
     await this.end();
   }
   async erase(uid: string): Promise<void> {
     await this.begin();
-    this.cloud.players.delete(uid);
+    for (const key of [...this.cloud.players.keys()]) if (key === uid || key.startsWith(`${uid}/`)) this.cloud.players.delete(key);
+    this.cloud.people.delete(uid);
     await this.end();
   }
+  async drop(uid: string, slot: Slot, people: (found: CloudDoc | undefined) => CloudDoc | null): Promise<void> {
+    await this.begin();
+    const next = people(this.cloud.people.get(uid));
+    this.cloud.players.delete(`${uid}/${slot}`);
+    if (next) this.cloud.people.set(uid, next);
+    await this.end();
+  }
+  async people(uid: string): Promise<CloudDoc | undefined> { await this.begin(); await this.end(); return this.cloud.people.get(uid); }
 
   private async begin(): Promise<void> {
     this.asked++;
