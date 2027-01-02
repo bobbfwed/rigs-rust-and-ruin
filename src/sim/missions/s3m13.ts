@@ -40,7 +40,7 @@ export const mission: MissionDef = {
   parts: ['wheel', 'bigwheel', 'cannon', 'scatter', 'mortar', 'cluster', 'emp', 'tank'],
   tunes: true,
   hits: 7,
-  secs: 70,
+  secs: 67,
   foes: [
     {
       name: 'Bastion',
@@ -57,5 +57,5 @@ export const mission: MissionDef = {
   ],
   things: [{ t: 'lamp', id: 'heart', x: 1990, y: 640, r: 16 }],
   goal: { t: 'destroy' },
-  cogs: [{ t: 'shoot', ids: ['heart'] }, { t: 'money', most: 100 }, { t: 'time', secs: 26 }],
+  cogs: [{ t: 'shoot', ids: ['heart'] }, { t: 'money', most: 120 }, { t: 'time', secs: 26 }],
 };
