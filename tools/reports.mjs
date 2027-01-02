@@ -90,10 +90,11 @@ async function run(part) {
     await t.ev('__game.panel="people"'); await sleep(400); await t.press('[data-do="report"]'); await picture('solo'); await t.press('[data-report="close"]');
     // ---- the record of the visit, as it goes out when the page is hidden for good
     await t.ev('__app.leave()'); await sleep(300);
-    const before = (await stored('visits')).length;
+    const before = new Set((await stored('visits')).map((v) => v.id));
     await t.ev('__app.pageLeaving(true)'); await sleep(1200);
-    const visits = await stored('visits');
-    check(visits.length > before, 'the visit is in the database', JSON.stringify(visits.find((v) => (v.map ?? '').includes('s1m05'))).slice(0, 700));
+    // (The other sizes are tried at the same time, so it has to be one of this size.)
+    const wide = Math.floor(SIZES[part].width / 50) * 50, visit = (await stored('visits')).find((v) => !before.has(v.id) && v.view?.startsWith(`${wide}x`));
+    check(!!visit && visit.map?.includes('s1m05') && visit.solo === 1, 'the visit is in the database', JSON.stringify(visit)?.slice(0, 700));
     // ---- the question
     // (Written by the new page: the old one still writes its own when it goes.)
     const { result } = await t.send('Page.addScriptToEvaluateOnNewDocument', { source: 'localStorage["rrr.visits"]=JSON.stringify({first:"2026-12-20",last:"2026-12-31",n:3,secs:4000,done:5,asked:false})' });

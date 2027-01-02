@@ -34,8 +34,9 @@ A device may have up to six profiles (`src/profiles`), for a family: each with a
 - Older versions of the game know only the first profile and leave the others alone.
 
 Never synced: `rrr.token` (it says which *device* a player in a room is; two devices with the same one would take each other's place), `rrr.solo`
-(goes on only with the same build of the game), whether the sound is muted, full screen, the hints that were seen, `rrr.balance` (whether the rig balances itself), and `rrr.stats.here`
-(the id under which this device counts, and what it has counted already).
+(goes on only with the same build of the game), whether the sound is muted, full screen, the hints that were seen, `rrr.balance` (whether the rig balances itself), `rrr.stats.here`
+(the id under which this device counts, and what it has counted already), and what is for the maker of the game: `rrr.days`, `rrr.days.off`, `rrr.visit`, `rrr.visits`, `rrr.visit.wait`, and `rrr.reports`
+([statistics.md](statistics.md)). These stay on the device when somebody signs out, and are the same for all its players.
 
 A document is `{ v, data }`, `data` being JSON text: the service would need an index entry for every beam otherwise. Everything read is checked
 field by field. What this version does not understand stays in the document as it was found. A document with a higher `v` is neither read nor written, and the other

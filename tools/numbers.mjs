@@ -73,7 +73,7 @@ try {
   check(await t.until('document.querySelectorAll("#out button").length===2', 15000), 'asks who it is');
   // The stand-in lets anybody in with a made-up person; the page itself has only the windows of Google and GitHub.
   // (The very modules that the page has loaded: a second copy of them would not know its sign-in.)
-  const uid = await t.ev(`(async()=>{const of=n=>performance.getEntriesByType('resource').map(e=>e.name).find(u=>u.includes(n)),[app,auth]=await Promise.all([import(of('firebase_app.js')),import(of('firebase_auth.js'))]);return (await auth.signInWithCredential(auth.getAuth(app.getApp('rrr')),auth.GoogleAuthProvider.credential(JSON.stringify({sub:'maker-${Date.now()}',email:'maker@example.com',email_verified:true,name:'Maker'})))).user.uid})()`);
+  const uid = await t.ev(`(async()=>{const of=n=>performance.getEntriesByType('resource').map(e=>e.name).find(u=>u.includes(n)),[app,auth]=await Promise.all([import(of('firebase_app.js')),import(of('firebase_auth.js'))]);return (await auth.signInWithCredential(auth.getAuth(app.getApp('rrr')),auth.GoogleAuthProvider.credential(JSON.stringify({sub:'maker-${Date.now()}',email:'maker-${Date.now()}@example.com',email_verified:true,name:'Maker'})))).user.uid})()`);
   check(await t.until('document.querySelector("#out .bad")?.textContent.includes("may not read")', 8000), 'somebody else is told that the numbers are not for them');
   await fetch(`${DOCS}/admins/${uid}`, { method: 'PATCH', headers: owner, body: JSON.stringify({ fields: { is: { booleanValue: true } } }) });
   await t.press('[data-open="days"]'); check(await t.until('document.querySelectorAll("#out tbody tr").length>=4', 8000), 'the days are there'); await pic('days');
