@@ -35,7 +35,8 @@ export const mission: MissionDef = {
   money: 800,
   mats: ['timber', 'steel', 'stone', 'plate'],
   parts: ['wheel', 'bigwheel', 'track'],
-  secs: 90,
+  // (Every bridge is done in about 30. In a minute or more the bare cradle, hopping under it without end, can work the truck out of the ditch.)
+  secs: 42,
   foes: [
     {
       name: 'Truck', friend: true, ward: true,
