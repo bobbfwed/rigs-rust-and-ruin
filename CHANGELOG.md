@@ -2,7 +2,7 @@
 
 What changed in each release, for players. Newest first.
 
-## 0.2.05 - 1 January 2027
+## 0.2.05 - 2 January 2027
 
 **Sixty missions with cogs that are worth a fight, two new maps, and a profile for everybody in the family.**
 

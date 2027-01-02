@@ -37,10 +37,10 @@ The last Core standing wins, or the last team with a Core.
 
 ![The same on a phone: tap where the rig should go, and the line shows how it gets there](docs/screens/phone-route.png)
 
-**Alone:** a campaign of thirty missions. Each has its own money, parts, and trouble, more than one
-way out of it, and four cogs to earn. The title is all the instruction there is, or nearly.
+**Alone:** a campaign of sixty missions. Each has its own money, parts, and trouble, more than one
+way out of it, and four cogs to earn, one or two of them hard. The last section is for engineers. The title is all the instruction there is, or nearly.
 
-![The campaign: thirty missions in three sections, and the cogs earned so far](docs/screens/campaign.png)
+![The campaign: sixty missions in four sections, with the cogs and the completed missions of each](docs/screens/campaign.png)
 
 ![A mission: Pilgrim has to reach the flag, so the way is cleared for it, under the eyes of a gun on a floating rock](docs/screens/mission.png)
 
@@ -50,7 +50,7 @@ way out of it, and four cogs to earn. The title is all the instruction there is,
 the browser, and friends join with a room code. Empty seats can be filled with bots.
 
 **On every device:** if you like, sign in with Google or GitHub, and your progress and your rigs are
-the same wherever you play. Without signing in they stay in your browser. The game is being made
+the same wherever you play. Several players can share a device and a login, each with a profile. Without signing in they stay in your browser. The game is being made
 for desktop and for phones held sideways.
 
 The design and the build order are in [PLAN.md](PLAN.md).
@@ -63,6 +63,13 @@ The most important changes of each release, newest first. Everything else is in 
 ### Version 0.2
 A campaign for one player, and progress that can follow you from one device to another.
 
+- **0.2.05** (2 January 2027): Sixty missions with cogs that are worth a fight, two new maps, and a profile for everybody in the family.
+  - Thirty new missions: five more in each of the three sections, some of them large and with ways up and down, and a fourth section in which the right rig is the answer.
+  - One or two cogs in most missions take several tries and another rig. The campaign opens with its sections, and shows how far you are in each.
+  - Two new maps for matches.
+  - Several players on one device and in one login, each with their own name, progress, rigs, statistics, and settings.
+  - Menus pause a mission and a match against bots, phones are held sideways, and buttons you never use can be removed.
+  - "Report a problem" tells the maker of the game what went wrong, with a picture if you want.
 - **0.2.04** (1 January 2027): Make the controls your own, play with a controller, and let a mission wait until you are ready.
   - Settings: move and resize the buttons on a phone, choose your own keys, and set a volume for each kind of sound. With an account they are the same on all your devices.
   - Handheld controllers work in battles, in the menus, and while building.
