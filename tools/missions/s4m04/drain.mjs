@@ -1,8 +1,10 @@
-// A bridge with feet beside the cradle, and a mast of timber on it for the high cog. The truck has to get through the mast: timber folds under its front axle, and a mast of steel stops it. A rig cog.
+// The bridge with a thin arm down the drain in the far wall: level as far as the drain is, then a second beam down it. A short pole on the deck takes the other cog, and the truck runs it over. A rig cog: a straight arm does not get there.
 export const build = (b) => {
-  b.beam(-2, 2, -6, 2, 'steel'); b.beam(2, 2, 6, 2, 'steel'); b.beam(-2, -2, -6, 2, 'steel'); b.beam(2, -2, 6, 2, 'steel');
-  b.beam(-6, 2, -4, -3, 'steel'); b.beam(6, 2, 4, -3, 'steel'); b.beam(-4, -3, 4, -3, 'steel'); b.beam(-2, 2, -4, -3, 'steel'); b.beam(2, 2, 4, -3, 'steel');
-  b.beam(-4, -3, -7, -3, 'steel'); b.beam(4, -3, 7, -3, 'steel'); b.beam(-6, 2, -7, -3, 'steel'); b.beam(6, 2, 7, -3, 'steel');
-  b.beam(4, -3, 5, -9, 'timber'); b.beam(7, -3, 5, -9, 'timber');
+  b.beam(-2, -2, -2, -3, 'steel'); b.beam(2, -2, 2, -3, 'steel'); b.beam(-2, -2, 2, -3, 'steel');
+  b.beam(-2, 2, -6, 2, 'steel'); b.beam(-2, -2, -6, 2, 'steel'); b.beam(2, 2, 6, 2, 'steel'); b.beam(2, -2, 6, 2, 'steel');
+  b.beam(-2, -3, -7, -3, 'steel'); b.beam(-2, -3, 2, -3, 'steel'); b.beam(2, -3, 7, -3, 'steel');
+  b.beam(-6, 2, -7, -3, 'steel'); b.beam(6, 2, 7, -3, 'steel'); b.beam(-6, 2, -2, -3, 'steel'); b.beam(6, 2, 2, -3, 'steel');
+  b.beam(6, 2, 12, 2, 'timber'); b.beam(12, 2, 18, 2, 'timber'); b.beam(18, 2, 23, 7, 'timber');
+  b.beam(-2, -3, 0, -9, 'timber'); b.beam(2, -3, 0, -9, 'timber');
 };
-export function* play(me) { yield* me.wait(1); for (let i = 0; i < 3 && !me.see().gone('cog2'); i++) { yield* me.hop(100); yield* me.wait(2.2); } yield* me.until((v) => (v.rig('Truck')?.x ?? 0) > 2100, 90); yield* me.wait(8); }
+export function* play(me) { yield* me.until((v) => (v.rig('Truck')?.x ?? 0) > 2100, 80); yield* me.wait(8); }

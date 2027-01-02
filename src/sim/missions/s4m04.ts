@@ -1,7 +1,8 @@
 // A truck on its way to the flag, and a ditch in its way, which it does not see. The rig stands in
-// the ditch and is the bridge: what counts is its height, its length, and what it bears.
+// the ditch and is the bridge: what counts is its height, its length, and what it bears. Nothing tall pays: a long pole that the truck runs over lies
+// under its wheels then, on the road, and holds it. So the one cog above is low enough for a hop, and the other is down a drain with a bend in it.
 
-import { ANCHOR, DIRT, ROCK } from '../constants';
+import { AIR, ANCHOR, DIRT, ROCK } from '../constants';
 import { boulder, piece, slab } from '../pieces';
 import type { MissionDef } from './types';
 
@@ -15,15 +16,17 @@ export const mission: MissionDef = {
   id: 's4m04',
   title: 'Fill the Gap',
   brief: 'Get the Truck to the flag.',
-  hint: 'As long as the ditch, and flush with the road. Wheels are not everything.',
+  hint: 'As long as the ditch, and flush with the road. A pole that falls over in front of the Truck stops it.',
   map: {
     w: 2600,
     h: 1000,
     pieces: [
       piece(ROCK, [0, 588, 90, ROAD, X0, ROAD, X0 + 1, FLOOR, X1 - 1, FLOOR, X1, FAR, 2600, FAR], [0, 1000, 2600, 1000], 0),
       slab(ANCHOR, 0, 2600, 980, 20),
+      // The drain in the far wall: low, level for as far as a straight arm gets, and then down.
+      piece(AIR, [X1 - 6, FLOOR - 38, X1 + 92, FLOOR - 38, X1 + 182, FLOOR + 42, X1 + 210, FLOOR + 42], [X1 - 6, FLOOR, X1 + 65, FLOOR, X1 + 155, FLOOR + 80, X1 + 210, FLOOR + 80], 0),
       // What is under it: earth in layers.
-      piece(DIRT, [0, 760, 700, 720, 1500, 770, 2600, 730], [0, 850, 700, 830, 1500, 860, 2600, 840], 0),
+      piece(DIRT, [0, 760, 700, 720, 1500, 770, 2600, 760], [0, 850, 700, 830, 1500, 860, 2600, 840], 0),
       boulder(2480, FAR - 4, 34),
     ],
   },
@@ -53,7 +56,7 @@ export const mission: MissionDef = {
       x: 300, y: 540, mind: { t: 'traveller', x: 2200, wait: 8 }, hits: 3,
     },
   ],
-  things: [{ t: 'cog', id: 'pole', x: 1120, y: 524 }, { t: 'cog', id: 'high', x: 1165, y: 462 }],
+  things: [{ t: 'cog', id: 'pole', x: 1120, y: 524 }, { t: 'cog', id: 'drain', x: X1 + 172, y: FLOOR + 64 }],
   goal: { t: 'escort', zone: { x: 2050, y: 400, w: 300, h: 200 } },
-  cogs: [{ t: 'fetch', ids: ['pole'] }, { t: 'money', most: 290 }, { t: 'fetch', ids: ['high'] }],
+  cogs: [{ t: 'fetch', ids: ['pole'] }, { t: 'money', most: 290 }, { t: 'fetch', ids: ['drain'] }],
 };
