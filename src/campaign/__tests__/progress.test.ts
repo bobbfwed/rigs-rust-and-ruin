@@ -12,7 +12,7 @@ const wins = (ids: readonly string[], cogs: readonly string[], from: Progress = 
 
 it('the list decides about the order, not the ids: which come next, and which are open', () => {
   const list = ['s1m07', 's1m01', 's1m05', 's1m02', 's2m09', 's2m01'], won = (...ids: string[]): Progress => ({ missions: Object.fromEntries(ids.map(id => [id, { cogs: 15, tries: 1, fails: 0 }])) });
-  expect(sectionsOf(list).map(s => s.ids)).toEqual([['s1m07', 's1m01', 's1m05', 's1m02'], ['s2m09', 's2m01'], []]);
+  expect(sectionsOf(list).map(s => s.ids)).toEqual([['s1m07', 's1m01', 's1m05', 's1m02'], ['s2m09', 's2m01'], [], []]);
   expect([...openMissions(list, NO_PROGRESS)]).toEqual(['s1m07', 's1m01']);
   expect([...openMissions(list, won('s1m07'))]).toEqual(['s1m07', 's1m01', 's1m05']);
   expect(nextMission(list, won('s1m07', 's1m01'), 's1m01')).toBe('s1m05');
@@ -21,9 +21,9 @@ it('the list decides about the order, not the ids: which come next, and which ar
 
 describe('sections', () => {
   it('take their missions by the id, in the order of the list', () => {
-    expect(ALL.map(sectionIndex)).toEqual([...Array<number>(15).fill(0), ...Array<number>(15).fill(1), ...Array<number>(15).fill(2)]);
-    expect(['s4m01', 's10m01', 's0m01', 'x1', '', '__proto__'].map(sectionIndex)).toEqual([-1, -1, -1, -1, -1, -1]);
-    expect(sectionsOf(['s2m01', 's1m02', 's1m01']).map(s => [s.title, s.ids, s.needs])).toEqual([['Scrapyard', ['s1m02', 's1m01'], 0], ['Open Country', ['s2m01'], 6], ['The Ruin', [], 3]]);
+    expect(ALL.map(sectionIndex)).toEqual([...Array<number>(15).fill(0), ...Array<number>(15).fill(1), ...Array<number>(15).fill(2), ...Array<number>(15).fill(3)]);
+    expect(['s5m01', 's10m01', 's0m01', 'x1', '', '__proto__'].map(sectionIndex)).toEqual([-1, -1, -1, -1, -1, -1]);
+    expect(sectionsOf(['s2m01', 's1m02', 's1m01']).map(s => [s.title, s.ids, s.needs])).toEqual([['Scrapyard', ['s1m02', 's1m01'], 0], ['Open Country', ['s2m01'], 6], ['The Ruin', [], 3], ['The Workshop', [], 0]]);
   });
   it('need 38 of 60 cogs, and the same share of a smaller section', () => {
     expect([15, 10, 8, 4, 2, 1, 0].map(gateFor)).toEqual([38, 26, 21, 11, 6, 3, 0]);
@@ -35,7 +35,7 @@ describe('sections', () => {
 describe('what is open', () => {
   it('at the beginning: the first two missions', () => {
     expect([...openMissions(ALL, NO_PROGRESS)]).toEqual(['s1m01', 's1m02']);
-    expect([0, 1, 2, 3, -1].map(i => sectionOpen(ALL, NO_PROGRESS, i))).toEqual([true, false, false, false, false]);
+    expect([0, 1, 2, 3, 4, -1].map(i => sectionOpen(ALL, NO_PROGRESS, i))).toEqual([true, false, false, false, false, false]);
   });
   it('is what was won, and the next two that were not', () => {
     const p = record(NO_PROGRESS, 's1m02', result('x...'), []).progress;
@@ -160,15 +160,15 @@ describe('merging and reading', () => {
     for (const x of [null, 5, [], 'x', {}, { missions: [] }]) expect(readProgress(x, ALL).progress).toEqual(NO_PROGRESS);
   });
   it('keeps missions of a newer version, but does not count them', () => {
-    const { progress } = readProgress({ missions: { s4m01: { cogs: 15, tries: 1, fails: 0 } } }, ALL);
-    expect(progress.missions.s4m01?.cogs).toBe(15);
+    const { progress } = readProgress({ missions: { s7m01: { cogs: 15, tries: 1, fails: 0 } } }, ALL);
+    expect(progress.missions.s7m01?.cogs).toBe(15);
     expect(cogsOf(progress, ALL)).toBe(0);
   });
   it('however many unknown ones there are, those it knows are all read', () => {
     const one = { cogs: 1, tries: 1, fails: 0 }, strange = Object.fromEntries(Array.from({ length: 500 }, (_, i) => [`s9m${1000 + i}`, one]));
     const { progress, dropped } = readProgress({ missions: { ...strange, ...Object.fromEntries(ALL.map(id => [id, one])) } }, ALL);
-    expect(cogsOf(progress, ALL)).toBe(45);
-    expect(Object.keys(progress.missions)).toHaveLength(85);
+    expect(cogsOf(progress, ALL)).toBe(60);
+    expect(Object.keys(progress.missions)).toHaveLength(100);
     expect(dropped).toBe(460);
   });
   it('the same try recorded once more adds its cogs, and does not count twice', () => {

@@ -1,4 +1,4 @@
-// The campaign: first the three sections, each with its cogs and how many of its missions are completed, and the file that keeps all of it; then the
+// The campaign: first its sections, each with its cogs and how many of its missions are completed, and the file that keeps all of it; then the
 // missions of the one that was chosen, as tiles.
 
 import type { AppController } from '../../app/controller';

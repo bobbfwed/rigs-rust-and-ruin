@@ -99,6 +99,7 @@ order. Read it first and update it first.
 | 2027-01-01 | The campaign shows its sections first, with the cogs and the completed missions of each. |
 | 2027-01-01 | **Buttons on the glass can be removed,** and brought back where they are arranged. |
 | 2027-01-01 | **One record for each visit, without any id** (version, kind of device, time played, missions, speed, how long ago the first visit was), beside the sums of the day. Players can report a problem, with a picture of the game only if they want. Only the maker reads both. `docs/statistics.md`. |
+| 2027-01-01 | **A fourth section of the campaign,** fifteen missions that are harder than the others and about engineering: the right rig for the task, also uncommon ones, is what wins. |
 | 2027-01-01 | **Two more maps** for matches. |
 | 2027-01-01 | **Several players in one login:** up to six profiles on a device and in an account, each with a name, progress, rigs, statistics, and settings of their own, so that a child can play on a parent's phone. (Maintainer:) no password between them; changing over is in the corner of the start menu. |
 | 2027-01-01 | **The Oxford comma everywhere,** in the documentation and in the game. |

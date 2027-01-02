@@ -1,4 +1,4 @@
-// The three sections of the campaign. A mission belongs to the section its id begins with ('s2m04': the second), and its
+// The four sections of the campaign. A mission belongs to the section its id begins with ('s2m04': the second), and its
 // place among them is its place in the list of missions. The list is always handed in as ids, so nothing here needs the missions.
 
 /** Cogs a mission has: for winning, and for three challenges. */
@@ -7,10 +7,10 @@ export const COGS_EACH = 4;
 const FULL_SECTION = 15;
 const GATE = 38;
 
-export const SECTION_TITLES = ['Scrapyard', 'Open Country', 'The Ruin'] as const;
+export const SECTION_TITLES = ['Scrapyard', 'Open Country', 'The Ruin', 'The Workshop'] as const;
 
 export interface Section {
-  /** 0, 1 or 2. */
+  /** Its place, from 0. */
   index: number;
   title: string;
   /** Its missions, in order. */
@@ -19,7 +19,7 @@ export interface Section {
   needs: number;
 }
 
-/** 0, 1 or 2; -1 for an id that is of no section. */
+/** Its place, from 0; -1 for an id that is of no section. */
 export function sectionIndex(id: string): number {
   const m = /^s([1-9]\d*)(?!\d)/.exec(id);
   const n = m ? Number(m[1]) : 0;
