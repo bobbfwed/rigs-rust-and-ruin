@@ -31,6 +31,9 @@ import { SettingsBook } from '../settings';
 import { DaysCounter, StatsBook, StatsDesk } from '../stats';
 import type { DaysDeps } from '../stats/days';
 import { MISSIONS } from '../sim/missions/index';
+import type { Done } from '../account/sync';
+import type { Slot } from '../profiles/keys';
+import type { Profiles } from '../profiles/profiles';
 import type { AccountDeps } from './account';
 import { Accounts } from './account';
 import type { FullScreen } from './fullScreen';
@@ -83,6 +86,10 @@ export interface AppDeps {
   fullScreen?: FullScreen;
   /** How the sums of a day get to the maker of the game (src/stats/days.ts). Left out: nothing is counted for that. */
   days?: Pick<DaysDeps, 'send' | 'phone'>;
+  /** The players who share this device (src/profiles). Left out: there is one, and nothing of it is to be seen. */
+  profiles?: Profiles;
+  /** Loads the page anew, for another player. */
+  reload?: () => void;
   /** The player's account (account.ts). Left out: there are none, and nothing of them is to be seen. */
   account?: AccountDeps;
   /** The time a server has, for the list of public rooms: the clock of a device may be wrong. Left out: that of the scheduler. */
@@ -125,6 +132,8 @@ export interface AppState {
   installNote: string | null;
   /** The panel of the account is open. */
   accountOpen: boolean;
+  /** ... and that of the profiles. */
+  profilesOpen: boolean;
   /** Which page of the start menu is shown. */
   menu: MenuPage;
   /** The settings are open, over whatever screen there is. */
@@ -365,10 +374,12 @@ export class AppController {
       focus: joinCode ? 'join' : null,
       transportKind: new URLSearchParams(deps.location.search).get('t') === 'local' ? 'local' : 'internet',
       busy: null, error: null, errorReload: false, notice: null, linkBox: null,
-      online: null, connection: null, solo: false, list: false, section: null, publicOpen: invite !== null, invite, relayDown: false, installAvailable: false, installNote: null, accountOpen: false,
+      online: null, connection: null, solo: false, list: false, section: null, publicOpen: invite !== null, invite, relayDown: false, installAvailable: false, installNote: null, accountOpen: false, profilesOpen: false,
       menu: joinCode ? 'multi' : 'main', settingsOpen: false,
     };
+    deps.profiles?.subscribe(() => this.emit());
     this.accounts = deps.account ? new Accounts(deps.account, {
+      ...(deps.profiles ? { profiles: deps.profiles } : {}), ...(deps.reload ? { restart: deps.reload } : {}),
       campaign: this.campaign, settings: this.settings, stats: this.stats.book, store, names: deps.identity, scheduler: this.sched,
       playing: (): string | null => this.desk.id,
       busy: (): boolean => this.room?.phase === 'battle' && !this.paused && !this.hidden,
@@ -496,6 +507,40 @@ export class AppController {
   setInstallNote(text: string | null): void { this.set({ installNote: text }); }
   dismissInstall(): void { this.set({ installAvailable: false, installNote: null }); }
 
+  // ── The profiles ────────────────────────────────────────────────────────────────
+
+  get profiles(): Profiles | null { return this.deps.profiles ?? null; }
+  openProfiles(): void { if (this.profiles && !this.room) this.set({ profilesOpen: true, accountOpen: false }); }
+  closeProfiles(): void { if (this.state.profilesOpen) this.set({ profilesOpen: false }); }
+  /** Another player takes over: what this one has goes to the account first, if there is one, and then the page is loaded anew. */
+  async switchProfile(slot: Slot): Promise<boolean> {
+    const p = this.profiles;
+    if (!p || this.room || this.state.busy || slot === p.slot || !p.all.some(q => q.slot === slot)) return false;
+    this.set({ busy: 'Changing the player…' });
+    await this.accounts?.flush();
+    if (this.room || !p.use(slot)) { this.set({ busy: null }); return false; }
+    this.deps.reload?.();
+    return true;
+  }
+  /** Somebody new, who plays from now on. What is wrong with the name, or null. */
+  addProfile(raw: string): string | null {
+    const p = this.profiles, name = cleanName(raw).slice(0, NAME_MAX);
+    if (!p || this.room || this.state.busy) return 'Not now.';
+    if (name === '') return 'Type a name first.';
+    if (p.all.some(q => sameName(q.name, name))) return 'There is a profile of that name already.';
+    const slot = p.create(name);
+    if (slot === null) return 'There is no room for another profile. Delete one first.';
+    void this.switchProfile(slot);
+    return null;
+  }
+  async dropProfile(slot: Slot): Promise<Done> {
+    const p = this.profiles;
+    if (!p || slot === p.slot) return { ok: false, code: 'FAILED' };
+    const done = this.accounts ? await this.accounts.dropProfile(slot) : { ok: true as const };
+    if (done.ok && !this.accounts) p.drop(slot);
+    return done;
+  }
+
   // ── The account ─────────────────────────────────────────────────────────────────
 
   /** Opens its panel; signing in needs the service, so that is fetched now. */
@@ -515,7 +560,7 @@ export class AppController {
   }
 
   /** The start menu is there and nothing else: no room, no form half filled in, nothing on its way. */
-  get idle(): boolean { const s = this.state; return this.screen === 'menu' && s.busy === null && s.joinCode === '' && !s.settingsOpen && !s.accountOpen && s.linkBox === null && s.menu === 'main' && this.over.size === 0; }
+  get idle(): boolean { const s = this.state; return this.screen === 'menu' && s.busy === null && s.joinCode === '' && !s.settingsOpen && !s.accountOpen && !s.profilesOpen && s.linkBox === null && s.menu === 'main' && this.over.size === 0; }
 
   // ── The menu and the settings ───────────────────────────────────────────────────
 
@@ -781,6 +826,7 @@ export class AppController {
   goBack(): boolean {
     if (this.state.settingsOpen) { this.closeSettings(); return true; }
     if (this.state.accountOpen) { this.closeAccount(); return true; }
+    if (this.state.profilesOpen) { this.closeProfiles(); return true; }
     if (this.mission !== null) { if (this.room?.phase === 'battle') this.retryMission(); else this.leave(); return true; }
     if (this.room) return false;
     if (!this.state.list && !this.state.publicOpen) { if (this.state.menu === 'main') return false; this.openMenu('main'); return true; }

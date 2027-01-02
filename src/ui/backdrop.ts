@@ -92,7 +92,7 @@ export function backdrop(all: readonly ArtPicture[], ratio = 1400 / 900): Backdr
     // First the empty ones, then the one that has been there longest.
     const s = slots.find(q => q.picture < 0) ?? [...slots].sort((a, b) => a.since - b.since)[0], filled = slots.every(q => q.picture >= 0);
     if (s && !(filled && (calm.matches || art.length <= slots.length))) { const i = draw(); if (i >= 0) void put(s, i); }
-    plan((filled ? TURN_MS : 260) * 2 ** Math.min(8, missed));
+    plan((filled ? TURN_MS : 260) * 2 ** Math.min(filled ? 8 : 5, missed));
   };
   const plan = (ms: number): void => { clearTimeout(timer); timer = window.setTimeout(turn, ms); };
 

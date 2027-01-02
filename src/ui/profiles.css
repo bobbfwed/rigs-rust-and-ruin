@@ -1,0 +1,22 @@
+/* Who plays (profilesPanel.ts). */
+.menu-corner { display: flex; align-items: center; gap: 8px; }
+.face { width: 30px; height: 30px; flex: none; display: grid; place-items: center; border-radius: 50%; background: hsl(var(--face) 46% 34%); box-shadow: inset 0 0 0 1px hsl(var(--face) 60% 62%); color: #fff; font-weight: 700; font-size: 15px; }
+.who-btn { min-height: 48px; max-width: 230px; padding: 0 12px 0 9px; gap: 8px; }
+.who-btn .ic { width: 14px; height: 14px; flex: none; }
+.who-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.who-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.who-list li { display: flex; align-items: center; gap: 6px; }
+.who { flex: 1; min-width: 0; min-height: 54px; display: flex; align-items: center; gap: 12px; padding: 5px 14px 5px 10px; border-radius: 10px; text-align: left; background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--line); }
+.who .face { width: 38px; height: 38px; font-size: 18px; }
+.who-words { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.who-words b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who-words small { color: var(--text-2); }
+.who-now { font-weight: 600; color: var(--cool); }
+.me .who { box-shadow: inset 0 0 0 2px var(--cool); }
+.me .who-now { color: var(--text-2); font-weight: 500; }
+.who-new { display: flex; gap: 8px; }
+.who-new .name-input { flex: 1; min-width: 0; }
+.who-add { align-self: flex-start; }
+@media (hover: hover) { .who:hover:enabled { background: var(--panel-3); } }
+/* A phone held sideways: two in a row. */
+@media (max-height: 500px) and (min-width: 640px) { .who-box { width: min(720px, 100%); } .who-list { display: grid; grid-template-columns: 1fr 1fr; } .who-btn { max-width: 190px; } }

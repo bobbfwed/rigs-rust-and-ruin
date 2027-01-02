@@ -32,7 +32,7 @@ export interface Device {
 let seed = 11;
 
 export function device(w: AppWorld, o: {
-  name?: string; search?: string; identity?: KeyStore; app?: string; offline?: boolean; clipboard?: boolean; fullScreen?: FullScreen; rules?: AppDeps['rules']; missions?: readonly string[]; account?: AppDeps['account'];
+  name?: string; search?: string; identity?: KeyStore; app?: string; offline?: boolean; clipboard?: boolean; fullScreen?: FullScreen; rules?: AppDeps['rules']; missions?: readonly string[]; account?: AppDeps['account']; profiles?: AppDeps['profiles']; reload?: () => void;
   transport?: (kind: TransportKind) => Transport; serverNow?: () => Promise<number>;
 } = {}): Device {
   const d: Omit<Device, 'ctrl'> = { identity: o.identity ?? memoryStore(), transports: [], asked: [], copied: [], saved: [] };
@@ -55,6 +55,8 @@ export function device(w: AppWorld, o: {
     online: { randomSeed: (): number => seed++, workClock: (): number => 0, retries: 4, retryMs: 500, rejoinDelayMs: 200, welcomeTimeoutMs: 5000 },
     ...(o.fullScreen ? { fullScreen: o.fullScreen } : {}),
     ...(o.account ? { account: o.account } : {}),
+    ...(o.profiles ? { profiles: o.profiles } : {}),
+    ...(o.reload ? { reload: o.reload } : {}),
     ...(o.serverNow ? { serverNow: o.serverNow } : {}),
     ...(o.clipboard === false ? {} : { clipboard: async (text: string): Promise<void> => { d.copied.push(text); } }),
   };

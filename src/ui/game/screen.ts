@@ -1,6 +1,7 @@
 // The game screen: planning with its playhead, battle and the summary after it, all over one picture. It follows
 // the room, owns the panels, and draws a frame when something moves. Lives as long as the match is shown.
 
+import { ownStorage } from '../../session/store';
 import './game.css';
 import type { AppController } from '../../app/controller';
 import { clockText, listNames } from '../../app/lobby';
@@ -96,7 +97,6 @@ const TIP: Record<MaterialId | PartId, string> = {
   railgun: 'Straight through a ridge. Kicks hard.', howitzer: 'Very far, a huge crater.',
 };
 /** What this browser keeps for the game; null where it may not. */
-const deviceStore = (): Storage | null => { try { return localStorage; } catch { return null; } };
 /** Names that fit under a small picture. */
 const SHORT: Partial<Record<Tool, string>> = { bigwheel: 'Big', giantwheel: 'Giant', tank: 'Tank', repair: 'Repair', reactive: 'React.', cut: 'Remove' };
 const NEXT: Record<Ruin['kind'], string> = { storm: 'STORM NEXT ROUND', crumble: 'BREAKS OFF NEXT ROUND', flood: 'WATER NEXT ROUND', none: 'STORM NEXT ROUND' };
@@ -237,7 +237,7 @@ export class GameScreen {
     this.hints = new Hints(id => this.hintAt(id));
     this.mini = new MiniMap(this.ptr, (x, y) => { this.moved(); const c = this.pic.r.camera; c.lookAt(x + (c.padR - c.padL) / 2 / c.tk, y + (c.padB - c.padT) / 2 / c.tk); }, () => this.small());
     this.pilot = new Pilot(act => this.ctrl.live(act), () => performance.now(), () => this.ctrl.firstMove());
-    this.pilot.auto = loadAuto(deviceStore());
+    this.pilot.auto = loadAuto(ownStorage());
     this.side = new MissionSide({
       ctrl, touch: this.touch, small: (): boolean => this.small(), camera: (): Picture['r']['camera'] => this.pic.r.camera, editing: (): boolean => this.mayEdit(), say: (t): void => this.say(t), changed: (): void => this.changed(),
       button: (a, label, run, o): HTMLElement => this.button(a, label, run, o), clock: (): string => this.clockShown, flush: (): void => this.send(true),
@@ -451,7 +451,7 @@ export class GameScreen {
       model.remember(this.kept?.id === def.id ? this.kept.model : null);
       this.kept = { id: def.id, model };
     }
-    if (def?.id !== this.autoFor) { this.autoFor = def?.id; this.pilot.auto = def ? true : loadAuto(deviceStore()); }
+    if (def?.id !== this.autoFor) { this.autoFor = def?.id; this.pilot.auto = def ? true : loadAuto(ownStorage()); }
     model.beginAuto(this.pilot.auto);
     this.sentVersion = UNSENT;
     this.planFrom = performance.now();
@@ -791,7 +791,7 @@ export class GameScreen {
   /** Balancing on or off, for this battle and for the plans that follow; in a match also kept on this device. */
   private setAuto(on: boolean): void {
     if (this.battleShown()) this.ctrl.firstMove();
-    if (this.autoFor === undefined) saveAuto(deviceStore(), on);
+    if (this.autoFor === undefined) saveAuto(ownStorage(), on);
     this.pilot.setAuto(on);
     if (this.ed && !this.battleShown()) { this.ed.model.setAuto(on); this.ed.refresh(); } else this.ed?.model.beginAuto(on);
     this.changed();
@@ -861,7 +861,7 @@ export class GameScreen {
   }
 
   /** How the hands work, above their buttons in the first live battle: no other message comes there. */
-  private readonly handHints = new HandHints(deviceStore());
+  private readonly handHints = new HandHints(ownStorage());
   private lesson: string | null = null;
   /** Until then the brief instruction of a mission stands over the battle. */
   private briefTill = 0;

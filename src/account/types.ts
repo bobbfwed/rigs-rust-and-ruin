@@ -1,15 +1,17 @@
 // Accounts: the contract between the rules of syncing (no network, no DOM), the service behind them (firebase.ts, or a stand-in in
 // tests) and the page. How it works and why: docs/accounts.md.
 
-/** The parts of a player's saves, each one document. */
+import type { Slot } from '../profiles/keys';
 import type { GravityId } from '../sim/types';
 
+/** The parts of a player's saves, each one document. Every profile of an account has its own (`progress`, and `progress-2` for the one in place 2). */
 export const DOC_KINDS = ['progress', 'builds', 'designs', 'profile'] as const;
 export type DocKind = (typeof DOC_KINDS)[number];
 
 /** A document as it is stored. `data` is JSON text: the service never looks inside, and it is checked field by field when read. */
 export interface CloudDoc { v: number; data: string }
-export type CloudDocs = Partial<Record<DocKind, CloudDoc>>;
+/** `people`: who is in which place of the account (people.ts). The rules of syncing know nothing of it. */
+export type CloudDocs = Partial<Record<DocKind | 'people', CloudDoc>>;
 /** The most characters of `data`; the service refuses documents of 1 MiB. */
 export const DOC_MAX = 900_000;
 
@@ -17,11 +19,15 @@ export interface CloudSaves {
   /**
    * Reads all documents of the player, asks `change` for those that shall be different, and writes them, all or none. If another device
    * writes at the same time it starts again, so `change` may be called more than once: it must not have effects of its own.
-   * Rejects with an `AccountError`.
+   * Rejects with an `AccountError`. `slot`: of which profile; its `people` come along.
    */
-  update(uid: string, change: (found: CloudDocs) => CloudDocs): Promise<void>;
-  /** Deletes all documents of the player. */
+  update(uid: string, change: (found: CloudDocs) => CloudDocs, slot?: Slot): Promise<void>;
+  /** Deletes all documents of the player, of every profile. */
   erase(uid: string): Promise<void>;
+  /** Deletes those of one profile, and writes the list without it. */
+  drop(uid: string, slot: Slot, people: (found: CloudDoc | undefined) => CloudDoc | null): Promise<void>;
+  /** Only the list of the profiles. */
+  people(uid: string): Promise<CloudDoc | undefined>;
 }
 
 export const PROVIDERS = ['google', 'github'] as const;

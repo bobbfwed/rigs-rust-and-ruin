@@ -1,15 +1,20 @@
 // The player's account as the page uses it: when the part for it is downloaded, and when it may work. What is synced, and how, is in
 // src/account. No DOM here; main.ts and the controller tell it what happens.
 //
+// An account may have several profiles (src/profiles), each with saves of its own. This page syncs those of its player; signing out and deleting the account are about all of them.
+//
 // Two things are special. The service (Firebase) is a large download, so it comes only for players who have an account, open the panel or open
 // the list of public rooms, which is kept in the same place; until then a stand-in takes its place. And while a battle runs nothing is synced, since going through all saves takes longer than a frame has.
 
-import type { Campaign } from '../campaign';
-import { CAMPAIGN_KEY, DESIGNS_KEY } from '../campaign';
+import { CAMPAIGN_KEY, Campaign, DESIGNS_KEY } from '../campaign';
 import { ASKED_KEY, LEDGER_KEY } from '../account/ledger';
-import type { AccountState, AccountSyncOptions } from '../account/sync';
+import { peopleDoc, readPeople, savesOf, without } from '../account/people';
+import type { AccountState, AccountSyncOptions, Done } from '../account/sync';
 import { AccountSync, NAME_KEY } from '../account/sync';
-import type { AccountService, CloudSaves, Person, RoomList, SignIn } from '../account/types';
+import type { AccountService, CloudSaves, Person, ProviderId, RoomList, SignIn } from '../account/types';
+import { letGo } from '../profiles/keys';
+import type { Slot } from '../profiles/keys';
+import type { Profiles } from '../profiles/profiles';
 import { AccountError } from '../account/types';
 import type { Scheduler } from '../session/scheduler';
 import type { KeyStore } from '../session/store';
@@ -33,6 +38,10 @@ export interface AccountHost {
   /** The same of the statistics. */
   stats?: StatsBook;
   scheduler: Scheduler;
+  /** The players who share this device. (Without them there is one.) */
+  profiles?: Profiles;
+  /** Loads the page anew: it belongs to another player now. */
+  restart?: () => void;
   /** The mission whose last build must stay as it is now. */
   playing: () => string | null;
   /** A battle is being shown: no work that can wait. */
@@ -73,8 +82,10 @@ class StandIn implements AccountService {
   };
   readonly saves: CloudSaves = {
     // (An answer that comes in the middle of a battle is taken in after it: going through the saves once more would cost frames.)
-    update: (uid, change) => this.there().then(s => s.saves.update(uid, change)).then(() => this.calm()),
+    update: (uid, change, slot) => this.there().then(s => s.saves.update(uid, change, slot)).then(() => this.calm()),
     erase: (uid) => this.there().then(s => s.saves.erase(uid)),
+    drop: (uid, slot, people) => this.there().then(s => s.saves.drop(uid, slot, people)),
+    people: (uid) => this.there().then(s => s.saves.people(uid)),
   };
   readonly rooms: RoomList = {
     put: (uid, room) => this.there().then(s => s.rooms.put(uid, room)),
@@ -123,8 +134,9 @@ export class Accounts {
   constructor(private readonly deps: AccountDeps, private readonly host: AccountHost) {
     const { campaign, store, names, settings = new SettingsBook(host.store), stats = new StatsBook(host.store) } = host;
     this.timers = new CalmTimers(host.scheduler, host.busy);
+    const { profiles } = host;
     this.sync = new AccountSync({
-      service: this.service, campaign, store, names, settings, stats, scheduler: this.timers, playing: host.playing, onName: host.onName,
+      service: profiles ? { ...this.parts(), saves: savesOf(this.service.saves, profiles, profiles.slot, () => this.restart()) } : this.service, campaign, store, names, settings, stats, scheduler: this.timers, playing: host.playing, onName: host.onName,
       ...(deps.online ? { online: deps.online } : {}), ...(deps.lock ? { lock: deps.lock } : {}),
     });
     this.sync.subscribe(() => this.tell());
@@ -138,6 +150,77 @@ export class Accounts {
       if (this.signingIn && !person) this.service.signIn.prepare();
       this.setPhase('ready');
     });
+  }
+
+  private parts(): AccountService { return { signIn: this.service.signIn, saves: this.service.saves, rooms: this.service.rooms }; }
+  /** What this page still has to say is not for the place where it was any more. */
+  private restart(): void { letGo(); this.host.restart?.(); }
+
+  // ---------------------------------------------------------------- several profiles
+
+  /** Everything of this player is on its way to the account, if it can be: before another one plays. At most `ms`. */
+  async flush(ms = 4000): Promise<void> {
+    if (this.sync.state.person === null) return;
+    this.sync.hidden();
+    const end = this.host.scheduler.now() + ms;
+    await new Promise<void>((done) => {
+      const look = (): boolean => { if (this.sync.state.status === 'syncing' && this.host.scheduler.now() < end) return false; done(); return true; };
+      if (look()) return;
+      const off = this.sync.subscribe(() => { if (look()) off(); });
+      this.host.scheduler.setTimeout(() => { off(); done(); }, ms);
+    });
+  }
+  /** Signs out, as `AccountSync.signOut`, and does for every other profile of the account what that does for the one that plays. */
+  async signOut(o: { lose?: boolean; keep?: boolean } = {}): Promise<Done> {
+    const { profiles } = this.host, uid = this.person?.uid ?? profiles?.uid ?? null;
+    if (!profiles || uid === null || this.sync.state.status === 'foreign') return this.sync.signOut(o);
+    const others = profiles.ofAccount(uid).filter(slot => slot !== profiles.slot);
+    for (const slot of others) { const sync = this.other(slot), r = await sync.signOut(o); sync.stop(); if (!r.ok) return r; }
+    const r = await this.sync.signOut(o);
+    if (!r.ok) return r;
+    // (Taken off with the account: the list goes back to the one place that is always there.)
+    if (!o.keep) for (const slot of others) profiles.drop(slot);
+    const mine = profiles.slot;
+    profiles.leaveAccount();
+    if (!o.keep && mine !== '') { profiles.drop(mine); this.restart(); }
+    return r;
+  }
+  /** Straight from a click. */
+  deleteAccount(provider: ProviderId): Promise<Done> {
+    const { profiles } = this.host;
+    return this.sync.deleteAccount(provider).then((r) => { if (r.ok) profiles?.leaveAccount(); return r; });
+  }
+  /** Deletes a profile that does not play just now, here and in the account. */
+  async dropProfile(slot: Slot): Promise<Done> {
+    const { profiles } = this.host, { person } = this;
+    if (!profiles || slot === '' || slot === profiles.slot) return { ok: false, code: 'FAILED' };
+    const p = profiles.all.find(q => q.slot === slot);
+    if (!p) return { ok: true };
+    if (p.away || (profiles.uid !== null && profiles.ofAccount(profiles.uid).includes(slot))) {
+      // (It would come back from the account at the next sync.)
+      if (!person || person.uid !== profiles.uid) return { ok: false, code: 'EXPIRED' };
+      if (this.deps.online?.() === false) return { ok: false, code: 'OFFLINE' };
+      try {
+        await this.service.saves.drop(person.uid, slot, (doc) => {
+          const people = readPeople(doc);
+          return people && peopleDoc(people.list[slot]?.born === p.born ? without(people, slot) : { ...people, gone: [...people.gone, p.born] });
+        });
+      } catch (e) { return { ok: false, code: e instanceof AccountError ? e.code : 'FAILED' }; }
+    }
+    profiles.drop(slot);
+    return { ok: true };
+  }
+  /** Syncing for a profile that does not play: the same rules over its own store, without any say in who is signed in. */
+  private other(slot: Slot): AccountSync {
+    const profiles = this.host.profiles!, store = profiles.storeOf(slot), { person } = this;
+    const signIn: SignIn = { ...this.service.signIn, watch: (fn) => { fn(person); return () => undefined; }, signOut: () => Promise.resolve() };
+    const sync = new AccountSync({
+      service: { ...this.parts(), signIn, saves: savesOf(this.service.saves, profiles, slot, () => this.restart()) },
+      campaign: new Campaign(store, this.host.campaign.ids), store, names: store, settings: new SettingsBook(store), stats: new StatsBook(store), scheduler: this.host.scheduler,
+      ...(this.deps.online ? { online: this.deps.online } : {}), ...(this.deps.lock ? { lock: this.deps.lock } : {}),
+    });
+    sync.start();
+    return sync;
   }
 
   /** The list of public rooms. Everything fails with OFFLINE until the service is there (`load`). */
@@ -179,7 +262,7 @@ export class Accounts {
   }
   /** The same, but only if this device belongs to an account, or was about to. */
   loadIfOurs(): void {
-    try { if (this.host.store.get(LEDGER_KEY) !== null || this.host.store.get(ASKED_KEY) !== null) this.load(); } catch { /* the storage is blocked: no account here */ }
+    try { if ((this.host.profiles?.uid ?? null) !== null || this.host.store.get(LEDGER_KEY) !== null || this.host.store.get(ASKED_KEY) !== null) this.load(); } catch { /* the storage is blocked: no account here */ }
   }
 
   // ---------------------------------------------------------------- what the page tells

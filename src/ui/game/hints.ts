@@ -1,5 +1,6 @@
 // First-time help: a few short hints, each pointing at the thing it speaks of. Shown once per device.
 
+import { ownStorage } from '../../session/store';
 import { h } from '../dom';
 import { HINTS } from '../lines';
 
@@ -30,12 +31,12 @@ export class Hints {
 
   constructor(private readonly target: (id: HintId) => { x: number; y: number } | null) {
     let seen = true;
-    try { seen = localStorage.getItem(KEY) !== null; } catch { /* no storage: do not show them every time */ }
+    try { seen = ownStorage()!.getItem(KEY) !== null; } catch { /* no storage: do not show them every time */ }
     this.at = seen ? ORDER.length : 0;
     let told: string = ALL_TIPS.join();
-    try { told = localStorage.getItem(TIPS) ?? ''; } catch { /* as above */ }
+    try { told = ownStorage()!.getItem(TIPS) ?? ''; } catch { /* as above */ }
     for (const t of ALL_TIPS) if (told.split(',').includes(t)) this.told.add(t);
-    try { if (localStorage.getItem(PART) !== null) this.told.add('part'); } catch { this.told.add('part'); }
+    try { if (ownStorage()!.getItem(PART) !== null) this.told.add('part'); } catch { this.told.add('part'); }
   }
 
   private get tip(): TipId | null { return this.offer.find(t => !this.told.has(t) && (t === AT_ONCE || this.at >= ORDER.length - 1)) ?? null; }
@@ -44,19 +45,19 @@ export class Hints {
   /** The player has just done what a hint speaks of: on to the next one. */
   did(id: HintId): void { if (id === 'part') this.toldPart(); else if (id === 'join' || id === 'lift' || id === 'flag') this.tell(id); else if (ORDER[this.at] === id) this.next(); }
 
-  private toldPart(): void { if (this.told.has('part')) return; this.told.add('part'); try { localStorage.setItem(PART, '1'); } catch { /* fine */ } }
+  private toldPart(): void { if (this.told.has('part')) return; this.told.add('part'); try { ownStorage()!.setItem(PART, '1'); } catch { /* fine */ } }
 
   next(): void { if (this.mission) { this.toldPart(); return; } const t = this.tip; if (t) { this.tell(t); return; } this.at++; if (this.at >= ORDER.length) this.done(); }
   private tell(...ids: TipId[]): void {
     if (ids.every(t => this.told.has(t))) return;
     for (const t of ids) this.told.add(t);
-    try { localStorage.setItem(TIPS, ALL_TIPS.filter(t => this.told.has(t)).join()); } catch { /* fine */ }
+    try { ownStorage()!.setItem(TIPS, ALL_TIPS.filter(t => this.told.has(t)).join()); } catch { /* fine */ }
   }
-  private done(): void { this.at = ORDER.length; try { localStorage.setItem(KEY, '1'); } catch { /* fine */ } }
+  private done(): void { this.at = ORDER.length; try { ownStorage()!.setItem(KEY, '1'); } catch { /* fine */ } }
   /** "Skip all": the tips, too. */
   private skipAll(): void { this.done(); this.tell(...ALL_TIPS); }
   /** From the help panel: show them again. */
-  again(): void { this.at = 0; this.told.clear(); try { localStorage.removeItem(KEY); localStorage.removeItem(TIPS); localStorage.removeItem(PART); } catch { /* fine */ } }
+  again(): void { this.at = 0; this.told.clear(); try { ownStorage()!.removeItem(KEY); ownStorage()!.removeItem(TIPS); ownStorage()!.removeItem(PART); } catch { /* fine */ } }
 
   render(shown: boolean): void {
     while (ORDER[this.at] && this.skip.includes(ORDER[this.at]!)) this.at++;

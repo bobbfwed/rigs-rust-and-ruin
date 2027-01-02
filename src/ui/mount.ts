@@ -16,6 +16,7 @@ import { intervalWhile } from './intervalWhile';
 import { lobbyView } from './lobbyView';
 import type { View } from './menuView';
 import { menuView } from './menuView';
+import { profilesPanel } from './profilesPanel';
 import { publicView } from './publicView';
 import { followSettings } from './game/sound';
 import { startPads } from './pad/reader';
@@ -36,8 +37,8 @@ export function mountApp(root: HTMLElement, ctrl: AppController, version: string
 
   const pictures = backdrop(ART);
   const account = ctrl.accounts ? accountPanel(ctrl) : null;
-  const settings = settingsPanel(ctrl);
-  root.replaceChildren(sky, pictures.el, screenHost, toast, chatRoot, ...(account ? [account.el] : []), settings.el, overlay, turnCover(ctrl.fullScreen ?? undefined));
+  const settings = settingsPanel(ctrl), who = ctrl.profiles ? profilesPanel(ctrl) : null;
+  root.replaceChildren(sky, pictures.el, screenHost, toast, chatRoot, ...(account ? [account.el] : []), ...(who ? [who.el] : []), settings.el, overlay, turnCover(ctrl.fullScreen ?? undefined));
   // (Behind the cover a match against bots stands still.)
   const upright = matchMedia('(orientation: portrait) and (pointer: coarse)'), held = (): void => ctrl.hold('upright', upright.matches);
   upright.addEventListener('change', held);
@@ -72,6 +73,7 @@ export function mountApp(root: HTMLElement, ctrl: AppController, version: string
     }
     refreshConfirm();
     account?.update();
+    who?.update();
     settings.update();
     chat.update();
     const { notice, linkBox } = ctrl.state;
