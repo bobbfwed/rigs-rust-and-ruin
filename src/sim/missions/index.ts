@@ -44,6 +44,7 @@ import { mission as s3m08 } from './s3m08';
 import { mission as s3m09 } from './s3m09';
 import { mission as s3m10 } from './s3m10';
 import { mission as s4m12 } from './s4m12';
+import { mission as s4m13 } from './s4m13';
 import { mission as s4m14 } from './s4m14';
 import { mission as s4m15 } from './s4m15';
 import type { MissionDef } from './types';
@@ -53,7 +54,7 @@ export const MISSIONS: readonly MissionDef[] = [
   s2m01, s2m02, s2m11, s2m03, s2m04, s2m05, s2m12, s2m09, s2m13, s2m08, s2m14, s2m06, s2m07, s2m15, s2m10,
   s3m03, s3m07, s3m06, s3m01, s3m05,
   s3m04, s3m02, s3m08, s3m09, s3m10,
-  s4m12, s4m14, s4m15,
+  s4m12, s4m13, s4m14, s4m15,
 ];
 
 const byId = new Map<string, MissionDef>(MISSIONS.map((m) => [m.id, m]));
