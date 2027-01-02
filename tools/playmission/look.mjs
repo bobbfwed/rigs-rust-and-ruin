@@ -5,13 +5,13 @@ import { COLOURS, coloursOf, namesOf } from './eyes.mjs';
 export const clock = (secs) => `${Math.floor(secs / 60)}:${String(Math.floor(secs % 60)).padStart(2, '0')}`;
 const round = (n) => Math.round(n / 10) * 10 + 0;
 
-/** The goal, only as its pictures say it. */
-export function goalSigns(def) {
+/** The goal, only as its pictures say it. `got`: the ids of what a try has shot or fetched. */
+export function goalSigns(def, got = []) {
   const { goal } = def, wards = def.foes.filter((f) => f.ward), out = [];
   if (goal.t === 'reach') out.push('flag');
   if (goal.t === 'escort') out.push('flag with the sign of a friend');
   if (goal.t === 'reach' && goal.bring) out.push(`carry ${goal.bring.part} ${goal.bring.n}`);
-  if (goal.t === 'destroy') { const n = def.foes.filter((f) => !f.friend && !f.extra).length; if (n) out.push(`crosshair ${n}`); if (goal.lamps?.length) out.push(`lamp 0/${goal.lamps.length}`); }
+  if (goal.t === 'destroy') { const n = def.foes.filter((f) => !f.friend && !f.extra).length; if (n) out.push(`crosshair ${n}`); if (goal.lamps?.length) out.push(`lamp ${goal.lamps.filter((q) => got.includes(q)).length}/${goal.lamps.length}`); }
   if (goal.t === 'survive') out.push(`shield ${clock(goal.secs)}`);
   if (wards.length) out.push(`heart ${wards.map((f) => f.name).join(', ')}`);
   return out.join(' + ');

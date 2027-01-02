@@ -341,6 +341,21 @@ describe('a whole rig in a live round', () => {
     held(90);
     expect(p.stuck).toBe(false);
   });
+  it('is not stuck while it backs off from what it has pushed against', () => {
+    const w = c.world, r = c.rigOf[0]!, j0 = w.rigJ0[r]!, j1 = w.rigJ1[r]!, xs = Array.from(w.jx.slice(j0, j1));
+    /** Every tick at a speed along the ground. */
+    const at = (n: number, v: number): void => { for (let i = 0; i < n; i++) { run(1); for (let j = j0; j < j1; j++) { xs[j - j0]! += v / 60; w.jx[j] = xs[j - j0]!; w.jvx[j] = v; } } };
+    p.hold('right', true);
+    at(85, 0);
+    p.hold('right', false); p.hold('left', true);
+    at(10, -100);
+    expect(p.stuck).toBe(false);
+    at(40, -100);
+    expect(p.stuck).toBe(false);
+    // Held again, it is.
+    at(100, 0);
+    expect(p.stuck).toBe(true);
+  });
   it('speaks of bigger wheels only where the shop has them', () => {
     const small = (id: string): boolean => { const s = createMission(id), b = startCombat(s, s.rigs.map(() => null)), q = new Pilot(() => undefined, () => 0); q.begin(b, 0); q.look(b, 0); return q.smallWheels; };
     expect(['s1m03', 's1m08', 's3m02'].map(small)).toEqual([true, true, true]);

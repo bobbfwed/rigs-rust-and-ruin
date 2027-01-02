@@ -10,7 +10,7 @@ export const mission: MissionDef = {
   id: 's1m14',
   title: 'Shove Off',
   brief: 'No guns here. It stands near an edge.',
-  hint: 'A light cart only spins its wheels against it. What pushes is heavy, carries the weight low, and has grip.',
+  hint: 'A light cart only spins its wheels against it. What pushes is heavy: stone beside the Core, and nothing that drags on the ground.',
   map: {
     w: 2800,
     h: 1200,

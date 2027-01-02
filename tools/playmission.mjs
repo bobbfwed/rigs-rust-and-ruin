@@ -98,7 +98,7 @@ function card(def, o) {
   const more = (k) => (k.t === 'time' ? `   (${secs.toFixed(1)} s)` : k.t === 'money' ? `   (${r.spent} spent)` : '');
   return [
     r.won ? `RESULT: WON in ${secs.toFixed(1)} s` : `RESULT: LOST after ${secs.toFixed(1)} s: ${why}`,
-    `  [${r.cogs[0] ? 'x' : ' '}] ${goalSigns(def)}`, ...def.cogs.map((k, i) => `  [${r.cogs[i + 1] ? 'x' : ' '}] ${cogSign(k, k.ids ? got(k) : 0, def)}${more(k)}`),
+    `  [${r.cogs[0] ? 'x' : ' '}] ${goalSigns(def, r.got)}`, ...def.cogs.map((k, i) => `  [${r.cogs[i + 1] ? 'x' : ' '}] ${cogSign(k, k.ids ? got(k) : 0, def)}${more(k)}`),
     ...(r.won ? [] : ['  (Challenges only count in a try that wins.)']),
   ];
 }

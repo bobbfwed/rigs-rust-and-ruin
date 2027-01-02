@@ -115,9 +115,25 @@ export function makeStory(S, c, pilot, names, shots) {
     else if (core) say(own ? core : `the Core of ${who} is hit: ${Math.max(0, Math.round(q.left * 100))}% left`, q.from);
   }
 
+  /** Where a beam of its own lies on the ground, away from the wheels: that takes the weight off them, and they turn for nothing. Null if none does. */
+  function rests(root) {
+    const wheels = [];
+    for (let j = w.rigJ0[me]; j < w.rigJ1[me]; j++) if (w.jBody[j] === root && (w.jFlags[j] & phys.F_WHEEL) !== 0 && (w.jFlags[j] & phys.F_DEAD) === 0) wheels.push(j);
+    for (let b = w.rigB0[me]; b < w.rigB1[me]; b++) {
+      const p = w.bA[b], q = w.bB[b];
+      if (w.bBroken[b] !== 0 || w.jBody[p] !== root || (w.jFlags[p] & w.jFlags[q] & phys.F_TRACK) !== 0) continue;
+      for (let i = 0; i <= 8; i++) {
+        const x = w.jx[p] + ((w.jx[q] - w.jx[p]) * i) / 8, y = w.jy[p] + ((w.jy[q] - w.jy[p]) * i) / 8;
+        if (S.terrain.solidAt(w.terrain, x, y + 4) && wheels.every((j) => Math.hypot(w.jx[j] - x, w.jy[j] - y) > w.jr[j] + 4)) return { x, y };
+      }
+    }
+    return null;
+  }
+
   /** What is right in front of the rig: ground that is higher than its wheels roll over, another rig, or something loose. */
   function inFront() {
     const root = w.jBody[w.rigCore[me]], dir = pilot.side || 1, edge = dir > 0 ? w.bodyX1[root] : w.bodyX0[root], y0 = w.bodyY0[root], y1 = w.bodyY1[root], ys = [], out = new Set();
+    const below = rests(root);
     // (Ahead of every joint, not only of the foremost: what stands out higher up, a gun say, is caught as well.)
     for (let j = w.rigJ0[me]; j < w.rigJ1[me]; j++) {
       if (w.jBody[j] !== root || (w.jFlags[j] & phys.F_DEAD) !== 0 || w.jy[j] > y1 - 16) continue;
@@ -128,7 +144,7 @@ export function makeStory(S, c, pilot, names, shots) {
     if (ys.length) out.add(`ground from y ${Math.round(ys[0] / 10) * 10} to ${Math.round(ys.at(-1) / 10) * 10}`);
     for (let j = 0; j < w.nj; j++) {
       const d = (w.jx[j] - edge) * dir;
-      if ((w.jFlags[j] & phys.F_DEAD) !== 0 || w.jBody[j] === root || d < -40 || d > 35 || w.jy[j] < y0 - 5 || w.jy[j] > y1 + 8) continue;
+      if ((w.jFlags[j] & phys.F_DEAD) !== 0 || w.jBody[j] === root || d > 35 || d < (w.jRig[j] >= 0 && w.jRig[j] !== me && (w.jFlags[j] & phys.F_DEBRIS) === 0 ? -90 : -40) || w.jy[j] < y0 - 5 || w.jy[j] > y1 + 8) continue;
       const loose = (w.jFlags[j] & (phys.F_DEBRIS | phys.F_RUBBLE)) !== 0 || w.jRig[j] < 0;
       out.add((w.jFlags[j] & phys.F_RUBBLE) !== 0 ? 'loose stones' : loose ? 'loose wreckage' : name(w.jRig[j]));
     }
@@ -140,7 +156,9 @@ export function makeStory(S, c, pilot, names, shots) {
       for (let d = 2; d <= 24; d += 2) { const y = S.terrain.surfaceBelow(w.terrain, edge + dir * d, y1 - 30); if (y >= 0) high = Math.max(high, y1 - y); }
       if (high > 6) out.add(`a ledge of ground, ${Math.round(high)} high, right at the wheels`);
     }
-    return out.size ? `In the way: ${[...out].join(', ')}` : 'Nothing stands in front of it: it hangs in a hole, or it is too steep';
+    const ahead = out.size ? `in the way: ${[...out].join(', ')}` : '';
+    if (below) return `One of its own beams rests on the ground at ${pos(below.x, below.y)} and holds it${ahead && `; ${ahead}`}`;
+    return ahead ? `I${ahead.slice(1)}` : 'Nothing stands in front of it: it hangs in a hole, or it is too steep';
   }
 
   /** After every tick. */

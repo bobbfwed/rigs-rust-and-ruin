@@ -50,7 +50,7 @@ const LIES_STILL = 60;
 /** The wheels hold on to the ground while the jets push to the side: that turns every rig about this fast, degrees per second. */
 const SHOVE = 36;
 /** Driving for this many ticks without getting this far (units) is being stuck; the word stays a moment after the thumb lets go. */
-const STUCK_TICKS = 90, STUCK_FAR = 30, STUCK_STAYS = 120;
+const STUCK_TICKS = 90, STUCK_FAR = 30, STUCK_STAYS = 120, STUCK_SLOW = 30;
 /** Legs are told to go once; this much later the word is taken back, or it would be said again after a lost connection. */
 const GO_MS = 300;
 /** What is held is compared with what the battle knows of it; if that differs this long after it was said, it is said again (and no more often). */
@@ -175,7 +175,7 @@ export class Pilot {
     if (!over) this.lyingFrom = -1; else if (this.lyingFrom < 0) this.lyingFrom = c.tick;
     // (Once it is seen to lie, a little rocking does not take the word back; standing does.)
     this.lying = r >= 0 && (this.lying ? askew > LIES / 2 : over && c.tick - this.lyingFrom >= LIES_TICKS);
-    this.push(c, r >= 0 ? w.jx[w.rigCore[r]!]! : null);
+    this.push(c, r >= 0 ? w.jx[w.rigCore[r]!]! : null, r >= 0 ? Math.abs(w.jvx[w.rigCore[r]!]!) : 0);
     // It may change in the middle of the battle: a thruster is shot off, or so much of the rig that the rest is light enough.
     this.flies = r >= 0 && flies(c, seat);
     if (this.flies) { this.chargeFrom = null; this.steep = steepest((thrustersLeft(c, seat) * THRUST_MASS) / (rigMass(w, r) * (w.gravity / GRAVITY))); }
@@ -279,14 +279,14 @@ export class Pilot {
     this.coming = c.tick - f.up < COMING_TICKS;
   }
 
-  /** Whether it is stuck: it is told to drive, and stays where it is. */
-  private push(c: Combat, x: number | null): void {
+  /** Whether it is stuck: it is told to drive, and stays where it is. (Not while it runs: who pushes something, and then backs off, is on the way.) */
+  private push(c: Combat, x: number | null, speed: number): void {
     const p = this.pushed;
     if (x === null) { p.from = -1; this.stuck = false; return; }
     const on = this.side !== 0 && !this.held.has('brace') && !this.air;
     if (on) p.last = c.tick;
     if (Math.abs(x - p.x) > STUCK_FAR || (!on && !this.stuck) || p.from < 0) { p.from = on ? c.tick : -1; p.x = x; this.stuck = false; }
-    this.stuck = on ? c.tick - p.from >= STUCK_TICKS : this.stuck && c.tick - p.last < STUCK_STAYS;
+    this.stuck = on ? c.tick - p.from >= STUCK_TICKS && (this.stuck || speed < STUCK_SLOW) : this.stuck && c.tick - p.last < STUCK_STAYS;
   }
 
   /** Of left and right the one pressed last counts; when it is let go, the other one again. */
