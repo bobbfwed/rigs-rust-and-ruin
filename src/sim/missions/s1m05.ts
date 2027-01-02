@@ -69,7 +69,7 @@ export const mission: MissionDef = {
   goal: { t: 'destroy' },
   cogs: [
     { t: 'shoot', ids: ['post', 'bank'] },
-    { t: 'time', secs: 20 },
+    { t: 'time', secs: 16 },
     { t: 'fetch', ids: ['cog'] },
   ],
 };
