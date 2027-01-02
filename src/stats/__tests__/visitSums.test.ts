@@ -25,7 +25,7 @@ describe('what the records say together', () => {
     const s = sumsOf([row({ model: 'A1', ms: 17, slow: 20 }), row({ model: 'B2', ms: 33, slow: 60, stalls: 2 }), row({ model: 'B2', ms: 35, slow: 70 }), row({ model: 'C3' })]);
     expect(s.speeds).toEqual([{ name: 'B2', n: 2, ms: 34, slow: 65, stalls: 1 }, { name: 'A1', n: 1, ms: 17, slow: 20, stalls: 0 }]);
   });
-  it('errors by version, the newest first; faces, controls and matches', () => {
+  it('errors by version, the newest first; faces, controls, and matches', () => {
     const s = sumsOf([row({ app: '0.2.9', err: 'x', by: 'touch+pad', like: 3, solo: 2, soloEnd: 1 }), row({ app: '0.2.10', err: 'x' }), row({ app: '0.2.9', err: 'x', by: 'touch', like: 1 })]);
     expect(s.errors).toEqual([{ version: '0.2.10', text: 'x', n: 1 }, { version: '0.2.9', text: 'x', n: 2 }]);
     expect([s.likes, s.hands, s.matches[0]]).toEqual([[1, 0, 1], [{ name: 'touch', n: 2 }, { name: 'pad', n: 1 }], { name: 'solo', begun: 2, finished: 1, left: 0 }]);

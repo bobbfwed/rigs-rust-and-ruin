@@ -7,7 +7,7 @@ const told = (ua: string, more: Partial<Told> = {}): Told => ({ ua, touches: 0, 
 const brief = (t: Told): string => { const f = deviceFacts(t); return [f.kind, f.model, f.sys, f.web].join('|'); };
 
 describe('what kind of device it is', () => {
-  it('phones, tablets and computers', () => {
+  it('phones, tablets, and computers', () => {
     const android = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36';
     expect(brief(told(android, { model: 'Pixel 8', platformVersion: '16.0.0', touches: 5 }))).toBe('phone|Pixel 8|Android 16|Chrome 140');
     expect(brief(told(android))).toBe('phone||Android 10|Chrome 140');
