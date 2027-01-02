@@ -3,6 +3,7 @@
 //   node tools/account-rules.mjs           starts the stand-ins, checks, stops them
 //   node tools/account-rules.mjs --keep    starts them and leaves them running until Ctrl+C or Enter, to try out the page:
 //                                          npm run dev, then http://localhost:5173/?account=emulator
+//   node tools/account-rules.mjs --before=<file>    with the rules of an earlier release (git show v0.2.04:firestore.rules > file): what has to work until the new ones are published
 //   node tools/account-rules.mjs --here    checks against those left running by --keep
 // Firebase's tools (about 200 MB, downloaded at the first run) go to a folder of their own in the temporary folder, not into the project.
 // They need Java 21 or newer: that of JAVA_HOME, else the one that comes with Android Studio.
@@ -18,6 +19,8 @@ const TOOLS = 'firebase-tools@16.0.1';
 const PROJECT = 'demo-rrr';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const keep = process.argv.includes('--keep');
+/** The rules of an earlier release are in force, as on the day on which a new version goes out: only what has to work then is checked. */
+const before = process.argv.find((a) => a.startsWith('--before='))?.slice(9) ?? null;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** The game's part, translated for Node. `import.meta.env.DEV` as on the development page, or it would not know the stand-ins. */
@@ -51,7 +54,7 @@ async function startEmulators({ host, auth, firestore }) {
   mkdirSync(join(home, 'npm'), { recursive: true });
   // A folder for this run: the tools write their logs to where they are started, and read the rules from there.
   const run = mkdtempSync(join(home, 'run-'));
-  copyFileSync(join(root, 'firestore.rules'), join(run, 'firestore.rules'));
+  copyFileSync(before ?? join(root, 'firestore.rules'), join(run, 'firestore.rules'));
   writeFileSync(join(run, 'firebase.json'), JSON.stringify({
     firestore: { rules: 'firestore.rules' },
     emulators: { singleProjectMode: true, auth: { host, port: auth }, firestore: { host, port: firestore }, hub: { host, port: hub }, logging: { host, port: logging }, ui: { enabled: false } },
@@ -146,6 +149,16 @@ async function check(part) {
     const hobb = await other.signIn.signIn('github');
     ok('sign in with GitHub, somebody else', hobb.uid !== wren.uid && hobb.providers.join() === 'github', hobb);
 
+    if (before) {
+      console.log('\nWith the rules of before');
+      let seen = null;
+      const good = { v: 1, data: '{"missions":{}}' };
+      ok('the first profile is written, with its list', await outcome(a.saves.update(wren.uid, () => ({ progress: good, people: { v: 1, data: '{}' } }))) === 'ok');
+      ok('and read', await outcome(b.saves.update(wren.uid, (found) => { seen = found; return {}; })) === 'ok' && seen?.progress?.data === good.data, seen);
+      ok('a second profile is refused, and does no harm', await outcome(a.saves.update(wren.uid, () => ({ progress: good }), '2')) === 'DENIED');
+      ok('deleting the saves works', await outcome(a.saves.erase(wren.uid)) === 'ok' && (await asOwner(`players/${wren.uid}/saves/progress`)).status === 404);
+      return;
+    }
     console.log('\nThe rules of the database');
     const mine = raw('a'), theirs = raw('other');
     const good = { v: 1, data: '{}' };

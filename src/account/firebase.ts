@@ -260,8 +260,14 @@ function savesOf(auth: Auth, db: ReturnType<typeof getFirestore>, limitMs: numbe
     if (auth.currentUser?.uid !== uid) throw new AccountError('EXPIRED', 'this player is not signed in');
   };
 
+  /**
+   * The list of the profiles. The rules of before 0.2.05 know nothing of it and refuse it: then an account has its first profile only, which goes on syncing as ever. (New rules are put in force by hand, and may come
+   * later than the game.)
+   */
+  const refused = (e: unknown): boolean => codeOf(e) === 'permission-denied';
   const once = (uid: string, change: (found: CloudDocs) => CloudDocs, late: () => boolean, slot: Slot): Promise<void> => runTransaction(db, async (t) => {
-    const read = await Promise.all(KINDS.map(async (kind) => [kind, readDoc((await t.get(at(uid, kind, slot))).data())] as const));
+    let listed = true;
+    const read = await Promise.all(KINDS.map(async (kind) => [kind, readDoc((await t.get(at(uid, kind, slot)).catch((e: unknown) => { if (kind !== 'people' || slot !== '' || !refused(e)) throw e; listed = false; return null; }))?.data())] as const));
     if (late()) throw NOTHING_TO_WRITE;
     const found: CloudDocs = {};
     for (const [kind, d] of read) if (d) found[kind] = d;
@@ -270,7 +276,7 @@ function savesOf(auth: Auth, db: ReturnType<typeof getFirestore>, limitMs: numbe
     let writes = 0;
     for (const kind of KINDS) {
       const d = wanted[kind];
-      if (!d) continue;
+      if (!d || (kind === 'people' && !listed)) continue;
       if (unreadable.has(kind)) throw new AccountError('FAILED', `${kind} cannot be read and must stay as it is`);
       if (!goodVersion(d.v) || d.data.length > DOC_MAX) throw new AccountError('FAILED', `${kind} is too large or has no version`);
       t.set(at(uid, kind, slot), { v: d.v, data: d.data });
@@ -297,10 +303,13 @@ function savesOf(auth: Auth, db: ReturnType<typeof getFirestore>, limitMs: numbe
       if (late()) return;
       // What may still stand in the list of public rooms. (Where the rules for it are not in force there is nothing of it.)
       await deleteDoc(doc(db, 'rooms', uid)).catch((e: unknown) => { if ((e as { code?: unknown } | null)?.code !== 'permission-denied') throw e; });
-      const batch = writeBatch(db);
-      for (const slot of SLOTS) for (const kind of DOC_KINDS) batch.delete(at(uid, kind, slot));
-      batch.delete(at(uid, 'people'));
-      await batch.commit();
+      const all = async (slots: readonly Slot[], list: boolean): Promise<void> => {
+        const batch = writeBatch(db);
+        for (const slot of slots) for (const kind of DOC_KINDS) batch.delete(at(uid, kind, slot));
+        if (list) batch.delete(at(uid, 'people'));
+        await batch.commit();
+      };
+      await all(SLOTS, true).catch((e: unknown) => { if (!refused(e)) throw e; return all([''], false); });
     }),
     drop: (uid, slot, people) => within(limitMs, async (late) => {
       await known(uid);
