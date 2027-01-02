@@ -112,7 +112,7 @@ if (!isMainThread) {
   const args = process.argv.slice(2);
   const opt = (name, otherwise) => args.find((a) => a.startsWith(`--${name}=`))?.split('=')[1] ?? otherwise;
   const jobs = [];
-  for (const kind of ['ledge', 'slope']) for (const gear of opt('gears', 'gyro,jets,legs').split(',')) for (const rig of opt('rigs', 'starter,tall,wide,grown,big,flyer').split(',')) for (const map of ['terraces', 'shelf', 'quarry', 'longgorge']) for (const auto of [false, true]) jobs.push({ kind, gear, rig, map, auto, per: Number(opt('per', '8')) });
+  for (const kind of ['ledge', 'slope']) for (const gear of opt('gears', 'gyro,jets,legs').split(',')) for (const rig of opt('rigs', 'starter,tall,wide,grown,big,flyer').split(',')) for (const map of opt('maps', 'terraces,shelf,quarry,longgorge,yard,hollow').split(',')) for (const auto of [false, true]) jobs.push({ kind, gear, rig, map, auto, per: Number(opt('per', '8')) });
   const done = [];
   const dir = mkdtempSync(join(tmpdir(), 'rrr-upright-'));
   try {

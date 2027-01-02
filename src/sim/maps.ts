@@ -2,7 +2,7 @@
 // between a top line and a bottom line, or a closed outline. Later pieces paint over earlier ones, and
 // a piece of AIR cuts a cave. Floating slabs need a bit of ANCHOR inside, or the first hole brings them down.
 //
-// First the three test maps for the physics, then the four maps of the game. What to know when
+// First the three test maps for the physics, then the six maps of the game. What to know when
 // drawing one (measured with the starter rig and rigs of 40 to 200 beams):
 // - Wheels climb 35 degrees easily and 40 just so; a hop clears a step of 60 to 70 and a gap of 200.
 //   A drop of 300 breaks a beam or two at most.
@@ -120,7 +120,7 @@ function plan(left: number[], right: number[], floor: number[]): RuinStep[] {
   return left.map((l, i) => ({ left: l, right: right[i]!, floor: floor[Math.min(i, floor.length - 1)]! }));
 }
 
-// All four are about 10 to 12 thousand units wide, several screens, and stack four to six storeys: a road
+// All of them are about 10 to 12 thousand units wide, several screens, and stack four to six storeys: a road
 // of islands in the sky, the open ground, one or two storeys of galleries, and what lies below. The way up
 // is a flight of ramps that turns at each side: up a ramp, then a hop of about 200 units back onto the
 // next storey, whose tip hangs over the ramp just high enough for a small rig. The same gaps let shots,
@@ -128,6 +128,7 @@ function plan(left: number[], right: number[], floor: number[]): RuinStep[] {
 // about 170 of clear height, whatever its shape: for grown rigs it is closed. So every start
 // (but the one in the hall of the Quarry) also has a way to the middle without such a turn, with 260 of clear height: nothing may hang over it lower
 // than that. Roads that built-up rigs have to climb should rise by no more than one in two. Starts lie 1200 apart, and out of each other's line of sight within 2500.
+// (The first four turn back like that. The Hanging Yard and Hollow Flats do without: every ramp there leads inward, and the way out is a drop.)
 // `node tools/maps.mjs --routes` drives a starter rig and a grown one over all of it; run it after every change.
 
 /** How thick a storey of a tower is, and how far its bits of anchor are apart at most. */
@@ -546,14 +547,14 @@ const yard: MapDef = {
     ...ramp(5130, 1320, 5385, 1200), ...ramp(6030, 1320, 5785, 1204),
     girder(5125, 960, 5215, 996), girder(5945, 996, 6035, 960),
     // Hatches: a plate of iron over an opening in a floor. One shell, and there is a way down to the next storey.
-    ...[[2660, 1320], [3100, 1680], [4900, 1320], [6330, 960], [6630, 1320], [8260, 1680], [8700, 1320], [1000, 2040], [10340, 2040]].flatMap(([x, y]) => hatch(x!, y!)),
+    ...[[2660, 1320], [2440, 1680], [4900, 1320], [6330, 960], [6630, 1320], [8920, 1680], [8500, 1320], [1000, 2040], [10340, 2040]].flatMap(([x, y]) => hatch(x!, y!)),
     // Soil on the roofs.
     ...[[400, 1260, 1680], [2760, 3460, 1320], [4500, 5000, 960], [6150, 6800, 600], [7900, 8600, 1320], [10120, 10860, 1320]].map(([a, b, y]) => piece(DIRT, [a!, y!, b!, y!], [a!, y! + 12, a! + 60, y! + 20, b! - 60, y! + 20, b!, y! + 12])),
     // Cranes on the roofs, where nobody has to get past their masts. Loads and jibs hang on very little.
     ...crane(372, 1680, 1100, 250, 1560, 1130, 130), ...crane(6880, 600, 290, 5290, 7150, 5560, 170),
   ],
   starts: [830, 1580, 2400, 1940, 3370, 1220, 4960, 1580, 6480, 1220, 7990, 1220, 8960, 1940, 10550, 1580],
-  extra: { 8: [200, 300, 300, 300, 200, 200, 0, 0] },
+  extra: { 4: [0, 350, 450, 200], 8: [200, 0, 700, 800, 800, 700, 0, 200] },
   picks: { 2: [2, 5], 3: [1, 3, 5], 4: [1, 2, 5, 6], 5: [1, 2, 4, 5, 6], 6: [0, 1, 2, 5, 6, 7], 7: [0, 1, 2, 3, 5, 6, 7] },
   teams: { extra: { few: [0, 0], many: [0, 0] }, live: { few: [0, 0], many: [0, 0] } },
   ruinPlan: plan([0, 0, 0, 550, 1500, 2450, 3500, 4450, 4950, 5120], [11300, 11300, 11300, 10800, 9850, 8850, 7750, 6750, 6210, 6040], [2760]),
@@ -620,7 +621,7 @@ const hollow: MapDef = {
     slab(ANCHOR, 0, 10600, 2880, 20),
   ],
   starts: [370, 1380, 1480, 1920, 2455, 1170, 4345, 1890, 5260, 1080, 8050, 1100, 9240, 1880, 10370, 1350],
-  extra: { 4: [0, 200, 200, 0], 8: [0, 250, 500, 400, 500, 400, 200, 0] },
+  extra: { 2: [250, 0], 4: [0, 200, 600, 100], 8: [0, 0, 600, 500, 650, 600, 200, 0] },
   picks: { 2: [4, 5], 3: [2, 3, 5], 4: [2, 4, 5, 6], 5: [2, 3, 4, 5, 6], 6: [1, 2, 4, 5, 6, 7], 7: [1, 2, 3, 4, 5, 6, 7] },
   teams: { extra: { few: [0, 0], many: [0, 0] }, live: { few: [0, 0], many: [0, 0] } },
   ruinPlan: plan(Array.from({ length: 12 }, () => 0), Array.from({ length: 12 }, () => 10600), [2900, 2900, 2900, 2700, 2440, 2080, 1670, 1230, 1160, 1120, 1080, 1050]),

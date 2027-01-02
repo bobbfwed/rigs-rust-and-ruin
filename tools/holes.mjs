@@ -308,8 +308,8 @@ async function roaming(all, rigs, fit, hold, matches) {
   let grounds;
   if (file && existsSync(file)) grounds = JSON.parse(readFileSync(file, 'utf8'));
   else {
-    const maps = ['terraces', 'shelf', 'quarry', 'longgorge'];
-    grounds = (await all(Array.from({ length: matches }, (_, i) => ({ what: 'played', map: maps[i % 4], seed: 500 + i })))).flat();
+    const maps = ['terraces', 'shelf', 'quarry', 'longgorge', 'yard', 'hollow'];
+    grounds = (await all(Array.from({ length: matches }, (_, i) => ({ what: 'played', map: maps[i % maps.length], seed: 500 + i })))).flat();
     if (file) writeFileSync(file, JSON.stringify(grounds));
   }
   const jobs = [];
