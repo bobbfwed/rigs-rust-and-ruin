@@ -21,6 +21,7 @@ import { followSettings } from './game/sound';
 import { startPads } from './pad/reader';
 import { settingsPanel } from './settings/settingsPanel';
 import { noLongPressMenu } from './touch';
+import { turnCover } from './turn';
 
 export function mountApp(root: HTMLElement, ctrl: AppController, version: string): void {
   noLongPressMenu(root.ownerDocument);
@@ -36,7 +37,11 @@ export function mountApp(root: HTMLElement, ctrl: AppController, version: string
   const pictures = backdrop(ART);
   const account = ctrl.accounts ? accountPanel(ctrl) : null;
   const settings = settingsPanel(ctrl);
-  root.replaceChildren(sky, pictures.el, screenHost, toast, chatRoot, ...(account ? [account.el] : []), settings.el, overlay);
+  root.replaceChildren(sky, pictures.el, screenHost, toast, chatRoot, ...(account ? [account.el] : []), settings.el, overlay, turnCover(ctrl.fullScreen ?? undefined));
+  // (Behind the cover a match against bots stands still.)
+  const upright = matchMedia('(orientation: portrait) and (pointer: coarse)'), held = (): void => ctrl.hold('upright', upright.matches);
+  upright.addEventListener('change', held);
+  ctrl.subscribe(held);
   followSettings(ctrl.settings);
   startPads(ctrl, root);
   const chat = createChatDock(chatRoot, ctrl);

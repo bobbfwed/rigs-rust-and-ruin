@@ -187,7 +187,7 @@ export class MissionSide {
     const o = this.host, x = h('button', { class: 'x', attrs: { 'aria-label': 'Close', 'data-do': 'close' }, onclick: () => o.closePanel() }, art('cross'));
     const live = ed !== null && o.editing();
     return h('div', { class: 'sheet panel mission-menu', attrs: { role: 'dialog', 'aria-label': 'Menu', 'data-panel': 'sheet', 'data-sheet': 'mission' } },
-      h('div', { class: 'sheet-head' }, h('h2', { text: def.title }), o.button('help', 'How to play', () => o.help(), { id: 'help', text: o.small() ? 'Help' : 'How to play' }),
+      h('div', { class: 'sheet-head' }, h('h2', null, o.ctrl.held ? h('small', { class: 'is-paused', text: 'Paused' }) : null, def.title), o.ctrl.held ? o.button('play', 'Resume', () => o.closePanel(), { id: 'resume', cls: 'btn-warm' }) : null, o.button('help', 'How to play', () => o.help(), { id: 'help', text: o.small() ? 'Help' : 'How to play' }),
         h('button', { class: 'btn btn-quiet', attrs: { 'data-do': 'leave' }, onclick: () => this.leave() }, 'Missions'), x),
       h('div', { class: 'scrolls sheet-body' },
         h('div', { class: 'menu-tools' }, soundRow(), settingsButton(o.ctrl), fullScreenButton(o.ctrl)),

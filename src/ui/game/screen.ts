@@ -182,7 +182,10 @@ export class GameScreen {
   private get own(): Combat | null { return this.battle && ((this.shown && (this.runner?.ahead?.mine as Combat | null | undefined)) || this.battle); }
   private runner: BattleRunner | null = null;
   private orders: { key: string; list: Order[] } = { key: '', list: [] };
-  private panel: PanelId = 'none';
+  private shownPanel: PanelId = 'none';
+  /** The menu or the help over the game. Alone, the player need not hurry with it: the match stands still meanwhile. */
+  private get panel(): PanelId { return this.shownPanel; }
+  private set panel(to: PanelId) { this.shownPanel = to; this.ctrl.hold('menu', to !== 'none'); }
   private clockShown = '';
   private toastTimer = 0;
   private sentVersion = UNSENT;
@@ -247,15 +250,14 @@ export class GameScreen {
     this.panelOf = new PilotPanel(this.pilot, {
       auto: (): void => this.setAuto(!this.pilot.auto),
       rim: (): boolean => this.rim, setRim: (on): void => this.ctrl.settings.setRim(on),
-      get touch(): boolean { return self.touch && !padUse.on; }, label: (a): string => this.label(a), places: () => this.ctrl.settings.now.touch.places, seat: (): number => this.ctrl.mySeat ?? -1, battle: (): Combat | null => (this.battleRuns() ? this.own : null), changed: (): void => { this.lastTouch = performance.now(); },
+      get touch(): boolean { return self.touch && !padUse.on; }, label: (a): string => this.label(a), places: () => this.ctrl.settings.now.touch.places, gone: () => this.ctrl.settings.now.touch.gone, seat: (): number => this.ctrl.mySeat ?? -1, battle: (): Combat | null => (this.battleRuns() ? this.own : null), changed: (): void => { this.lastTouch = performance.now(); },
       eject: (): void => this.eject(), surge: (): void => { this.pilot.twice('surge', Math.round(this.pilot.aim.angle)); }, danger: (): ReturnType<GameScreen['fleeing']> => this.fleeing(), lesson: (): string | null => this.lesson, back: (): void => { this.unfocus(); if (this.cam.follow !== 'me') { this.cam.follow = 'me'; this.dirty = true; } },
     });
-    const turn = h('div', { class: 'turn' }, h('p', { text: 'Turn your phone sideways to play.' }));
     this.emoji = new EmojiOver(ctrl, () => {
       const all = this.top.getBoundingClientRect().bottom;
       return { all, right: Math.max(all, this.mini.el.getBoundingClientRect().bottom) };
     });
-    this.el.append(this.pic.canvas, this.shade, this.emoji.el, this.left, this.right, this.more, this.row, this.mini.el, this.dock.el, this.strip, this.panelOf.el, this.top, this.stray, this.cardHost, this.fitHost, this.hints.el, this.notes, this.feed, this.sheet, this.toast, turn);
+    this.el.append(this.pic.canvas, this.shade, this.emoji.el, this.left, this.right, this.more, this.row, this.mini.el, this.dock.el, this.strip, this.panelOf.el, this.top, this.stray, this.cardHost, this.fitHost, this.hints.el, this.notes, this.feed, this.sheet, this.toast);
     this.wire();
     this.raf = requestAnimationFrame(this.frame);
   }
@@ -304,6 +306,7 @@ export class GameScreen {
   }
 
   dispose(): void {
+    this.ctrl.hold('menu', false);
     cancelAnimationFrame(this.raf);
     this.hush(false);
     sound.ambience(false);
@@ -1483,7 +1486,7 @@ export class GameScreen {
     return h('button', { class: `btn ${o.cls ?? 'btn-quiet'}${text === null ? ' only' : ''}`, disabled: !!o.off, attrs: { 'aria-label': label, ...(o.id ? { 'data-do': o.id } : {}), ...(o.pressed !== undefined ? { 'aria-pressed': String(o.pressed) } : {}) }, onclick: run }, typeof a === 'string' ? art(a) : a, text === null ? null : h('span', { text }));
   }
 
-  private menuButton(): HTMLElement { return this.button('menu', 'Menu', () => { this.panel = this.panel === 'none' ? 'people' : 'none'; this.changed(); }, { text: null, id: 'menu' }); }
+  private menuButton(): HTMLElement { const stops = this.ctrl.canPause; return this.button(stops ? 'pause' : 'menu', stops ? 'Pause, and the menu' : 'Menu', () => { this.panel = this.panel === 'none' ? 'people' : 'none'; this.changed(); }, { text: null, id: 'menu' }); }
 
   /** The materials that the shop has. */
   private matsOf(ed: Editor): readonly MaterialId[] { return ed.state.mission === undefined ? MATS : MATS.filter(k => forSale(buildRules(ed.state), k) === null); }
@@ -1892,7 +1895,8 @@ export class GameScreen {
     const held = this.ed?.item?.o.t;
     // (In a mission nobody is waited for, and what comes in this battle is no surprise of the next round.)
     if (this.mission) line = null;
-    const ready = this.ctrl.waits && !this.summary ? h('div', { class: 'note-line panel waits', attrs: { 'data-panel': 'waits', role: 'status' } }, this.mission?.brief ? h('b', { text: this.mission.brief }) : null, h('span', { text: 'Everything waits for your first move.' })) : null;
+    // (What is to be done stands there until the player begins. That nothing moves before, everybody sees.)
+    const ready = this.ctrl.waits && !this.summary && this.mission?.brief ? h('div', { class: 'note-line panel waits', attrs: { 'data-panel': 'waits', role: 'status' } }, h('b', { text: this.mission.brief })) : null;
     const danger = this.ed && !this.mission && !this.summary && !this.ed.aiming && held !== 'fire' && room.phase === 'planning' ? this.ed.warning() : null;
     put(this.notes,
       connectionBanner(this.ctrl), messageStrip(this.ctrl), ready,
@@ -1937,7 +1941,7 @@ export class GameScreen {
     let body: Child = null;
     // (The settings hold a battle against bots for as long as they are open.)
     if (this.ctrl.paused && this.ctrl.state.settingsOpen) body = null;
-    else if (this.ctrl.paused) {
+    else if (this.ctrl.paused && !this.ctrl.held) {
       body = h('div', { class: 'veil pause-veil' }, h('div', { class: 'panel pause-box', attrs: { role: 'dialog', 'aria-label': this.mission ? 'Paused' : 'Match paused', 'data-panel': 'pause' } },
         h('h2', { text: this.mission ? 'Paused' : 'Match paused' }), h('p', { text: room.phase === 'battle' ? 'The page was hidden, so the battle stands still. Resume goes on from this very moment.' : `The page was hidden while your ${room.match?.live ? 'building' : 'planning'} time was running. Resume starts the time again in full.` }),
         h('div', { class: 'card-row' }, h('button', { class: 'btn btn-warm btn-xl', attrs: { 'data-game': 'resume' }, onclick: () => this.ctrl.resume() }, art('play'), 'Resume'), this.leaveButton())));
@@ -1945,13 +1949,16 @@ export class GameScreen {
     else if (this.mission && this.summary?.tried && this.panel === 'none') body = this.side.card(this.mission, this.summary.tried, this.battle);
     else if (this.panel === 'people') {
       body = h('div', { class: 'sheet panel', attrs: { role: 'dialog', 'aria-label': 'Menu', 'data-panel': 'sheet', 'data-sheet': 'people' } },
-        h('div', { class: 'sheet-head' }, h('h2', { text: 'Players' }), this.button('help', 'How to play', () => { this.panel = 'help'; this.changed(); }, { id: 'help' }), this.leaveButton(), x('Close', close)),
+        h('div', { class: 'sheet-head' }, h('h2', { text: this.ctrl.held ? 'Paused' : 'Players' }), this.resumeButton(), this.button('help', 'How to play', () => { this.panel = 'help'; this.changed(); }, { id: 'help' }), this.leaveButton(), x('Close', close)),
         h('div', { class: 'scrolls sheet-body' }, h('div', { class: 'menu-tools' }, soundRow(), settingsButton(this.ctrl), fullScreenButton(this.ctrl)), h('div', { class: 'players' }, room.seats.map(s => playerRow(this.ctrl, room, s))), waitingRows(this.ctrl, room), saveRecord(this.ctrl)));
     } else if (this.panel === 'help') body = this.helpSheet(x('Close', close));
     else if (this.summary) body = this.summarySheet(room, this.summary);
     else if (this.ctrl.mySeat !== null && !stillIn(room, this.ctrl.mySeat)) body = this.betRow(room);
     put(this.sheet, body);
   }
+
+  /** In a menu that holds the match: the way on. (The cross does the same.) */
+  private resumeButton(): HTMLElement | null { return this.ctrl.held ? this.button('play', 'Resume', () => { this.panel = 'none'; this.changed(); }, { id: 'resume', cls: 'btn-warm' }) : null; }
 
   private leaveButton(): HTMLElement {
     const ctrl = this.ctrl;
@@ -1972,7 +1979,7 @@ export class GameScreen {
   private helpSheet(x: HTMLElement): HTMLElement {
     const parts = helpParts(this.room.match?.live === true, this.mission !== null, this.ctrl.settings.now, padUse.on ? padUse : null);
     return h('div', { class: 'sheet panel', attrs: { role: 'dialog', 'aria-label': 'How to play', 'data-panel': 'sheet', 'data-sheet': 'help' } },
-      h('div', { class: 'sheet-head' }, h('h2', { text: 'How to play' }), h('button', { class: 'btn btn-quiet', attrs: { 'data-do': 'hints-again' }, onclick: () => { this.hints.again(); this.handHints.again(); this.panel = 'none'; this.changed(); } }, 'Show the first hints again'), x),
+      h('div', { class: 'sheet-head' }, h('h2', { text: 'How to play' }), this.resumeButton(), h('button', { class: 'btn btn-quiet', attrs: { 'data-do': 'hints-again' }, onclick: () => { this.hints.again(); this.handHints.again(); this.panel = 'none'; this.changed(); } }, 'Show the first hints again'), x),
       h('div', { class: 'scrolls sheet-body help' }, this.mission ? null : h('p', { class: 'goal' }, h('b', { text: HINTS.goal.text })), parts.map(p => h('div', { class: p.keys ? 'keys' : '' }, h('h3', { text: p.title }), h('dl', { class: 'help-list' }, p.lines.map(([k, v]) => h('div', null, h('dt', { text: k }), h('dd', { text: v }))))))));
   }
 

@@ -16,42 +16,48 @@ const STEP = 0.1;
 export interface Arranging { el: HTMLElement; /** The arrows move the chosen button a little. */ key(e: KeyboardEvent): void; /** The screen has another size now. */ resize(): void; close(): void }
 
 export function arrange(settings: SettingsBook, done: () => void): Arranging {
-  let places: Places = { ...settings.now.touch.places }, chosen: TouchId | null = null;
+  let places: Places = { ...settings.now.touch.places }, chosen: TouchId | null = null, gone: readonly TouchId[] = settings.now.touch.gone;
   const battle = demoBattle(), pilot = new Pilot(() => undefined, () => 0);
   pilot.begin(battle, 0);
   pilot.look(battle, 0);
   const panel = new PilotPanel(pilot, {
     eject: () => undefined, surge: () => undefined, auto: () => undefined, rim: () => settings.now.touch.rim, setRim: () => undefined, changed: () => undefined, seat: () => 0, battle: () => battle, touch: true,
-    label: () => '', places: () => places, back: () => undefined, danger: () => null, lesson: () => null,
+    label: () => '', places: () => places, gone: () => [], back: () => undefined, danger: () => null, lesson: () => null,
   });
   const frames = h('div', { class: 'arrange-frames' }), say = h('p', { class: 'arrange-say', attrs: { role: 'status' } });
   const button = (id: string, text: string, label: string, run: () => void, cls = 'btn-quiet'): HTMLButtonElement => h('button', { class: `btn ${cls}`, attrs: { 'data-settings-do': id, 'aria-label': label }, onclick: run }, text);
-  const less = button('smaller', '−', 'Smaller', () => size(-STEP)), more = button('larger', '+', 'Larger', () => size(STEP)), one = button('reset-one', 'Put back', 'Put this button back', () => { if (chosen) { const next = { ...places }; delete next[chosen]; places = next; draw(); } });
-  const all = button('reset-all', 'Put all back', 'Put all buttons back where they were made', () => { places = {}; draw(); });
-  const bar = h('div', { class: 'arrange-bar panel' }, say, h('div', { class: 'arrange-btns' }, less, more, one, all), h('div', { class: 'arrange-btns' }, button('leave-arranging', 'Cancel', 'Cancel', done), button('keep', 'Done', 'Done', () => { settings.setPlaces(places); done(); }, 'btn-warm')));
+  const less = button('smaller', '−', 'Smaller', () => size(-STEP)), more = button('larger', '+', 'Larger', () => size(STEP)), one = button('reset-one', 'Reset', 'Reset the place and size of this button', () => { if (chosen) { const next = { ...places }; delete next[chosen]; places = next; draw(); } });
+  const off = button('take-off', 'Remove', 'Remove this button', () => { const c = chosen; if (c) { gone = gone.includes(c) ? gone.filter(q => q !== c) : [...gone, c]; draw(); } });
+  const all = button('reset-all', 'Reset all', 'Put all buttons back where they were made, also removed ones', () => { places = {}; gone = []; draw(); });
+  const bar = h('div', { class: 'arrange-bar panel' }, say, h('div', { class: 'arrange-btns' }, less, more, off, one, all), h('div', { class: 'arrange-btns' }, button('leave-arranging', 'Cancel', 'Cancel', done), button('keep', 'Done', 'Done', () => { settings.setPlaces(places, gone); done(); }, 'btn-warm')));
   const el = h('div', { class: 'arrange', attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Arrange the buttons' } },
-    h('div', { class: 'game-live flying', attrs: { inert: '' } }, panel.el, h('div', { class: 'turn' }, h('p', { text: 'Turn your phone sideways to arrange the buttons.' }))), frames, bar);
+    h('div', { class: 'game-live flying', attrs: { inert: '' } }, panel.el), frames, bar);
 
   let now = new Map<TouchId, Box>();
   const draw = (): void => {
     panel.render(innerHeight < 520);
     putPlaces(panel.el, places);
     now = boxes(panel.el);
-    const over = overlaps(now), list = [...now].sort(([, a], [, b]) => b.w * b.h - a.w * a.h);
+    // (Removed ones stay here as shadows, so that they can be brought back. In a battle nothing of them is left.)
+    panel.el.dataset.ghost = gone.join(' ');
+    const over = overlaps(new Map([...now].filter(([id]) => !gone.includes(id)))), list = [...now].sort(([, a], [, b]) => b.w * b.h - a.w * a.h);
     // (The same frames every time: a finger holds on to one. Small ones lie over large ones.)
     for (const [id, b] of list) {
       const f = frames.querySelector<HTMLElement>(`[data-frame="${id}"]`) ?? frames.appendChild(h('button', { class: 'arrange-frame', attrs: { 'data-frame': id, 'aria-label': TOUCH[id].name }, onclick: () => { chosen = id; draw(); } }));
       f.style.cssText = `left:${b.x - b.w / 2}px;top:${b.y - b.h / 2}px;width:${b.w}px;height:${b.h}px;z-index:${list.findIndex(([q]) => q === id) + 1}`;
       f.classList.toggle('on', id === chosen);
       f.classList.toggle('over', over.has(id));
+      f.classList.toggle('gone', gone.includes(id));
       f.setAttribute('aria-pressed', String(id === chosen));
     }
     for (const f of frames.querySelectorAll<HTMLElement>('[data-frame]')) f.hidden = !now.has(f.dataset.frame as TouchId);
     const s = chosen ? places[chosen]?.s ?? 1 : 1;
-    say.textContent = !chosen ? 'Pull a button to where you want it. Tap one to change its size.' : `${TOUCH[chosen].name}, ${Math.round(s * 100)}%${over.has(chosen) ? '. It lies on another button.' : ''}`;
+    say.textContent = !chosen ? 'Pull a button to where you want it. Tap one to change its size or remove it.' : gone.includes(chosen) ? `${TOUCH[chosen].name}: removed. It is not there in a battle.` : `${TOUCH[chosen].name}, ${Math.round(s * 100)}%${over.has(chosen) ? '. It lies on another button.' : ''}`;
     say.classList.toggle('warn', chosen !== null && over.has(chosen));
     less.disabled = !chosen || s <= TOUCH[chosen].least + 0.001; more.disabled = !chosen || s >= TOUCH[chosen].most - 0.001;
-    one.disabled = !chosen || !places[chosen]; all.disabled = Object.keys(places).length === 0;
+    const taken = chosen !== null && gone.includes(chosen);
+    off.disabled = !chosen; off.textContent = taken ? 'Bring back' : 'Remove'; off.setAttribute('aria-label', taken ? 'Bring this button back' : 'Remove this button');
+    one.disabled = !chosen || !places[chosen]; all.disabled = Object.keys(places).length === 0 && gone.length === 0;
   };
   const size = (by: number): void => {
     const b = chosen && now.get(chosen);

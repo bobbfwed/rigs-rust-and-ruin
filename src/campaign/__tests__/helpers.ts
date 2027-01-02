@@ -5,7 +5,7 @@ import { jointKey as k } from '../../sim/types';
 
 /** So many made-up missions of a section. */
 export const some = (section: number, n: number): string[] => Array.from({ length: n }, (_, i) => `s${section}m${String(i + 1).padStart(2, '0')}`);
-export const ALL = [...some(1, 10), ...some(2, 10), ...some(3, 10)];
+export const ALL = [...some(1, 15), ...some(2, 15), ...some(3, 15)];
 
 export function result(cogs: string, more: Partial<MissionResult> = {}): MissionResult {
   const on = (i: number): boolean => cogs[i] === 'x';

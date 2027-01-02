@@ -18,10 +18,10 @@ import { isGuard, isWeapon, lanesOf } from './timelineMath';
 import { CoreHits, corePoints } from './coreText';
 import { putPlaces } from './touchPlaces';
 import { padUse } from '../pad/inUse';
-import type { KeyAction, Settings } from '../../settings';
+import type { KeyAction, Settings, TouchId } from '../../settings';
 
 /** What the panel asks of the screen. */
-export interface PilotHost { eject(): void; surge(): void; /** The Auto button. */ auto(): void; /** Whether the aiming ring fires at its rim, and the switch for it. */ rim(): boolean; setRim(on: boolean): void; changed(): void; seat(): number; battle(): Combat | null; /** Played with fingers right now: the stick and the ring are there. Else the buttons say their key. */ touch: boolean; /** What stands on the key for this, or on the button of the controller. */ label(a: KeyAction): string; /** Where the player wants the buttons on the glass. */ places(): Settings['touch']['places']; back(): void; /** The ruin is near: which way to go, in a few words. */ danger(): { text: string; dir: -1 | 0 | 1 } | null; /** How it all works, the first time. */ lesson(): string | null }
+export interface PilotHost { eject(): void; surge(): void; /** The Auto button. */ auto(): void; /** Whether the aiming ring fires at its rim, and the switch for it. */ rim(): boolean; setRim(on: boolean): void; changed(): void; seat(): number; battle(): Combat | null; /** Played with fingers right now: the stick and the ring are there. Else the buttons say their key. */ touch: boolean; /** What stands on the key for this, or on the button of the controller. */ label(a: KeyAction): string; /** Where the player wants the buttons on the glass. */ places(): Settings['touch']['places']; /** The buttons that the player has taken off the glass. */ gone(): readonly TouchId[]; back(): void; /** The ruin is near: which way to go, in a few words. */ danger(): { text: string; dir: -1 | 0 | 1 } | null; /** How it all works, the first time. */ lesson(): string | null }
 
 /** The picture on the button of a gun. */
 export const gunPicture = (kind: PartId): string => tilePicture(kind, 30, 20);
@@ -170,6 +170,8 @@ export class PilotPanel {
     this.key = key;
     this.draw(small, c, seat, g, rig, guns, load, shot, none, near, lesson, beam);
     if (settle) putPlaces(this.el, this.host.touch ? places : {});
+    // (Out of its rig the Core has other buttons in the same places, and few enough: there all of them stay.)
+    this.el.dataset.gone = this.host.touch && p.mode === 'rig' ? this.host.gone().join(' ') : '';
   }
   private laid = '';
   private placed: Settings['touch']['places'] | null = null;

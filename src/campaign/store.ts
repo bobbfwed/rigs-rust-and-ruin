@@ -47,9 +47,9 @@ export function loadProgress(store: KeyStore, ids: readonly string[]): Kept<Prog
   return load(store, CAMPAIGN_KEY, x => readProgress(x, ids).progress);
 }
 
-const KNOWN: ReadonlySet<string> = new Set(['cogs', 'best', 'least', 'tries', 'fails', 'build'] satisfies (keyof MissionProgress)[]);
+const KNOWN: ReadonlySet<string> = new Set(['cogs', 'cogs2', 'best', 'least', 'tries', 'fails', 'build'] satisfies (keyof MissionProgress)[]);
 /** What a mission's results are, in contrast to its last build. */
-export const RESULTS = ['cogs', 'best', 'least', 'tries', 'fails'] as const;
+export const RESULTS = ['cogs', 'cogs2', 'best', 'least', 'tries', 'fails'] as const;
 
 /**
  * Writes the progress. `own`: the missions whose last build is this page's; of the others one that this version cannot read stays as
@@ -75,7 +75,7 @@ export function saveProgress(store: KeyStore, progress: Progress, own: ReadonlyS
   // (Only a build is new, and has no room: what is stored is as good as it gets.)
   if (all.every(([id, m]) => RESULTS.every(k => there(id)[k] === m[k]))) return { results: true, missing };
   if (write((id, m) => (own.has(id) ? there(id).build : normal(id, m))) || write((id, m) => (own.has(id) ? undefined : normal(id, m)))) return { results: true, missing };
-  const cog = all.some(([id, m]) => { const { cogs } = there(id); return (m.cogs & ~(typeof cogs === 'number' ? cogs : 0)) !== 0; });
+  const cog = all.some(([id, m]) => { const { cogs, cogs2 } = there(id), is = (v: unknown): number => (typeof v === 'number' ? v : 0); return (m.cogs & ~is(cogs)) !== 0 || ((m.cogs2 ?? 0) & ~is(cogs2)) !== 0; });
   if (cog && write(() => undefined)) return { results: true, missing: all.filter(([, m]) => m.build !== undefined).map(([id]) => id) };
   return { results: false, missing };
 }

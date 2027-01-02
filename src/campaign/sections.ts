@@ -4,8 +4,8 @@
 /** Cogs a mission has: for winning, and for three challenges. */
 export const COGS_EACH = 4;
 /** The size a section is meant to have, and the cogs of it that open the next one. */
-const FULL_SECTION = 10;
-const GATE = 25;
+const FULL_SECTION = 15;
+const GATE = 38;
 
 export const SECTION_TITLES = ['Scrapyard', 'Open Country', 'The Ruin'] as const;
 
@@ -26,7 +26,7 @@ export function sectionIndex(id: string): number {
   return n >= 1 && n <= SECTION_TITLES.length ? n - 1 : -1;
 }
 
-/** What the section after one with so many missions needs: 25 cogs, and the same share while there are fewer than ten missions. */
+/** What the section after one with so many missions needs: 38 of its 60 cogs (two or three of each mission), and the same share while there are fewer than fifteen missions. */
 export function gateFor(missions: number): number {
   return Math.min(GATE, Math.ceil((missions * GATE) / FULL_SECTION));
 }

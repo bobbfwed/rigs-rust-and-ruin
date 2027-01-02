@@ -4,6 +4,15 @@
 /** Set when the player asks to reload into a new version, so the controller change reloads the page. */
 let reloadRequested = false;
 
+/**
+ * A new version waits. An installed app stays open in the background of a phone for days, and then shows the old game with a small "Reload" that is easily
+ * overlooked: so where nothing can be lost by it the page goes over to the new version by itself. Anywhere else the player is asked.
+ */
+function offerUpdate(waiting: ServiceWorker, idle: () => boolean): void {
+  if (document.visibilityState === 'visible' && idle()) { reloadRequested = true; waiting.postMessage({ type: 'SKIP_WAITING' }); return; }
+  showUpdateNotice(waiting);
+}
+
 function showUpdateNotice(waiting: ServiceWorker): void {
   if (document.getElementById('update-notice')) return;
   const notice = document.createElement('div');
@@ -26,7 +35,8 @@ function showUpdateNotice(waiting: ServiceWorker): void {
   document.body.append(notice);
 }
 
-export async function registerServiceWorker(): Promise<void> {
+/** `idle`: the start menu is there and nothing else, so that a reload takes nothing away. */
+export async function registerServiceWorker(idle: () => boolean = () => false): Promise<void> {
   if (!('serviceWorker' in navigator)) return;
   const sw = navigator.serviceWorker;
 
@@ -40,11 +50,11 @@ export async function registerServiceWorker(): Promise<void> {
   const watch = (worker: ServiceWorker): void => {
     worker.addEventListener('statechange', () => {
       // "installed" with an existing controller means a newer version is waiting.
-      if (worker.state === 'installed' && sw.controller) showUpdateNotice(worker);
+      if (worker.state === 'installed' && sw.controller) offerUpdate(worker, idle);
     });
   };
 
-  if (registration.waiting && sw.controller) showUpdateNotice(registration.waiting);
+  if (registration.waiting && sw.controller) offerUpdate(registration.waiting, idle);
   if (registration.installing) watch(registration.installing);
   registration.addEventListener('updatefound', () => {
     if (registration.installing) watch(registration.installing);
@@ -52,7 +62,9 @@ export async function registerServiceWorker(): Promise<void> {
 
   // An installed app can stay open for days; look for a new version when it comes back to the foreground.
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') registration.update().catch(() => undefined);
+    if (document.visibilityState !== 'visible') return;
+    if (registration.waiting && sw.controller) offerUpdate(registration.waiting, idle);
+    registration.update().catch(() => undefined);
   });
 }
 

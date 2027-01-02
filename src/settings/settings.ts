@@ -24,7 +24,7 @@ export interface Settings {
   readonly sound: Readonly<Record<SoundGroup, number>>;
   readonly keys: Readonly<Record<KeyAction, readonly string[]>>;
   readonly pad: Readonly<Record<PadAction, readonly number[]>>;
-  readonly touch: { /** The aiming ring fires at its rim. */ readonly rim: boolean; /** Only those that are not where they were made. */ readonly places: Readonly<Partial<Record<TouchId, Place>>> };
+  readonly touch: { /** The aiming ring fires at its rim. */ readonly rim: boolean; /** Only those that are not where they were made. */ readonly places: Readonly<Partial<Record<TouchId, Place>>>; /** Those the player has taken off the glass. */ readonly gone: readonly TouchId[] };
 }
 
 type Obj = Record<string, unknown>;
@@ -48,6 +48,8 @@ function read<P extends Part>(part: P, x: unknown): Obj {
     const places: Obj = {};
     for (const id of TOUCH_IDS) { const p = readPlace(id, isObj(from.places) ? from.places[id] : null); if (p) places[id] = p; }
     if (Object.keys(places).length > 0) out.places = places;
+    const gone = from.gone, off = Array.isArray(gone) ? TOUCH_IDS.filter(id => gone.includes(id)) : [];
+    if (off.length > 0) out.gone = off;
   }
   return out;
 }
@@ -103,7 +105,7 @@ export class SettingsBook {
   }
 
   setRim(on: boolean): void { this.refresh(); this.put('touch', { ...this.kept.touch, rim: on }); }
-  setPlaces(places: Settings['touch']['places']): void { this.refresh(); this.put('touch', { rim: this.made.touch.rim, places }); }
+  setPlaces(places: Settings['touch']['places'], gone: readonly TouchId[] = this.made.touch.gone): void { this.refresh(); this.put('touch', { rim: this.made.touch.rim, places, gone }); }
 
   /** Back to how the game is made. (Written down as changed, so that the other devices follow.) */
   reset(part: Part): void { this.refresh(); this.put(part, part === 'touch' ? { rim: this.made.touch.rim } : part === 'sound' ? { all: SOUNDS.all.level } : {}); }
@@ -111,7 +113,7 @@ export class SettingsBook {
   changed(part: Part): boolean {
     const k = this.kept[part];
     if (!k) return false;
-    if (part === 'touch') return k.places !== undefined;
+    if (part === 'touch') return k.places !== undefined || k.gone !== undefined;
     if (part === 'sound') return SOUND_GROUPS.some(g => this.made.sound[g] !== SOUNDS[g].level);
     const rows = part === 'keys' ? KEY_ACTIONS.map(a => [this.made.keys[a], KEYS[a].keys]) : PAD_ACTIONS.map(a => [this.made.pad[a], PAD[a].buttons]);
     return rows.some(([a, b]) => a!.join() !== b!.join());
@@ -165,7 +167,7 @@ export class SettingsBook {
       sound: rows(SOUND_GROUPS, sound, g => (g === 'all' ? level : SOUNDS[g].level)),
       keys: rows(KEY_ACTIONS, keys, a => KEYS[a].keys),
       pad: rows(PAD_ACTIONS, pad, a => PAD[a].buttons),
-      touch: { rim: typeof touch.rim === 'boolean' ? touch.rim : this.store.get(OLD_RIM) !== 'off', places: (touch.places ?? {}) as Settings['touch']['places'] },
+      touch: { rim: typeof touch.rim === 'boolean' ? touch.rim : this.store.get(OLD_RIM) !== 'off', places: (touch.places ?? {}) as Settings['touch']['places'], gone: (touch.gone ?? []) as readonly TouchId[] },
     };
   }
 }

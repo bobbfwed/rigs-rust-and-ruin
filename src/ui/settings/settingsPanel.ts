@@ -69,7 +69,7 @@ export function settingsPanel(ctrl: AppController): { el: HTMLElement; update():
       h('div', { class: 'settings-foot' }, reset('sound', 'Reset the volumes')),
     ],
     touch: () => [
-      coarse ? h('p', { text: 'Put the buttons of a battle where your thumbs are, and make them as large as you like.' }) : h('p', { text: 'On a phone or a tablet you can move the buttons of a battle and change their size. Open the settings there.' }),
+      coarse ? h('p', { text: 'Put the buttons of a battle where your thumbs are, make them as large as you like, and remove those you never use.' }) : h('p', { text: 'On a phone or a tablet you can move the buttons of a battle, change their size, and remove some. Open the settings there.' }),
       coarse ? h('button', { class: 'btn btn-warm', attrs: { 'data-settings-do': 'arrange' }, onclick: () => startArranging() }, 'Arrange the buttons') : null,
       h('button', { class: `switch-row${book.now.touch.rim ? ' on' : ''}`, attrs: { 'data-settings-do': 'rim', 'aria-pressed': String(book.now.touch.rim) }, onclick: () => book.setRim(!book.now.touch.rim) },
         h('span', null, h('b', { text: 'The aiming ring fires at its rim' }), h('small', { text: 'Pull it all the way out to fire with the thumb that aims.' })), h('span', { class: 'onoff', text: book.now.touch.rim ? 'On' : 'Off' })),

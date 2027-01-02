@@ -26,7 +26,7 @@ import { onTheWay } from '../session/shownRoom';
 import type { KeyStore } from '../session/store';
 import { releaseOf, sameRelease, versionDisplay, versionMismatchText } from '../session/versionText';
 import type { BuildOp, LiveAct, Plan } from '../sim/types';
-import { Campaign } from '../campaign';
+import { Campaign, sectionIndex } from '../campaign';
 import { PARTS, SettingsBook } from '../settings';
 import { DaysCounter, StatsBook, StatsDesk, VisitCounter } from '../stats';
 import type { VisitDeps } from '../stats';
@@ -120,6 +120,8 @@ export interface AppState {
   solo: boolean;
   /** The list of missions is open; without a room it is the screen. */
   list: boolean;
+  /** ... and of it the missions of this section (0, 1 or 2); null: the sections themselves. */
+  section: number | null;
   /** The public rooms are open; without a room they are the screen. With `invite` it is one room, from a link: nothing is asked of the list then. */
   publicOpen: boolean;
   invite: string | null;
@@ -384,7 +386,7 @@ export class AppController {
       focus: joinCode ? 'join' : null,
       transportKind: new URLSearchParams(deps.location.search).get('t') === 'local' ? 'local' : 'internet',
       busy: null, error: null, errorReload: false, notice: null, linkBox: null,
-      online: null, connection: null, solo: false, list: false, publicOpen: invite !== null, invite, relayDown: false, installAvailable: false, installNote: null, accountOpen: false,
+      online: null, connection: null, solo: false, list: false, section: null, publicOpen: invite !== null, invite, relayDown: false, installAvailable: false, installNote: null, accountOpen: false,
       menu: joinCode ? 'multi' : 'main', settingsOpen: false, reportOpen: false,
     };
     this.accounts = deps.account ? new Accounts(deps.account, {
@@ -533,33 +535,33 @@ export class AppController {
     this.openAccount();
   }
 
+  /** The start menu is there and nothing else: no room, no form half filled in, nothing on its way. */
+  get idle(): boolean { const s = this.state; return this.screen === 'menu' && s.busy === null && s.joinCode === '' && !s.settingsOpen && !s.reportOpen && !s.accountOpen && s.linkBox === null && s.menu === 'main' && this.over.size === 0; }
+
   // ── The menu and the settings ───────────────────────────────────────────────────
 
   openMenu(page: MenuPage): void { if (!this.state.busy) this.set({ menu: page, error: null, focus: null }); }
   /** From any screen. A solo battle waits meanwhile. */
   openSettings(): void {
-    // (Also the time for planning, where it has a limit: else the battle would begin behind the settings.)
-    if (this.state.solo && this.state.online?.hostSession?.setPaused(true)) this.heldBySettings = true;
+    this.hold('settings', true);
     this.set({ settingsOpen: true });
   }
   closeSettings(): void {
     if (!this.state.settingsOpen) return;
     this.set({ settingsOpen: false });
-    if (this.heldBySettings && !this.hidden) this.state.online?.hostSession?.setPaused(false);
-    this.heldBySettings = false;
+    this.hold('settings', false);
   }
-  private heldBySettings = false;
   /** From any screen, also in place of the settings. A solo battle waits meanwhile, as it does for those. */
   openReport(): void {
     if (!this.reports || this.state.reportOpen) return;
-    if (this.state.solo && this.state.online?.hostSession?.setPaused(true)) this.heldBySettings = true;
+    this.hold('report', true);
     this.set({ reportOpen: true, settingsOpen: false });
+    this.hold('settings', false);
   }
   closeReport(): void {
     if (!this.state.reportOpen) return;
     this.set({ reportOpen: false });
-    if (this.heldBySettings && !this.hidden) this.state.online?.hostSession?.setPaused(false);
-    this.heldBySettings = false;
+    this.hold('report', false);
   }
 
   // ── Rooms ───────────────────────────────────────────────────────────────────────
@@ -592,6 +594,9 @@ export class AppController {
   private detach(): void {
     for (const off of this.offRoom) off();
     this.offRoom = [];
+    // (What lay over that match is not in the way of the next one.)
+    this.over.clear();
+    this.heldByMenu = false;
   }
 
   private onRoomChange(): void {
@@ -751,8 +756,10 @@ export class AppController {
   get book(): Campaign { return this.desk.book; }
   get tried(): Tried | null { return this.desk.last; }
 
-  openCampaign(): void { if (this.state.busy || this.room) return; this.campaign.refresh(); this.set({ list: true, error: null, focus: null }); }
-  closeCampaign(): void { this.set({ list: false, error: null }); }
+  openCampaign(): void { if (this.state.busy || this.room) return; this.campaign.refresh(); this.set({ list: true, section: null, error: null, focus: null }); }
+  closeCampaign(): void { this.set({ list: false, section: null, error: null }); }
+  /** Its missions, or with null back to the three sections. */
+  openSection(section: number | null): void { if (this.state.list && !this.room) this.set({ section, error: null, focus: null }); }
 
   /** Play a mission: from the list, or straight from another one. `anyway`: also one that is not open yet. */
   async playMission(id: string, anyway = false): Promise<void> {
@@ -760,6 +767,7 @@ export class AppController {
     if (this.mission !== null) {
       this.giveUpTry();
       this.desk.begin(id);
+      this.state = { ...this.state, section: Math.max(0, sectionIndex(id)) };
       this.accounts?.sync.missionOver();
       this.state.online?.hostSession?.playMission(id);
       return;
@@ -767,7 +775,7 @@ export class AppController {
     if (this.room) return;
     this.fullScreen?.begin();
     this.desk.begin(id);
-    this.state = { ...this.state, list: true };
+    this.state = { ...this.state, list: true, section: Math.max(0, sectionIndex(id)) };
     // (Nobody needs a name to play alone.)
     const name = cleanName(this.state.name).slice(0, NAME_MAX).trim() || 'You';
     if (!await this.connect('Setting up…', null, () => OnlineRoom.host({ ...this.options('solo', name), mission: id }), true)) { this.desk.end(); this.accounts?.sync.missionOver(); }
@@ -813,7 +821,7 @@ export class AppController {
     if (this.mission !== null) { if (this.room?.phase === 'battle') this.retryMission(); else this.leave(); return true; }
     if (this.room) return false;
     if (!this.state.list && !this.state.publicOpen) { if (this.state.menu === 'main') return false; this.openMenu('main'); return true; }
-    if (this.state.publicOpen) this.closePublic(); else this.closeCampaign();
+    if (this.state.publicOpen) this.closePublic(); else if (this.state.section !== null) this.openSection(null); else this.closeCampaign();
     return true;
   }
 
@@ -1074,6 +1082,32 @@ export class AppController {
     if (this.state.solo) this.state.online?.hostSession?.setPaused(true);
   }
 
+  /** What lies over the game just now and holds a solo match: it goes on by itself when the last of it is closed. */
+  private readonly over = new Set<string>();
+  /** The match stands still because of that, and not because the page was hidden. */
+  private heldByMenu = false;
+  /**
+   * A menu, the settings or anything else over the game is opened or closed. (Also the time for planning is held, where it has a limit: else the battle
+   * would begin behind it.) With other people nothing stands still.
+   */
+  hold(what: string, on: boolean): void {
+    if (on === this.over.has(what)) return;
+    if (on) {
+      this.over.add(what);
+      if (this.state.solo && this.state.online?.hostSession?.setPaused(true)) this.heldByMenu = true;
+      return;
+    }
+    this.over.delete(what);
+    if (this.over.size > 0 || !this.heldByMenu) return;
+    this.heldByMenu = false;
+    // (Hidden meanwhile: then Resume is asked for, as always.)
+    if (!this.hidden) this.state.online?.hostSession?.setPaused(false);
+  }
+  /** Paused by a menu that is open: that says so itself, and no box for it is needed. */
+  get held(): boolean { return this.heldByMenu && this.paused; }
+  /** Something runs that a menu would hold: then its button is a pause button. */
+  get canPause(): boolean { const r = this.room; return this.state.solo && !!r && (r.phase === 'battle' || (r.phase === 'planning' && (r.deadline !== null || r.paused === true))); }
+
   /** The solo match on screen is paused. */
   get paused(): boolean { return this.state.solo && this.room?.paused === true && !this.waits; }
   /** The battle of a mission is there, but nothing in it moves before the player does something. */
@@ -1082,7 +1116,7 @@ export class AppController {
   firstMove(): void { if (this.waits) this.state.online?.hostSession?.setPaused(false); }
 
   /** Play on after a pause: the planning time starts again in full, a battle goes on from the same tick. */
-  resume(): void { this.fullScreen?.goOn(); this.state.online?.hostSession?.setPaused(false); }
+  resume(): void { this.fullScreen?.goOn(); this.heldByMenu = false; this.state.online?.hostSession?.setPaused(false); }
 
   /** The browser came back online or its network changed (main.ts): a host checks its room code. */
   networkChanged(): void { this.state.online?.networkChanged(); this.accounts?.networkBack(); this.reports?.networkBack(); }

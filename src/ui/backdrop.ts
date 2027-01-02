@@ -22,8 +22,8 @@ export interface Backdrop { el: HTMLElement; /** Whether it is to be seen: the s
 
 export function backdrop(art: readonly ArtPicture[], ratio = 1400 / 900): Backdrop {
   const el = h('div', { class: 'backdrop', attrs: { 'aria-hidden': 'true' }, hidden: true }), calm = matchMedia('(prefers-reduced-motion: reduce)');
-  // (Whoever saves data keeps the sky.)
-  const saves = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true;
+  // (Whoever saves data keeps the sky. Not in the installed app: there each picture is fetched once and then kept.)
+  const saves = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true && !matchMedia('(display-mode: standalone)').matches;
   let slots: Slot[] = [], on = false, missed = 0, timer = 0, sized = 0, size = '', deck: number[] = [], run = 0;
   const ready = new Map<number, Promise<HTMLImageElement>>();
   const load = (i: number): Promise<HTMLImageElement> => {
