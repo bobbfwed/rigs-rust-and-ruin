@@ -1,8 +1,6 @@
 // The missions of the campaign, in order. Data only: the rules are in ../mission.ts. A new mission is a file of its own
 // beside this one and a line in the list.
 
-import type { MapDef } from '../terrain';
-import type { MatchState } from '../types';
 import { mission as s1m01 } from './s1m01';
 import { mission as s1m02 } from './s1m02';
 import { mission as s1m03 } from './s1m03';
@@ -48,12 +46,22 @@ import { mission as s3m12 } from './s3m12';
 import { mission as s3m13 } from './s3m13';
 import { mission as s3m14 } from './s3m14';
 import { mission as s3m15 } from './s3m15';
+import { mission as s4m01 } from './s4m01';
+import { mission as s4m02 } from './s4m02';
+import { mission as s4m03 } from './s4m03';
+import { mission as s4m04 } from './s4m04';
+import { mission as s4m05 } from './s4m05';
+import { mission as s4m06 } from './s4m06';
+import { mission as s4m07 } from './s4m07';
+import type { MapDef } from '../terrain';
+import type { MatchState } from '../types';
 import type { MissionDef } from './types';
 
 export const MISSIONS: readonly MissionDef[] = [
   s1m01, s1m02, s1m03, s1m11, s1m04, s1m05, s1m12, s1m06, s1m13, s1m07, s1m08, s1m14, s1m09, s1m15, s1m10,
   s2m01, s2m02, s2m11, s2m03, s2m04, s2m05, s2m12, s2m09, s2m13, s2m08, s2m14, s2m06, s2m07, s2m15, s2m10,
   s3m03, s3m07, s3m11, s3m06, s3m01, s3m13, s3m05, s3m12, s3m04, s3m02, s3m14, s3m08, s3m09, s3m15, s3m10,
+  s4m01, s4m02, s4m03, s4m04, s4m05, s4m06, s4m07,
 ];
 
 const byId = new Map<string, MissionDef>(MISSIONS.map((m) => [m.id, m]));

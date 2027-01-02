@@ -1,0 +1,24 @@
+// A mast over the front wheel: cables from its top hold the Core in front and the tail behind, and stone weighs the tail down.
+export const build = (b) => {
+  // the limb: pushed together by the cable above it
+  b.beam(-2, 2, -10, 3, 'timber'); b.beam(-10, 3, -18, 3, 'timber'); b.beam(-2, -2, -10, 3, 'timber');
+  // the mast and its stays
+  b.beam(-18, 3, -18, -5, 'timber'); b.beam(-10, 3, -18, -5, 'timber');
+  b.beam(-2, -2, -18, -5, 'cable');
+  // the tail
+  b.beam(-18, 3, -24, 3, 'timber'); b.beam(-24, 3, -30, 3, 'timber'); b.beam(-18, -5, -24, 3, 'timber'); b.beam(-18, -5, -30, 3, 'cable');
+  for (const [x, y, u, v] of [[-30, 3, -30, -2], [-30, -2, -27, -2], [-27, -2, -30, 3], [-27, -2, -24, 3], [-30, -2, -28, -6], [-28, -6, -27, -2], [-28, -6, -30, -9], [-30, -9, -30, -6], [-30, -6, -28, -6], [-30, -6, -30, -2]]) b.beam(x, y, u, v, 'stone');
+  b.part(-18, 3, 'wheel'); b.part(-30, 3, 'wheel');
+};
+export function* play(me) {
+  me.hold('right');
+  yield* me.until((v) => v.me.x > 1560, 20);
+  me.release();
+  yield* me.until((v) => Math.abs(v.me.vx) < 15, 3);
+  // The last steps with short presses.
+  for (let i = 0; i < 40; i++) {
+    const v = me.see().me;
+    if (v.x < 1675) yield* me.tap('right', 0.2); else if (v.x > 1695) yield* me.tap('left', 0.2);
+    yield* me.wait(0.35);
+  }
+}
