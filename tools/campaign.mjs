@@ -56,12 +56,16 @@ async function play() {
   await t.pic('menu');
   await t.check('it opens the list, without a name', async () => { await t.menu('campaign'); return await t.screen('campaign') && await t.ev('document.querySelectorAll("[data-section]").length===3'); });
   await sleep(500); await t.pic('list');
+  await t.check('each section says how many cogs and how many missions are done', () => t.ev('[...document.querySelectorAll("[data-section]")].every(e=>/0\\s*\\/\\s*\\d+\\s*cogs/.test(e.innerText.replace(/\\s+/g," "))&&/0\\s*\\/\\s*\\d+\\s*completed/.test(e.innerText.replace(/\\s+/g," ")))||[...document.querySelectorAll("[data-section]")].map(e=>e.innerText)'));
+  await t.check('a tap on the first section opens its missions', async () => { await t.press('[data-section="0"]'); return await t.until('__app.state.section===0&&!!document.querySelector(".mission")', 4000); });
+  await sleep(400); await t.pic('section');
   await t.check('the first mission stands out, its cogs are dim, and it can be tapped', () => t.ev('(()=>{const m=document.querySelector(".mission.next");return m?.dataset.mission===__app.campaign.ids[0]&&m.querySelectorAll(".cog").length===4&&!m.querySelector(".cog.on")&&m.getBoundingClientRect().height>=44})()'));
   await t.check('a closed section says how many cogs are missing, and nothing in it opens', async () => {
-    const gate = await t.ev('document.querySelector("[data-section=\\"1\\"] [data-gate]")?.textContent'), tile = await t.ev('!!document.querySelector("[data-section=\\"1\\"] [data-mission]")');
-    if (tile) { await t.press('[data-section="1"] [data-mission]'); await sleep(400); }
-    const locked = await t.ev('(()=>{const id=[...document.querySelectorAll("[data-mission]")].find(m=>m.dataset.open==="false")?.dataset.mission;if(id)__app.playMission(id);return true})()'); await sleep(300);
-    return (/^\d+ more cogs? from Scrapyard$/.test(gate) && locked && await t.ev('__app.screen') === 'campaign') || gate;
+    const locked = await t.ev('(()=>{const id=[...document.querySelectorAll("[data-mission]")].find(m=>m.dataset.open==="false")?.dataset.mission;if(id)__app.playMission(id);__app.playMission("s2m01");return !!id})()'); await sleep(300);
+    const still = await t.ev('__app.screen') === 'campaign'; await t.press('[data-do="to-sections"]'); await sleep(200);
+    const gate = await t.ev('document.querySelector("[data-section=\\"1\\"] [data-gate]")?.textContent');
+    await t.press('[data-section="1"]'); await sleep(200); const shut = await t.ev('__app.state.section===null'); await t.press('[data-section="0"]'); await sleep(300);
+    return (/^\d+ more cogs? from Scrapyard$/.test(gate) && locked && still && shut) || [gate, locked, still, shut];
   });
   await t.check('the first mission opens on the screen for building', async () => { await t.press('[data-mission="s1m01"]'); return await t.screen('game') && await t.building(); });
   await t.check('at the first visit the whole map is shown, rig and flag at once, and then the rig', async () => {
@@ -112,13 +116,14 @@ async function play() {
     return (/^true,(true|false),(true|false),false$/.test(r[0]) && r[1] && r[2] && r[3]) || r;
   });
   await t.check('Next mission, in the same screen', async () => { await t.press('[data-do="next"]'); return await t.until('!!__app.mission&&__app.mission!=="s1m01"', 8000) && await t.building() && await t.ev('__game.ed.state.mission===__app.mission'); });
-  await t.check('Missions leads back to the list, which has the cogs', async () => { await t.press('[data-do="menu"]'); await t.press('[data-do="leave"]'); await t.screen('campaign'); return await t.ev('document.querySelectorAll("[data-mission=s1m01] .cog.on").length>=1&&Number(document.querySelector("[data-cogs]").dataset.cogs)===__app.campaign.cogs.have'); });
+  await t.check('Missions leads back to the list, which has the cogs', async () => { await t.press('[data-do="menu"]'); await t.press('[data-do="leave"]'); await t.screen('campaign'); return await t.ev('document.querySelectorAll("[data-mission=s1m01] .cog.on").length>=1&&Number(document.querySelector("[data-cogs]").dataset.cogs)===__app.campaign.sections()[0].cogs'); });
   await sleep(400); await t.pic('list-later');
-  await t.check('Back goes from a mission to the list, and from there to the menu', async () => {
+  await t.check('Back goes from a mission to its section, to the sections, and to the menu', async () => {
     await t.press('[data-mission="s1m01"]'); await t.screen('game'); await t.building(); await sleep(300);
-    await t.ev('history.back()'); const a = await t.screen('campaign'); await t.press('[data-section="0"] h2'); await sleep(200);
+    await t.ev('history.back()'); const a = await t.screen('campaign') && await t.ev('__app.state.section===0'); await t.press('.topbar-title'); await sleep(200);
+    await t.ev('history.back()'); const c = await t.until('__app.state.section===null&&__app.screen==="campaign"', 3000); await t.press('.topbar-title'); await sleep(200);
     await t.ev('history.back()'); const b = await t.screen('menu');
-    return (a && b && await t.ev('/\\d+ of \\d+ cogs/.test(document.querySelector("[data-menu=campaign]").textContent)')) || [a, b];
+    return (a && b && c && await t.ev('/\\d+ of \\d+ cogs/.test(document.querySelector("[data-menu=campaign]").textContent)')) || [a, b];
   });
   await t.check('no page errors', async () => t.errors.length === 0 || t.errors.slice(0, 3));
 }
@@ -155,7 +160,7 @@ async function keep() {
     await t.send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: dir });
     let file = '';
     await t.check('the campaign as a file', async () => {
-      await t.press('[data-do="save-file"]');
+      await t.ev('__app.openSection(null)'); await sleep(200); await t.press('[data-do="save-file"]');
       for (let i = 0; i < 40 && !file; i++) { await sleep(100); file = readdirSync(dir).find((f) => f.endsWith('.json')) ?? ''; }
       return (file !== '' && /Rollo/.test(readFileSync(join(dir, file), 'utf8'))) || 'no file';
     });

@@ -92,6 +92,14 @@ order. Read it first and update it first.
 | 2027-01-01 | The public rooms page says nothing of the relay any more; the link to the privacy page stays. |
 | 2027-01-01 | **Behind the start menu stand drawn moments of battles** instead of the sky: hits from real matches of bots, close by. **The game's own picture stays as it is** (the owner, after a first set that was redrawn in ink: "the actual images, but with overlays of 2D elements"); only blast, smoke, the way of the shell, sparks and scrap are drawn over it. Three to five at a time on a desktop, one or two on a phone; each moves slowly, and every few seconds one changes. (Maintainer:) they are made by a tool, so more or others are cheap: `node tools/menuart.mjs`. Lobby and campaign keep the calm sky. |
 | 2027-01-01 | **Statistics of the player,** shown after a round and at the end of a match. **How much the game is played is counted for everybody, without names,** as sums for each day; players can switch it off. Also missions played and completed, and cogs collected (each the first time a player gets it). The totals of players with an account are kept for a leader board that may come later. How, and what the owner has to do once: `docs/statistics.md`. |
+| 2027-01-01 | **Menus hold the game** in missions and in matches against bots, and in a battle the menu button is a pause button. Nothing tells players any more that a mission waits for their first move; it still does. |
+| 2027-01-01 | **Landscape only.** The installed app is fixed to it; in a browser a phone held upright gets a cover that asks to turn it, with a button that turns the screen where the browser allows that. Nothing is made or tested for upright phones any more. |
+| 2027-01-01 | **Fifteen missions a section, and one or two cogs in most of them that take several tries and another rig.** Two or three cogs stay as easy as before. In section 1 only a few missions get harder, from section 2 on all of them. Some of the new missions are larger and lead up and down. |
+| 2027-01-01 | **Sections open with 38 of the 60 cogs of the one before,** also for players who were further already. (Maintainer: the same share as 25 of 40.) **A cog whose challenge has become harder has to be earned again.** |
+| 2027-01-01 | The campaign shows its sections first, with the cogs and the completed missions of each. |
+| 2027-01-01 | **Buttons on the glass can be removed,** and brought back where they are arranged. |
+| 2027-01-01 | **One record for each visit, without any id** (version, kind of device, time played, missions, speed, how long ago the first visit was), beside the sums of the day. Players can report a problem, with a picture of the game only if they want. Only the maker reads both. `docs/statistics.md`. |
+| 2027-01-01 | **Two more maps** for matches. |
 
 ## 2. The game
 

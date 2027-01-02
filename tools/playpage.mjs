@@ -58,7 +58,15 @@ const seen = (t, selector) => t.ev(`[...document.querySelectorAll('${selector}')
   // (The title lets the mouse through, and would not be found at its own place.)
   e.style.pointerEvents='auto';const o=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);e.style.pointerEvents=was;
   return r.width>0&&r.x>=0&&r.y>=0&&r.right<=innerWidth&&r.bottom<=innerHeight&&e.contains(o)?e.textContent||e.dataset.goal:null})`);
-const inList = (t, id) => t.ev(`(()=>{const e=document.querySelector('[data-mission="${id}"]'),m=__app.campaign.mission('${id}');return {open:e?.dataset.open,cogs:e?.querySelectorAll('.cog.on').length,bits:m.cogs,best:m.best,least:m.least,tries:m.tries,fails:m.fails,build:m.build?.length??0}})()`);
+const inList = async (t, id) => { if (await t.ev('__app.screen') === 'campaign') await toSection(t, id); return t.ev(`(()=>{const e=document.querySelector('[data-mission="${id}"]'),m=__app.campaign.mission('${id}');return {open:e?.dataset.open,cogs:e?.querySelectorAll('.cog.on').length,bits:m.cogs,best:m.best,least:m.least,tries:m.tries,fails:m.fails,build:m.build?.length??0}})()`); };
+
+/** Opens the missions of its section, as a player does. */
+async function toSection(t, id) {
+  const n = Number(id[1]) - 1;
+  if (await t.ev('__app.state.section') === n) return;
+  if (await t.ev('__app.state.section') !== null) { await t.press('[data-do="to-sections"]'); await sleep(200); }
+  await t.press(`[data-section="${n}"]`); await t.until(`!!document.querySelector('[data-mission="${id}"]')`, 4000); await sleep(250);
+}
 
 /** Says what is wrong, and keeps it for the table. */
 const judge = (row, say) => (text) => { row.wrong.push(text); say(`  WRONG: ${text}`); };
@@ -68,7 +76,7 @@ async function open(t, row, wrong) {
   const { id } = row;
   // --- as somebody who got this far: everything before it is won with all cogs. (The very first mission begins with nothing, hints and all.)
   await t.ev('localStorage.clear()'); await load(t);
-  const ids = await t.ev('__app.campaign.ids'), missions = Object.fromEntries(ids.slice(0, ids.indexOf(id)).map((m) => [m, { cogs: 15, tries: 1, fails: 0 }]));
+  const ids = await t.ev('__app.campaign.ids'), missions = Object.fromEntries(ids.slice(0, ids.indexOf(id)).map((m) => [m, { cogs: 15, cogs2: 15, tries: 1, fails: 0 }]));
   if (ids.indexOf(id) > 0) { await t.ev(`localStorage.setItem('rrr.campaign',${JSON.stringify(JSON.stringify({ v: 1, missions }))});localStorage.setItem('rrr.hint-part','1');localStorage.setItem('rrr.hands','2:fly,drive,fire,hop')`); await load(t); }
   await t.menu('campaign'); if (!await screen(t, 'campaign')) throw new Error('the list did not open');
   await sleep(300);
