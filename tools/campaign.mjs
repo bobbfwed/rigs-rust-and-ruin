@@ -54,7 +54,7 @@ async function play() {
   const t = await open();
   await t.check('the menu has the campaign, before playing against bots', async () => await t.menu('single') && await t.ev('(()=>{const a=document.querySelector("[data-menu=campaign]"),b=document.querySelector("[data-menu=solo]");return a.getBoundingClientRect().height>=44&&(a.compareDocumentPosition(b)&4)>0&&/start here/i.test(a.textContent)})()'));
   await t.pic('menu');
-  await t.check('it opens the list, without a name', async () => { await t.menu('campaign'); return await t.screen('campaign') && await t.ev('document.querySelectorAll("[data-section]").length===3'); });
+  await t.check('it opens the list, without a name', async () => { await t.menu('campaign'); return await t.screen('campaign') && await t.ev('document.querySelectorAll("[data-section]").length===4'); });
   await sleep(500); await t.pic('list');
   await t.check('each section says how many cogs and how many missions are done', () => t.ev('[...document.querySelectorAll("[data-section]")].every(e=>/0\\s*\\/\\s*\\d+\\s*cogs/.test(e.innerText.replace(/\\s+/g," "))&&/0\\s*\\/\\s*\\d+\\s*completed/.test(e.innerText.replace(/\\s+/g," ")))||[...document.querySelectorAll("[data-section]")].map(e=>e.innerText)'));
   await t.check('a tap on the first section opens its missions', async () => { await t.press('[data-section="0"]'); return await t.until('__app.state.section===0&&!!document.querySelector(".mission")', 4000); });
@@ -171,7 +171,7 @@ async function keep() {
       await u.send('DOM.enable'); await u.send('DOM.setFileInputFiles', { files: [join(dir, file)], objectId: el.result.result.objectId }); await sleep(600);
       await u.pic('file-loaded');
       const said = await u.ev('document.querySelector("[data-said]").textContent');
-      return (/^1 mission, \d cogs? and 1 design added\.$/.test(said) && await u.ev('__app.campaign.designs[0].name==="Rollo"&&__app.campaign.cogs.have>=1')) || said;
+      return (/^1 mission, \d cogs?, and 1 design added\.$/.test(said) && await u.ev('__app.campaign.designs[0].name==="Rollo"&&__app.campaign.cogs.have>=1')) || said;
     });
     for (const p of [t, u]) await p.check('no page errors', async () => p.errors.length === 0 || p.errors.slice(0, 3));
   } finally { rmSync(dir, { recursive: true, force: true }); }
