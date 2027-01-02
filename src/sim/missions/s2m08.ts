@@ -8,8 +8,8 @@ import type { MissionDef, RigSpec } from './types';
 
 /** The road, from left to right. */
 const ROAD = [0, 690, 300, 700, 900, 700, 1180, 690, 1500, 704, 2100, 696, 2700, 704, 3100, 690, 3720, 690] as const;
-/** So far below it nothing digs any deeper: a friend that cannot get out of a hole by itself is not to find one. */
-const BED = 12;
+/** So far below it nothing digs any deeper, and the road is smooth: a friend that cannot get out of a hole by itself is not to find one. */
+const BED = 6;
 /** A nest with a gun hanging over each side of its perch, so that it can fire straight down. */
 const eye: RigSpec = {
   ballast: 300,
@@ -28,11 +28,13 @@ export const mission: MissionDef = {
     w: 3720,
     h: 1000,
     pieces: [
-      piece(DIRT, [...ROAD], [0, 1000, 3720, 1000], 6, 90),
+      piece(DIRT, [...ROAD], [0, 1000, 3720, 1000], 3, 90),
       // (Trodden flat where the rig stands at the start.)
       slab(DIRT, 590, 710, 700, 30),
       piece(ANCHOR, ROAD.map((v, i) => (i % 2 ? v + BED : v)), ROAD.map((v, i) => (i % 2 ? v + BED + 16 : v)), 0),
       boulder(1250, 690, 40),
+      // (Hard inside, so that shells do not cut its side into a wall.)
+      shape(ANCHOR, [1202, 712, 1216, 682, 1240, 664, 1276, 672, 1300, 712], 0),
       ...perch(1700, 500),
       ...perch(2600, 500),
       // The shelter: a roof and a back wall, so that nobody drives out of the world behind the flag.
