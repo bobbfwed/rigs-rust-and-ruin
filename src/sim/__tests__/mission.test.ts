@@ -323,7 +323,8 @@ describe('what counts', () => {
     const spare = draft({ things: def.things, goal: { t: 'survive', secs: 5 }, cogs: [{ t: 'spare', ids: ['l'] }, { t: 'time', secs: 4 }, { t: 'money', most: 0 }] });
     expect(attempt(spare, () => []).last.cogs).toEqual([true, true, false, true]);
     expect(attempt(spare, (c) => { if (c.tick === 9) explodeAt(c.world, 700, 300, CANNON, 0); return []; }).last.cogs).toEqual([true, false, false, true]);
-    expect(attempt({ ...spare, goal: { t: 'destroy', lamps: ['l'] }, cogs: [{ t: 'spare', ids: ['m'] }, spare.cogs[1], spare.cogs[2]], things: [...def.things, { t: 'lamp', id: 'm', x: 1200, y: 300 }] }, () => []).last.cogs).toEqual([false, false, false, false]);
+    const lost = draft({ things: [...def.things, { t: 'lamp', id: 'm', x: 1200, y: 300 }], secs: 4, goal: { t: 'destroy', lamps: ['l'] }, cogs: [{ t: 'spare', ids: ['m'] }, { t: 'time', secs: 3 }, { t: 'money', most: 0 }] });
+    expect(attempt(lost, () => []).last.cogs).toEqual([false, false, false, false]);
   });
 
   it('a Core falls to about as many direct cannon shells as the mission says', () => {
