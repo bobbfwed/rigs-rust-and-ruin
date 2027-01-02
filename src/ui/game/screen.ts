@@ -186,7 +186,12 @@ export class GameScreen {
   private shownPanel: PanelId = 'none';
   /** The menu or the help over the game. Alone, the player need not hurry with it: the match stands still meanwhile. */
   private get panel(): PanelId { return this.shownPanel; }
-  private set panel(to: PanelId) { this.shownPanel = to; this.ctrl.hold('menu', to !== 'none'); }
+  private set panel(to: PanelId) {
+    // (Let go first: a battle that stands still counts as not being steered, and what was held would go on afterwards.)
+    if (to !== 'none' && this.flying) this.letGo();
+    this.shownPanel = to;
+    this.ctrl.hold('menu', to !== 'none');
+  }
   private clockShown = '';
   private toastTimer = 0;
   private sentVersion = UNSENT;
