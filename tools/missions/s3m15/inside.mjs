@@ -1,6 +1,8 @@
 // Two thrusters, over to the balcony and in at the window, and both cogs on the way; the ends of the top floor from right below them, and out on the other side before it arrives. The Tenant is left alone.
 const low = (y) => (v) => { const r = v.rig('Landlord'); return !r || r.y > y; };
 function* at(me, x, y, done, n = 8, how = {}) { for (let i = 0; i < n && !done(me.see()); i++) { yield* me.shootAt({ x, y }, { shots: 1, secs: 7, ...how }); yield* me.wait(0.6); } }
+/** It has rolled out of the tower: then it is shot at itself. */
+const out = (me) => { const r = me.see().rig('Landlord'); return r && r.y > 1400 && (r.x < 1350 || r.x > 1970); };
 /** The two ends of a floor by turns, until what stands on it is below it. */
 function* both(me, y, n = 12) { const d = low(y + 20); for (let i = 0; i < n && !d(me.see()); i++) { yield* at(me, 1430, y, d, 1); yield* at(me, 1890, y, d, 1); } }
 /** From the hill, all the floors that can be seen from there. */
@@ -20,7 +22,7 @@ function* inside(me) {
   yield* go(me, 2100, 5); yield* me.until((v) => v.me.onGround, 3);
   yield* me.driveTo(2170, { secs: 5 });
   yield* both(me, 446, 1); yield* at(me, 1430, 846, low(870), 3); yield* at(me, 1890, 1246, low(1270), 9);
-  for (;;) { yield* both(me, 1650, 1); yield* me.wait(0.1); }
+  for (;;) { yield* (out(me) ? me.shootAt('Landlord', { shots: 1, secs: 6 }) : both(me, 1650, 1)); yield* me.wait(0.1); }
 }
 /** On without a stop: over what lies in the way. */
 function* go(me, x, secs) { const side = x > me.see().me.x ? 1 : -1, end = me.see().t + secs; me.hold(side > 0 ? 'right' : 'left'); while ((x - me.see().me.x) * side > 0 && me.see().t < end) { if (me.see().me.stuck) { yield* me.hop(60); yield* me.wait(0.4); } yield* me.wait(0.05); } me.release(); }
