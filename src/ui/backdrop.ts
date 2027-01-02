@@ -18,17 +18,21 @@ const GUTTER = 12, ROUGH = 5;
 
 interface Slot { el: HTMLElement; panel: Panel; box: { w: number; h: number; eyeX: number; eyeY: number }; now: HTMLElement | null; picture: number; since: number }
 
+/** There and ready to be shown. (`decode` alone is not to be trusted: some browsers refuse it when they are short of memory, for a picture that they show without trouble.) */
+const loaded = (img: HTMLImageElement): Promise<void> => img.decode().catch(() => new Promise<void>((ok, no) => { if (img.complete) { if (img.naturalWidth > 0) ok(); else no(new Error('no picture')); return; } img.onload = (): void => ok(); img.onerror = (): void => no(new Error('no picture')); }));
+
 export interface Backdrop { el: HTMLElement; /** Whether it is to be seen: the start menu is on the screen. */ show(on: boolean): void }
 
-export function backdrop(art: readonly ArtPicture[], ratio = 1400 / 900): Backdrop {
+export function backdrop(all: readonly ArtPicture[], ratio = 1400 / 900): Backdrop {
   const el = h('div', { class: 'backdrop', attrs: { 'aria-hidden': 'true' }, hidden: true }), calm = matchMedia('(prefers-reduced-motion: reduce)');
-  // (Whoever saves data keeps the sky. Not in the installed app: there each picture is fetched once and then kept.)
-  const saves = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true && !matchMedia('(display-mode: standalone)').matches;
+  // (A phone that saves data, which many do together with their battery, gets four of them and not all: 400 kB once, which are kept. With none the menu looked broken.)
+  const saves = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true, first = Math.floor(Math.random() * all.length);
+  const art = saves ? all.map((_, i) => all[(first + i) % all.length]!).slice(0, 4) : all;
   let slots: Slot[] = [], on = false, missed = 0, timer = 0, sized = 0, size = '', deck: number[] = [], run = 0;
   const ready = new Map<number, Promise<HTMLImageElement>>();
   const load = (i: number): Promise<HTMLImageElement> => {
     let p = ready.get(i);
-    if (!p) { const img = new Image(); img.decoding = 'async'; img.alt = ''; img.src = art[i]!.src; p = img.decode().then(() => img); ready.set(i, p); p.catch(() => ready.delete(i)); }
+    if (!p) { const img = new Image(); img.decoding = 'async'; img.alt = ''; img.src = art[i]!.src; p = loaded(img).then(() => img); ready.set(i, p); p.catch(() => ready.delete(i)); }
     return p;
   };
   /** The next picture that no panel shows: all of them come before one comes again. */
@@ -98,7 +102,7 @@ export function backdrop(art: readonly ArtPicture[], ratio = 1400 / 900): Backdr
   return {
     el,
     show(want: boolean): void {
-      want &&= art.length > 0 && !saves;
+      want &&= art.length > 0;
       if (want === on) return;
       on = want;
       run++;

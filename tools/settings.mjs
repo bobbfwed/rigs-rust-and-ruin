@@ -59,7 +59,9 @@ const PARTS = {
     const a = await t.ev('__game.battle.tick'); await sleep(700);
     check(await t.ev('__game.battle.tick') === a, 'a battle stands still behind the settings'); await pic(t, 'in-battle');
     await t.press('[data-settings-do="close"]'); await sleep(500);
-    check(await t.ev('__game.battle.tick') > a, 'and goes on afterwards');
+    check(await t.ev('__game.battle.tick') === a && await t.ev('__app.held'), 'and behind the menu under them'); await pic(t, 'paused');
+    await t.press('[data-do="resume"]'); await sleep(500);
+    check(await t.ev('__game.battle.tick') > a, 'and goes on with Resume');
     await t.key('Escape'); await t.key('r');
     check(await t.until('__app.waits&&__game.battle.tick===0', 6000), 'Again (R) waits for a first move, too');
   },
