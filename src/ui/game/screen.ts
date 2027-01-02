@@ -10,7 +10,7 @@ import type { Room } from '../../session/room';
 import type { BattleRunner } from '../../session/battleRun';
 import { shorten } from '../../campaign';
 import { gravityWords } from '../gameText';
-import { CELL, CORE_MEND_MAX, MATERIALS, PARTS, SHELLS, allied, buildRules, combatTicks, coreMendCost, flies, forSale, incomeForecast, loaded, materialIndex, missionOf, partIndex, pullOf, seesNow, shellIndex, shellPath, teamOf, whereabouts } from '../../sim/index';
+import { CELL, CORE_MEND_MAX, MATERIALS, PARTS, SHELLS, allied, buildRules, combatTicks, coreMendCost, flies, forSale, incomeForecast, loaded, mapById, materialIndex, middleX, missionOf, partIndex, pullOf, seesNow, shellIndex, shellPath, teamOf, whereabouts } from '../../sim/index';
 import type { BuildOp, Combat, MatchState, MaterialId, MissionDef, Order, PartId, Plan, Rig, Ruin } from '../../sim/index';
 import { noShop } from '../campaign/goals';
 import { MissionSide } from '../campaign/missionSide';
@@ -887,7 +887,7 @@ export class GameScreen {
     const c = this.seen, seat = this.ctrl.mySeat ?? -1;
     if (!c || !this.battleRuns()) return;
     const core = c.world.rigCore[c.rigOf[seat] ?? -1], n = c.ruin.next;
-    const to = core === undefined ? 0 : (n.left + n.right) / 2 - c.world.jx[core]!;
+    const to = core === undefined ? 0 : middleX(mapById(c.before.map), n) - c.world.jx[core]!;
     this.pilot.twice('eject', Math.round(90 - Math.max(-22, Math.min(22, to / 30))));
   }
 
@@ -1168,7 +1168,7 @@ export class GameScreen {
     }
     const state = this.room.match!;
     const def = this.mission;
-    this.mini.draw({ ...(def ? { marks: this.side.marks(def, c?.mission ?? null) } : {}), world: this.pic.world, cam: this.pic.r.camera, ruin: c?.ruin ?? state.ruin, spots, crates: c?.crates ?? state.crates ?? [], pad: this.pads, middle: !def && !c && this.ed !== null && spots.length < 2 && !state.heard?.[me]?.length, heard: c ? (c.heard[me] ?? []).filter(k => k !== null) : state.heard?.[me] ?? [] }, this.small() ? 230 : 340, this.small() ? 74 : 120, c?.tick ?? 0);
+    this.mini.draw({ ...(def ? { marks: this.side.marks(def, c?.mission ?? null) } : {}), world: this.pic.world, cam: this.pic.r.camera, ruin: c?.ruin ?? state.ruin, spots, crates: c?.crates ?? state.crates ?? [], pad: this.pads, middle: !def && !c && this.ed !== null && spots.length < 2 && !state.heard?.[me]?.length ? middleX(mapById(state.map), state.ruin.next) : null, heard: c ? (c.heard[me] ?? []).filter(k => k !== null) : state.heard?.[me] ?? [] }, this.small() ? 230 : 340, this.small() ? 74 : 120, c?.tick ?? 0);
   }
 
   // --- the game's own remarks -----------------------------------------------------------------------------

@@ -6,7 +6,7 @@
 import {
   GEAR_LEGS, HOP_FULL_MASS, HOP_RELOAD, HOP_SPEED, HOP_SPIN, HOP_SPIN_MASS, PARTS, SHELLS, allied, autoOn, combatTicks, coreState, flies, fuelMost, fuelNow, groundOf, guardLeft, inArc, levelReady, loaded, partIndex, roundOf, seesNow, shellIndex, shellPath, swungOver, turnBetween, wholeAngle,
 } from '../sim/index';
-import { GRID, jointX, jointY } from '../sim/index';
+import { GRID, jointX, jointY, mapById, middleX } from '../sim/index';
 import type { Combat, LiveAct, Part } from '../sim/index';
 import { atan2Deg, cosDeg, hash3, makeRng, rngFloat, rngRange, sinDeg } from '../sim/fixed';
 import type { Rng } from '../sim/fixed';
@@ -305,7 +305,7 @@ export class LiveBot {
       if (k && Math.abs(k.x - x) > 200) foe = k;
     }
     const noise = c.heard[this.seat]!.find((h, s) => h !== null && !allied(state, this.seat, s));
-    const middle = (n.left + n.right) / 2;
+    const middle = middleX(mapById(state.map), n);
     // Nobody in the middle either: one side of it after the other.
     const search = this.roams === 0 ? middle : n.left + (n.right - n.left) * ((this.roams + this.seat) % 2 === 0 ? 0.25 : 0.75);
     const goal = noise && this.roams < 2 ? Math.max(n.left + 200, Math.min(n.right - 200, x + noise.dir * [0, 2400, 4000, 6000][noise.far]!)) : search;

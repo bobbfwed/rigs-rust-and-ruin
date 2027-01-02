@@ -3,7 +3,7 @@
 // at whom it knows of (gunner.ts). It uses only what a player can see and do, and the same state gives the same plan.
 
 import {
-  COMBAT_TICKS, DOME_TICKS, FLAK_TICKS, GRID, HOP_FULL_MASS, PARTS, checkPlan, cradleKeys, gravityOf, groundOf, jointX, jointY, mapById, partIndex, allied,
+  COMBAT_TICKS, DOME_TICKS, FLAK_TICKS, GRID, HOP_FULL_MASS, PARTS, checkPlan, cradleKeys, gravityOf, groundOf, jointX, jointY, mapById, middleX, partIndex, allied,
   SHELLS, safeArea, shellIndex, shellPath, standing, whereabouts,
 } from '../sim/index';
 import type { BuildOp, MatchState, Order, Plan, Rig } from '../sim/index';
@@ -137,7 +137,7 @@ const NOISE = [0, 2900, 4600, 7000];
 function searchX(state: MatchState, seat: number): number {
   const n = state.ruin.next;
   const area = safeArea(mapById(state.map), state.round + 2);
-  const middle = (Math.max(n.left, area.left) + Math.min(n.right, area.right)) / 2;
+  const middle = middleX(mapById(state.map), { left: Math.max(n.left, area.left), right: Math.min(n.right, area.right) });
   const me = state.rigs[seat]!;
   const shots = state.heard?.[seat]?.[0];
   if (shots) return Math.max(n.left + 200, Math.min(n.right - 200, me.x + shots.dir * NOISE[shots.far]!));
@@ -277,7 +277,7 @@ export function* planSteps(state: MatchState, seat: number, level: BotLevel): Ge
   const plan = drawnFor(state, seat, drawingOf(state.seed, seat));
   const me = state.rigs[seat]!;
   const { foes, mates } = foesOf(state, seat);
-  const middle = (state.ruin.next.left + state.ruin.next.right) / 2;
+  const middle = middleX(mapById(state.map), state.ruin.next);
   const side: 1 | -1 = (foes[0]?.x ?? middle) >= me.x ? 1 : -1;
   const light = needsHops(state, me, skill);
   // The lowest roof over the place where it stands.

@@ -51,6 +51,11 @@ export function safeArea(map: MapDef, round: number): Area {
   return area;
 }
 
+/** Where to go on a map while one knows of nobody: where it all ends. */
+export function middleX(map: MapDef, area: { left: number; right: number }): number {
+  return map.middle ?? (area.left + area.right) / 2;
+}
+
 /** The ruin as it stands while a round is planned. An open map turns stormy in sudden death. */
 export function ruinFor(map: MapDef, round: number): Ruin {
   return { kind: map.ruin === 'none' && round >= SUDDEN_ROUND ? 'storm' : map.ruin, ...safeArea(map, round), next: safeArea(map, round + 1) };

@@ -6,7 +6,7 @@ import type { Renderer } from '../../render/index';
 import type { UiSound } from '../../audio/index';
 import type { BuildView } from '../../render/build';
 import {
-  COMBAT_TICKS, allied, cradleKeys, GRID, MATERIALS, PARTS, SHELLS, aimPath, beamLength, beamPrice, buildRules, dearness, gravityOf, groundOf, inArc, isWheel, materialIndex, partIndex, restLoads, shellIndex, shellPath, standing, turnBetween, whereabouts, wholeAngle,
+  COMBAT_TICKS, allied, cradleKeys, GRID, MATERIALS, PARTS, SHELLS, aimPath, beamLength, beamPrice, buildRules, dearness, gravityOf, groundOf, inArc, isWheel, mapById, materialIndex, middleX, partIndex, restLoads, shellIndex, shellPath, standing, turnBetween, whereabouts, wholeAngle,
 } from '../../sim/index';
 import { solidAt, surfaceBelow } from '../../sim/terrain';
 import type { BuildOp, JointKey, MatchState, MaterialId, Order, PartId, Plan, Refusal, Rig } from '../../sim/index';
@@ -618,7 +618,7 @@ export class Editor {
   /** Which way a new part points: toward the nearest rig that is no friend, by its kind. */
   facingFor(kind: PartId): number {
     let near = Infinity;
-    let right = this.rig.x < (this.state.ruin.next.left + this.state.ruin.next.right) / 2;
+    let right = this.rig.x < middleX(mapById(this.state.map), this.state.ruin.next);
     for (const o of whereabouts(this.state, this.seat)) {
       if (allied(this.state, this.seat, o.seat)) continue;
       const d = Math.abs(o.x - this.rig.x);
