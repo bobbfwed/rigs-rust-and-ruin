@@ -30,6 +30,8 @@ const floor = (y: number, x0: number, x1: number): MapPiece[] => [
 ];
 /** The openings in both walls, above the floor at y. */
 const windows = (y: number): MapPiece[] => [slab(AIR, W - 64, W, y - 260, 268), slab(AIR, E, E + 64, y - 260, 268)];
+/** A kerb in an opening, high outside and sloping to the inside: whatever rolls against it from the inside rolls back. */
+const kerb = (y: number, side: -1 | 1, high: number): MapPiece => { const x = side < 0 ? W : E, at = (d: number) => x + side * d; return side < 0 ? piece(ANCHOR, [at(60), y - high, at(56), y - high, at(-46), y + 4], [at(60), y + 20, at(40), y + 20, at(-46), y + 20], 0) : piece(ANCHOR, [at(-46), y + 4, at(56), y - high, at(60), y - high], [at(-46), y + 20, at(40), y + 20, at(60), y + 20], 0); };
 const balcony = (y: number): MapPiece[] => [shape(ROCK, [1120, y, 1310, y, 1310, y + 100, 1230, y + 46, 1118, y + 16], 3, 0, 10), slab(ANCHOR, 1210, 1300, y + 16, 12)];
 
 export const mission: MissionDef = {
@@ -44,17 +46,19 @@ export const mission: MissionDef = {
       // The hill, and the ground on both sides of the tower.
       piece(ROCK, [0, 950, 900, 950, 914, 1290, 940, 1310, 958, 1650, 1310, 1650], [0, 2050, 1310, 2050], 0),
       piece(ROCK, [2010, 1650, 3000, 1650], [2010, 2050, 3000, 2050], 0),
-      
       // (Hardly any shell digs into the hill: a rig that is shot at there for a minute has to get away from it again.)
       slab(ANCHOR, 40, 860, 960, 30), slab(DIRT, 2020, 3000, 1650, 40),
       slab(ROCK, 1290, 2040, 1930, 120),
       // The two walls of the tower, and the doors.
       slab(ROCK, W - 60, W, 458, 1482), slab(ROCK, E, E + 60, 458, 1482),
-      ...windows(850), ...windows(1250), slab(AIR, W - 64, W, 1470, 180), slab(AIR, E, E + 64, 1470, 180),
+      ...windows(850), slab(AIR, W - 64, W, 990, 268), slab(AIR, E, E + 64, 1086, 172), slab(AIR, W - 64, W, 1390, 260), slab(AIR, E, E + 64, 1390, 260),
       // (Each piece of wall between two openings holds by itself.)
-      ...[450, 850].flatMap((y) => [slab(ANCHOR, W - 42, W - 18, y + 34, 96), slab(ANCHOR, E + 18, E + 42, y + 34, 96)]),
-      slab(ANCHOR, W - 42, W - 18, 1284, 166), slab(ANCHOR, E + 18, E + 42, 1284, 166), slab(ANCHOR, W - 42, W - 18, 1670, 250), slab(ANCHOR, E + 18, E + 42, 1670, 250),
+      ...[450, 850].flatMap((y) => [slab(ANCHOR, W - 42, W - 18, y + 34, 96), slab(ANCHOR, E + 18, E + 42, y + 34, y === 850 ? 186 : 96)]),
+      slab(ANCHOR, W - 42, W - 18, 1284, 86), slab(ANCHOR, E + 18, E + 42, 1284, 86), slab(ANCHOR, W - 42, W - 18, 1670, 250), slab(ANCHOR, E + 18, E + 42, 1670, 250),
       ...floor(450, W, E), ...floor(850, W, 1820), ...floor(1250, 1500, E), ...floor(1650, W, E),
+      // (Bare and rolling, the Landlord's Core got out onto the bank there, where it does not drown and hardly anything hits it. On the right the kerb is low:
+      // from that bank one shoots at the last floor.)
+      kerb(1650, -1, 60), kerb(1650, 1, 26), kerb(1250, 1, 30),
       ...balcony(850), ...balcony(1250),
       boulder(120, 954, 30),
       shape(ROCK, [-40, 640, 30, 660, 60, 800, 90, 970, -40, 970], 5, 0, 20),

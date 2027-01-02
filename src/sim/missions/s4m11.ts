@@ -28,7 +28,7 @@ export const mission: MissionDef = {
   id: 's4m11',
   title: 'Shade',
   brief: 'Pilgrim follows you. The Eyes shoot only at Pilgrim.',
-  hint: 'Pilgrim keeps 220 behind you. That is where your roof belongs.',
+  hint: 'Pilgrim keeps 220 behind you: there belongs your roof. Pellets go through one plate and shoot away the beam below it.',
   map: {
     w: 3940,
     h: 1000,
@@ -67,5 +67,5 @@ export const mission: MissionDef = {
   ],
   things: [{ t: 'cog', id: 'high', x: 1890, y: 540 }],
   goal: { t: 'escort', zone: { x: 3480, y: 540, w: 300, h: 160 } },
-  cogs: [{ t: 'fetch', ids: ['high'] }, { t: 'money', most: 650 }, { t: 'whole' }],
+  cogs: [{ t: 'fetch', ids: ['high'] }, { t: 'money', most: 710 }, { t: 'whole' }],
 };

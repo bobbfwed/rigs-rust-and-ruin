@@ -12,6 +12,6 @@ export function* play(me) {
   yield* go(me, 220, 9);
   yield* go(me, 1000, 9);
   for (let n = 0; n < 40 && me.see().me.guns; n++) { const v = me.see(), left = v.rigs.filter((r) => ["Hook", "Cross"].includes(r.name)); if (left.length < 2 || v.t > 45) break; yield* me.shootAt(foe(v).name, { shots: 1, secs: 5 }); yield* me.wait(0.05); }
-  yield* go(me, 1830, 9);
+  yield* go(me, 1740, 9);
   yield* fight(me);
 }
