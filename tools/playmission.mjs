@@ -93,7 +93,7 @@ async function checkBuild(team) {
 
 /** The card after a try. */
 function card(def, o) {
-  const { result: r } = o, secs = r.ticks / 60, why = { core: 'the Core is lost', time: 'the time is up', ward: 'the one to protect is lost', cargo: 'what had to be brought is lost' }[r.why] ?? 'given up';
+  const { result: r } = o, secs = Math.ceil(r.ticks / 6 - 1e-6) / 10, why = { core: 'the Core is lost', time: 'the time is up', ward: 'the one to protect is lost', cargo: 'what had to be brought is lost' }[r.why] ?? 'given up';
   const got = (k) => k.ids.filter((q) => r.got.includes(q)).length;
   const more = (k) => (k.t === 'time' ? `   (${secs.toFixed(1)} s)` : k.t === 'money' ? `   (${r.spent} spent)` : '');
   return [
