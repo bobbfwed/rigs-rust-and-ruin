@@ -20,7 +20,7 @@
 | `combatDone(combat): boolean` | |
 | `combatTicks(state): number` | How long the battle of a round lasts: 20 s planned, 40 s live. |
 | `createMission(id): MatchState`, `missionResult(combat)`, `MISSIONS`, `missionOf(state)`, `missionFaults(def)` | The campaign: [campaign.md](campaign.md). A state with `mission` goes through the same functions as a match; `Combat.mission` is its running part. |
-| `buildRules(state)`, `forSale(rules, id)` | What may be built in this state: by the round of a match, or by the shop of a mission. `Draft`, `canBeam` and `beamLimit` take these rules or the bare round of a match. |
+| `buildRules(state)`, `forSale(rules, id)` | What may be built in this state: by the round of a match, or by the shop of a mission. `Draft`, `canBeam`, and `beamLimit` take these rules or the bare round of a match. |
 | `giveLive(combat, input)` | A live act (see below). Counts from the start of its tick, or of the next one if that has passed. |
 | `readLive(raw): LiveAct \| null` | A live act from outside, rebuilt from known fields. |
 | `coreState(combat, seat)`, `jumpReady`, `loaded`, `guardLeft`, `levelReady`, `levelling`, `autoOn`, `flies` | For the buttons of a running battle: is the Core in its cradle, what is ready, whether the rig is being set level right now, whether auto-upright is switched on, and whether its thrusters lift it (then they burn instead of a hop). |
@@ -33,12 +33,12 @@
 | `rehearse(state, seat, plan)` | The battle with this rig alone: where its Core and its guns are, and how it lies (`tilt`), at every tick. `startRehearsal` gives the same as a `Combat` to step and draw. |
 | `aimPath(state, seat, plan, aim, rehearsal)` | The path of a shot fired at a moment of the plan, exactly as it will fly, and the `pose` of the rig then. Keep the rehearsal while only the aim changes. |
 | `standUp(state, seat, plan, at)` | The `tilt` order that puts a rig lying on its side at that moment back on its wheels, with the right length; or null. |
-| `gearOf(rig)`, `tuned(rig, what)`, `tuneCost(rig, what)` | The device that sets a rig level, the steps of engine and tread and what the next one costs. |
+| `gearOf(rig)`, `tuned(rig, what)`, `tuneCost(rig, what)` | The device that sets a rig level, the steps of engine and tread, and what the next one costs. |
 | `fuelTank(rig)`, `fuelCost(order)`, `fuelNow(combat, seat)`, `fuelMost(combat, seat)` | Jump fuel: what a rig as built can hold, what a hop costs, and in a running battle what is there and what there is room for. |
 | `flightOf(rig, pull = 1)` | For the building screen: mass, what the thrusters lift (as a mass), whether it flies, and for how many seconds it can hover on a full tank, against that share of the normal gravity. |
 | `incomeForecast(state, seat)` | What comes in after the round if the rigs stay as they are. What came is in `Rig.earned`. |
 | `roundPay(state)` | What everybody gets after the round: the base of all other pay. Multiplied by `state.payout` (one of `PAYOUTS`; missing: 1). |
-| `pullOf(state, round?)`, `gravityOf(state, round?)` | The gravity of a round, as a share of the normal one and as an acceleration. It follows from `state.gravity` (a row of `GRAVITIES`; missing: normal), the seed and the round, like the wind, and does not change during a battle. A battle has it in `World.gravity`: whatever predicts a fall or a flight takes it from there, never from `GRAVITY`. |
+| `pullOf(state, round?)`, `gravityOf(state, round?)` | The gravity of a round, as a share of the normal one and as an acceleration. It follows from `state.gravity` (a row of `GRAVITIES`; missing: normal), the seed, and the round, like the wind, and does not change during a battle. A battle has it in `World.gravity`: whatever predicts a fall or a flight takes it from there, never from `GRAVITY`. |
 | `seesNow(state or combat, viewer, seat)` | Whether a seat sees a rig at this moment. Viewer -1 (no rig) sees all. |
 | `whereabouts(state, viewer)` | While planning: every other rig the seat knows of, where it is or where it was last seen. |
 | `safeArea(map, round)` | Where the ruin will stand in any round. |
@@ -52,7 +52,7 @@ middle of a battle gets the state before it and all plans, and steps through qui
 
 ### Sight
 Everybody sees the ground. A rig sees another within `SIGHT` of its Core, further the higher its top stands;
-ground does not block sight. Whoever fires, hops or is hit is seen from `GLOW_SIGHT` times as far for `GLOW_TICKS`.
+ground does not block sight. Whoever fires, hops, or is hit is seen from `GLOW_SIGHT` times as far for `GLOW_TICKS`.
 From beyond that a player only learns the side and roughly how far: `state.heard[viewer]`, a list without seats, for
 the last battle only (`noise` and `heardAfter` in `sight.ts`). After a battle
 `state.known[viewer][seat]` holds the place and the round of the last sighting, or null. Players who are out
@@ -68,7 +68,7 @@ eastern, others for live rounds, and other starts where a half is too far from w
 ### Live acts
 Plans are not all that travels: `LiveAct` is what a player does while the battle runs. The host gives each a tick, and
 every browser hands it to `giveLive`; the order of arrival does not matter as long as each is there before its tick, and
-acts of one tick count in the order given. `eject`, `steer` and `jump` (the Core) work in every match; the others only in a
+acts of one tick count in the order given. `eject`, `steer`, and `jump` (the Core) work in every match; the others only in a
 live one (`MatchState.live`), by the same rules as the orders of the same kind. An act that the rules do not allow at that
 moment does nothing: it is never queued.
 - A Core that is out of its cradle meets no rig and no wreckage: `bodyPass` never makes it "hot", so it is in no pair of `pairPass` and wakes nobody.
@@ -82,16 +82,16 @@ moment does nothing: it is never queued.
 - In a live match `checkPlan` leaves all orders out (`Plan.auto` stays), and damage is `LIVE_HARM` of the usual. The battle
   ends early only when one side is left. Bots fight through `LiveBot` (`src/bots/live.ts`): the host calls `think` once per
   tick of its own battle and sends what comes back like any other act. A bot asks from which places it could hit somebody before it chooses one, goes round
-  places where it does not fit or was held before, comes free with a hop, its device or by backing off, and takes cover once its Core is badly hurt.
+  places where it does not fit or was held before, comes free with a hop, its device, or by backing off, and takes cover once its Core is badly hurt.
   In live rounds one bot seat in five is a flier (`isFlier`, `drawnFor` in `src/bots/drawings.ts`); it flies by `src/bots/flight.ts`, with the hands of
   `src/route/autopilot.ts`. No other bot builds thrusters or tanks, and in planned rounds none does.
 
 - In a live match a gun swings over to the side that is aimed at: the middle of its arc is then the mirror image of its facing on the
-  rig (`swungOver` in `plan.ts`, used by the battle, the live bots and the interface). In a planned battle it keeps its facing.
+  rig (`swungOver` in `plan.ts`, used by the battle, the live bots, and the interface). In a planned battle it keeps its facing.
 
 ### Teams
 `MatchState.teams` gives each seat its team, 0 or 1; without it everybody is a side of their own. Teams start on
-opposite sides of the map. They share their eyes: `seesNow`, `known` and `whereabouts` hold for the whole team, also
+opposite sides of the map. They share their eyes: `seesNow`, `known`, and `whereabouts` hold for the whole team, also
 for members who are out, until the whole team is. Shots hurt team-mates but earn nothing. `winnerTeam` has won;
 `winner` is then the best placed of them.
 
@@ -120,8 +120,8 @@ for members who are out, until the whole team is. Shots hurt team-mates but earn
 - `hop` takes a `spin` (-100 to 100, clockwise above 0). The order `tilt` leans the rig, also while it drives or
   flies. In `physics.ts` these are `hop(world, rig, angle, power, spin)` and `tilt(world, rig, dir)`; `tilt` is a
   control like `setControls` and holds until it is set to 0.
-- **Lifting the rig** in the build screen (`BuildView.hoist`, in units) is only a view: nothing of it is in the plan, the state or the battle.
-- **What rolls** has `rolls` in its row of `PARTS` (`isWheel`): wheel, big wheel, giant wheel, track. The physics keeps speed, pull and
+- **Lifting the rig** in the build screen (`BuildView.hoist`, in units) is only a view: nothing of it is in the plan, the state, or the battle.
+- **What rolls** has `rolls` in its row of `PARTS` (`isWheel`): wheel, big wheel, giant wheel, track. The physics keeps speed, pull, and
   grip per joint (`jSpeed`, `jPull`, `jGrip`), with `Rig.engine` and `Rig.tread` worked in. Two tracks whose joints share a beam are one belt:
   the points along that beam are as thick as the track and driven too. A tyre is a spring with a damper, the struts that carry a wheel are
   dampers, and the cradle takes up half of the engine's kick. Without these three a rig bounces out of every small hole and falls over.
@@ -154,12 +154,12 @@ for members who are out, until the whole team is. Shots hurt team-mates but earn
   of the Core. Both set `Rig.winched` for the next round.
 
 ### Ground
-The ground of a state is the map, the seed and `carves`. `groundOf(state)` builds it once and keeps it: read only.
+The ground of a state is the map, the seed, and `carves`. `groundOf(state)` builds it once and keeps it: read only.
 What a hole cuts loose falls, unless there is ground close below much of it (the roof of a tunnel); a crumb of fewer than 400 cells (`CRUMB_CELLS`, 40 x 40 units) always falls.
 The carve shape `fall` is a whole side that has broken off (`x` to `x2`, all heights).
 
 **What a Core takes** (`damageCore` in `physics.ts`, numbers in `constants.ts`): shells and their blasts do `CORE_SHELLS` of their points to a Core (`CORE_SHELLS_LIVE` in a live battle, which is longer and hits far more often; a pellet half of that, `ShellRow.core`), knocks `CORE_KNOCKS`, no single hit takes more than `CORE_HIT_MOST`, and the more the Core has
-lost in this battle (`rigFrom` less `rigHp`), the less the next hit takes: `CORE_HARDENS` / (`CORE_HARDENS` + what is lost) of what it took at first. So the first hits hurt, with a quarter lost they do about a third, and never nothing. The curve is the same in live and planned battles, and nothing of this depends on the round or on the number of players. The ruin, the water and falls
+lost in this battle (`rigFrom` less `rigHp`), the less the next hit takes: `CORE_HARDENS` / (`CORE_HARDENS` + what is lost) of what it took at first. So the first hits hurt, with a quarter lost they do about a third, and never nothing. The curve is the same in live and planned battles, and nothing of this depends on the round or on the number of players. The ruin, the water, and falls
 are no shells and take what they take; tanks have their own limit (`TANK_CORE_MOST`). `node tools/sim-core.mjs` prints what a hit takes and how long a bare Core lasts.
 
 ## Routes: "go there" (`src/route/`)
@@ -175,7 +175,7 @@ few milliseconds: call `next` until it is done.
 - **The rehearsal has the last word.** `Trial` (`trial.ts`) is a rehearsal that can be taken back: the autopilots set a mark, try something, look at what came of it, and go
   back if it was no good. What they did is the route, and the battle repeats it exactly as long as nobody interferes. At the end the orders go through `checkPlan` and are run
   once more by themselves; orders that are refused are never handed out as a route.
-- **On wheels** (`drive.ts`): `ways.ts` finds the cheapest way over the floors of the map; leaps, drops and bumps are tried in several manners. How steep a rig climbs is tried out once on a
+- **On wheels** (`drive.ts`): `ways.ts` finds the cheapest way over the floors of the map; leaps, drops, and bumps are tried in several manners. How steep a rig climbs is tried out once on a
   slope (`legs.ts`), wear included. **Through the air** (`fly.ts`): `air.ts` knows how far every place is from the ground and finds the way, `autopilot.ts` is the hands (thrusters on
   or off, how far to lean). The bots that fly live use the same hands. `trip.ts` chooses between the two and decides where to end when a stop is missed: if only the time is too short, as far on
   as it gets, standing, not in the coming ruin; for any other reason it stays where it was, unless it gets close to the flag (`NEARLY`). `Route.nearer` says which, and so does the page (`whyText`). After a last stop in the air it lands; if there is no good place, it stays up there until the crew sets it down.
@@ -187,7 +187,7 @@ few milliseconds: call `next` until it is done.
 ## Rules between the parts
 - `sim` imports nothing from outside `src/sim`. `route` imports only `sim`, `bots` import only `sim` and `route`. `render` reads a `Combat`
   or a `MatchState` and changes neither.
-- `net` moves messages and knows nothing of the game. `session` knows rooms, seats, chat, plans and
+- `net` moves messages and knows nothing of the game. `session` knows rooms, seats, chat, plans, and
   time limits, and reaches the rules only through the functions above.
 - `ui` never decides what is allowed; it asks `applyBuild` and `checkPlan`.
 - The room (one JSON object) is broadcast to everyone, so it never contains a plan before all plans
@@ -195,7 +195,7 @@ few milliseconds: call `next` until it is done.
 - The host decides everything, but a guest does not wait to see their own doing: `client.shownRoom` (`src/session/shownRoom.ts`)
   is the host's room with this player's unanswered commands applied (Ready, colour, name, team, seat back from the bot, chat).
   A refusal drops the command, and what it showed is gone. Screens draw `shownRoom`; whatever decides or sends goes by `client.room`.
-  The phase, kicks and starts are never shown early. Bets are not in the room; `AppController.bet` shows them early itself.
+  The phase, kicks, and starts are never shown early. Bets are not in the room; `AppController.bet` shows them early itself.
 - A public room (`Room.public`) goes over one relay only and has no typed chat: [public-rooms.md](public-rooms.md). `src/app/publicList.ts` keeps it in the list.
 
 The session gets these functions as one object, `GameRules` (`src/session/rules.ts`), together with
@@ -206,16 +206,16 @@ play is the same host session on an in-memory link.
 ## Settings and controls
 - `src/settings/actions.ts` is the table of everything that can be set; `SettingsBook` (`ctrl.settings`) holds what the player has changed, and only that, under `rrr.settings`. Its four parts go to the account
   one by one ([accounts.md](accounts.md)). Whoever needs a setting reads `settings.now`; nobody keeps a copy.
-- Keys, mouse, fingers and controllers all end as the same wishes of `Pilot` (`hold`, `press`, `twice`, `aim`), each under a name of its own, so two of them never let go of what the other holds.
+- Keys, mouse, fingers, and controllers all end as the same wishes of `Pilot` (`hold`, `press`, `twice`, `aim`), each under a name of its own, so two of them never let go of what the other holds.
 - **Buttons on the glass** are laid out by the page as they were made; `touchPlaces.ts` then shifts those the player has moved (`transform`), so the others never move. A place is kept in pixels from the nearest edges. The stick and
   the ring count a thumb in their own pixels, whatever their size. The screen for arranging draws the real `PilotPanel` over a battle that stands still.
 - **Controllers** (`src/ui/pad/`): `reader.ts` asks the browser once a frame while there is one. In a battle `PadHands` has it. Everywhere else `PadPointer` makes the events of a mouse, so no screen has to know
-  of it; they are not trusted events, so the browser does by itself neither sliders nor full screen nor the first sound. `padUse.on` says what the player uses right now: a move of the real mouse, a touch or a key ends it.
+  of it; they are not trusted events, so the browser does by itself neither sliders nor full screen nor the first sound. `padUse.on` says what the player uses right now: a move of the real mouse, a touch, or a key ends it.
 
 ## The pictures behind the start menu
 `src/ui/backdrop.ts` shows them in the panels of `panels.ts`, while the screen is the menu or, on a large screen, the public rooms. They are fetched one by one after the menu stands there, and are not in the list for offline play: the service worker
 keeps what has been seen, and without any there is the sky. Only `transform` and `opacity` move. The pictures come from `tools/menuart.mjs`: `hunt.ts` finds hard hits in matches of bots (a battle is the same every time, so a
-moment is the state before it, the acts and a tick), `shoot.ts` renders it without effects, twice as fine as needed, and `art.ts` lays drawn things over it: smoke and fire between the place and the rigs, the flash and the streaks over both. The game's picture itself is not changed.
+moment is the state before it, the acts, and a tick), `shoot.ts` renders it without effects, twice as fine as needed, and `art.ts` lays drawn things over it: smoke and fire between the place and the rigs, the flash and the streaks over both. The game's picture itself is not changed.
 A picture that moves slowly is always turned a little (`moves` in `panels.ts`): a quite straight one is put onto whole pixels by Firefox, and jitters.
 
 ## One round over the network
@@ -228,7 +228,7 @@ A picture that moves slowly is always turned a little (`moves` in `panels.ts`): 
    always plays the bot plan. The host makes the bots' plans in the background while people plan
    (`src/session/botPlanner.ts`, in the short steps of `planSteps`); a reveal that comes sooner waits for the
    rest. Like every other plan they stay out of the room until then.
-4. Everyone, the host included, checks the plans again, runs the battle by the host clock and shows it.
+4. Everyone, the host included, checks the plans again, runs the battle by the host clock, and shows it.
    Someone who joins late or whose page slept steps through quickly to catch up. What players do by hand
    meanwhile is described under "Live acts".
 5. Each client reports the hash of its result. The first report starts the limit for the others: the full length of
@@ -246,7 +246,7 @@ A picture that moves slowly is always turned a little (`moves` in `panels.ts`): 
    others wait 8 seconds. In a battle the clock goes on, and so does the list of live acts. A host that is back within that time carries on; one that is back later joins
    as a player.
 8. After the last round the host can press Play again: everyone still there goes back to the lobby of the
-   same room, with seats, colours, settings, bots and chat kept and nobody ready.
+   same room, with seats, colours, settings, bots, and chat kept and nobody ready.
 9. A solo match pauses when its page is hidden while planning against a limit, or in a battle. Resume starts
    the planning time again in full; a battle goes on from the same tick (the host moves `BattleInfo.at` by the
    length of the pause, and lets go of what the player held). Matches with other people never pause.
@@ -266,7 +266,7 @@ There is one way for all of it (`src/session/liveHost.ts` on the host's page, `b
    the list `BattleInfo.live` never go down.
 3. It sends `{ t: 'live', battle, inputs, upTo }` to every page, about every 60 ms also without acts.
    `upTo` is a promise: every act up to that tick is known to you. No page runs further, also not when it
-   skips, catches up or watches faster.
+   skips, catches up, or watches faster.
 4. Every picture runs `BattleInfo.lag` ticks behind the host's clock (7, or 1 when one person plays with bots),
    so an act is there before its tick. `giveDue` in `rules.ts` hands acts to the rules, at the same moment everywhere.
 5. No promise for two seconds of a page's own running time: it goes on by the clock without. If it turns out after
@@ -285,7 +285,7 @@ There is one way for all of it (`src/session/liveHost.ts` on the host's page, `b
 An act needs the way to the host and back, and `lag` on top: 0.4 s over the near relay, 0.7 s over the far one. So that nobody feels that, the own rig runs ahead of the battle on its player's page
 ("client-side prediction"; putting it right is "reconciliation"). Online only: with `lag` 1 (one person and bots) there is nothing to wait for. The host's own page does the same.
 
-- **The battle stays what it was.** It runs by the promises of the host and is the only thing that is reported, compared and kept. What runs ahead is a copy for the picture and the hands, and nothing ever goes from it into the battle.
+- **The battle stays what it was.** It runs by the promises of the host and is the only thing that is reported, compared, and kept. What runs ahead is a copy for the picture and the hands, and nothing ever goes from it into the battle.
   The worst that an error there can do is a wrong picture for a moment.
 - `src/sim/ahead.ts` takes the own rig out of the running battle, with whoever is so close that it could touch them (`companyOf`), into a small world that shares the ground. There (`World.ahead`) nothing makes holes and shells stay at the muzzle.
   As long as nobody meddles it does to the last bit what the battle does later (`ahead.test.ts`).
@@ -294,8 +294,8 @@ An act needs the way to the host and back, and `lag` on top: 0.4 s over the near
 - **Ticks on request.** `{ t: 'live', ..., ask: { now, from, at } }` names for each act the tick at which it counted on that page, and its number. The host grants it if nobody can have run that tick yet, else the first free one; at most `ASK_MOST` ahead, and never
   before an earlier act of the same seat. Until then it waits at the host (`LiveHost.line`), so ticks in the list still never go down. `seen: [seat, last, early]` in the host's message says up to which number everything is dealt with (in the list, or refused), and how
   early the last message was. `ClientSession.waiting` holds what is not dealt with yet. A page without `ask` is served as before.
-- `src/ui/game/shown.ts` makes one picture of both. Landings, snapped beams and the Core thrown out are told when they are shown, not once more when the battle gets there. A rig that is put right glides there. A shell leaves the gun at once and flies a little
-  slower than the real one behind it, so that both meet where it will probably hit; only the real one hits. The renderer, sound and camera get `GameScreen.seen`, the hands and gauges `own`, the log and the summary the battle itself.
+- `src/ui/game/shown.ts` makes one picture of both. Landings, snapped beams, and the Core thrown out are told when they are shown, not once more when the battle gets there. A rig that is put right glides there. A shell leaves the gun at once and flies a little
+  slower than the real one behind it, so that both meet where it will probably hit; only the real one hits. The renderer, sound, and camera get `GameScreen.seen`, the hands and gauges `own`, the log and the summary the battle itself.
 - In a planned battle nothing is ahead until the Core is thrown out.
 - `node tools/ahead.mjs near|far [off]` measures it between two browsers over the real relays; `?debug&ahead=off` switches it off.
 
@@ -318,14 +318,14 @@ messages; after a change of host the other team's messages are lost. Allies and 
 
 ## Measuring
 - `node tools/match.mjs 72 [--seats=2,4,8] [--maps=...] [--teams] [--live]` plays whole bot matches on all processor cores and prints
-  length, knock-outs, first meetings, wins and what each weapon does. `--fuzz=300` plays random plans instead
+  length, knock-outs, first meetings, wins, and what each weapon does. `--fuzz=300` plays random plans instead
   and checks every state.
   With `--live` it also says what bots do with their time (`--where`: the places where they are held fast), and `--old=folder` lets half of the
   seats play the bots of other sources, which shows whether new ones are better.
-- `node tools/holes.mjs [--steps] [--matches=8]` drives rigs over holes of every shell and says how many get across, how long it takes and what
-  holds the others; `--steps` compares wheels, tracks, engine and tread; `--root=folder` measures other sources for comparison.
+- `node tools/holes.mjs [--steps] [--matches=8]` drives rigs over holes of every shell and says how many get across, how long it takes, and what
+  holds the others; `--steps` compares wheels, tracks, engine, and tread; `--root=folder` measures other sources for comparison.
 - `node tools/routes.mjs [--stops=40] [--rigs=starter,grown,tall,flyer] [--maps=...]` works out routes to places that `reachSteps` offers, compares each with the battle, and says how
-  often, how near and how soon the rig gets there, why not, and how long the computing takes. `--air`: places in the air for a rig that flies, in the open, beside a ledge and under
+  often, how near, and how soon the rig gets there, why not, and how long the computing takes. `--air`: places in the air for a rig that flies, in the open, beside a ledge, and under
   a roof; `--several`: three stops with waits; `--anywhere`; `--gear=jets|legs`; `--list` names every miss; `--root=folder` measures other sources.
 - `node tools/sim-upright.mjs [--per=8] [--list]` drives rigs off the ledges of all maps and rolls them down the slopes, with and without balancing, and says how many end on their side.
 - `node tools/maps.mjs --routes` drives a rig over every map; `node tools/sim-bench.mjs` measures the physics.

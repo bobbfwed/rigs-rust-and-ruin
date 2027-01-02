@@ -24,7 +24,7 @@ describe('the summary of a battle', () => {
     expect(heardText([{ dir: -1, up: 1, far: 1 }, { dir: 1, up: 0, far: 3 }])).toBe('You heard shots from the west and high up, not far off; from the east, very far away.');
   });
   it('lists names in a few words', () => {
-    expect([['A'], ['A', 'B'], ['A', 'B', 'C'], ['A', 'B', 'C', 'D', 'E']].map(listOf)).toEqual(['A', 'A and B', 'A, B and C', 'A, B and 3 more']);
+    expect([['A'], ['A', 'B'], ['A', 'B', 'C'], ['A', 'B', 'C', 'D', 'E']].map(listOf)).toEqual(['A', 'A and B', 'A, B, and C', 'A, B, and 3 more']);
   });
   it('tells a rig pulled out of a hole from one hauled back onto the map', () => {
     const before = testMatch(3);

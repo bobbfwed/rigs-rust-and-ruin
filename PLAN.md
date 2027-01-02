@@ -1,6 +1,6 @@
 # Plan
 
-This file holds the decisions, the design as it now stands, the open questions and the build
+This file holds the decisions, the design as it now stands, the open questions, and the build
 order. Read it first and update it first.
 
 - **Decisions** are the owner's and stay fixed until he changes them.
@@ -14,19 +14,19 @@ order. Read it first and update it first.
 | Date | Decision |
 |---|---|
 | 2026-12-22 | The specification is a general guide, not a set of hard rules. |
-| 2026-12-22 | Build it like the owner's other recent games: static files on GitHub Pages, and the same lobby, chat and handling of dropped players wherever possible. Same licence. |
+| 2026-12-22 | Build it like the owner's other recent games: static files on GitHub Pages, and the same lobby, chat, and handling of dropped players wherever possible. Same licence. |
 | 2026-12-22 | The look starts from "silhouettes at dusk"; the final look may differ. The owner chooses from mockups. |
 | 2026-12-22 | Building is joint-and-beam engineering and extremely flexible. A player builds more and more every round. |
 | 2026-12-22 | Nobody can win in the first couple of rounds without a massive mistake by the others. |
 | 2026-12-22 | On some maps the playable area shrinks from round to round and forces the players together in the middle. |
 | 2026-12-22 | Maps have several levels, and the ground can be destroyed, in different ways by different weapons. |
-| 2026-12-22 | The look is **"Blue hour"** (mockup C, `explore/looks/c-blue-hour/`): the sun has just set, a cold dark world lit by the rigs' lamps, their weapons and the fires. |
+| 2026-12-22 | The look is **"Blue hour"** (mockup C, `explore/looks/c-blue-hour/`): the sun has just set, a cold dark world lit by the rigs' lamps, their weapons, and the fires. |
 | 2026-12-22 | The planning screen is **"One screen"** (mockup 1, `explore/planning/1-one-screen.html`): parts at the side, rig in the middle, timeline always at the bottom. On a phone the timeline slides away while aiming; tapping a beam offers the materials to swap to. |
 | 2026-12-22 | Planning takes 90 seconds, 3 minutes in round 1. The host can choose 45 seconds to 5 minutes or no limit. "Ready" ends it early. |
 | 2026-12-22 | Aiming shows the whole path of the shot, wind included. |
 | 2026-12-22 | A knocked-out player watches, chats, and **bets on the winner** each round for bragging points. Bets have no effect on the match. |
 | 2026-12-22 | **It gets darker each round,** from the last ember of sunset in round 1 to deep night, with moonlight so rigs stay visible. |
-| 2026-12-22 | The game's own words have a **dry, rusty humour**: short, deadpan, fine for any age ("Marrow's tower has reconsidered."). Buttons, prices and warnings stay plain and clear. |
+| 2026-12-22 | The game's own words have a **dry, rusty humour**: short, deadpan, fine for any age ("Marrow's tower has reconsidered."). Buttons, prices, and warnings stay plain and clear. |
 | 2026-12-22 | **Maps are much bigger** than in the first pictures, players move more, and there is a small amount of exploring before they find each other. |
 | 2026-12-22 | After trying the physics on a phone: it feels pretty good. **Hopping must be limited** (it was unlimited and far too strong); **rotation must be controllable** as well as direction; movement needs a stick; every weapon can be aimed. |
 | 2026-12-22 | **Tilt must be strong:** enough to lean one of the big rigs nearly all the way over. Its main use is against rolling down hills and stopping too quickly, and to get up after a fall. |
@@ -36,7 +36,7 @@ order. Read it first and update it first.
 | 2026-12-23 | **Eject is a button during the battle,** not part of the plan, and an ejected Core is **steered live** by its player. |
 | 2026-12-23 | Working on the timeline never moves or zooms the picture the player has set. |
 | 2026-12-23 | **Teams:** several people can play together against another team. |
-| 2026-12-23 | Hopping needs another way of being set than angle, power and spin. |
+| 2026-12-23 | Hopping needs another way of being set than angle, power, and spin. |
 | 2026-12-23 | **Live rounds** as a choice in the lobby beside planned rounds: the player moves and fires by button presses, and the planning phase is only for building. |
 | 2026-12-23 | **Live rounds are the default,** and the choice stands first in the lobby. Move with the keyboard or a stick on the screen, aim with the mouse (direction and power, not the place where the shell lands), fire with a key. |
 | 2026-12-23 | **Longer beams.** Much greater lengths; the price grows exponentially with the length and stands at the cursor; long beams are weaker, which is the player's choice. A beam can be attached anywhere on another one, and a joint appears. The rig can be lifted off the ground while building. |
@@ -47,18 +47,18 @@ order. Read it first and update it first.
 | 2026-12-24 | **Flying:** with thrusters there is no hop and no cooldown. W burns them for as long as it is held. They always point down on the rig, and Q and E angle the rig in the air to steer. |
 | 2026-12-24 | **Side jets** stay a choice for the whole rig (not parts to place). They use a little fuel while they work and turn even large rigs well. |
 | 2026-12-24 | **A destroyed fuel tank explodes,** stronger the fuller it is, but cannot kill a healthy Core by itself. |
-| 2026-12-24 | **Planned rounds are moved by clicking** the places to go to, several in a row with waits. The game works out how to get there. The rows Move, Hop and Balance leave the timeline; shots and Brace stay. |
+| 2026-12-24 | **Planned rounds are moved by clicking** the places to go to, several in a row with waits. The game works out how to get there. The rows Move, Hop, and Balance leave the timeline; shots and Brace stay. |
 | 2026-12-24 | First full test on the owner's phone (Android, Chrome). Faults found are fixed and released; changes to how the game plays go to the owner first. |
 | 2026-12-26 | **No limit on what a Core can lose in a battle.** The more it has lost in this battle, the less the next damage takes, but it always takes some. The same in every round: nobody is easier to hurt only because it is later. (Replaces the seal of rounds 1 and 2 and the shutters.) |
 | 2026-12-26 | **All weapons fire by default,** and holding Fire goes on firing them all as they load. |
 | 2026-12-26 | **Rigs right themselves** beyond about 45 degrees. On by default, with a button to switch it off. |
 | 2026-12-26 | **The relay for online play is Metered** (free, no payment method on file), the same in all of the owner's games; the older ones are the spare. A service that can cost money is not wanted. |
 | 2026-12-28 | **Campaign for one player:** 30 missions in 3 sections of 10, each distinct and harder than those before; new skills, flying above all, come in gradually. Most missions have several solutions. All of it is played live, by hand. |
-| 2026-12-28 | **Every mission starts fresh** with its own money, parts and rig. The player can save designs and load them wherever money and parts allow it. |
+| 2026-12-28 | **Every mission starts fresh** with its own money, parts, and rig. The player can save designs and load them wherever money and parts allow it. |
 | 2026-12-28 | **Four cogs for each mission:** one for winning, three for challenges (fetching, shooting, time, money). They add up over several tries. Section 2 needs 25 of the 40 cogs of section 1, section 3 needs 25 of section 2. The next two unfinished missions are always open. |
 | 2026-12-28 | **A mission explains next to nothing:** a suggestive title is the direction ("Leap of Faith", "Cerberus", "The Best Defense is Defense"). The first missions can be won at the first try; later ones may take 3 or 4 before one knows how. |
 | 2026-12-28 | Where a kind of mission needs it, one brief line of instruction stands under the title: what to do, never how. |
-| 2026-12-28 | Missions are tested by players who do not know the solution and have human hands (slow reactions, unsteady aim, two directions and one fire button): two for each mission, and two new ones after changes. |
+| 2026-12-28 | Missions are tested by players who do not know the solution and have human hands (slow reactions, unsteady aim, two directions, and one fire button): two for each mission, and two new ones after changes. |
 | 2026-12-28 | Progress is kept in the browser and can be saved to a file and loaded from it. |
 | 2026-12-28 | **The aiming ring on a phone fires, too,** when it is pulled right to its rim, everywhere in the game. A switch on the screen turns that on and off during play. |
 | 2026-12-22 | First push as soon as there is something to see, so the owner can set up Pages. Later pushes wait for the owner. |
@@ -67,7 +67,7 @@ order. Read it first and update it first.
 | 2026-12-29 | **The controls on a phone never move** (the owner: wandering pads "don't look correct"). The driving stick stays in its place, and every button keeps the width of the longest words it can show. |
 | 2026-12-29 | **A Core that is out can get away from anything** (the owner: "being trapped by another player's rig is not serving that"). It jumps about three times as high and far, again the moment it lands, rolls faster than any wheel, and passes through every rig and all wreckage without touching them. It stays as breakable as it was. |
 | 2026-12-29 | (Because of that:) a mission of the kind "hold out" asks for the Core in its cradle, as "reach the flag" does: it is lost three seconds after the Core came out. Else throwing it out and hopping away won The Best Defense is Defense in 60% of the tries, for nothing. |
-| 2026-12-29 | **Accounts, if a player wants one:** sign in with Google or GitHub and find campaign progress, last builds, saved rigs and the name on every device. An unfinished solo match and all settings stay on their device. The game works as before without an account. How: `docs/accounts.md`. |
+| 2026-12-29 | **Accounts, if a player wants one:** sign in with Google or GitHub and find campaign progress, last builds, saved rigs, and the name on every device. An unfinished solo match and all settings stay on their device. The game works as before without an account. How: `docs/accounts.md`. |
 | 2026-12-29 | **Firebase keeps the accounts,** on its free plan without a payment method: at its limit it stops until the next day instead of costing money. **Never link a billing account to that project.** Its library is the second runtime dependency (approved by the owner), downloaded only by players who use sign-in. Facebook and Microsoft can follow if players ask; Apple would cost a yearly fee. |
 | 2026-12-29 | **The campaign offers to sign in** as long as the progress goes into no account, and makes two things obvious: it is not required, and without it the progress is not guaranteed to be saved. |
 | 2026-12-29 | **The account sits in the corner of the menu,** not beside the volume: "Sign in", and then a round profile button. The profile has the player's name to change, the cogs of each section, and signing out. |
@@ -78,19 +78,19 @@ order. Read it first and update it first.
 | 2026-12-30 | (By measurement, as the owner asked:) **Thread the Needle comes directly before Glass Cannon.** Its best solution wins 81%, that of Glass Cannon 44 to 45%. Look Out Below stays after Glass Cannon, which teaches the Overcharge it needs. |
 | 2026-12-30 | (Maintainer, after blind players missed it:) on a phone **Overcharge stands at the edge above "Rim fires"**, not at the end of the row behind all the guns, where no finger could get while another one aimed. If the Core is too weak for it (19% or less), the button says so instead of "Used up". |
 | 2026-12-31 | **Balancing is one button.** Level and Auto become one switch, "Auto": it balances the rig all the time, in missions and matches, and is on when a mission starts. In the air it holds the rig upright, on the ground at the angle of the ground under it, and between the two it turns gradually, so that a rig does not come down on one wheel. (Replaces "Rigs right themselves beyond 45 degrees" and the Level button of 2026-12-23.) |
-| 2026-12-31 | **The host chooses the payout** (a multiplier for what the rounds pay) **and the gravity** in the lobby. (By the maintainer, as asked:) the gravities are normal, low (half), heavy (one and a half), fickle (another one every round) and fading (from 1.3 down to 0.4); the payouts 0.5, 1, 1.5, 2 and 3 times. |
+| 2026-12-31 | **The host chooses the payout** (a multiplier for what the rounds pay) **and the gravity** in the lobby. (By the maintainer, as asked:) the gravities are normal, low (half), heavy (one and a half), fickle (another one every round), and fading (from 1.3 down to 0.4); the payouts 0.5, 1, 1.5, 2, and 3 times. |
 | 2026-12-31 | **Public rooms** that strangers can join, beside the rooms with a code, which stay as they are (typed chat, near relay). In a public room all traffic goes through the relay with the larger allowance (ExpressTURN) and never directly, so nobody learns the internet address of a stranger. |
 | 2026-12-31 | **In a public room nobody can type:** players choose from fixed phrases and a few emoji. They appear under their own names. |
 | 2026-12-31 | **Online, what a player does shows at once,** also for guests, and is taken back if the host does not take it ("client-side prediction"). The host's order stays the only one that counts. It was tried on both relays: from the key to the picture about 10 ms instead of 0.4 s (near) and 0.7 s (far). |
-| 2026-12-31 | (Maintainer:) only the own rig, its guns and its Core run ahead. Hits, damage, holes and everybody else are shown when the host has confirmed them: nobody sees a hit that is taken back. So opponents are still seen as late as before. |
-| 2027-01-01 | **Settings are a part of the menu, and follow the account** (replaces "all settings stay on their device" of 2026-12-29): volumes by kind of sound, keys, buttons of a controller, and place and size of the buttons on a phone. (Maintainer:) each of the four parts counts by itself, the newer one wins; mute, full screen and the first hints stay on the device. |
+| 2026-12-31 | (Maintainer:) only the own rig, its guns, and its Core run ahead. Hits, damage, holes, and everybody else are shown when the host has confirmed them: nobody sees a hit that is taken back. So opponents are still seen as late as before. |
+| 2027-01-01 | **Settings are a part of the menu, and follow the account** (replaces "all settings stay on their device" of 2026-12-29): volumes by kind of sound, keys, buttons of a controller, and place and size of the buttons on a phone. (Maintainer:) each of the four parts counts by itself, the newer one wins; mute, full screen, and the first hints stay on the device. |
 | 2027-01-01 | **No music for now.** There are sliders only for the sounds that exist. One for music comes with the music. |
 | 2027-01-01 | **Controllers work for everything:** directly in a battle, and as a pointer in the menus and while building. |
-| 2027-01-01 | **A mission waits for its player's first move:** neither the clock nor anybody else in it starts before. (Maintainer:) driving, hopping, firing, choosing a gun and every other button count; moving the mouse, aiming, and zooming do not, so one can aim in peace. |
+| 2027-01-01 | **A mission waits for its player's first move:** neither the clock nor anybody else in it starts before. (Maintainer:) driving, hopping, firing, choosing a gun, and every other button count; moving the mouse, aiming, and zooming do not, so one can aim in peace. |
 | 2027-01-01 | **The start menu is Single Player, Multiplayer, Settings.** The ways to play with others are inside Multiplayer. |
 | 2027-01-01 | **Rude words in the names of players are replaced by cute ones, in public rooms only** (bunny, cupcake ...). How: `docs/public-rooms.md`. |
 | 2027-01-01 | The public rooms page says nothing of the relay any more; the link to the privacy page stays. |
-| 2027-01-01 | **Behind the start menu stand drawn moments of battles** instead of the sky: hits from real matches of bots, close by. **The game's own picture stays as it is** (the owner, after a first set that was redrawn in ink: "the actual images, but with overlays of 2D elements"); only blast, smoke, the way of the shell, sparks and scrap are drawn over it. Three to five at a time on a desktop, one or two on a phone; each moves slowly, and every few seconds one changes. (Maintainer:) they are made by a tool, so more or others are cheap: `node tools/menuart.mjs`. Lobby and campaign keep the calm sky. |
+| 2027-01-01 | **Behind the start menu stand drawn moments of battles** instead of the sky: hits from real matches of bots, close by. **The game's own picture stays as it is** (the owner, after a first set that was redrawn in ink: "the actual images, but with overlays of 2D elements"); only blast, smoke, the way of the shell, sparks, and scrap are drawn over it. Three to five at a time on a desktop, one or two on a phone; each moves slowly, and every few seconds one changes. (Maintainer:) they are made by a tool, so more or others are cheap: `node tools/menuart.mjs`. Lobby and campaign keep the calm sky. |
 | 2027-01-01 | **Statistics of the player,** shown after a round and at the end of a match. **How much the game is played is counted for everybody, without names,** as sums for each day; players can switch it off. Also missions played and completed, and cogs collected (each the first time a player gets it). The totals of players with an account are kept for a leader board that may come later. How, and what the owner has to do once: `docs/statistics.md`. |
 | 2027-01-01 | **Menus hold the game** in missions and in matches against bots, and in a battle the menu button is a pause button. Nothing tells players any more that a mission waits for their first move; it still does. |
 | 2027-01-01 | **Landscape only.** The installed app is fixed to it; in a browser a phone held upright gets a cover that asks to turn it, with a button that turns the screen where the browser allows that. Nothing is made or tested for upright phones any more. |
@@ -116,7 +116,7 @@ order. Read it first and update it first.
    moving and no order is left.
 
 **Live rounds** are the default, planned ones the other choice in the lobby. The first part is then only for building, and in the
-battle, which lasts longer, everybody drives, hops, aims and fires by hand. The same rules hold in both (reload, jump
+battle, which lasts longer, everybody drives, hops, aims, and fires by hand. The same rules hold in both (reload, jump
 fuel, arcs). Bots fight live too; the host's browser thinks for them.
 
 **Teams.** Everyone for themselves, or two teams of any size. A team starts on the same side of the map, sees what
@@ -140,7 +140,7 @@ Aim: 5 to 8 rounds, 10 to 20 minutes.
 - The rig can be **lifted** off the ground in the build screen (a view only) and built down to 260 units below the Core.
   If there is no room for what was built, the rig is set down elsewhere, up to about 350 units to the side, and the price box says so.
 - **Mirror** builds both sides at once. It never sells or replaces a different part on the other side, except a wheel for a wheel.
-- Structure and armour are the same thing, so nothing limits the shape: a beam holds, protects and
+- Structure and armour are the same thing, so nothing limits the shape: a beam holds, protects, and
   weighs something. What it does best depends on the material:
 
 | Material | Sound length | Character |
@@ -152,7 +152,7 @@ Aim: 5 to 8 rounds, 10 to 20 minutes.
 | Plate | short | Armour: soaks up hits, poor as structure. |
 | Reactive plate | short | Swallows one explosion, then it is spent. |
 
-- Joints turn freely, so squares fold and triangles hold. Overloaded beams creak, crack and snap,
+- Joints turn freely, so squares fold and triangles hold. Overloaded beams creak, crack, and snap,
   and what they carried comes down.
 - **Load colours** while building, from a live test under the rig's own weight. **Rehearse** runs
   the player's own plan alone on the real ground, so they see recoil shake a tower down before it
@@ -209,7 +209,7 @@ falls. Falling off the bottom, or into deep water, destroys the Core.
 Maps are much larger than the screen (about 12000 x 2800 units for 8 players, 5000 wide for 2; a wheeled
 rig drives about 1800 units in one combat). It is dark: everyone sees the ground, but another rig only
 within sight range (about 1000 units) or, up to two and a half times as far, when it gives itself away by
-firing, hopping or being hit. From farther away one only learns the direction and roughly how far ("shots
+firing, hopping, or being hit. From farther away one only learns the direction and roughly how far ("shots
 from the east, far away"). A marker shows where a rig was last seen. In sudden death everyone sees everyone.
 
 Each map says how it shrinks:
@@ -226,7 +226,7 @@ The next safe area is drawn during planning, so being caught is a mistake and no
 nice side effect: with 8 players the middle gets crossfire from both sides, while the edges get
 the ruin first.
 
-The light is the blue hour just after sunset. Explosions, muzzle flashes and fresh craters light up the
+The light is the blue hour just after sunset. Explosions, muzzle flashes, and fresh craters light up the
 ground around them. The mockup's weak point has to be solved in the game: rigs must stay easy to see
 and tell apart in the wide view (thicker beams when zoomed out, stronger rims, team lamps).
 
@@ -236,9 +236,9 @@ and tell apart in the wide view (thicker beams when zoomed out, stronger rims, t
 - Rubber band, gentler than in the specification: an upkeep share for the heaviest rigs and up to
   +35% for a player with almost nothing left. It may slow a leader's growth, never reverse it.
 - Unspent money carries over up to two rounds' income.
-- **The host's payout** multiplies the income, the pay for damage and its limit, crates, and with the income the extra for small rigs, the upkeep and the savings limit. It does not multiply the starting money, the extra
-  for a poor start, scrap or what is sold. Missions always pay as usual.
-- **Gravity** (`GRAVITIES` in `constants.ts`) changes only what pulls: beams, engines, jets and thrusters stay as strong as they are. So low gravity means long hops and cheap flight, heavy gravity means that structure counts.
+- **The host's payout** multiplies the income, the pay for damage and its limit, crates, and with the income the extra for small rigs, the upkeep, and the savings limit. It does not multiply the starting money, the extra
+  for a poor start, scrap, or what is sold. Missions always pay as usual.
+- **Gravity** (`GRAVITIES` in `constants.ts`) changes only what pulls: beams, engines, jets, and thrusters stay as strong as they are. So low gravity means long hops and cheap flight, heavy gravity means that structure counts.
 
 ### 2.6 No early knock-outs
 Four things together, none of which looks at the number of the round when a Core is hit:
@@ -257,18 +257,18 @@ or 2, and the median match lasts 5 to 8 rounds.
 When its cradle breaks it rolls free, tough no longer. From then on its player steers it live, and it is made for getting away: it rolls
 faster than any wheel, climbs steep slopes, and jumps high and far, again as soon as it has landed (held, the button jumps at every landing), but never
 in the air. Rigs and wreckage are not there for it, nor it for them: it rolls through, nobody can trap or ram it, and it moves nobody. Ground, girders, the ruin,
-water, mines, shells and blasts count as before. Until the player takes over (and for bots) it rolls to safety by itself. A button ejects it on purpose. A bare Core that survives the round gets the full rubber-band money and a new cradle.
+water, mines, shells, and blasts count as before. Until the player takes over (and for bots) it rolls to safety by itself. A button ejects it on purpose. A bare Core that survives the round gets the full rubber-band money and a new cradle.
 Overcharge (a one-off beam from the Core itself) is powerful and damages the Core.
 
 Draw at the end: more Core left, then more rig left, then more damage dealt.
 
 ### 2.8 The campaign
 Thirty missions for one player; the rules and the code are in `docs/campaign.md`, how to play and test them without the page in `docs/playtesting.md`.
-- A mission is one live battle with a world, a shop and a goal of its own (reach, destroy, survive, bring, escort), tried as often as one likes.
+- A mission is one live battle with a world, a shop, and a goal of its own (reach, destroy, survive, bring, escort), tried as often as one likes.
 - **Skills in order:** section 1 building, hopping, climbing, shooting, defence; section 2 leaps, first flight, moving foes, mines, water, a friend, digging, fuel;
   section 3 everything together. No thrusters in any shop of section 1.
 - **What was learned about missions** (three rounds of blind players, `node tools/playmission.mjs table`):
-  - Title, signs and picture were enough: nearly every goal was guessed right before the first try. One line of instruction only where the goal is of a new kind.
+  - Title, signs, and picture were enough: nearly every goal was guessed right before the first try. One line of instruction only where the goal is of a new kind.
   - Missions that were only fair became good when something in the world could give way: a pillar, a roof, a tongue of earth, a fence on a thin foot.
   - What spoils one: standing still and firing the same shot, a wait for fuel (`refuel`), a sharp edge that hooks the wheels, crumbs of dirt that hold a rig, a way that ends in
     waiting for the clock, a cog that needs one exact hop, and a foe that never matters.
@@ -285,7 +285,7 @@ Thirty missions for one player; the rules and the code are in `docs/campaign.md`
 - **Physics of our own:** joints are point masses, beams are stiff links solved in many small steps
   per tick. This gives the load on each beam, which is what building is about, and it is exact on
   every browser. A physics library would give neither.
-- **Ground:** a grid of 2-unit cells, rebuilt from map, seed and the list of holes.
+- **Ground:** a grid of 2-unit cells, rebuilt from map, seed, and the list of holes.
 - **Dropped players:** as in the owner's last game. Their seat is held, a bot takes over after a
   grace time, they can come back at any moment (the battle is caught up at high speed), and if the
   host vanishes another player's browser takes over the room.
@@ -294,16 +294,16 @@ Thirty missions for one player; the rules and the code are in `docs/campaign.md`
 
 | # | Milestone | Done when |
 |---|---|---|
-| 0 | Repository, licence, plan, build and publishing set-up | Checks pass. **Done 2026-12-22.** |
+| 0 | Repository, licence, plan, build, and publishing set-up | Checks pass. **Done 2026-12-22.** |
 | 1 | Look: mockups for the owner to choose from | **Done 2026-12-22.** |
 | 2 | Physics core: beams, breaking, ground, holes, contact, hashing. **Done 2026-12-22.** On the owner's phone about 3 ms per tick, worst 13.9 ms in a pile of big rigs (16 ms available) | Tests; 8 large rigs in real time on a phone; same hash in different engines |
-| 3 | Sandbox: build, rehearse and shoot at a dummy, rough drawing | **The owner has built something and enjoyed breaking it.** First check of the idea. The physics test page was tried on 2026-12-22: "feels pretty good" |
+| 3 | Sandbox: build, rehearse, and shoot at a dummy, rough drawing | **The owner has built something and enjoyed breaking it.** First check of the idea. The physics test page was tried on 2026-12-22: "feels pretty good" |
 | 4 | Online: lobby, chat, dropped players, host hand-over | Tests over the in-memory link; two real devices play a round. **Built 2026-12-22 on stand-in rules; two real devices still to do** |
 | 5 | The rules: rounds, money, all weapons, first three maps, shrinking | A whole match runs without the page  **Done 2026-12-22** |
 | 6 | Bots and bulk matches | Targets of 2.6 measured and met. **Done 2026-12-23,** numbers below |
 | 7 | The chosen look, planning screen, timeline, on desktop and phone | Every control checked with mouse and touch  **Done 2026-12-22** |
 | 8 | **0.1.0, first playable:** solo against bots and online. **Published 2026-12-23** | The owner plays it with friends |
-| 9 | Sound, more maps, balance, install and offline play | |
+| 9 | Sound, more maps, balance, install, and offline play | |
 | 10 | **0.1.5:** live rounds, teams, rehearsal on the timeline, hops by dragging, a Core steered by hand | **Done 2026-12-23:** live rounds lead |
 | 11 | **0.1.6:** live by default with new controls, wheels, tracks and tuning, getting level, longer beams, joints anywhere, lifting | **Published 2026-12-24.** The owner no longer gets stuck in small holes and finds building fun |
 | 12 | **0.2.0:** a campaign of thirty missions, designs, progress in a file; the aiming ring fires | Final version of every mission played blind by at least two players and won on the page with mouse and touch (`tools/playpage.mjs`), all checks pass. **Published 2026-12-29,** after the owner had played the first ten missions |
@@ -374,7 +374,7 @@ Thirty missions for one player; the rules and the code are in `docs/campaign.md`
 - Fliers win 1.16 times their share (340 live matches): flying is good, not the only thing to do. If people get more out of it, the smallest cure is a dearer tank
   or less fuel per tank.
 - Easy against Medium, live: 62 of 320, as in 0.1.6. The free gyro had made Medium steadier; Easy aims a little better since.
-- Routes (`tools/routes.mjs`): 98 to 99% of the places offered are reached by the first, the tall and the flying rig, 88% by grown bot rigs; none tips over.
+- Routes (`tools/routes.mjs`): 98 to 99% of the places offered are reached by the first, the tall, and the flying rig, 88% by grown bot rigs; none tips over.
 - Known weak points: planned duels are short (median 5; 6 before), about half of it unexplained. Quarry, live with 8 players: the starts 3810 and 5890
   won about half of all matches with the higher spire; other places for them would help. (Side jets without fuel do not hold a rig on the ground: since 0.1.9 only with Auto off.)
 
@@ -410,12 +410,12 @@ Thirty missions for one player; the rules and the code are in `docs/campaign.md`
 | Live in teams, 40 matches | 8 | 8 |
 | Knocked out in round 1 or 2, all three | 0% | 0% |
 | Live bots held fast, share of the time they drive (teams) | 20.1% (23.8%) | 18.0% (20.6%) |
-| Held for 20 s at a bank, a gap and a floating slab, of 320: wheel, big, giant, track | 108, 118, 121, 105 | 61, 82, 53, 70 |
+| Held for 20 s at a bank, a gap, and a floating slab, of 320: wheel, big, giant, track | 108, 118, 121, 105 | 61, 82, 53, 70 |
 | Physics per tick, mean (worst second; the limit is 3 ms) | 1.13 ms (1.4) | 1.24 ms (1.5) |
 
 - Commands: `node tools/match.mjs 144 --live`, `108`, and `40 --live --teams --seats=4,8`.
 - Planned matches of 4 and 8 players last longer than the 5 to 8 rounds aimed at, before and now.
-- With auto-upright, big wheels, giant wheels and tracks now get up vertical walls of 120 to 220 units. No mission can be won without thinking because of it (each wheel its shop sells, old rules against new).
+- With auto-upright, big wheels, giant wheels, and tracks now get up vertical walls of 120 to 220 units. No mission can be won without thinking because of it (each wheel its shop sells, old rules against new).
 - Tracks on the first rig of Leap of Faith (s2m01) hang in its gap more often than before; one hop back frees them.
 - Small changes of the physics moved Look Out Below and Glass Cannon by 30 points and more, so they were tuned last, and each was measured with the start or a foe shifted by 1 to 3 units as well.
 
@@ -431,7 +431,7 @@ Thirty missions for one player; the rules and the code are in `docs/campaign.md`
 - Good hands win hardly more often than average ones there: what decides is the idea and the timing.
 - In Look Out Below most tries that fail end by the clock (0:35, since 0.2.3 0:33).
 
-### Balancing all the time, gravity and payout as measured for 0.2.3 (2026-12-31, Medium bots)
+### Balancing all the time, gravity, and payout as measured for 0.2.3 (2026-12-31, Medium bots)
 
 | | Released (0.2.2) | Now |
 |---|---|---|
@@ -443,7 +443,7 @@ Thirty missions for one player; the rules and the code are in `docs/campaign.md`
 | Knocked out in round 1 or 2, all of them | 0% | 0% |
 | Physics per tick, mean | 1.10 to 1.16 ms | 1.11 to 1.12 ms |
 
-| Live, a third each with 2, 4 and 8 players | Matches | Median rounds | Battles without a shot |
+| Live, a third each with 2, 4, and 8 players | Matches | Median rounds | Battles without a shot |
 |---|---|---|---|
 | Low / heavy (after the balancing was merged) | 48 each | 8 / 8 | 10% / 24% |
 | Fickle / fading (with the old balancing) | 96 each | 8 / 9 | 15% / 18% |

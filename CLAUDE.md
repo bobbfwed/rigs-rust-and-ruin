@@ -6,13 +6,13 @@ joints around a fragile **Core**, bolts on weapons and engines, and plans up to 
 combat on a timeline. When everyone is ready, all plans play out **at the same time** in one
 physics simulation on a multi-level map whose ground can be blown apart. Last Core standing wins.
 
-- The design, the decisions, the open questions and the build order are in `PLAN.md`. Read it
+- The design, the decisions, the open questions, and the build order are in `PLAN.md`. Read it
   before changing anything and keep it up to date when something is decided.
 - `rigs_rust_and_ruin_game_design_spec.md` is the owner's original specification. It is a guide,
   not a set of hard rules; where `PLAN.md` differs, `PLAN.md` counts.
 - `docs/architecture.md` is the contract between the parts of the code.
 - **Never name, or compare this game with, another company's game** in any file, page text,
-  picture, commit message, issue or release note. Describe what this game does in its own words.
+  picture, commit message, issue, or release note. Describe what this game does in its own words.
   Nothing (names, characters, maps, sounds, looks) may be copied from another game.
 - **No permanent server.** One player hosts from their browser, the others join by room code. The
   game is static files on GitHub Pages: https://bobbfwed.github.io/rigs-rust-and-ruin/
@@ -33,11 +33,11 @@ physics simulation on a multi-level map whose ground can be blown apart. Last Co
   interface. No interface framework, no physics library, no game engine. Runtime
   dependencies are PeerJS and Firebase (accounts and the list of public rooms; downloaded only by players who sign in or open that list). Ask the owner before adding another.
 - `src/sim/` - the rules and the physics. Pure: no DOM, no network, no clock. Tuning numbers and
-  the tables of materials, parts and maps are data in `constants.ts` and `maps.ts`.
+  the tables of materials, parts, and maps are data in `constants.ts` and `maps.ts`.
   `types.ts` is the contract with everything else.
 - `src/bots/` - computer players. They use only what a player can see and do.
 - `src/net/` - the links between browsers (PeerJS, tabs of one browser, in-memory for tests).
-- `src/session/` - room, host and client sessions, chat, seats. `src/online/` - joining,
+- `src/session/` - room, host, and client sessions, chat, seats. `src/online/` - joining,
   reconnecting, handing the room to another player when the host disappears.
 - `src/account/` - signing in and the same saves on every device (`docs/accounts.md`). Only `firebase.ts` knows Firebase.
   Never link a billing account to that project: it is free only as long as there is none.
@@ -53,7 +53,7 @@ physics simulation on a multi-level map whose ground can be blown apart. Last Co
 Only plans travel over the network; every browser then runs the battle itself. One differing bit
 and the players see different battles.
 - In `src/sim/` use only `+ - * /`, `Math.sqrt`, `floor`, `ceil`, `round`, `abs`, `min`, `max`,
-  `imul` and integer operators. **Never** `Math.random`, `sin`, `cos`, `tan`, `atan2`, `pow`,
+  `imul`, and integer operators. **Never** `Math.random`, `sin`, `cos`, `tan`, `atan2`, `pow`,
   `**`, `exp`, `log`, `hypot`, `cbrt`, `Date`, or `performance`: browsers may give different last
   digits. Use the tables in `src/sim/fixed.ts`. A test scans the folder for the banned names.
 - Never depend on the order of object keys or on `sort` without a full tie-break.
@@ -63,9 +63,9 @@ and the players see different battles.
 
 ## Reuse from the owner's other games (read freely, never write there)
 - `C:\Apps\Factory Spaghetti` (TypeScript, newest): lobby, room codes, chat, dropped and returning
-  players, host hand-over, install and offline play. Take the code from here first.
+  players, host hand-over, install, and offline play. Take the code from here first.
 - `C:\Apps\No Receipt No Mercy`: the two hand-off notes of 2026-12-20 in `.claude/reports/` list
-  what went wrong in real play with phones, sleeping hosts and battery use.
+  what went wrong in real play with phones, sleeping hosts, and battery use.
 - `C:\Apps\towers-and-tunnels`: dev tools, and the dusk look in `explore/looks/d-dusk/`.
 - All games share the origin `bobbfwed.github.io`, so its storage is shared too. Everything this
   game stores or registers starts with **`rrr.`** or **`rrr-`** (localStorage keys, caches,
@@ -83,12 +83,12 @@ and the players see different battles.
 - Test network code over the in-memory link in Vitest, and once over real links before release.
 
 ## Commands
-- `npm run dev` - run locally. `npm run check` - types, lint, tests and build, all at once.
+- `npm run dev` - run locally. `npm run check` - types, lint, tests, and build, all at once.
 - `node tools/realshot.mjs <url> <out.png> [waitMs] [width] [height] [--touch] [--dpr=N] [--gpu] [--eval=<js>]`
   - screenshot in headless Edge; prints page errors. Phone: `... 844 390 --touch --dpr=2`.
 - `node tools/menuart.mjs` - makes the pictures behind the start menu (`src/ui/menuArt/`, never changed by hand). Needs the dev server.
 - `node tools/settings.mjs` - keys, buttons on the glass, a made-up controller, and that a mission waits for its first move.
-- `--phone` with controls, building, hands or playmatch (`touch`, a page served on localhost): the same on an Android phone at the
+- `--phone` with controls, building, hands, or playmatch (`touch`, a page served on localhost): the same on an Android phone at the
   USB cable, in its real Chrome. In a tab it has only 750 x 298 px, in full screen 832 x 384. Never touch its other tabs or apps.
 - Checking scripts should finish in about a minute; split longer runs into parts that run at once.
 
@@ -129,7 +129,7 @@ undecided points under "Open questions" with a recommendation instead of decidin
 - New rules need a test in the nearest `__tests__` folder. After changing balance numbers, run the
   bot matches and compare with the results noted in `PLAN.md`.
 - Hot paths (physics, ground, drawing) use typed arrays and create no objects per tick or frame.
-- Materials, parts, maps and orders are rows in tables, so new ones are cheap to add.
+- Materials, parts, maps, and orders are rows in tables, so new ones are cheap to add.
 - After any interface change, try every control on the running page, with mouse and with touch.
 - **Always use the Oxford comma** ("red, white, and blue"): in the documentation, in every text of the game, in comments, commit messages, and release notes.
 - Comments explain why, in plain words. Edit files with the editor tools, not PowerShell

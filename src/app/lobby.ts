@@ -16,9 +16,9 @@ export interface LobbyInfo {
   readyCount: number;
 }
 
-export function listNames(names: readonly string[]): string {
-  if (names.length <= 1) return names[0] ?? '';
-  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+export function listNames(names: readonly string[], word: 'and' | 'or' = 'and'): string {
+  if (names.length <= 2) return names.join(` ${word} `);
+  return `${names.slice(0, -1).join(', ')}, ${word} ${names[names.length - 1]}`;
 }
 
 export function lobbyInfo(room: Room, mySeat: number | null): LobbyInfo {
@@ -98,7 +98,7 @@ export const AWAY_POLICY_LABEL: Record<RoomSettings['awayPolicy'], string> = { b
 
 /** The kind of battle and the sides, as the host's buttons show them and what they mean. */
 export const BATTLE_LABEL = { live: 'Live battle', planned: 'Planned battle' } as const;
-export const BATTLE_NOTE = { live: 'Drive, aim and fire yourself', planned: 'Plan 20 seconds, then watch' } as const;
+export const BATTLE_NOTE = { live: 'Drive, aim, and fire yourself', planned: 'Plan 20 seconds, then watch' } as const;
 /** In live rounds there is nothing to plan between the battles: that time is for building. */
 export const timeLabel = (st: Pick<RoomSettings, 'live'>): string => (st.live ? 'Building time' : 'Planning time');
 export const SIDES_LABEL = { alone: 'Everyone for themselves', teams: 'Two teams' } as const;

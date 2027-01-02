@@ -147,7 +147,7 @@ export class Campaign {
     this.setProgress(both.progress, Object.keys(both.progress.missions).filter(id => both.progress.missions[id]!.build !== before.missions[id]?.build));
     if (both.added > 0) this.setDesigns(both.designs);
     const parts = [...(better.length > 0 ? [count(better.length, 'mission'), count(cogs, 'cog')] : []), ...(both.added > 0 ? [count(both.added, 'design')] : [])];
-    const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]!}` : parts[0];
+    const list = parts.length > 2 ? `${parts.slice(0, -1).join(', ')}, and ${parts[parts.length - 1]!}` : parts.join(' and ');
     const more = both.left > 0 ? ` There was no room for ${count(both.left, 'design')}.` : '';
     return {
       ok: true, missions: better.length, cogs, designs: both.added, left: both.left, dropped: file.dropped,

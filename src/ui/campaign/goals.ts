@@ -7,6 +7,7 @@ import { hasTwin, isSecond } from '../../render/metals';
 import type { MissionRun } from '../../sim/mission';
 import type { Challenge, MissionDef } from '../../sim/missions/types';
 import { PART_NAME } from '../game/timelineMath';
+import { listNames } from '../../app/lobby';
 
 export type Sign = 'flag' | 'target' | 'shield' | 'heart' | 'mate' | 'clock' | 'coin' | 'cog' | 'lamp' | 'cog2' | 'lamp2' | 'glass' | PartId;
 export interface Item { sign: Sign; text: string }
@@ -51,13 +52,13 @@ const some = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's
 /** The goal in a few words. */
 export function goalWords(def: MissionDef): string {
   const g = def.goal, wards = def.foes.filter(f => f.ward).map(f => f.name);
-  const keep = wards.length ? ` Do not lose ${wards.join(' or ')}.` : '';
+  const keep = wards.length ? ` Do not lose ${listNames(wards, 'or')}.` : '';
   if (g.t === 'survive') return `Hold out for ${clock(g.secs * TICK_RATE)}.${keep}`;
   if (g.t === 'destroy') {
     const foes = def.foes.filter(f => !f.friend && !f.extra).length, lamps = g.lamps?.length ?? 0;
     return `${[...(foes ? [`Destroy ${foes === 1 ? 'the other Core' : `${foes} Cores`}`] : []), ...(lamps ? [`${foes ? 'shoot' : 'Shoot'} ${some(lamps, 'lamp')}`] : [])].join(' and ')}.${keep}`;
   }
-  if (g.t === 'escort') return `See ${wards.join(' and ')} safely to the flag.`;
+  if (g.t === 'escort') return `See ${listNames(wards)} safely to the flag.`;
   const name = g.bring ? PART_NAME[g.bring.part].toLowerCase() : '';
   return `Get ${g.loose ? 'the Core' : 'the rig'} to the flag${g.bring ? `, with ${some(g.bring.n, name)} still on it` : ''}.${keep}`;
 }

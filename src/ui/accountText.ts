@@ -83,7 +83,7 @@ export function stateText(s: AccountState, now: number): string {
     return `Not synced yet.${why}${next === null ? '' : ` The next try is ${whenText(next, now)}.`}${last}`;
   }
   if (s.dirty) return `Not everything here is in the account yet.${last} If it stays so, there is no room for it: save it to a file.`;
-  return s.syncedAt === null ? 'Signed in.' : `Synced ${whenText(s.syncedAt, now)}. Your cogs, rigs and name are in your account.`;
+  return s.syncedAt === null ? 'Signed in.' : `Synced ${whenText(s.syncedAt, now)}. Your cogs, rigs, and name are in your account.`;
 }
 
 export function waitingText(n: number): string | null {
@@ -100,5 +100,5 @@ export function unsyncedText(why: AccountErrorCode | null): string {
 /** What the player has on this device, as the object of "This takes ... off this device". */
 export function hereText(cogs: number, designs: number): string {
   const count = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
-  return `${count(cogs, 'cog')}, ${count(designs, 'saved design')}, your last rigs and your player name`;
+  return `${count(cogs, 'cog')}, ${count(designs, 'saved design')}, your last rigs, and your player name`;
 }

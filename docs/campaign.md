@@ -6,17 +6,17 @@ Sixty missions for one player, in four sections of fifteen. The fourth is about 
 ## Rules of the campaign
 - A mission is **one live battle**, tried as often as the player likes. Every try begins from exactly the same world; only the rig is
   what the player has built. After a try the build screen comes back with that rig, and everything can be changed or undone.
-- Every mission has **its own money, shop and first rig**. Nothing is carried from one to the next except what the player has learned.
+- Every mission has **its own money, shop, and first rig**. Nothing is carried from one to the next except what the player has learned.
   Money left over is worth nothing. A **design** can be saved and loaded in any mission whose money and shop allow it.
 - **Four cogs** for each mission: one for winning, three for challenges (time, money, things to fetch, things to shoot). Challenges only count
   in a try that wins, and they add up over tries, so different rigs can earn different cogs.
 - **One or two cogs of a mission are hard** (from section 2 on in every mission): they take several tries and another rig, or an idea. Winning and the other cogs are not.
-- **A challenge that becomes harder has to be earned again** (`src/campaign/harder.ts`): `cogs` keeps what was won under the first challenges, as older versions, files and devices send it, `cogs2` what was won since.
+- **A challenge that becomes harder has to be earned again** (`src/campaign/harder.ts`): `cogs` keeps what was won under the first challenges, as older versions, files, and devices send it, `cogs2` what was won since.
   Everything that counts cogs asks `cogMask`. Whoever makes a challenge harder writes its bit into `HARDER`. (A second time would need a third field.)
 - **Order:** within a section the next two missions that have not been won are open, and all that have been won. Section 2 opens with 38 of the 60 cogs
   of section 1, and so on (while a section has fewer than fifteen missions: the same share of its cogs). That holds for everybody, also for who was there when less was asked for;
   what was won in a section that is closed again is kept.
-- **The title is the direction.** The screen shows the title, the goal and the three challenges as small pictures with numbers (a flag, a clock with
+- **The title is the direction.** The screen shows the title, the goal, and the three challenges as small pictures with numbers (a flag, a clock with
   0:25, a coin with 300, a cog 0/2, a lamp 0/3), and the world itself. Where that is not enough (a new kind of goal), one line of at most 60 characters says what to do, never how (`brief`). After three tries that failed
   a button offers the hint of the mission.
 - The Core has to arrive in its cradle, unless a mission says otherwise. (A loose Core rolls and climbs so well that it would win for nothing.)
@@ -38,7 +38,7 @@ Sixty missions for one player, in four sections of fifteen. The fourth is about 
 - `MatchState.mission?: string` makes a match a mission. Without it nothing in the simulation may behave differently: a match has to give the same hash
   as before the campaign existed.
 - `createMission(id)` gives a state in the planning phase of round 1: live, seat 0 the player (team 0), then the foes in the order of the list (team 1; friends team 0).
-  `MatchState.round` counts the tries. Nothing else depends on it: the seeds, the shop, the number of beams allowed (200) and the light come from the mission.
+  `MatchState.round` counts the tries. Nothing else depends on it: the seeds, the shop, the number of beams allowed (200), and the light come from the mission.
   Code of the rules and the bots that needs a round asks `roundOf(state)`, which is always 1 in a mission.
 - `finishCombat` gives the same state again with `round` one higher and `last: MissionResult`. A mission is never `over`: the player leaves it.
 - `startCombat` makes `Combat.mission`, the running part: which things are still there and where (`MissionRun`). It is for drawing, too.
@@ -91,17 +91,17 @@ The session stops every battle after two minutes, so `secs` is 115 at most. The 
   takes a list that gives exactly the same rig for the same money, so a given beam that was taken off and bought again stays paid for.
 - If a mission has changed since its build was kept, only the steps that fail are left out (`stillBuilds`), and the page says how many. The kept build stays as it was until the player changes something.
 - **The battle waits for its player** (`Room.waits`, always together with `paused`): the host session stops it at tick 0 when it begins, and `AppController.firstMove()` lets it go. `Pilot` calls that before anything
-  that is done by a key or a button takes effect, so the first act still counts from the start. Aiming, zooming and the mouse do not count. The time before it is none: not for the clock, the foes, or the result.
+  that is done by a key or a button takes effect, so the first act still counts from the start. Aiming, zooming, and the mouse do not count. The time before it is none: not for the clock, the foes, or the result.
 - `brief` stands under the title while building, over the battle until the first move, and for three seconds after it; the first hints about the controls wait for it. Nothing says that time stands still: one sees it (the owner, 2027-01-01).
 - **Whatever lies over the game holds it** in a mission and in a match against bots: the menu, the help, the settings, a report, the cover of an upright phone (`AppController.hold(what, on)`). It goes on by itself when the last of it is closed. A page that was
   hidden still asks for Resume. In a battle the menu button is a pause button (`canPause`).
 - A try that is won is written down at once when the page is hidden or left (`MissionDesk.mayGo`); its end adds what is new and does not count it twice.
-- `src/render/things.ts` draws cogs, lamps, mines, cans and the flag, while building from the mission and in a battle from `Combat.mission`. Sides have fixed colours: the player blue, friends
+- `src/render/things.ts` draws cogs, lamps, mines, cans, and the flag, while building from the mission and in a battle from `Combat.mission`. Sides have fixed colours: the player blue, friends
   green, foes red; a ward has a shield on its sign. `light` stands in for the round in the sky, `dark` for sight.
 - Two ways on from a try, in the middle of it and on its card: "Again" (R) drives the same rig from the start at once, "Rig" or "Change rig" (B) goes back to building. (So the overcharge is on C in a mission.)
   "Again" passes through the building phase within a moment (`GameScreen.againBy`), so host and rules know nothing of it. "Reset rig", beside Mirror, builds the first rig again.
 - If two challenges are of the same kind (two `fetch`, or two `shoot`), the things of the second one are copper instead of brass, and of another shape: in the world, on the small map, in the
-  top bar and on the card (`src/render/metals.ts`).
+  top bar, and on the card (`src/render/metals.ts`).
 - "Again" lights up once a try has no future (`stranded.ts`): the last gun is gone where something has to be destroyed (and no beam of the Core is left), or the rig lies or is held fast although
   the player drives. It never ends the try.
 - Without a gun the arrow and the ring aim the Core's own beam (Overcharge) for as long as it is to be had. Where there are neither foes nor lamps the arrow only shows once Overcharge is pressed.

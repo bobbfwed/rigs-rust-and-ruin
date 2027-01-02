@@ -25,7 +25,7 @@ For the maker of the game. One document for each day, `days/2027-01-05`, by the 
 | `solo`, `code`, `open` | matches begun against bots, in a room with a code, in a public room (each player counts) |
 | `won`, `rounds` | matches won, and rounds, for each player |
 
-- **Nothing in it says who.** There is no name, no account and no id; the device only remembers that it has been counted today (`rrr.days`). So one person cannot be followed from
+- **Nothing in it says who.** There is no name, no account, and no id; the device only remembers that it has been counted today (`rrr.days`). So one person cannot be followed from
   day to day, and a player with two devices counts twice. Google sees the internet address of the request, as every server does.
 - **It can be switched off** in the settings, under "Statistics" (`rrr.days.off`, on this device), together with the records of visits. What was waiting is thrown away then.
 - It is one request by the plain interface of Firestore, so nobody has to download Firebase for it. At most one in ten minutes for each device, and a last one when the page is hidden.

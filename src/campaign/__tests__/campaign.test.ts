@@ -224,7 +224,7 @@ describe('the file to keep', () => {
     expect(campaignFileName(NOON)).toBe('rigs-rust-and-ruin-campaign-2026-12-28.json');
     const from = filled();
     const to = new Campaign(memoryStore(), ALL);
-    expect(to.importText(from.exportText(NOON))).toEqual({ ok: true, missions: 2, cogs: 4, designs: 2, left: 0, dropped: 0, text: '2 missions, 4 cogs and 2 designs added.' });
+    expect(to.importText(from.exportText(NOON))).toEqual({ ok: true, missions: 2, cogs: 4, designs: 2, left: 0, dropped: 0, text: '2 missions, 4 cogs, and 2 designs added.' });
     expect(to.progress).toEqual(from.progress);
     expect(to.designs).toEqual(from.designs);
     expect(to.importText(from.exportText(NOON))).toMatchObject({ missions: 0, cogs: 0, designs: 0, text: 'There was nothing new in that file.' });

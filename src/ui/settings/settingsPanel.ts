@@ -2,6 +2,7 @@
 // the game. Everything counts at once and is kept at once (src/settings), so there is no button to save.
 
 import type { AppController } from '../../app/controller';
+import { listNames } from '../../app/lobby';
 import { KEYS, KEYS_MOST, KEY_ACTIONS, PAD, PAD_ACTIONS, SOUNDS, SOUND_GROUPS, buttonName, keyName, mayBind } from '../../settings';
 import type { KeyAction, PadAction, Part, SoundGroup } from '../../settings';
 import { confirmOpen } from '../confirmDialog';
@@ -22,7 +23,6 @@ const TABS = { sound: 'Sound', touch: 'Touch', keys: 'Keyboard', pad: 'Controlle
 type Tab = keyof typeof TABS;
 type Asks = { t: 'keys'; action: KeyAction; slot: number } | { t: 'pad'; action: PadAction; slot: number } | null;
 const pct = (v: number): string => `${Math.round(v * 100)}%`;
-const names = (list: readonly string[]): string => list.join(' and ');
 
 export function settingsPanel(ctrl: AppController): { el: HTMLElement; update(): void } {
   const el = h('div', { class: 'settings-host' }), book = ctrl.settings, coarse = matchMedia('(pointer: coarse)').matches;
@@ -37,7 +37,7 @@ export function settingsPanel(ctrl: AppController): { el: HTMLElement; update():
     nextButton(asks?.t === 'pad' ? (n): void => { const q = asks as Extract<Asks, { t: 'pad' }>; asks = null; took(book.setButton(q.action, q.slot, n).map(x => PAD[x].name)); } : null);
     update();
   };
-  const took = (lost: readonly string[]): void => { said = lost.length ? `Taken from: ${names(lost)}.` : ''; update(); };
+  const took = (lost: readonly string[]): void => { said = lost.length ? `Taken from: ${listNames(lost)}.` : ''; update(); };
 
   const cell = (t: 'keys' | 'pad', action: KeyAction | PadAction, slot: number, text: string | null, name: string): HTMLElement => {
     const on = asks?.t === t && asks.action === action && asks.slot === slot;

@@ -55,7 +55,7 @@ describe('how things stand', () => {
     const at = whenText(NOW - 60_000, NOW);
     expect(at).toMatch(/^at .*31/);
     expect(whenText(NOW - 86_400_000, NOW)).toMatch(/^on 28 Dec 2026 at /);
-    expect(stateText(state({}), NOW)).toBe(`Synced ${at}. Your cogs, rigs and name are in your account.`);
+    expect(stateText(state({}), NOW)).toBe(`Synced ${at}. Your cogs, rigs, and name are in your account.`);
     expect(stateText(state({ status: 'syncing', syncedAt: null }), NOW)).toBe('Syncing.');
   });
   it('after an error says why, and when it is tried again', () => {
@@ -69,7 +69,7 @@ describe('how things stand', () => {
     expect(unsyncedText('OFFLINE')).toMatch(/does not answer.*it is lost\.$/);
     expect(unsyncedText(null)).toContain('no room');
   });
-  it('and what is here', () => { expect(hereText(1, 2)).toBe('1 cog, 2 saved designs, your last rigs and your player name'); });
+  it('and what is here', () => { expect(hereText(1, 2)).toBe('1 cog, 2 saved designs, your last rigs, and your player name'); });
   it('who it is', () => { expect([nameOf(null), nameOf({ uid: 'u', name: null, email: 'a@example.test', providers: [] })]).toEqual(['your account', 'a@example.test']); });
 });
 

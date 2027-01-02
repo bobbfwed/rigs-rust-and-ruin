@@ -50,8 +50,8 @@ A document has at most `DOC_MAX` characters. If the last builds do not fit, the 
 new ones stay on the device. Neither counts as deleted, and as they are not in the account, `dirty` stays true and signing out warns.
 
 ## How a change is noticed
-`rrr.campaign`, `rrr.designs`, `rrr.settings`, `rrr.stats` and `rrr.name` stay as they are and know nothing of accounts. Beside them lies `rrr.account`, the ledger: whose copy
-this is (`uid`), and for each build, design, part of the settings and the name the mark (a hash) and the time under which this device last knew it. What differs from its mark has been changed here;
+`rrr.campaign`, `rrr.designs`, `rrr.settings`, `rrr.stats`, and `rrr.name` stay as they are and know nothing of accounts. Beside them lies `rrr.account`, the ledger: whose copy
+this is (`uid`), and for each build, design, part of the settings, and the name the mark (a hash) and the time under which this device last knew it. What differs from its mark has been changed here;
 a design that is in the ledger but not on the device has been deleted here. So changes are also found when they were made offline, or in a tab with an older version.
 - A change is written down with its time soon after it is made (3 s, or when the page is hidden), also without a network, and is `due` until the account has it. So
   what was made offline on Monday does not beat what was made elsewhere on Tuesday.
@@ -67,7 +67,7 @@ a design that is in the ledger but not on the device has been deleted here. So c
 
 ## Statistics
 `src/stats/` counts; the account only brings the counters together. Each device adds to its own counters alone, and these only grow. So the greater number is always the later one:
-it does not matter who syncs when, in which order or how often, and nothing counts twice. What the player sees is the sum over the devices.
+it does not matter who syncs when, in which order, or how often, and nothing counts twice. What the player sees is the sum over the devices.
 - Signing out takes the counters off the device. What is counted after that gets a new id; under the old one the small new numbers would be lost behind the great old ones in the account.
 - With a full store the page knows what came from the account, and the device has it again after the next sync.
 - They are numbers a browser says about itself, so they are good for the player's own page, and no proof of anything.
@@ -84,7 +84,7 @@ had, or deleted before, or waiting in the account for room, or only readable by 
 - Deleted and saved again under the same name within the 3 s before it is written down is the same as changed.
 
 ## Nothing is taken for a deletion that is none
-- If the list of designs is missing, broken or from a newer version, nothing in it was deleted. A last build and a name are never deleted at all.
+- If the list of designs is missing, broken, or from a newer version, nothing in it was deleted. A last build and a name are never deleted at all.
 - Bringing something onto the device takes three steps: the ledger says what may be there soon (`next`), then the saves are written, then the ledger says that they are there (`is`). A page
   closed in between, or a store that is full, is so recognised. If the ledger cannot be written, the device is not changed.
 - What only the page has because the store is full does go to the account.
@@ -92,7 +92,7 @@ had, or deleted before, or waiting in the account for room, or only readable by 
 
 ## The first time on a device
 With no ledger there is nothing to tell what is new, so nothing of the device is lost: progress is merged, a rig that the account has under the same name
-gets a number (as in `mergeDesigns`), and a deletion in the account does not touch rigs of the device. Last builds, the name and each part of the settings: those of the account, where it has one. Statistics of both are kept.
+gets a number (as in `mergeDesigns`), and a deletion in the account does not touch rigs of the device. Last builds, the name, and each part of the settings: those of the account, where it has one. Statistics of both are kept.
 
 The saves may arrive although the answer is lost. So before it asks, the device writes down what it has (`rrr.account.asked`; later, too, the rigs that were changed). If the account then has just
 that, it is the device's own: no second copy, no number, and what the player has changed since is a change. One case is left: if *another* device has replaced or deleted
@@ -117,7 +117,7 @@ a network, or if nobody is signed in, `signOut()` refuses with `UNCHECKED`, and 
 `{ lose: true }` takes it off.
 
 With somebody else's copy there are three ways: `leaveForeign` (all stays, signed out again), `replaceForeign`, and `adoptForeign`: the saves on this device go into the account that is signed in, by the
-rules of the first time. That one is for a player who has deleted the account and made a new one: to the service that is another person. An account without any result, build or rig
+rules of the first time. That one is for a player who has deleted the account and made a new one: to the service that is another person. An account without any result, build, or rig
 does not replace anything (`EMPTY`).
 
 **Whose copy it is stands on the device before the first save does.** At the first sync the whole ledger is written ahead, marked `first`: it names the owner and holds the room for the
@@ -131,9 +131,9 @@ the player's other devices do not bring the saves back either.
 ## When it syncs
 The free plan has 50,000 reads a day for all players together, and a sync reads four documents. So:
 - At the start, when the page is shown again (at most every 30 s), and when the network is back.
-- 3 s after the last change of results, designs or the name. Last builds and settings change many times in a row: they are written into the ledger after 3 s as well, but for them alone it asks 60 s after the last request at the earliest.
+- 3 s after the last change of results, designs, or the name. Last builds and settings change many times in a row: they are written into the ledger after 3 s as well, but for them alone it asks 60 s after the last request at the earliest.
 - Statistics change with every battle and never ask by themselves. They go with the next request, whatever it is for, and count for the next line. `dirty` does not speak of them; signing out does wait for them.
-- At once when the page is hidden, a mission or a match is over (`missionOver`) or the player signs out, if anything is `due`.
+- At once when the page is hidden, a mission or a match is over (`missionOver`), or the player signs out, if anything is `due`.
 - One tab at a time (the lock `rrr-account`). Whose turn it is asks nothing if another tab has synced since it began to wait and nothing is `due`.
 
 Building without a break takes about 60 requests an hour, however many tabs are open; a page nobody uses takes none.

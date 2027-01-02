@@ -34,7 +34,7 @@ What changed in each release, for players. Newest first.
 - Statistics: how many shots you fired, how many hit, whose Core you destroyed. You see them after each round, for everybody at the end of a match, and all together in the settings, with the missions you have played and completed and the cogs you have collected.
 - The list of public rooms is a proper table, and it goes on refreshing by itself for an hour.
 - With two teams, the lobby shows each team in a box of its own.
-- Rude names in public rooms turn into bunnies, cupcakes and the like.
+- Rude names in public rooms turn into bunnies, cupcakes, and the like.
 - The maker of the game now counts how much it is played: sums for each day, without names. You can switch that off in the settings, under "Statistics".
 
 ## 0.2.03 - 31 December 2026
@@ -49,8 +49,8 @@ What changed in each release, for players. Newest first.
 - The host can also choose what a round pays, from half to three times the usual: small rigs for longer, or giants early.
 - Public rooms: find a game with other players in a list and join it, without a room code or an account. To open one yourself, sign in.
 - In a public room nobody types: you talk with ready-made phrases and emoji, which appear over the rig of whoever sent them. You can mute them. Whoever the host removes stays out.
-- Playing online as a guest feels direct now: your rig drives, hops and fires the moment you press, instead of up to 0.7 seconds later. The host still has the last word; if something did not count, your rig glides back to where it is.
-- Your colour, your name, Ready and your chat messages show at once, too.
+- Playing online as a guest feels direct now: your rig drives, hops, and fires the moment you press, instead of up to 0.7 seconds later. The host still has the last word; if something did not count, your rig glides back to where it is.
+- Your colour, your name, Ready, and your chat messages show at once, too.
 - Public rooms run over a relay, so the other players do not learn your internet address. Your own rig answers at once all the same; the others you see a little later there. Rooms with a code work as before.
 - "Leap of Faith": the stone in the gap is bigger, because a balanced rig slipped past it. "Special Delivery" gives you 27 seconds instead of 22 for its clock.
 - "Look Out Below": the Mole takes more punishment and the clock is a little shorter, so a roof alone no longer wins. The second lamp hangs in the shaft below the first, and the cog is closer to the edge of the well.
@@ -60,8 +60,8 @@ What changed in each release, for players. Newest first.
 
 **Wheels no longer get caught at the edge of a gap, and the last mission shows whom you are fighting.**
 
-- Wheels, struts and the belly of a rig climb over the rim of a gap instead of hanging there, and wheels no longer sink into thin bridges. If you still get caught nose first in a narrow gap, hop back and try again.
-- Big wheels, giant wheels and tracks get up a wall about as high as your rig is long, if "Auto" is on.
+- Wheels, struts, and the belly of a rig climb over the rim of a gap instead of hanging there, and wheels no longer sink into thin bridges. If you still get caught nose first in a narrow gap, hop back and try again.
+- Big wheels, giant wheels, and tracks get up a wall about as high as your rig is long, if "Auto" is on.
 - "Last Core Standing": the picture shows your rig and the Warden together for as long as it lives, also when you shoot from behind the hill. Zoom by hand, and the view is yours again.
 - Small crumbs of ground that a shot cuts loose fall now, instead of hanging in the air and getting in your way.
 - On a phone the power of your shot is no longer hidden behind the bar at the top when you aim steeply.
@@ -74,7 +74,7 @@ What changed in each release, for players. Newest first.
 
 **Start on one device, go on with another.**
 
-- Sign in with Google or GitHub if you like (either one is enough), and your cogs, best results, last builds, saved rigs and name are the same on every device. Nobody has to: without an account everything works as before and stays on your device.
+- Sign in with Google or GitHub if you like (either one is enough), and your cogs, best results, last builds, saved rigs, and name are the same on every device. Nobody has to: without an account everything works as before and stays on your device.
 - What you have already done is added to your account the first time, never thrown away. If two devices know the same mission, the better result counts; of a rig you changed on both, the newer one.
 - It works offline, too, and catches up when you are back.
 - Once you are signed in there is a round button in the corner of the menu: your profile, with your name, the cogs of each section, and signing out. Its light is green when everything is in your account.
@@ -86,9 +86,9 @@ What changed in each release, for players. Newest first.
 
 **A campaign for one player: thirty missions, and hardly a word of explanation.**
 
-- Three sections of ten missions. Build a rig from little money, get it across gaps, hills and mines, blow doors open, survive, escort, outrun a storm, learn to fly, and meet a guardian with three heads. The title is the clue.
+- Three sections of ten missions. Build a rig from little money, get it across gaps, hills, and mines, blow doors open, survive, escort, outrun a storm, learn to fly, and meet a guardian with three heads. The title is the clue.
 - Every mission has four cogs: one for winning, three for doing it fast, cheaply, or with something fetched or shot on the way. They add up over tries, and different rigs earn different cogs. 25 cogs open the next section.
-- Every mission has its own money, parts and first rig, and more than one way to win. "Again" (R) drives the same rig from the start at once, "Change rig" (B) takes you back to building, and "Reset rig" gives you the first rig back. Stuck after three tries? There is a hint.
+- Every mission has its own money, parts, and first rig, and more than one way to win. "Again" (R) drives the same rig from the start at once, "Change rig" (B) takes you back to building, and "Reset rig" gives you the first rig back. Stuck after three tries? There is a hint.
 - Save the rigs you like as designs and build them again wherever money and parts allow it.
 - Your progress stays in this browser. "Save to file" keeps it for longer or takes it to another device; loading a file never takes anything away.
 - On a phone the aiming ring fires, too: pull it right to its rim. It fires with the power at which your thumb last rested, so you can go on correcting the aim. The button "Rim fires" above the ring switches that off and on, also in the middle of a battle.
@@ -129,7 +129,7 @@ What changed in each release, for players. Newest first.
 - New: fuel tanks. Every battle starts with more fuel. With enough of them a small rig stays up for the whole battle. They explode when they are shot, so mind where you hang them.
 - While you build, you see whether your rig flies, for how long, and whether its thrusters sit too far to one side.
 - Side jets work for as long as you hold them, for a little fuel, and turn even the largest rigs quickly. The gyro no longer needs fuel.
-- Planned battles: click where your rig should go, several places in a row, with waits if you like. The game works out how to drive, hop or fly there, shows when you arrive, and says why if there is no way. The rows for moving are gone from the timeline. A shot can be aimed by dragging the place it hits.
+- Planned battles: click where your rig should go, several places in a row, with waits if you like. The game works out how to drive, hop, or fly there, shows when you arrive, and says why if there is no way. The rows for moving are gone from the timeline. A shot can be aimed by dragging the place it hits.
 - Some bots fly, too.
 - The ground is sharp from the first moment of a battle: no more blurred patches while the view moves.
 - Drowned Quarry: a new road up from both sides, and nobody starts in a trap any more.
@@ -142,8 +142,8 @@ What changed in each release, for players. Newest first.
 - New keys: A and D drive, the mouse aims, Space fires, W hops, T sets the rig level. On a phone a stick drives.
 - Aiming in a live battle shows direction and power, no longer the place where the shell lands. Guns turn to both sides.
 - Small shell holes no longer stop a rig, and craters on a slope have no sheer walls any more.
-- New: big wheels, giant wheels and tracks. The engine and the tread can be improved in three steps each.
-- Getting level with the ground is one button. Choose how: the gyro, side jets or push-off legs, each with its own drawback.
+- New: big wheels, giant wheels, and tracks. The engine and the tread can be improved in three steps each.
+- Getting level with the ground is one button. Choose how: the gyro, side jets, or push-off legs, each with its own drawback.
 - Beams can be up to three times as long. Very long ones are dear and weak; the price and the strength stand beside your hand.
 - Pull a beam out of any beam, or onto one: a joint appears there.
 - Lift the rig off the ground to build under the Core. "Mirror" builds both sides at once.
@@ -154,7 +154,7 @@ What changed in each release, for players. Newest first.
 
 **Live rounds, teams, and a timeline that shows you the future.**
 
-- Live rounds: choose "Live" in the lobby, and you drive, hop, aim and fire by hand. Planning is then only for building.
+- Live rounds: choose "Live" in the lobby, and you drive, hop, aim, and fire by hand. Planning is then only for building.
 - Teams: two teams of any size, with bots too. Team-mates start side by side, share what they see, and have a chat of their own. Shots hurt friends as well.
 - Rehearsing happens on the timeline: press play, at up to four times the speed, or drag the marker to see your rig at any second.
 - Hops: drag the outline of your rig to where it should land. It lands on its wheels unless you turn it.
@@ -180,7 +180,7 @@ What changed in each release, for players. Newest first.
 - Exploring: you see less far, and a shot far away only tells you the direction it came from. Bots have to look for you, too.
 - Aiming on a phone: a small window shows the target and where the shot lands, while your rig stays in view.
 - A shot late in the battle says how sure it is. "Fire all" can aim guns of a kind together, and "Repeat" fills the line.
-- Moves say when they end in the storm, in the water or over the edge, and the warning tells what gets you out.
+- Moves say when they end in the storm, in the water, or over the edge, and the warning tells what gets you out.
 - The last round gets its summary, too, with what knocked you out. After that you can watch at double speed or skip to the result.
 - Maps: big rigs fit through the main tunnels, and starts far from the middle get something extra.
 
@@ -188,19 +188,19 @@ What changed in each release, for players. Newest first.
 
 **Three ways to get back on your feet, to try on the test page.**
 
-- On the test page: rigs with side jets, tracks and push-off legs, a button that knocks a rig over, and a hill to climb.
+- On the test page: rigs with side jets, tracks, and push-off legs, a button that knocks a rig over, and a hill to climb.
 
 ## 0.1.01 - 23 December 2026
 
 **You can learn to hit something, stay on your wheels, and meet bots with a character of their own.**
 
 - Aiming shows where the shot lands and by how much it misses. After the battle every shot of yours gets a line, and its path can be seen while you plan the next one.
-- Balance: a rig can hold an angle or stay upright, on slopes, when braking and after a fall.
-- Clear warnings before the storm, the crumbling edge or the water reaches you, and the summary says what hurt your Core.
+- Balance: a rig can hold an angle or stay upright, on slopes, when braking, and after a fall.
+- Clear warnings before the storm, the crumbling edge, or the water reaches you, and the summary says what hurt your Core.
 - Rebuild puts back what the last battle took, in one tap.
 - Seven kinds of bots with their own way of building and fighting, on three levels that really differ. Solo starts on Easy.
 - Fairer: a healthy Core is rarely lost in a single round. The weapons are closer to each other in strength.
-- Inside the storm you can still see your rig and the way out. Many labels, buttons and pictures are clearer.
+- Inside the storm you can still see your rig and the way out. Many labels, buttons, and pictures are clearer.
 - The test page can lean rigs and keep them upright.
 
 ## 0.1.00 - 22 December 2026
@@ -208,11 +208,11 @@ What changed in each release, for players. Newest first.
 **The first real matches: build, plan, and watch it all happen at once, alone against bots or online.**
 
 - Build freely from six materials, with colours that show what each beam carries, and money that grows every round.
-- Eight weapons, a dome, a flak gun and a repair bay; the heavier ones arrive in later rounds.
-- Lay out driving, jumps, leaning and every shot on a 20-second timeline, and rehearse it before you commit.
-- Four large maps with caves, islands and tunnels: Terraces, The Shelf, Drowned Quarry and Long Gorge. They shrink in different ways.
+- Eight weapons, a dome, a flak gun, and a repair bay; the heavier ones arrive in later rounds.
+- Lay out driving, jumps, leaning, and every shot on a 20-second timeline, and rehearse it before you commit.
+- Four large maps with caves, islands, and tunnels: Terraces, The Shelf, Drowned Quarry, and Long Gorge. They shrink in different ways.
 - It is dark: you see other rigs only when they are near or give themselves away.
-- Knocked-out players watch, chat and bet on the winner. The evening gets darker every round.
+- Knocked-out players watch, chat, and bet on the winner. The evening gets darker every round.
 - First sound effects.
 
 ## 0.0.02 - 22 December 2026
@@ -229,4 +229,4 @@ What changed in each release, for players. Newest first.
 **A first look: menu, lobby, chat, and a test page for the physics.** There is no real match to play yet.
 
 - Host a room or join one with a code, up to 8 seats, with bots and chat.
-- The test page has rigs that stand, drive, hop, shoot and fall apart on ground that can be blown to pieces.
+- The test page has rigs that stand, drive, hop, shoot, and fall apart on ground that can be blown to pieces.

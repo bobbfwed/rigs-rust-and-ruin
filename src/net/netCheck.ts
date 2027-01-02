@@ -182,7 +182,7 @@ async function run(): Promise<void> {
   } else if (all.found.has('srflx')) {
     say('Direct connections only: this network\'s public address was found, but no relay answered. An internet game works with most other players, but may fail between players on the same wifi or behind strict routers.', 'warn');
   } else {
-    say('Local addresses only. An internet game will not work from this network: a firewall, VPN or browser setting is blocking it. Try another network, such as a phone on mobile data.', 'bad');
+    say('Local addresses only. An internet game will not work from this network: a firewall, VPN, or browser setting is blocking it. Try another network, such as a phone on mobile data.', 'bad');
   }
 }
 
