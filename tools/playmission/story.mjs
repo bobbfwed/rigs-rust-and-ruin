@@ -109,10 +109,10 @@ export function makeStory(S, c, pilot, names, shots) {
     const own = r === me, bits = [], beams = Object.values(q.beams).reduce((a, b) => a + b, 0);
     if (beams) bits.push(`${many(beams, 'beam')} (${Object.entries(q.beams).map(([k, n]) => `${n} ${k}`).join(', ')}; ${[...q.why].join(', ')})`);
     if (Object.keys(q.parts).length) bits.push(listed(q.parts));
-    const core = q.core > 0.004 && w.rigAlive[r] !== 0 ? `${own ? 'your' : 'its'} Core is hit: ${Math.max(0, Math.round(q.left * 100))}% left` : '';
+    const core = q.core > 0.004 && w.rigAlive[r] !== 0 ? `${own ? 'your' : 'its'} Core is hit: ${Math.max(0, Math.round(q.left * 100))}% left when it ends` : '';
     const who = name(r);
     if (bits.length) say(`${own ? 'you lose' : `${who} loses`} ${bits.join(' and ')}${core ? `; ${core}` : ''}`, q.from);
-    else if (core) say(own ? core : `the Core of ${who} is hit: ${Math.max(0, Math.round(q.left * 100))}% left`, q.from);
+    else if (core) say(own ? core : `the Core of ${who} is hit: ${Math.max(0, Math.round(q.left * 100))}% left when it ends`, q.from);
   }
 
   /** Where a beam of its own lies on the ground, away from the wheels: that takes the weight off them, and they turn for nothing. Null if none does. */
