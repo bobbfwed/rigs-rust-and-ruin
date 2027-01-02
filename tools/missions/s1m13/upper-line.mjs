@@ -1,4 +1,4 @@
-// The hole in the floor is jumped, not fallen into: big wheels, and a step of the engine for the run-up.
+// The hole in the floor is jumped, not fallen into: big wheels, and a step of the engine for the run-up. It misses the clock by 1 to 2 s.
 export const build = (b) => { b.mirror((m) => { m.unpart(4, 3); m.part(4, 3, 'bigwheel'); }); b.tune('engine'); };
 /** Down the shaft: off the rim, off the first ledge, back off the second, and off the third. */
 function* down(me) {

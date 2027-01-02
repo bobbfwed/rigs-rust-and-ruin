@@ -9,12 +9,12 @@ import type { MissionDef } from './types';
 
 /** The plain, the gallery, and the deep level. */
 const TOP = 700, MAIN = 1500, DEEP = 2000;
-const ledge = (x0: number, x1: number, y: number): MapPiece[] => [slab(ROCK, x0, x1, y, 44), slab(ANCHOR, x0 + 20, x1 - 20, y + 16, 12)];
+const ledge = (x0: number, x1: number, y: number): MapPiece[] => [slab(ROCK, x0, x1, y, 30), slab(ANCHOR, x0 + 20, x1 - 20, y + 12, 12)];
 
-/** The floor of the incline: 35 degrees, and three steps of 60, each with a level place before it. */
-const INCLINE = [3214, MAIN, 3370, 1391, 3500, 1391, 3502, 1331, 3670, 1212, 3800, 1212, 3802, 1152, 3970, 1033, 4100, 1033, 4102, 973, 4490, TOP];
+/** The floor of the incline: 35 degrees, and three steps of 45 with a leaning face, each with a level place before it: who hops short slides back a little and tries again. */
+const INCLINE = [3214, MAIN, 3370, 1391, 3500, 1391, 3518, 1346, 3700, 1217, 3830, 1217, 3848, 1172, 4020, 1050, 4150, 1050, 4168, 1005, 4490, TOP];
 /** ... and its roof, which begins to rise before each step, so that there is room for a hop. */
-const ROOF = [3214, 1340, 3370, 1221, 3430, 1180, 3670, 1020, 3730, 980, 3970, 830, 4030, 790, 4170, TOP - 8, 4490, TOP - 8];
+const ROOF = [3130, 1340, 3370, 1180, 3430, 1140, 3700, 980, 3760, 940, 4020, 780, 4080, 740, 4170, TOP - 8, 4490, TOP - 8];
 
 export const mission: MissionDef = {
   id: 's1m13',
@@ -34,7 +34,7 @@ export const mission: MissionDef = {
       slab(ANCHOR, 1960, 2140, 300, 20),
       // The shaft, with a ledge now on the one side, now on the other.
       piece(AIR, [1100, TOP - 10, 1500, TOP - 10], [1100, MAIN, 1500, MAIN]),
-      ...ledge(1100, 1340, 900), ...ledge(1250, 1500, 1100), piece(ROCK, [1250, 1086, 1500, 1102], [1250, 1120, 1500, 1120]), ...ledge(1100, 1340, 1300),
+      ...ledge(1100, 1325, 890), ...ledge(1265, 1500, 1100), piece(ROCK, [1265, 1086, 1500, 1102], [1265, 1120, 1500, 1120]), ...ledge(1100, 1325, 1300),
       // The gallery, and the old chimney in its roof.
       piece(AIR, [1490, 1340, 3214, 1340], [1490, MAIN, 3214, MAIN]),
       piece(AIR, [1740, 1100, 1860, 1100], [1740, 1350, 1860, 1350]),
@@ -80,12 +80,12 @@ export const mission: MissionDef = {
   things: [
     { t: 'cog', id: 'shaft', x: 1420, y: 860, r: 34 },
     { t: 'cog', id: 'sump', x: 2180, y: 1945, r: 34 },
-    { t: 'cog', id: 'attic', x: 1800, y: 1252, r: 34 },
+    { t: 'cog', id: 'attic', x: 1800, y: 1277, r: 34 },
   ],
   goal: { t: 'reach', zone: { x: 4540, y: 500, w: 280, h: 200 } },
   cogs: [
     { t: 'fetch', ids: ['shaft'] },
     { t: 'fetch', ids: ['sump', 'attic'] },
-    { t: 'time', secs: 40 },
+    { t: 'time', secs: 36 },
   ],
 };

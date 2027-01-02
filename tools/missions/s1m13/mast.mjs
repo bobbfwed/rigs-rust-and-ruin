@@ -1,5 +1,5 @@
-// For the two copper cogs: a mast as high as the gallery allows, and big wheels, which need no fuel for the steps. A hop right under the chimney, and down for the other.
-export const build = (b) => { b.mirror((m) => { m.unpart(4, 3); m.part(4, 3, 'bigwheel'); m.beam(2, -4, 0, -10); }); };
+// For the two copper cogs: a mast under which the gallery still fits, and big wheels, which need no fuel for the steps. A hop right under the chimney, and down for the other.
+export const build = (b) => { b.mirror((m) => { m.unpart(4, 3); m.part(4, 3, 'bigwheel'); m.beam(2, -4, 0, -9); }); };
 /** Down the shaft: off the rim, off the first ledge, back off the second, and off the third. */
 function* down(me) {
   me.hold('right');
