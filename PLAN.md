@@ -267,10 +267,14 @@ Overcharge (a one-off beam from the Core itself) is powerful and damages the Cor
 Draw at the end: more Core left, then more rig left, then more damage dealt.
 
 ### 2.8 The campaign
-Thirty missions for one player; the rules and the code are in `docs/campaign.md`, how to play and test them without the page in `docs/playtesting.md`.
+Sixty missions for one player, in four sections of fifteen; the rules and the code are in `docs/campaign.md`, how to play and test them without the page in `docs/playtesting.md`.
 - A mission is one live battle with a world, a shop, and a goal of its own (reach, destroy, survive, bring, escort), tried as often as one likes.
 - **Skills in order:** section 1 building, hopping, climbing, shooting, defence; section 2 leaps, first flight, moving foes, mines, water, a friend, digging, fuel;
   section 3 everything together. No thrusters in any shop of section 1.
+- **Hard cogs** (since 0.2.05). Two or three cogs of a mission come nearly by themselves, one or two take about 5 to 15 tries in all and another rig. Two kinds: a "curve" depends on the hands, and the best known rig gets it in 20 to 45% of the tries (section 3: 15 to 35%); a "rig cog" is
+  0% with the obvious rigs and near 100% with the right one, so what is hard is to find it. Section 4 has mostly the second kind. Time and money that only need driving are always of the second kind: the same line takes the same time.
+- **The bare cradle on two wheels** is free and strong. It must not take a hard cog, and in section 4 it wins nothing (`bring`, ballast, heights, and widths keep it out).
+- Two challenges were added for this: `spare` (glass lamps that have to stay whole) and `whole` (no beam and no part lost before the win).
 - **What was learned about missions** (three rounds of blind players, `node tools/playmission.mjs table`):
   - Title, signs, and picture were enough: nearly every goal was guessed right before the first try. One line of instruction only where the goal is of a new kind.
   - Missions that were only fair became good when something in the world could give way: a pillar, a roof, a tongue of earth, a fence on a thin foot.

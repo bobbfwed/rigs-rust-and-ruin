@@ -11,6 +11,7 @@ Sixty missions for one player, in four sections of fifteen. The fourth is about 
 - **Four cogs** for each mission: one for winning, three for challenges (time, money, things to fetch, things to shoot). Challenges only count
   in a try that wins, and they add up over tries, so different rigs can earn different cogs.
 - **One or two cogs of a mission are hard** (from section 2 on in every mission): they take several tries and another rig, or an idea. Winning and the other cogs are not.
+- **Kinds of challenges:** time, money, `fetch`, `shoot`, `spare` (none of these lamps is broken; they are drawn as glass), and `whole` (won before the rig has lost a beam or a part).
 - **A challenge that becomes harder has to be earned again** (`src/campaign/harder.ts`): `cogs` keeps what was won under the first challenges, as older versions, files, and devices send it, `cogs2` what was won since.
   Everything that counts cogs asks `cogMask`. Whoever makes a challenge harder writes its bit into `HARDER`. (A second time would need a third field.)
 - **Order:** within a section the next two missions that have not been won are open, and all that have been won. Section 2 opens with 38 of the 60 cogs
