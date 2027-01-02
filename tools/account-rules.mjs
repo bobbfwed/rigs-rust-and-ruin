@@ -257,9 +257,9 @@ async function check(part) {
     for (const kind of ['progress-1', 'progress-7', 'progress-22', 'people-2', 'other-2']) await refused(`a place that there is not: ${kind}`, L.setDoc(ref(mine, wren.uid, kind), { v: 1, data: '{}' }));
     await refused("somebody else's second profile", L.getDoc(ref(theirs, wren.uid, 'progress-2')));
     await a.saves.update(wren.uid, () => ({ progress: { v: 1, data: '{"missions":{"s1m01":{"cogs":3}}}' }, people: { v: 1, data: '{"list":{}}' } }), '3');
-    let third = null, first = null;
-    await b.saves.update(wren.uid, (found) => { third = found; return {}; }, '3'); await b.saves.update(wren.uid, (found) => { first = found; return {}; });
-    ok('the game writes the profile in place 3, and its list, and nothing of the first', third.progress?.data.includes('cogs') && third.people?.data === '{"list":{}}' && !first.progress && first.people?.data === '{"list":{}}', [third, first]);
+    let third = null, top = null;
+    await b.saves.update(wren.uid, (found) => { third = found; return {}; }, '3'); await b.saves.update(wren.uid, (found) => { top = found; return {}; });
+    ok('the game writes the profile in place 3, and its list, and nothing of the first', third.progress?.data.includes('cogs') && third.people?.data === '{"list":{}}' && !top.progress && top.people?.data === '{"list":{}}', [third, top]);
     ok('only the list', (await b.saves.people(wren.uid))?.data === '{"list":{}}');
     await b.saves.drop(wren.uid, '3', (doc) => ({ v: doc.v, data: '{"list":{},"gone":["x"]}' }));
     ok('one profile deleted, with the list changed', (await asOwner(`players/${wren.uid}/saves/progress-3`)).status === 404 && (await b.saves.people(wren.uid)).data.includes('gone'));
