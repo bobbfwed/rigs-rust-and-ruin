@@ -1,11 +1,8 @@
-// Only the front is long and stiff; behind the Core one steel beam to a single axle, and a wheel on a cable. Steel where it is pushed together, cable and timber elsewhere.
-// (Made for the 1100. A cliff: the long truss costs 1658.)
+// As long as the widest hole and not a step longer, and light: two axles at the very ends, timber where it is pushed together, cable where it is pulled. (Made for the 450. A cliff: a first truss of timber costs 950.)
 export const build = (b) => {
-  b.beam(2, 2, 13, 4, 'cable'); b.beam(2, -2, 8, -6, 'steel'); b.beam(2, 2, 8, -6, 'steel'); b.beam(8, -6, 13, 4, 'steel');
-  b.beam(8, -6, 18, -4, 'steel'); b.beam(13, 4, 18, -4); b.beam(13, 4, 26, -2); b.beam(18, -4, 26, -2);
-  b.beam(-2, -2, -9, -2, 'steel'); b.beam(-2, 2, -9, -2); b.beam(-9, -2, -20, 4, 'steel'); b.beam(-2, 2, -20, 4, 'cable');
-  b.beam(-9, -2, -18, -3, 'cable'); b.beam(-18, -3, -21, -3, 'cable');
-  b.part(2, 2, 'wheel'); b.part(13, 4, 'wheel'); b.part(26, -2, 'wheel'); b.part(-20, 4, 'wheel'); b.part(-21, -3, 'wheel');
+  b.beam(2, 2, 14, -1, 'cable'); b.beam(2, -2, 4, -3, 'timber'); b.beam(2, 2, 4, -3, 'timber'); b.beam(4, -3, 14, -1, 'timber');
+  b.beam(-2, -2, -6, -2, 'timber'); b.beam(-2, 2, -6, -2, 'timber'); b.beam(-6, -2, -15, 3, 'timber'); b.beam(-2, 2, -15, 3, 'cable');
+  b.part(14, -1, 'wheel'); b.part(-15, 3, 'wheel');
 };
 export function* play(me) {
   me.hold('right');
