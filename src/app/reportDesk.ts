@@ -41,5 +41,7 @@ export class ReportDesk {
   }
   /** False: it could not go out now. It is kept, and goes later. */
   send(report: Report, picture: string | null): Promise<boolean> { return this.box.put(parcelOf(report, picture)); }
+  /** Reports that could not go out yet. */
+  get waiting(): number { return this.box.waiting; }
   networkBack(): void { this.box.plan(true); }
 }

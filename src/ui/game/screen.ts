@@ -74,6 +74,7 @@ import type { SeatReport } from './report';
 import { sound } from './sound';
 import { teamBadge } from '../seatParts';
 import { soundRow } from '../soundRow';
+import { reportButton } from '../reportButton';
 import { settingsButton } from '../settings/settingsButton';
 import { PadHands } from '../pad/hands';
 import { roundStrip } from '../statsView';
@@ -1950,7 +1951,7 @@ export class GameScreen {
     else if (this.panel === 'people') {
       body = h('div', { class: 'sheet panel', attrs: { role: 'dialog', 'aria-label': 'Menu', 'data-panel': 'sheet', 'data-sheet': 'people' } },
         h('div', { class: 'sheet-head' }, h('h2', { text: this.ctrl.held ? 'Paused' : 'Players' }), this.resumeButton(), this.button('help', 'How to play', () => { this.panel = 'help'; this.changed(); }, { id: 'help' }), this.leaveButton(), x('Close', close)),
-        h('div', { class: 'scrolls sheet-body' }, h('div', { class: 'menu-tools' }, soundRow(), settingsButton(this.ctrl), fullScreenButton(this.ctrl)), h('div', { class: 'players' }, room.seats.map(s => playerRow(this.ctrl, room, s))), waitingRows(this.ctrl, room), saveRecord(this.ctrl)));
+        h('div', { class: 'scrolls sheet-body' }, h('div', { class: 'menu-tools' }, soundRow(), settingsButton(this.ctrl), fullScreenButton(this.ctrl), reportButton(this.ctrl)), h('div', { class: 'players' }, room.seats.map(s => playerRow(this.ctrl, room, s))), waitingRows(this.ctrl, room), saveRecord(this.ctrl)));
     } else if (this.panel === 'help') body = this.helpSheet(x('Close', close));
     else if (this.summary) body = this.summarySheet(room, this.summary);
     else if (this.ctrl.mySeat !== null && !stillIn(room, this.ctrl.mySeat)) body = this.betRow(room);

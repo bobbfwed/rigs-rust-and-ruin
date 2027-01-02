@@ -126,6 +126,8 @@ export class Renderer {
   private readonly sky = new Sky();
   private readonly ruin = new RuinPainter();
   private readonly markers = new Markers();
+  /** Somebody wants a picture that shows nobody's name (ui/snapshot.ts): told once one is drawn so. */
+  nameless: (() => void) | null = null;
   private readonly build: BuildPainter;
   private world: World | null = null;
   private mapW = 0;
@@ -334,7 +336,8 @@ export class Renderer {
     this.effects.draw(g, w, f, v.alpha);
     this.drawFront(v.ruin ?? null, v.next ?? null);
     if (v.ruin && v.ruin.kind !== 'flood' && v.ruin.kind !== 'none') this.rigs.shineThrough(g, w, f, v.ruin.left, v.ruin.right);
-    if (v.signs !== false) this.markers.draw(g, w, this.rigs, f, clamp(1.25 - k * 0.16, 0.55, 1), true, this.camera);
+    if (v.signs !== false) this.markers.draw(g, w, this.rigs, f, clamp(1.25 - k * 0.16, 0.55, 1), this.nameless === null, this.camera);
+    this.nameless?.();
     this.end(t0, v.dt);
   }
 

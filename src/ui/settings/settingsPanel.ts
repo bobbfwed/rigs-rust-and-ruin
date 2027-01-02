@@ -12,6 +12,7 @@ import { sound } from '../game/sound';
 import { icon } from '../icons';
 import { padUse } from '../pad/inUse';
 import { nextButton, padName } from '../pad/reader';
+import { reportButton } from '../reportButton';
 import { statsView } from '../statsView';
 import type { Arranging } from './arrange';
 import { arrange } from './arrange';
@@ -91,11 +92,11 @@ export function settingsPanel(ctrl: AppController): { el: HTMLElement; update():
       ];
     },
     stats: () => {
-      const { days } = ctrl;
+      const { days } = ctrl, set = (on: boolean): void => { days?.set(on); ctrl.visit?.switched(); update(); };
       return [
         statsView(ctrl.stats, ctrl.campaign.cogs),
-        days ? h('button', { class: `switch-row${days.on ? ' on' : ''}`, attrs: { 'data-settings-do': 'days', 'aria-pressed': String(days.on) }, onclick: () => { days.set(!days.on); update(); } },
-          h('span', null, h('b', { text: 'Count me, without my name' }), h('small', { text: 'Adds your battles to the sums of the day, so that the maker of the game sees how much it is played. Nobody can tell who you are. On this device.' })), h('span', { class: 'onoff', text: days.on ? 'On' : 'Off' })) : null,
+        days ? h('button', { class: `switch-row${days.on ? ' on' : ''}`, attrs: { 'data-settings-do': 'days', 'aria-pressed': String(days.on) }, onclick: () => set(!days.on) },
+          h('span', null, h('b', { text: 'Count me, without my name' }), h('small', { text: 'Tells the maker of the game how much and how well it is played: sums of the day, and a short note about each visit, such as the kind of device and how long you played. Nothing in it says who you are. For this device.' })), h('span', { class: 'onoff', text: days.on ? 'On' : 'Off' })) : null,
       ];
     },
   };
@@ -137,7 +138,7 @@ export function settingsPanel(ctrl: AppController): { el: HTMLElement; update():
   const resized = (): void => { arranging?.resize(); };
 
   const shell = (): HTMLElement => h('section', { class: 'settings-box panel', attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'settings-title', tabindex: '-1', 'data-tab': tab } },
-    h('div', { class: 'settings-head' }, h('b', { id: 'settings-title', text: 'Settings' }), h('button', { class: 'x', attrs: { 'aria-label': 'Close', 'data-settings-do': 'close' }, onclick: close }, icon('cross'))),
+    h('div', { class: 'settings-head' }, h('b', { id: 'settings-title', text: 'Settings' }), reportButton(ctrl), h('button', { class: 'x', attrs: { 'aria-label': 'Close', 'data-settings-do': 'close' }, onclick: close }, icon('cross'))),
     h('div', { class: 'settings-tabs', attrs: { role: 'tablist', 'aria-label': 'Settings' } }, (Object.keys(TABS) as Tab[]).map(t => h('button', { class: t === tab ? 'on' : '', attrs: { role: 'tab', 'aria-selected': String(t === tab), 'data-settings-tab': t }, onclick: () => choose(t) }, TABS[t]))),
     h('div', { class: 'settings-page', attrs: { role: 'tabpanel', 'data-keep': `settings-${tab}:${++drawn}` } }, pages[tab]()),
     h('p', { class: 'hint settings-where', hidden: tab === 'stats', text: ctrl.accounts?.uid != null ? 'Kept in your account, for all your devices.' : ctrl.accounts ? 'Kept on this device. Sign in to have them on all your devices.' : 'Kept on this device.' }));

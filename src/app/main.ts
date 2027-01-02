@@ -136,8 +136,8 @@ const published = !!ACCOUNT_CONFIG && import.meta.env.PROD && window.location.ho
 /** Whoever tells every page to keep to itself is not counted. */
 const keepsToItself = (navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl === true;
 
-/** Visits and reports of problems. While developing they go to the stand-in on this computer, if the address asks for it (?account=emulator), and else nowhere. */
-function toMaker(): Pick<AppDeps, 'visit' | 'report'> {
+/** The sums of a day, visits, and reports of problems. While developing they go to the stand-in on this computer, if the address asks for it (?account=emulator), and else nowhere. */
+function toMaker(): Pick<AppDeps, 'days' | 'visit' | 'report'> {
   const place = accountPlace(), stand = place?.emulators;
   if (!place || (!stand && !published)) return {};
   const base: Base = { project: place.config.projectId, key: place.config.apiKey, ...(stand ? { host: `http://${stand.host}:${stand.firestore}` } : {}) };
@@ -146,7 +146,14 @@ function toMaker(): Pick<AppDeps, 'visit' | 'report'> {
     (await fetch(url, { method: 'POST', body, keepalive: last, credentials: 'omit', referrerPolicy: 'strict-origin' })).status;
   const device = askDevice(standalone);
   return {
-    ...(keepsToItself ? {} : { visit: {
+    ...(keepsToItself ? {} : { days: {
+      phone: window.matchMedia('(pointer: coarse)').matches,
+      send: async (add): Promise<'ok' | 'refused'> => {
+        const { url, body } = daysRequest(base.project, base.key, add, base.host), status = await post(true)(url, body);
+        if (status >= 500) throw new Error(`days: ${status}`);
+        return status < 300 ? 'ok' : 'refused';
+      },
+    }, visit: {
       device, turn: myTurn, from: cameFrom(window.location.search, document.referrer, window.location.href),
       send: ({ day, data }) => putSomewhere(base, 'visits', day, { v: 1, data }, post(true)),
     } }),
@@ -157,27 +164,8 @@ function toMaker(): Pick<AppDeps, 'visit' | 'report'> {
   };
 }
 
-/** The sums of the day. */
-function days(): Pick<AppDeps, 'days'> {
-  const config = ACCOUNT_CONFIG;
-  if (!config || !published || keepsToItself) return {};
-  return {
-    days: {
-      phone: window.matchMedia('(pointer: coarse)').matches,
-      send: async (add) => {
-        const { url, body } = daysRequest(config.projectId, config.apiKey, add);
-        // (Goes out even if the page is closed right now.)
-        const r = await fetch(url, { method: 'POST', body, keepalive: true, credentials: 'omit', referrerPolicy: 'strict-origin' });
-        if (r.status >= 500) throw new Error(`days: ${r.status}`);
-        return r.ok ? 'ok' : 'refused';
-      },
-    },
-  };
-}
-
 const ctrl = new AppController({
   ...account(),
-  ...days(),
   ...toMaker(),
   transport,
   serverNow,

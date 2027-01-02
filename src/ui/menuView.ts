@@ -10,6 +10,8 @@ import { fullScreenButton } from './fullScreenButton';
 import { icon, mark } from './icons';
 import { messageStrip } from './common';
 import { askConfirm } from './confirmDialog';
+import { rating } from './rating';
+import { reportLink } from './reportButton';
 import { versionTag } from './version';
 
 export interface View {
@@ -87,6 +89,7 @@ export function menuView(ctrl: AppController, version: string): View {
     return f;
   };
   const fullScreen = h('div', { class: 'full-screen-slot' });
+  const like = rating(ctrl);
   const account = ctrl.accounts ? h('div', { class: 'menu-corner' }) : null;
   // Every page lies in the same place, so the box keeps its size when one goes to another (app.css).
   const backBtns: HTMLButtonElement[] = [];
@@ -97,10 +100,10 @@ export function menuView(ctrl: AppController, version: string): View {
     return h('section', { class: 'menu-page', attrs: { 'data-page': name, 'aria-label': title } }, h('div', { class: 'menu-head' }, back, h('h2', { text: title })), content);
   };
   const pages: Readonly<Record<MenuPage, HTMLElement>> = {
-    main: page('main', '', singleBtn, multiBtn, settingsBtn, install,
+    main: page('main', '', singleBtn, multiBtn, settingsBtn, install, like.el,
       h('div', { class: 'menu-tools' }, fullScreen,
         h('p', { class: 'foot links' }, h('a', { text: 'Network check', attrs: { href: './net-check.html' } }),
-          ctrl.accounts ? h('a', { text: 'Privacy', attrs: { href: PRIVACY_PAGE } }) : null))),
+          ctrl.accounts ? h('a', { text: 'Privacy', attrs: { href: PRIVACY_PAGE } }) : null, reportLink(ctrl)))),
     single: page('single', 'Single Player', cont, campaignBtn, soloBtn),
     multi: page('multi', 'Multiplayer', h('div', { class: 'menu-pair' }, publicBtn, hostBtn),
       alone('field', enterCode,
@@ -124,6 +127,7 @@ export function menuView(ctrl: AppController, version: string): View {
   const turn = (to: MenuPage): void => {
     const from = shown;
     shown = to;
+    if (to === 'main') like.look();
     for (const [name, p] of Object.entries(pages)) p.classList.toggle('off', name !== to);
     if (from === null) return;
     const first = to === 'main' ? (from === 'single' ? singleBtn : multiBtn) : pages[to].querySelector<HTMLElement>('.menu-btn:not([hidden] *)');
