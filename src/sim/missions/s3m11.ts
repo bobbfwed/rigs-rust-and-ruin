@@ -1,5 +1,5 @@
 // A foe that never looks at the player: it is on its way to somebody who cannot move, and it carries more plate than there is time to shoot through. The road
-// it takes is what can be shot: a bridge that hangs on one neck, and two mines on gallows. It sets out at once, so the first seconds have to be planned.
+// it takes is what can be shot: a bridge that hangs on one neck, and two mines under stones in the air. It sets out at once, so the first seconds have to be planned.
 
 import { ANCHOR, DIRT, GIRDER, ROCK } from '../constants';
 import { boulder, isle, piece, shape, slab } from '../pieces';
@@ -60,9 +60,10 @@ export const mission: MissionDef = {
     },
   ],
   things: [
+    // (The glass hangs so close below each mine that a cannon shell which sets the mine off breaks it as well: that is a task for pellets.)
     { t: 'mine', id: 'g1', x: 2400, y: 656, power: 10 }, { t: 'mine', id: 'g2', x: 3000, y: 656, power: 10 },
     { t: 'cog', id: 'meet', x: 2100, y: 760 },
-    { t: 'lamp', id: 'lantern', x: 1350, y: 742, r: 18 }, { t: 'lamp', id: 'light1', x: 2310, y: 704, r: 18 }, { t: 'lamp', id: 'light2', x: 2910, y: 704, r: 18 },
+    { t: 'lamp', id: 'lantern', x: 1350, y: 742, r: 18 }, { t: 'lamp', id: 'light1', x: 2400, y: 696, r: 18 }, { t: 'lamp', id: 'light2', x: 3000, y: 696, r: 18 },
   ],
   goal: { t: 'destroy' },
   cogs: [{ t: 'fetch', ids: ['meet'] }, { t: 'time', secs: 28 }, { t: 'spare', ids: ['lantern', 'light1', 'light2'] }],
