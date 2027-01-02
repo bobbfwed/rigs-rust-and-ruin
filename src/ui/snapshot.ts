@@ -1,5 +1,5 @@
 // A picture of the game for a report of a problem (reportPanel.ts). Made on the device, and sent only if the player says so. It is made of the page itself: the
-// canvas, and over it the interface, which the browser draws once more from a copy of the page inside an SVG picture. Names, the chat and room codes are never
+// canvas, and over it the interface, which the browser draws once more from a copy of the page inside an SVG picture. Names, the chat, and room codes are never
 // in it. In a room with others the interface is left out altogether, because it says their names in many places.
 
 import type { AppController } from '../app/controller';

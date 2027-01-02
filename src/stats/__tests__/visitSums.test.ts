@@ -30,6 +30,11 @@ describe('what the records say together', () => {
     expect(s.errors).toEqual([{ version: '0.2.10', text: 'x', n: 1 }, { version: '0.2.9', text: 'x', n: 2 }]);
     expect([s.likes, s.hands, s.matches[0]]).toEqual([[1, 0, 1], [{ name: 'touch', n: 2 }, { name: 'pad', n: 1 }], { name: 'solo', begun: 2, finished: 1, left: 0 }]);
   });
+  it('the pictures behind the menu, beside what the device asks for', () => {
+    const s = sumsOf([row({ art: 1 }), row({ art: 2, saves: 1 }), row({ art: 2, saves: 1, calm: 1 }), row({}), row({ art: 1, more: 1 })]);
+    expect(s.art.map(c => c.n)).toEqual([1, 0, 2, 1]);
+    expect(s.asks.map(c => c.n)).toEqual([2, 1, 0, 1]);
+  });
   it('nothing at all is no error, and neither is rubbish', () => {
     expect(sumsOf([]).length.middle).toBe(0);
     expect(part([1, 2, 3, 4], 0.5)).toBe(2.5);

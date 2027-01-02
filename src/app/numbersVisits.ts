@@ -16,7 +16,7 @@ const KEEP_DAYS = 120;
 const n = (v: number): string => Math.round(v).toLocaleString('en');
 const one = (v: number): string => v.toLocaleString('en', { maximumFractionDigits: 1 });
 const share = (v: number, all: number): string => (all ? `${Math.round((v / all) * 100)}%` : '');
-const box = (title: string, note: string, ...c: Child[]): HTMLElement => h('section', { class: 'card' }, h('h2', { text: title }), note ? h('p', { class: 'note', text: note }) : null, c);
+const box = (title: string, note: string, ...c: Child[]): HTMLElement => h('section', { class: title.startsWith('Errors') ? 'card errors' : 'card' }, h('h2', { text: title }), note ? h('p', { class: 'note', text: note }) : null, c);
 const none = (): HTMLElement => h('p', { class: 'note', text: 'Nothing yet.' });
 
 /** A list with bars. `all`: what the shares are of. */
@@ -49,8 +49,9 @@ function view(s: VisitSums): HTMLElement[] {
       box('How long they have been playing', 'Since the first visit of the device.', bars(s.ages, v, 9, AGES)), box('How many visits they have made', 'This one included.', bars(s.been, v, 9, { 1: 'The first' })),
       box('How soon they come back', 'After the visit before.', bars(s.gaps, back, 9, GAPS)),
       box('Matches', '', grid([['', ''], ['Begun', ''], ['Finished', ''], ['Left', '']], s.matches.map(m => [MATCH[m.name], n(m.begun), n(m.finished), n(m.left)]))),
-      box('Devices', '', bars(s.kinds, v, 9, KIND)), box('Models', 'Only where the browser tells: Chrome and its relatives on Android, iPhone and iPad.', bars(s.models, v)),
+      box('Devices', '', bars(s.kinds, v, 9, KIND)), box('Models', 'Only where the browser tells: Chrome and its relatives on Android, iPhone, and iPad.', bars(s.models, v)),
       box('Systems', '', bars(s.systems, v)), box('Browsers', '', bars(s.browsers, v)), box('Installed or not', '', bars(s.installed, v)), box('Controls', 'A visit may have several.', bars(s.hands, v, 9, HANDS)),
+      box('What the device asks for', 'To save data, or less movement.', bars(s.asks, v)), box('Pictures behind the menu', 'When the first record of the visit was made.', bars(s.art, v)),
       box('Versions', '', bars(s.versions, v)), box('How they came', '', bars(s.from, v, 12, FROM)), box('Languages', '', bars(s.languages, v)), box('Settings that were changed', '', bars(s.settings, v, 12, SET)),
       box('Hour of the day', 'On the clock of the device.', bars(s.hours, v, 24)), box('Rooms that could not be reached', '', bars(s.fails, v))),
     box('Errors of the program', 'The first one of each record, the newest version first.', s.errors.length ? grid([['Version', ''], ['Records', ''], ['Error', '']], s.errors.slice(0, 60).map(e => [e.version, n(e.n), h('td', { class: 'text', text: e.text })])) : none()),

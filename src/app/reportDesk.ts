@@ -15,7 +15,7 @@ export interface ReportDeps {
   send(parcel: Parcel): Promise<Answer>;
 }
 
-/** What is being played, without anybody's name and without the room code. */
+/** What is being played, without anybody's name, and without the room code. */
 export function sceneOf(ctrl: AppController): Scene {
   const { room, mission } = ctrl, m = room?.match ?? null, solo = ctrl.state.solo, seat = ctrl.mySeat;
   const plan = seat === null ? null : room?.phase === 'battle' ? room.battle?.plans[seat] ?? null : ctrl.draft;

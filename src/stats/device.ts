@@ -11,6 +11,8 @@ export interface Told {
   installed: boolean;
   width: number; height: number; ratio: number;
   memory?: number; cores?: number; lang?: string;
+  /** It asks pages to save data; it asks for less movement; the menu has shown its pictures (null: the menu was not there yet). */
+  saves?: boolean; calm?: boolean; art?: boolean | null;
 }
 export type DeviceKind = 'phone' | 'tablet' | 'computer';
 export interface DeviceFacts {
@@ -24,6 +26,9 @@ export interface DeviceFacts {
   /** Device pixels per CSS pixel, gigabytes, processor cores: 0 where unknown, or where the model says it already. */
   ratio: number; mem: number; cores: number;
   lang: string;
+  saves: boolean; calm: boolean;
+  /** The pictures behind the menu: 1 shown, 2 not shown, 0 the menu was not there yet. */
+  art: 0 | 1 | 2;
 }
 
 const clean = (s: string, most: number): string => s.replace(/[^A-Za-z0-9 ._+()/-]/g, '').replace(/\s+/g, ' ').trim().slice(0, most);
@@ -66,6 +71,7 @@ export function deviceFacts(t: Told): DeviceFacts {
     kind, model, sys: clean(systemOf(t, ios ? 'ios' : android ? 'android' : null), 24), web: web ? `${web[0]} ${web[1].exec(t.ua)![1]!.slice(0, 4)}` : '', installed: t.installed, view: `${px(t.width)}x${px(t.height)}`,
     ratio: known ? 0 : Math.min(9, Math.round(t.ratio * 2) / 2), mem: known ? 0 : Math.min(64, t.memory ?? 0), cores: known ? 0 : [32, 16, 12, 8, 6, 4, 2].find(n => cores >= n) ?? 0,
     lang: (/^[a-z]{2,3}(?=$|-)/.exec((t.lang ?? '').toLowerCase())?.[0]) ?? '',
+    saves: t.saves === true, calm: t.calm === true, art: t.art === true ? 1 : t.art === false ? 2 : 0,
   };
 }
 

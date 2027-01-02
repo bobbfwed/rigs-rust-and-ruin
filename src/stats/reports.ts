@@ -81,7 +81,7 @@ export function facts(r: Report): [string, string][] {
       ['Live rounds', r.game === 'mission' ? '' : yes(r.live)], ['Teams', r.game === 'mission' ? '' : yes(r.teams)], ['This device is the host', r.game === 'code' || r.game === 'open' ? yes(r.host) : ''], ['Number of the battlefield', r.seed || ''],
     ] as [string, string | number][]),
     ['Device', [{ phone: 'Phone', tablet: 'Tablet', computer: 'Computer' }[d.kind], d.model].filter(Boolean).join(', ')], ['System', d.sys], ['Browser', d.web], ['Installed as an app', yes(d.installed)], ['Size of the page', d.view.replace('x', ' x ')],
-    ['Pixel density', d.ratio || ''], ['Memory', d.mem ? `${d.mem} GB` : ''], ['Processor cores', d.cores || ''], ['Language', d.lang],
+    ['Pixel density', d.ratio || ''], ['Memory', d.mem ? `${d.mem} GB` : ''], ['Processor cores', d.cores || ''], ['Language', d.lang], ['Asks to save data', yes(d.saves)], ['Asks for less movement', yes(d.calm)], ['Pictures behind the menu', ['', 'Shown', 'Not shown'][d.art]!],
     ['Pictures per second', r.ms ? `${Math.round(1000 / r.ms)}, in slow moments ${Math.round(1000 / Math.max(1, r.slow))}` : ''], ['Connection', r.link], ['A room could not be reached', r.fail], ['Errors of the program', r.errors.join('\n')], ['Your rig', r.rig],
   ];
   return all.flatMap(([k, v]) => (v === '' ? [] : [[k, String(v)] as [string, string]]));
@@ -103,7 +103,7 @@ export function readReport(x: Record<string, unknown>): { report: Report; pic: s
       kind: Object.hasOwn(REPORT_KINDS, kind) ? kind as ReportKind : 'other', text: s(from.text, WORDS_MOST), app: s(from.app, 24), at: s(from.at, 24), screen: s(from.screen, 20), game: Object.hasOwn(GAMES, game) ? game as Scene['game'] : '',
       phase: s(from.phase, 20), round: n(from.round), players: n(from.players), bots: n(from.bots), host: from.host === true, live: from.live === true, teams: from.teams === true, mission: s(from.mission, 20), map: s(from.map, 40), gravity: s(from.gravity, 20), seed: n(from.seed),
       rig: s(from.rig, RIG_MOST), link: s(from.link), fail: s(from.fail), ms: n(from.ms), slow: n(from.slow), errors: Array.isArray(from.errors) ? from.errors.slice(0, 5).map(e => s(e)) : [],
-      device: { kind: dk === 'phone' || dk === 'tablet' ? dk : 'computer', model: s(dev.model, 40), sys: s(dev.sys, 24), web: s(dev.web, 24), installed: dev.installed === true, view: s(dev.view, 11), ratio: n(dev.ratio), mem: n(dev.mem), cores: n(dev.cores), lang: s(dev.lang, 3) },
+      device: { kind: dk === 'phone' || dk === 'tablet' ? dk : 'computer', model: s(dev.model, 40), sys: s(dev.sys, 24), web: s(dev.web, 24), installed: dev.installed === true, view: s(dev.view, 11), ratio: n(dev.ratio), mem: n(dev.mem), cores: n(dev.cores), lang: s(dev.lang, 3), saves: dev.saves === true, calm: dev.calm === true, art: dev.art === 1 || dev.art === 2 ? dev.art : 0 },
     },
   };
 }

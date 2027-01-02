@@ -1,5 +1,5 @@
 // One record for each visit, for the maker of the game: on what the game runs, how long and what was played, where people stop, and how well it runs
-// (docs/statistics.md says what each field means, and public/privacy.html says it to the players). There is no name, no account and no id in it. How often a
+// (docs/statistics.md says what each field means, and public/privacy.html says it to the players). There is no name, no account, and no id in it. How often a
 // device has been here is worked out on the device, and only a coarse step of it is told. No DOM.
 //
 // A visit begins with the first tap or key and is over after half an hour without one. Nobody knows when a page is seen for the last time: a phone may drop it
@@ -22,7 +22,7 @@ export const VISIT_MOST = 1800;
 
 /** Everything there is in a record: a number up to so much, or a text up to so many characters. What is 0 or empty is left out. */
 export const VISIT_NUMBERS = {
-  hour: 23, ratio: 9, mem: 64, cores: 32, inst: 1, acc: 1, more: 1, had: 1440, min: 1440, build: 1440, battle: 1440, menu: 1440,
+  hour: 23, ratio: 9, mem: 64, cores: 32, inst: 1, saves: 1, calm: 1, art: 2, acc: 1, more: 1, had: 1440, min: 1440, build: 1440, battle: 1440, menu: 1440,
   solo: 99, soloEnd: 99, soloLeft: 99, code: 99, codeEnd: 99, codeLeft: 99, open: 99, openEnd: 99, openLeft: 99, rounds: 999,
   tries: 999, won: 999, unwon: 99, cogs: 400, ms: 256, slow: 256, stalls: 999, errs: 999, like: 3,
 } as const;
@@ -320,7 +320,7 @@ export class VisitCounter {
   private record(v: Open): string {
     const p = v.part, f = this.d.device(), speed = this.frames.read() ?? p.speed, mins = (s: number): number => Math.round(s / 60), more = v.records > 0;
     const r: VisitRecord = {
-      app: v.app, hour: v.hour, kind: f.kind, model: f.model, sys: f.sys, web: f.web, view: f.view, lang: f.lang, ratio: f.ratio, mem: f.mem, cores: f.cores, inst: f.installed ? 1 : 0,
+      app: v.app, hour: v.hour, kind: f.kind, model: f.model, sys: f.sys, web: f.web, view: f.view, lang: f.lang, ratio: f.ratio, mem: f.mem, cores: f.cores, inst: f.installed ? 1 : 0, saves: f.saves ? 1 : 0, calm: f.calm ? 1 : 0, art: f.art,
       by: p.by.join('+'), set: this.d.settings().join('+'), acc: this.d.signedIn() ? 1 : 0,
       min: mins(total(p)), build: mins(p.secs.build), battle: mins(p.secs.battle), menu: mins(p.secs.menu), ...p.n,
       unwon: p.map.filter(m => m.won === 0 && !m.before).length, map: missionsText(p.map), last: p.last,

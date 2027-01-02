@@ -1,4 +1,4 @@
-// Tries what is told to the maker of the game on the running page, as a player would: the form for reporting a problem from the start menu, the settings and a
+// Tries what is told to the maker of the game on the running page, as a player would: the form for reporting a problem from the start menu, the settings, and a
 // running game, with its picture; the question whether the game is liked; and the record of a visit. Everything goes to the stand-in on this computer.
 //   npx vite --port 5201 --strictPort        (in another window)
 //   node tools/account-rules.mjs --keep      (in a third)

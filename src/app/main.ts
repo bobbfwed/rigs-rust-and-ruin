@@ -15,6 +15,7 @@ import { CAMPAIGN_KEY, DESIGNS_KEY } from '../campaign';
 import { gameRules } from '../session/gameRules';
 import type { KeyStore } from '../session/store';
 import { localStorageStore, sessionStorageStore } from '../session/store';
+import { artSeen } from '../ui/backdrop';
 import { mountApp } from '../ui/mount';
 import { daysRequest } from '../stats';
 import { plainError } from '../stats/device';
@@ -144,7 +145,7 @@ function toMaker(): Pick<AppDeps, 'days' | 'visit' | 'report'> {
   // (`last`: goes out even if the page is closed right now. Browsers allow that only for little.)
   const post = (last: boolean) => async (url: string, body: string): Promise<number> =>
     (await fetch(url, { method: 'POST', body, keepalive: last, credentials: 'omit', referrerPolicy: 'strict-origin' })).status;
-  const device = askDevice(standalone);
+  const device = askDevice(standalone, () => artSeen.now);
   return {
     ...(keepsToItself ? {} : { days: {
       phone: window.matchMedia('(pointer: coarse)').matches,

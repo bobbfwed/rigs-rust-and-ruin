@@ -4,10 +4,10 @@ import type { DeviceFacts } from '../stats/device';
 import { deviceFacts } from '../stats/device';
 
 interface Hints { model?: string; platformVersion?: string }
-type Nav = Navigator & { userAgentData?: { getHighEntropyValues?(names: string[]): Promise<Hints> }; deviceMemory?: number };
+type Nav = Navigator & { userAgentData?: { getHighEntropyValues?(names: string[]): Promise<Hints> }; deviceMemory?: number; connection?: { saveData?: boolean } };
 
-/** Gives a function that always has the answer: the name of a phone comes a moment after the rest. */
-export function askDevice(installed: () => boolean): () => DeviceFacts {
+/** Gives a function that always has the answer: the name of a phone comes a moment after the rest. `art`: whether the menu has shown its pictures. */
+export function askDevice(installed: () => boolean, art: () => boolean | null): () => DeviceFacts {
   const nav = navigator as Nav;
   let hints: Hints = {};
   nav.userAgentData?.getHighEntropyValues?.(['model', 'platformVersion']).then((got) => { hints = got; }, () => undefined);
@@ -15,6 +15,7 @@ export function askDevice(installed: () => boolean): () => DeviceFacts {
     ua: nav.userAgent, ...(hints.model ? { model: hints.model } : {}), ...(hints.platformVersion ? { platformVersion: hints.platformVersion } : {}),
     touches: nav.maxTouchPoints ?? 0, coarse: window.matchMedia('(pointer: coarse)').matches, installed: installed(), width: window.innerWidth, height: window.innerHeight, ratio: window.devicePixelRatio || 1,
     ...(nav.deviceMemory ? { memory: nav.deviceMemory } : {}), ...(nav.hardwareConcurrency ? { cores: nav.hardwareConcurrency } : {}), lang: nav.language,
+    saves: nav.connection?.saveData === true, calm: window.matchMedia('(prefers-reduced-motion: reduce)').matches, art: art(),
   });
 }
 

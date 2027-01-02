@@ -15,7 +15,7 @@ import { sceneOf } from '../reportDesk';
 import type { AppWorld, Device } from './helpers';
 import { codeOf, device, match, run, until, world } from './helpers';
 
-const PHONE: DeviceFacts = { kind: 'phone', model: 'M1', sys: 'Android 15', web: 'Chrome 140', installed: false, view: '840x390', ratio: 0, mem: 0, cores: 0, lang: 'en' };
+const PHONE: DeviceFacts = { kind: 'phone', model: 'M1', sys: 'Android 15', web: 'Chrome 140', installed: false, view: '840x390', ratio: 0, mem: 0, cores: 0, lang: 'en', saves: true, calm: false, art: 2 };
 const WHEELS: BuildOp[] = [2, -2].map((x): BuildOp => ({ t: 'part', at: k(x, 2), kind: 'wheel', facing: 0 }));
 beforeAll(() => addMission({
   id: 's1m95', title: 'Flat', hint: 'Over there.', map: { w: 1600, h: 800, pieces: [piece(DIRT, [0, 600, 1600, 600], [0, 800, 1600, 800], 0, 90), slab(ANCHOR, 0, 1600, 780, 20)] },
@@ -50,7 +50,7 @@ describe('the record of a visit', () => {
     a.ctrl.visit!.use('touch');
     a.ctrl.pageVisibility(true);
     expect(told).toHaveLength(1);
-    expect(told[0]).toMatchObject({ app: 'test', kind: 'phone', model: 'M1', by: 'touch', set: 'sound', last: 's1m95', unwon: 1, age: 'first' });
+    expect(told[0]).toMatchObject({ app: 'test', kind: 'phone', model: 'M1', by: 'touch', set: 'sound', saves: 1, art: 2, last: 's1m95', unwon: 1, age: 'first' });
     expect(told[0]!.map).toMatch(/^s1m95:/);
   });
   it('switched off, nothing is told', async () => {

@@ -1,5 +1,5 @@
 // The form for reporting a problem, over whatever screen there is. A solo game waits behind it (controller.ts). It is built once when it opens and then only
-// changed in places, so that the text, the focus and a phone's keyboard stay. What was written is kept while the page is open, until it was sent.
+// changed in places, so that the text, the focus, and a phone's keyboard stay. What was written is kept while the page is open, until it was sent.
 
 import type { AppController } from '../app/controller';
 import { sceneOf } from '../app/reportDesk';
@@ -57,7 +57,7 @@ export function reportPanel(ctrl: AppController, root: HTMLElement): { el: HTMLE
       frame.scrollIntoView({ block: 'nearest' });
     };
     const more = h('details', { class: 'report-more' }, h('summary', { text: 'What else is sent' }),
-      h('p', { class: 'hint', text: 'Only this. No name, no account, no room code and nothing of the chat.' }),
+      h('p', { class: 'hint', text: 'Only this. No name, no account, no room code, and nothing of the chat.' }),
       h('dl', null, facts(report()).map(([k, v]) => [h('dt', { text: k }), h('dd', { text: v })])));
     const said = h('p', { class: 'report-said', attrs: { role: 'status' } });
     const send = h('button', { class: 'btn btn-warm', attrs: { 'data-report': 'send' }, onclick: () => { void go(); } }, 'Send');
@@ -86,7 +86,7 @@ export function reportPanel(ctrl: AppController, root: HTMLElement): { el: HTMLE
       look();
       const out = await desk.send(report(), wanted ? picture : null), kept = out || desk.waiting > 0;
       sending = false;
-      if (kept) text = '';
+      if (kept) { text = ''; kind = 'broken'; }
       if (!box?.contains(foot)) { ctrl.notify(out ? 'Your report was sent. Thank you.' : kept ? 'Your report waits on this device and goes out later.' : 'Your report could not be sent.'); return; }
       if (!kept) { said.textContent = 'It could not be sent, and there is no room to keep it. Please try again later.'; look(); return; }
       const done = h('button', { class: 'btn btn-warm', attrs: { 'data-report': 'done' }, onclick: () => ctrl.closeReport() }, 'Close');

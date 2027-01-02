@@ -30,7 +30,7 @@ export interface VisitSums {
   /** Minutes of a visit: the middle one, and those below which a quarter and three quarters of all are. */
   length: { low: number; middle: number; high: number }; lengths: Count[];
   where: Count[]; ages: Count[]; been: Count[]; gaps: Count[];
-  kinds: Count[]; models: Count[]; systems: Count[]; browsers: Count[]; installed: Count[]; versions: Count[]; languages: Count[]; from: Count[]; hands: Count[]; settings: Count[]; hours: Count[];
+  kinds: Count[]; models: Count[]; systems: Count[]; browsers: Count[]; installed: Count[]; asks: Count[]; art: Count[]; versions: Count[]; languages: Count[]; from: Count[]; hands: Count[]; settings: Count[]; hours: Count[];
   speeds: Speed[]; missions: MissionSum[];
   matches: { name: 'solo' | 'code' | 'open'; begun: number; finished: number; left: number }[];
   likes: [number, number, number]; fails: Count[];
@@ -90,13 +90,15 @@ export function sumsOf(rows: readonly VisitRow[]): VisitSums {
   const errors = new Map<string, { version: string; text: string; n: number }>();
   for (const { r } of rows) if (r.err) { const version = r.app ?? '?', k = `${version} ${r.err}`, e = errors.get(k); if (e) e.n++; else errors.set(k, { version, text: r.err, n: 1 }); }
   const hours = new Tally(...Array.from({ length: 24 }, (_, i) => String(i))), installed = new Tally('In a browser', 'Installed');
-  for (const { r } of firsts) { hours.add(String(r.hour ?? 0)); installed.add(r.inst ? 'Installed' : 'In a browser'); }
+  // (Whether the pictures behind the menu came may depend on what the device asks for: so each way is counted by itself.)
+  const asks = new Tally('Neither', 'Saves data', 'Less movement', 'Both'), art = new Tally('Shown', 'Not shown', 'Not shown, and saves data', 'The menu was not opened');
+  for (const { r } of firsts) { hours.add(String(r.hour ?? 0)); installed.add(r.inst ? 'Installed' : 'In a browser'); asks.add(r.saves ? (r.calm ? 'Both' : 'Saves data') : r.calm ? 'Less movement' : 'Neither'); art.add(r.art === 1 ? 'Shown' : r.art !== 2 ? 'The menu was not opened' : r.saves ? 'Not shown, and saves data' : 'Not shown'); }
 
   return {
     records: rows.length, visits: firsts.length, minutes: sum('min'), length: { low: part(lengths, 0.25), middle: part(lengths, 0.5), high: part(lengths, 0.75) }, lengths: steps.asIs,
     where: [{ name: 'Building', n: sum('build') }, { name: 'In battle', n: sum('battle') }, { name: 'Menus and lobby', n: sum('menu') }],
     ages: count('age', ...AGE_STEPS).asIs, been: count('been', ...BEEN_STEPS).asIs, gaps: count('gap', ...AGE_STEPS.slice(1)).asIs,
-    kinds: count('kind').most, models: count('model').most, systems: count('sys').most, browsers: count('web').most, installed: installed.asIs, versions: count('app').asIs.sort((a, b) => byVersion(a.name, b.name)),
+    kinds: count('kind').most, models: count('model').most, systems: count('sys').most, browsers: count('web').most, installed: installed.asIs, asks: asks.asIs, art: art.asIs, versions: count('app').asIs.sort((a, b) => byVersion(a.name, b.name)),
     languages: count('lang').most, from: count('from').most, hands: split('by').most, settings: split('set').most, hours: hours.asIs,
     speeds, missions: [...missions.values()].map(({ first, ...m }) => ({ ...m, perWin: m.won ? first / m.won : 0 })).sort((a, b) => a.id.localeCompare(b.id, 'en', { numeric: true })),
     matches: (['solo', 'code', 'open'] as const).map(name => ({ name, begun: sum(name), finished: sum(`${name}End`), left: sum(`${name}Left`) })),
