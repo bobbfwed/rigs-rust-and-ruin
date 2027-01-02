@@ -16,6 +16,7 @@ import { mission as s1m10 } from './s1m10';
 import { mission as s1m11 } from './s1m11';
 import { mission as s1m12 } from './s1m12';
 import { mission as s1m13 } from './s1m13';
+import { mission as s1m14 } from './s1m14';
 import { mission as s2m01 } from './s2m01';
 import { mission as s2m02 } from './s2m02';
 import { mission as s2m03 } from './s2m03';
@@ -40,7 +41,7 @@ import type { MissionDef } from './types';
 
 export const MISSIONS: readonly MissionDef[] = [s1m01, s1m02, s1m03, s1m11, s1m04,
   s1m05, s1m12, s1m06, s1m13, s1m07,
-  s1m08, s1m09, s1m10,
+  s1m08, s1m14, s1m09, s1m10,
   s2m01, s2m02, s2m03, s2m04, s2m05,
   s2m09, s2m08, s2m06, s2m07, s2m10,
   s3m03, s3m07, s3m06, s3m01, s3m05,
