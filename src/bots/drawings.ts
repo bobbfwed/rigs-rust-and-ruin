@@ -355,7 +355,7 @@ export function drawing(character: Character, rng: Rng): Drawing {
   return { character, ...WAYS[character], under, bays };
 }
 
-/** One seat in so many is a flier. (All four maps have the room: measured, they win on each. A map without any would have to be left out here.) */
+/** One seat in so many is a flier. (All maps have the room: measured, they win on each, on the Hanging Yard and Hollow Flats less than their share. A map without any would have to be left out here.) */
 const FLIERS = 5;
 
 /** Whether a computer player in this seat flies. Only in live rounds: a planned one has to know its whole way beforehand. */
