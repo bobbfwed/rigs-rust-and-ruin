@@ -95,6 +95,8 @@ export interface MapDef {
   teams?: TeamStarts;
   /** The safe area at the start of round 1, 2, 3 ...; the last one stays. During a battle it moves on to the next. */
   ruinPlan?: readonly RuinStep[];
+  /** Where the last dry ground is, if that is not halfway between the borders: there those go who know of nobody (`middleX` in ruin.ts). */
+  middle?: number;
 }
 
 /** While loose ground is searched for, the state of a cell is kept in the spare bits of its material. */

@@ -1,7 +1,7 @@
 // A computer player in the air: which places it can fly to, and the flight there. The hands are those of the autopilot that works
 // out planned routes (route/autopilot.ts), the way through the air comes from route/air.ts; live.ts decides where to go and when.
 
-import { GRAVITY, SHELLS, SIGHT, THRUST_FUEL, THRUST_MASS, allied, fuelNow, groundOf } from '../sim/index';
+import { GRAVITY, SHELLS, SIGHT, THRUST_FUEL, THRUST_MASS, allied, fuelNow, groundOf, mapById, middleX } from '../sim/index';
 import type { Combat } from '../sim/index';
 import { PART_THRUSTER } from '../sim/constants';
 import { cosDeg, sinDeg } from '../sim/fixed';
@@ -218,7 +218,7 @@ export class Wings {
     let n = this.floorNear(c, f, me, -10);
     if (n < 0) n = this.floorNear(c, f, me, -420);
     const area = c.ruin.next;
-    const x = n >= 0 ? f.x[n]! : (area.left + area.right) / 2;
+    const x = n >= 0 ? f.x[n]! : middleX(mapById(c.before.map), area);
     const floor = n >= 0 ? f.y[n]! : me.y - 100;
     this.flight = {
       way: [me.x, me.y, x + this.body.mx, floor - this.low - 50 + this.body.my], x, floor, node: n, k: 1, sx: me.x, sy: me.y,

@@ -51,7 +51,7 @@ export type { Aim, Rehearsal, ShotPath } from './rehearse';
 // The map and the tables.
 export { groundOf } from './ground';
 export { GAME_MAPS, mapById } from './maps';
-export { safeArea } from './ruin';
+export { middleX, safeArea } from './ruin';
 export type { MapPiece } from './terrain';
 export * from './constants';
 export * from './types';

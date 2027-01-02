@@ -64,6 +64,7 @@ of `whereabouts`. In a running battle `combat.heard[viewer][seat]` has the seat 
 Who begins in a poor place gets extra money (`MapDef.extra`, `Rig.extra`); the interface tells everybody.
 In a match of teams `MapDef.teams` takes its place: one sum for every player of the western team and one for the
 eastern, others for live rounds, and other starts where a half is too far from where the last rounds are fought.
+Where the last ground is not halfway between the borders, `MapDef.middle` says where it is: bots that know of nobody, the overview, and new guns take that as the middle (`middleX`).
 
 ### Live acts
 Plans are not all that travels: `LiveAct` is what a player does while the battle runs. The host gives each a tick, and
