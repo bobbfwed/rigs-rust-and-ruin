@@ -1,6 +1,6 @@
 // Measures the routes that the game works out for a click (src/route): how often the rig gets there, how near, how long it takes,
 // why not, and how long the computing takes. Every route is then run in a real rehearsal from its orders alone, and in the battle of all rigs.
-// Usage: node tools/routes.mjs [--stops=40] [--maps=terraces,shelf,quarry,longgorge] [--rigs=starter,grown,tall,flyer] [--seed=1]
+// Usage: node tools/routes.mjs [--stops=40] [--maps=terraces,shelf,quarry,longgorge,yard,hollow] [--rigs=starter,grown,tall,flyer] [--seed=1]
 //        [--anywhere] (also places that `reachSteps` does not offer: random points of the map) [--jobs=N] [--list] (every miss)
 //        [--air] (for rigs that fly: places in the air to hang at, in the open, beside a ledge, under a roof; every other time two of them)
 //        [--gear=jets|legs] (another device to get level)
@@ -177,7 +177,7 @@ async function main() {
   const seed0 = Number(flag('seed', 1));
   const each = Math.min(stops, 10);
   const jobs = [];
-  for (const rig of String(flag('rigs', 'starter,grown,tall,flyer')).split(',')) for (const map of String(flag('maps', 'terraces,shelf,quarry,longgorge')).split(',')) {
+  for (const rig of String(flag('rigs', 'starter,grown,tall,flyer')).split(',')) for (const map of String(flag('maps', 'terraces,shelf,quarry,longgorge,yard,hollow')).split(',')) {
     for (let k = 0; k * each < stops; k++) jobs.push({ rig, map, seed: seed0 + k, stops: each, anywhere: !!flag('anywhere'), several: !!flag('several'), gear: flag('gear', ''), air: !!flag('air') });
   }
   const results = [];

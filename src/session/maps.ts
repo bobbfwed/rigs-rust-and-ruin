@@ -16,6 +16,8 @@ const NOTES = {
 /** Where a map has more to say than that. */
 const OWN_NOTES: Readonly<Record<string, string>> = {
   longgorge: 'Two countries full of tunnels. The storm ends in the canyon between them.',
+  yard: 'Open towers over nothing, joined by bridges. The outer towers fall first.',
+  hollow: 'A thin crust over caves. The water fills the caves first, and only the hill in the middle stays dry.',
 };
 
 export const MAPS: readonly MapInfo[] = GAME_MAPS.map((m) => ({ id: m.id, name: m.name, note: OWN_NOTES[m.id] ?? NOTES[m.ruin] }));

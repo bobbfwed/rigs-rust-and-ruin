@@ -82,8 +82,8 @@ function storeys(t: Terrain, x: number): number {
 }
 
 describe('the maps of the game', () => {
-  it('are the four of the plan, each with its own ruin (the long gorge has a late storm)', () => {
-    expect(GAME_MAPS.map((m) => `${m.id} ${m.ruin}`)).toEqual(['terraces storm', 'shelf crumble', 'quarry flood', 'longgorge storm']);
+  it('are the six of the plan, each with its own ruin (the long gorge has a late storm), new ones at the end', () => {
+    expect(GAME_MAPS.map((m) => `${m.id} ${m.ruin}`)).toEqual(['terraces storm', 'shelf crumble', 'quarry flood', 'longgorge storm', 'yard crumble', 'hollow flood']);
     expect(new Set(MAPS.map((m) => m.id)).size).toBe(MAPS.length);
     for (const m of MAPS) expect(mapById(m.id)).toBe(m);
   });
@@ -273,7 +273,7 @@ describe('the safe areas', () => {
     for (const map of GAME_MAPS) {
       const last = map.ruinPlan![map.ruinPlan!.length - 1]!;
       const open = map.ruin === 'none' || map.ruin === 'flood';
-      const mid = map.id === 'longgorge' ? 6000 : 4580;
+      const mid = { longgorge: 6000, hollow: 6660 }[map.id] ?? 4580;
       const x0 = open ? mid - 420 : last.left;
       const x1 = open ? mid + 420 : last.right;
       for (const seed of SEEDS) {

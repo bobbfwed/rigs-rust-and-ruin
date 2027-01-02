@@ -1,6 +1,6 @@
 // Plays many bot matches, on several processor cores at once, and prints what matters for the balance.
-// Usage: node tools/match.mjs [matches=200] [--seats=2,4,8] [--maps=terraces,shelf,quarry,longgorge]
-//        [--where] (live: the places where bots are held fast or wait)
+// Usage: node tools/match.mjs [matches=200] [--seats=2,4,8] [--maps=terraces,shelf,quarry,longgorge,yard,hollow]
+//        [--where] (how long each start lasts, and the places where the ruin and falls end rigs; live: also those where bots are held fast or wait)
 //        [--live] [--teams] (seats take turns: 0 1 0 1 ...; --teams=3 gives team 0 three seats)
 //        [--gravity=normal|low|heavy|fickle|fading] [--payout=0.5|1|1.5|2|3] (the settings of the lobby)
 //        [--level=medium|easy|hard|mix, or one per seat: easy,medium,medium] [--duel=hard,medium] [--seed=1] [--jobs=N] [--fuzz=N]
@@ -113,7 +113,7 @@ export function play(job, others) {
     if (c.world.dealtBy[SHELLS.length + 1] > 0) out.dealt.tank = (out.dealt.tank ?? 0) + c.world.dealtBy[SHELLS.length + 1];
     const next = finishCombat(c);
     out.stepMs += performance.now() - c0;
-    next.rigs.forEach((r, i) => { if (s.rigs[i].alive && !r.alive) out.outs.push({ round: s.round, how: r.out.how, self: r.out.by === i, core: s.rigs[i].core, level: levels[i] }); });
+    next.rigs.forEach((r, i) => { if (s.rigs[i].alive && !r.alive) out.outs.push({ round: s.round, start: byX.indexOf(i), how: r.out.how, self: r.out.by === i, x: c.world.jx[c.world.rigCore[c.rigOf[i]]], y: c.world.jy[c.world.rigCore[c.rigOf[i]]], core: s.rigs[i].core, level: levels[i] }); });
     const paid = next.rigs.filter((r) => r.alive && r.earned).map((r) => r.earned);
     out.income.push({ n: paid.length, base: 0, balance: 0, damage: 0, scrap: 0, crates: 0 });
     for (const e of paid) for (const k of ['base', 'balance', 'damage', 'scrap', 'crates']) out.income.at(-1)[k] += e[k];
@@ -133,6 +133,7 @@ export function play(job, others) {
   out.winnerStart = s.winner < 0 ? -1 : byX.indexOf(s.winner);
   out.winnerLevel = s.winner < 0 ? '' : levels[s.winner];
   out.stood = s.rigs.map((r, i) => ({ level: levels[i], rounds: r.alive ? out.rounds : r.outRound }));
+  out.lasted = byX.map((i) => (s.rigs[i].alive ? out.rounds + 1 : s.rigs[i].outRound));
   out.holes = s.carves.length;
   out.ms = performance.now() - t0;
   return out;
@@ -143,7 +144,7 @@ async function main() {
   const args = process.argv.slice(2);
   const opt = (name, otherwise) => args.find((a) => a.startsWith(`--${name}=`))?.split('=')[1] ?? otherwise;
   const matches = Number(args.find((a) => /^\d+$/.test(a))) || 200;
-  const maps = opt('maps', 'terraces,shelf,quarry,longgorge').split(',');
+  const maps = opt('maps', 'terraces,shelf,quarry,longgorge,yard,hollow').split(',');
   const seats = opt('seats', '2,4,8').split(',').map(Number);
   const seed = Number(opt('seed', '1'));
   const level = opt('level', 'medium');
@@ -231,6 +232,7 @@ function report(done, wall, cores, failed) {
   const sudden = (l) => pct(l.filter((o) => o.core > 0.8).length, l.length);
   const lost = done.flatMap((d) => d.result.lost).sort((a, b) => a - b);
   console.log(`  Core above 80% when the battle began: ${sudden(whole)} (without falls), by a shot ${sudden(outs.filter((o) => o.how === 'shot'))}; a battle that hurts a Core takes ${pct(median(lost), 1)} of it (one in ten ${pct(lost[Math.floor(lost.length * 0.9)] ?? 0, 1)})`);
+  if (args.includes('--where')) for (const m of [...new Set(done.map((d) => d.job.map))].sort()) for (const how of ['ruin', 'fall']) { const at = {}; for (const o of done.filter((d) => d.job.map === m).flatMap((d) => d.result.outs)) if (o.how === how) { const k = `${Math.round(o.x / 300) * 300},${Math.round(o.y / 300) * 300}`; at[k] = (at[k] ?? 0) + 1; } console.log(`  ${how} on ${m}: ${Object.entries(at).sort((a, b) => b[1] - a[1]).slice(0, 14).map(([p, n]) => `${p}: ${n}`).join('  ')}`); }
   const early = outs.filter((o) => o.round <= 2);
   if (early.length > 0) console.log(`  in rounds 1 and 2: ${['shot', 'crash', 'ruin', 'fall'].map((h) => `${h} ${early.filter((o) => o.how === h).length}`).join(', ')}`);
   const perRound = [];
@@ -267,6 +269,7 @@ function report(done, wall, cores, failed) {
     const l = done.filter((d) => d.job.seats === n && d.result.winner >= 0);
     const count = (f) => Array.from({ length: n }, (_, i) => l.filter((d) => f(d) === i).length).join(' ');
     const perMap = [...new Set(l.map((d) => d.job.map))].sort().map((m) => `${m} ${Array.from({ length: n }, (_, i) => l.filter((d) => d.job.map === m && d.result.winnerStart === i).length).join(' ')}`);
+    if (args.includes('--where')) for (const m of [...new Set(done.map((d) => d.job.map))].sort()) { const k = done.filter((d) => d.job.map === m && d.job.seats === n); console.log(`  by start on ${m}, rounds lasted (out by shot/ruin/fall): ${Array.from({ length: n }, (_, i) => `${mean(k.map((d) => d.result.lasted[i])).toFixed(1)} (${['shot', 'ruin', 'fall'].map((w) => k.flatMap((d) => d.result.outs).filter((o) => o.start === i && o.how === w).length).join('/')})`).join('  ')}`); }
     console.log(`Wins with ${n} players: by seat ${count((d) => d.result.winner)};  by start from left to right ${count((d) => d.result.winnerStart)} (${perMap.join(', ')})`);
   }
   for (const n of [...new Set(done.map((d) => d.job.seats))].sort((a, b) => a - b)) {
