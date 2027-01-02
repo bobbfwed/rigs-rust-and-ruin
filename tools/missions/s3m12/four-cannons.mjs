@@ -1,4 +1,4 @@
-// The same way with three more cannons, for the time: fewer salvos miss. The glass in the cave has no chance against four shells at once.
+// The same way with three more cannons: fewer salvos miss. The glass in the cave has no chance against four shells at once.
 const LAMPS = { a: 'lamp1', b: 'lamp2', c: 'lamp3', d: 'lamp4' };
 function* shoot(me, lamp, secs, how = {}) { const end = me.see().t + secs; while (!me.see().gone(lamp) && me.see().t < end) { yield* me.shootAt(lamp, { shots: 1, secs: 6, ...how }); yield* me.wait(0.1); } }
 /** Down the stair without a stop: a fall of three hundred does a rig no harm. */

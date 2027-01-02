@@ -31,7 +31,8 @@ export const mission: MissionDef = {
       piece(AIR, [480, 2390, 540, 2360, 910, 2352], [480, 2500, 540, 2500, 910, 2500]),
       // (The third is a landing: long enough to stop on.)
       ...step(1000, 1050), ...step(1300, 1200), ...step(1600, 1480), ...step(1900, 1600), ...step(2200, 1720),
-      ...shelf(1100, 3000), ...shelf(1800, 3050),
+      // (The lower one is a roof over the moving lamp: shells from the rim that miss the high lamp came down on it, and two lamps went out at once.)
+      ...shelf(1100, 3000), ...shelf(1800, 2640),
       // The pillar: the river has taken its foot, so there is a road below it, and a chimney from there to its top.
       shape(ROCK, [1900, 1100, 2300, 1100, 2296, 2080, 2250, 2230, 2190, 2320, 2010, 2320, 1950, 2230, 1904, 2080], 8, 0, 20),
       // (Between its anchors, level with the lamp in it, it is plain rock: a drill gets in from the side.)
@@ -68,5 +69,5 @@ export const mission: MissionDef = {
     { t: 'cog', id: 'deep', x: 2530, y: 2640, r: 34 },
   ],
   goal: { t: 'destroy', lamps: ['a', 'b', 'c', 'd'] },
-  cogs: [{ t: 'fetch', ids: ['deep'] }, { t: 'time', secs: 42 }, { t: 'spare', ids: ['glass'] }],
+  cogs: [{ t: 'fetch', ids: ['deep'] }, { t: 'time', secs: 32 }, { t: 'spare', ids: ['glass'] }],
 };
