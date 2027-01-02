@@ -22,7 +22,7 @@ import { SIZES, aimOf, drawAim, handleOf } from './aimArt';
 import type { AimShape, AimSizes } from './aimArt';
 import { BLOCKED, STRIKE, aimShort, aimWords, distanceText, guardsOn, inReach, missOf, outOfReach, reachLine, sameSpot, strikesMate, targetText, threatOf, throwAt, throwOf } from './aimInfo';
 import type { Miss, Target, Threat } from './aimInfo';
-import { alongOne, beamOps, bodyAt, braced, metres, mirrorOf, partOps, pickSpot, placeOn, placesOf, strengthOf, strengthText, swaps } from './building';
+import { FOLDED, alongOne, beamOps, bodyAt, braced, legsOf, metres, mirrorOf, partOps, pickSpot, placeOn, placesOf, strengthOf, strengthText, sits, swaps } from './building';
 import type { Places, Spot } from './building';
 import { hitTest, jointsOf, topOf, worldX, worldY } from './hit';
 import type { Hit } from './hit';
@@ -133,8 +133,10 @@ export class Editor {
   rig: Rig;
   loads: Float32Array = new Float32Array(0);
   stable = true;
-  /** How far the worst joint of it moves on a flat floor before it is still, or until it is given up. */
-  private moved = 0;
+  /** How far the worst joint of it leaves the shape it was built in, on a flat floor, before it is still, or until it is given up. */
+  private bent = 0;
+  /** What it stands on, worked out when it is first needed after a change. */
+  private footing: { feet: readonly JointKey[]; fault: 'legs' | 'cable' | null } | null = null;
   readonly track = new MotionTrack(true);
   /** Selected with a tap: a bar beside it offers what can be done. */
   card = false;
@@ -225,7 +227,8 @@ export class Editor {
       const rest = restLoads(this.rig, gravityOf(this.state));
       this.loads = rest.load;
       this.stable = rest.stable;
-      this.moved = rest.moved;
+      this.bent = rest.bent;
+      this.footing = null;
       if (this.armed !== null && !jointsOf(this.rig).includes(this.armed)) this.armed = null;
       const s = this.sel;
       if ((s?.t === 'beam' && !this.beam(s.a, s.b)) || (s?.t === 'part' && !this.part(s.at))) this.clear();
@@ -446,27 +449,25 @@ export class Editor {
     const say = (text: string): { x: number; y: number; tilt: number; text: string; bad: boolean } => ({ ...e, text, bad: true });
     // (What folds up has another shape then: no outline of it can be shown, only where it stands.)
     const folds = (text: string): { x: number; y: number; tilt: number; text: string; bad: boolean; folds: true } => ({ ...this.ground, tilt: 0, text, bad: true, folds: true });
-    const feet = this.feet();
+    const { feet, fault } = this.stand();
     // (On level ground a leg may stand still at first: it folds as soon as the rig moves.)
-    if (feet === 'legs') return folds('The legs will fold: brace them crosswise');
-    if (sinks || lean > LEANS || e.lost === 'broken') {
-      if (feet === 'cable') return folds('Cables cannot carry it: stand it on timber or steel');
+    if (fault === 'legs') return folds('The legs will fold: brace them crosswise');
+    // (A rig that sits down or leans over as one piece comes down, too, but nothing folds.)
+    const gone = this.rest.bent(feet) > FOLDED || e.lost === 'broken';
+    if (gone || lean > LEANS || (sinks && lean <= 6)) {
+      if (fault === 'cable') return folds('Cables cannot carry it: stand it on timber or steel');
       if (lean >= 60) return say('Falls over as soon as the battle starts. Give it a wider stand');
       if (lean > LEANS) return say(`Will lean ${lean}° at the start: give it a wider stand, or build it level`);
-      return folds(this.stable ? 'Will sink down at the start: give it more to stand on' : 'Will fold up at the start: brace it crosswise');
+      return folds(!gone ? 'Will sink down at the start: give it more to stand on' : 'Will fold up at the start: brace it crosswise');
     }
     if (Math.abs(dx) > 70) return say(`Slides ${distanceText(Math.abs(dx))} to the ${dx > 0 ? 'right' : 'left'} at the start. Brace would hold it.`);
     return this.high === 0 && (Math.abs(dx) + Math.abs(dy) > 9 || lean > 6) ? { ...e, text: lean > 6 ? `settles like this, leaning ${lean}°` : 'settles like this', bad: false } : null;
   }
-  /** What the rig stands on, if that does not hold: beams without a brace, or nothing but cables. Null: all is well, or it stands on its own wheels. */
-  private feet(): 'legs' | 'cable' | null {
-    const { beams, parts } = this.rig, low = this.body().low, rolls = new Map(parts.filter(p => isWheel(p.kind)).map(p => [p.at, PARTS[partIndex(p.kind)]!.r]));
-    // (Wheels under legs of their own stand on legs, too: whatever is well below the cradle.)
-    const down = (k: JointKey): boolean => worldY(this.rig, k) - this.rig.y > CRADLE + 12 && worldY(this.rig, k) - this.rig.y + (rolls.get(k) ?? 3) > low - 6;
-    const under = beams.filter(b => down(b.a) || down(b.b));
-    if (!under.length) return null;
-    if (under.every(b => b.mat === 'cable')) return 'cable';
-    return braced(this.rig, [...new Set(under.flatMap(b => [b.a, b.b].filter(down)))]) ? null : 'legs';
+  /** What the rig stands on, and what is wrong with it: beams without a brace, or nothing but cables. Null: all is well, or it stands on its own wheels. */
+  private stand(): { feet: readonly JointKey[]; fault: 'legs' | 'cable' | null } {
+    if (this.footing) return this.footing;
+    const t = groundOf(this.state), { feet, cables } = sits((x, y) => solidAt(t, x, y), this.ground.x, this.ground.y) ? { feet: [], cables: false } : legsOf(this.rig);
+    return this.footing = { feet, fault: cables ? 'cable' : braced(this.rig, feet) ? null : 'legs' };
   }
   /** The end of a beam that nothing else holds: it swings down. (A cable hangs anyway.) */
   private loose(): JointKey | null {
@@ -1666,7 +1667,7 @@ export class Editor {
       if (this.sel === null || e.bad) this.labels.put({ x: c.toScreenX(e.x), y: c.toScreenY(this.ground.y + this.body().low), side: 'below', text: e.text, tone: e.bad ? 'warn' : 'info', rank: e.bad ? 8 : 1 });
     }
     // It does not stand still, though it stays where it is: what moves, and what holds it.
-    if (!e?.bad && !this.stable && this.moved > 8 && !this.item && !this.ptr.drag && this.armed === null && this.closeUp && this.host.mayEdit()) {
+    if (!e?.bad && !this.stable && this.bent > 8 && !this.item && !this.ptr.drag && this.armed === null && this.closeUp && this.host.mayEdit()) {
       const k = this.loose();
       if (k !== null) this.labels.put({ x: c.toScreenX(worldX(this.rig, k)), y: c.toScreenY(worldY(this.rig, k)), gap: 16, side: 'right', text: 'This end will swing: hold it with a second beam', tone: 'info', rank: 4 });
       else this.labels.put({ x: c.toScreenX(this.rig.x), y: c.toScreenY(this.rig.y + this.body().low), side: 'below', text: 'Something on it will fold: brace it crosswise', tone: 'warn', rank: 6 });

@@ -15,7 +15,7 @@ export { hash3, makeRng, rngFloat, sinDeg, cosDeg } from './src/sim/fixed';
 export { piece, slab } from './src/sim/pieces';
 export { mindFor } from './src/bots/minds';
 export { Pilot, gauges, gunNow, surgeOf } from './src/ui/game/pilot';
-export { beamOps, partOps, mirrorKey, braced, flightWords } from './src/ui/game/building';
+export { beamOps, partOps, mirrorKey, braced, legsOf, sits, bentBy, FOLDED, flightWords } from './src/ui/game/building';
 export { comesDown, fallsHard } from './src/ui/game/flightSigns';
 export { fly, bodyOf } from './src/ui/game/hopAim';
 export { AIM_SECONDS } from './src/ui/game/liveAim';

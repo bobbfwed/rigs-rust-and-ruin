@@ -63,13 +63,14 @@ export function weigh(S, state, ops, rig) {
   // A moment alone on the ground where it begins, as the screen tries it.
   const c = sim.startCombat(state, state.rigs.map((_, i) => (i === 0 ? { build: ops, orders: [] } : null)), { only: 0 }), w = c.world, r = c.rigOf[0], core = w.rigCore[r];
   const x0 = w.jx[core], y0 = w.jy[core], low = Math.max(...Array.from({ length: w.rigJ1[r] - w.rigJ0[r] }, (_, i) => w.jy[w.rigJ0[r] + i])) - y0;
-  while (c.tick < 150 && !c.done) sim.stepCombat(c);
-  let broken = 0;
-  for (let b = w.rigB0[r]; b < w.rigB1[r]; b++) broken += w.bBroken[b];
+  const places = () => { const now = new Map([...w.rigKeys[r]].map(([k, j]) => [k, { x: w.jx[j], y: w.jy[j] }])); return (k) => now.get(k); }, before = places();
+  const named = new Map([...w.rigKeys[r]].map(([k, j]) => [j, at(sim, k)])), ends0 = Array.from({ length: w.rigB1[r] - w.rigB0[r] }, (_, i) => `${sim.MATERIALS[w.bMat[w.rigB0[r] + i]].id} beam ${named.get(w.bA[w.rigB0[r] + i])}-${named.get(w.bB[w.rigB0[r] + i])}`);
+  let broken = -1;
+  while (c.tick < 150 && !c.done) { sim.stepCombat(c); if (broken < 0) broken = ends0.findIndex((_, i) => w.bBroken[w.rigB0[r] + i] !== 0); }
   const lean = Math.abs(phys.rigTilt(w, r)), sinks = w.jy[core] - y0 > low / 3;
-  const under = rig.beams.filter((b) => [b.a, b.b].some((k) => sim.jointY(k) * 10 > 32 && sim.jointY(k) * 10 > low - 8));
-  const feet = [...new Set(under.flatMap((b) => [b.a, b.b].filter((k) => sim.jointY(k) * 10 > 32 && sim.jointY(k) * 10 > low - 8)))];
-  const legs = under.length > 0 && !S.braced(rig, feet);
+  const { feet, cables } = S.sits((x, y) => S.terrain.solidAt(w.terrain, x, y), x0, y0) ? { feet: [], cables: false } : S.legsOf(rig), legs = !cables && !S.braced(rig, feet);
+  // (A rig that sits down or leans over as one piece comes down, too, but nothing folds.)
+  const gone = broken >= 0 || S.bentBy(feet, before, places()) > S.FOLDED;
   // (The end of a beam that nothing else holds: it swings down. A cable hangs anyway.)
   const ends = new Map(), ring = new Set(phys.cradleKeys());
   for (const b of rig.beams) for (const k of [b.a, b.b]) ends.set(k, (ends.get(k) ?? 0) + (b.mat === 'cable' ? 0 : 1));
@@ -77,9 +78,10 @@ export function weigh(S, state, ops, rig) {
   if (legs) out.push('stands: NO. The legs will fold: brace them crosswise');
   else if (lean >= 60) out.push('stands: NO. Falls over as soon as the battle starts. Give it a wider stand');
   else if (lean > 20) out.push(`stands: badly. Will lean ${lean} degrees at the start: give it a wider stand, or build it level`);
-  else if (broken || sinks) out.push(`stands: NO. ${rest.stable ? 'Will sink down at the start: give it more to stand on' : 'Will fold up at the start: brace it crosswise'}`);
-  else out.push(`stands: yes${Math.abs(w.jx[core] - x0) > 70 ? `, but slides ${Math.round(Math.abs(w.jx[core] - x0))} to the ${w.jx[core] > x0 ? 'right' : 'left'} at the start` : ''}`);
-  if (!rest.stable && rest.moved > 8) out.push(loose.length ? `the end at ${at(sim, loose[0])} will swing: hold it with a second beam` : 'something on it will fold: brace it crosswise');
+  else if (cables && (gone || sinks)) out.push('stands: NO. Cables cannot carry it: stand it on timber or steel');
+  else if (gone || (sinks && lean <= 6)) out.push(`stands: NO. ${!gone ? 'Will sink down at the start: give it more to stand on' : 'Will fold up at the start: brace it crosswise'}${broken >= 0 ? ` (first breaks the ${ends0[broken]})` : ''}`);
+  else out.push(`stands: yes${Math.abs(w.jx[core] - x0) > 70 ? `, but slides ${Math.round(Math.abs(w.jx[core] - x0))} to the ${w.jx[core] > x0 ? 'right' : 'left'} at the start` : lean > 6 ? `, leaning ${lean} degrees` : ''}`);
+  if (!rest.stable && rest.bent > 8) out.push(loose.length ? `the end at ${at(sim, loose[0])} will swing: hold it with a second beam` : 'something on it will fold: brace it crosswise');
   for (const { b, load } of heavy.slice(0, 5)) out.push(`${load >= 1 ? 'OVERLOADED' : 'strained'}: ${b.mat} beam ${at(sim, b.a)}-${at(sim, b.b)} carries ${Math.round(load * 100)}% of what it can`);
   const words = S.flightWords(rig);
   if (words) out.push(words.text + (words.side ? `. ${words.side}` : ''));

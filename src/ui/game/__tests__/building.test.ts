@@ -4,8 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { Camera } from '../../../render/camera';
 import { installFakeDom } from '../../../render/__tests__/fakeCanvas';
 import { MATERIALS, liesOn, applyBuild, beamPrice, createMatch, createMission, jointKey as k, partPrice, splitOps, splitPoints, standing } from '../../../sim/index';
-import type { BuildOp, MatchState, Rig } from '../../../sim/index';
-import { beamOps, metres, mirrorOf, mirrorOps, partOps, partTag, pickSpot, placesOf, strengthText } from '../building';
+import type { BuildOp, MatchState, MaterialId, Rig } from '../../../sim/index';
+import { beamOps, braced, legsOf, metres, mirrorOf, mirrorOps, partOps, partTag, pickSpot, placesOf, sits, strengthText } from '../building';
 import { Editor, HIGH_MOST, HIGH_STEP } from '../editor';
 import type { EditorHost } from '../editor';
 import type { Box } from '../labels';
@@ -618,6 +618,43 @@ describe('what will happen as soon as the battle starts', () => {
     expect(settled(legs('timber', true))?.text ?? '').not.toMatch(/fold/);
   });
   it('cables are no legs', () => { expect(settled(legs('cable', false))).toMatchObject({ bad: true, text: 'Cables cannot carry it: stand it on timber or steel' }); });
+  /** Beams and wheels on the bare cradle, as they were built in play. */
+  const made = (beams: [number, number, number, number, MaterialId][], wheels: [number, number][]) => (s: MatchState): void => {
+    const r = s.rigs[0]!;
+    r.beams = beams.map(([ax, ay, bx, by, mat]) => { const a = k(ax, ay), b = k(bx, by); return { a: Math.min(a, b), b: Math.max(a, b), mat, wear: 0 }; });
+    r.parts = wheels.map(([x, y]) => ({ at: k(x, y), kind: 'wheel', facing: 0, wear: 0 }));
+  };
+  /** An arm with a mast that two cables stay: each of them is held only by the other. */
+  const ARM: [number, number, number, number, MaterialId][] = [[-2, 2, -10, 3, 'steel'], [-2, -2, -10, 3, 'steel'], [-10, 3, -19, 4, 'steel'], [-19, 4, -19, -8, 'steel'], [-19, 4, -30, 4, 'steel'], [-19, -8, -30, 4, 'steel']];
+  const STAYS: [number, number, number, number, MaterialId][] = [[-19, -8, -2, -2, 'cable'], [-19, -8, -10, 3, 'cable']];
+  it('an arm that cables stay over a mast is braced; without them, or hung up on a single joint, it is not', () => {
+    const fine = (beams: typeof ARM): boolean => { const s = createMatch({ map: 'terraces', seed: 5, seats: 2 }); made(beams, [[-19, 4], [-30, 4]])(s); const r = s.rigs[0]!, { feet } = legsOf(r); expect(feet.length).toBe(2); return braced(r, feet); };
+    expect(fine([...ARM, ...STAYS])).toBe(true);
+    expect(fine(ARM)).toBe(false);
+    expect(fine([...ARM, STAYS[1]!])).toBe(false);
+    for (const live of [false, true]) {
+      expect(settled(made([...ARM, ...STAYS], [[-19, 4], [-30, 4]]), live)?.text ?? '').not.toMatch(/fold/);
+      expect(settled(made(ARM, [[-19, 4], [-30, 4]]), live)).toMatchObject({ bad: true, text: 'The legs will fold: brace them crosswise' });
+    }
+  });
+  it('a joint in the middle of a straight beam between two feet does not count, unless a wheel is on it', () => {
+    const feet = (wheels: [number, number][]): boolean => { const s = createMatch({ map: 'terraces', seed: 5, seats: 2 }); made([[-2, 2, -6, 9, 'steel'], [2, 2, -6, 9, 'steel'], [2, 2, 6, 9, 'steel'], [-2, 2, 6, 9, 'steel'], [-6, 9, 0, 9, 'steel'], [0, 9, 6, 9, 'steel']], wheels)(s); const r = s.rigs[0]!; return braced(r, legsOf(r).feet); };
+    expect(feet([])).toBe(true);
+    expect(feet([[-6, 9], [0, 9], [6, 9]])).toBe(false);
+  });
+  it('beside a cradle that sits on the ground nothing is a leg, and it has to sit there on both sides', () => {
+    const ditch = (x: number, y: number): boolean => y >= 658 && x < 1130;
+    expect(sits(ditch, 1100, 635)).toBe(true);
+    expect(sits(ditch, 1120, 635)).toBe(false);
+    expect(sits(ditch, 1100, 620)).toBe(false);
+  });
+  it('a stiff rig that sits down on its cradle leans, and does not fold up', () => {
+    // (A tail on wheels and nothing on the other side: the cradle comes down by more than a third of its height.)
+    const tail: typeof ARM = [[-2, -2, -10, -2, 'steel'], [-2, 2, -10, 2, 'steel'], [-10, -2, -10, 2, 'steel'], [-2, -2, -10, 2, 'steel'], [-10, -2, -18, -2, 'steel'], [-10, 2, -18, 2, 'steel'], [-18, -2, -18, 2, 'steel'], [-10, -2, -18, 2, 'steel'], [-10, 2, -12, 5, 'steel'], [-18, 2, -12, 5, 'steel'], [-18, 2, -20, 5, 'steel'], [-18, -2, -20, 5, 'steel']];
+    const got = settled(made(tail, [[-12, 5], [-20, 5]]));
+    expect(got?.text).toMatch(/^settles like this, leaning \d+°$/);
+    expect(got?.bad).toBe(false);
+  });
   it('says nothing bad of the rig everybody starts with', () => { expect(settled(() => undefined)?.bad ?? false).toBe(false); });
   it('an end that nothing holds is shown at its place, and something that folds in amber', () => {
     const words = (edit: (s: MatchState) => void): string[] => { const d = desk(false, 5, 9000, edit); d.run(200); d.e.drawOver(document.createElement('canvas').getContext('2d')!); return d.e.labels.placed.map(l => l.text); };

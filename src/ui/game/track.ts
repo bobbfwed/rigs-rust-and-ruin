@@ -5,13 +5,15 @@ import { LOST, rigMass, rigTilt } from '../../sim/physics';
 import { combatDone, startRehearsal, stepCombat } from '../../sim/index';
 import type { Combat, JointKey, MatchState, Plan, Rehearsal } from '../../sim/index';
 
+import { bentBy } from './building';
 import { Film } from './film';
 import { ShotLog } from './shotLog';
 
 /** How a run ended: where the Core was, how the rig lay, and whether it was lost on the way. */
 export interface End { x: number; y: number; tilt: number; ticks: number; lost: 'fell' | 'broken' | null }
 
-interface Growing { film: Film | null; mass: number; log: ShotLog; lost: End['lost']; r: Rehearsal; x: number[]; y: number[]; tilt: number[]; parts: { at: JointKey; joint: number; x: number[]; y: number[] }[]; done: boolean }
+type Places = ReadonlyMap<JointKey, { x: number; y: number }>;
+interface Growing { begin: Places; last: Places | null; film: Film | null; mass: number; log: ShotLog; lost: End['lost']; r: Rehearsal; x: number[]; y: number[]; tilt: number[]; parts: { at: JointKey; joint: number; x: number[]; y: number[] }[]; done: boolean }
 
 export class MotionTrack {
   private now: Growing | null = null;
@@ -34,7 +36,7 @@ export class MotionTrack {
     const c = this.c = startRehearsal(state, seat, plan);
     const index = c.rigOf[seat]!;
     const rig = c.rigs[seat]!;
-    const g: Growing = { film: this.filmed ? new Film(c, seat) : null, mass: rigMass(c.world, index), log: new ShotLog(c, seat, () => ''), lost: null, x: [], y: [], tilt: [], parts: rig.parts.map(p => ({ at: p.at, joint: c.world.rigKeys[index]!.get(p.at)!, x: [], y: [] })), done: false, r: null as never };
+    const g: Growing = { begin: this.joints(), last: null, film: this.filmed ? new Film(c, seat) : null, mass: rigMass(c.world, index), log: new ShotLog(c, seat, () => ''), lost: null, x: [], y: [], tilt: [], parts: rig.parts.map(p => ({ at: p.at, joint: c.world.rigKeys[index]!.get(p.at)!, x: [], y: [] })), done: false, r: null as never };
     // The rules take a finished rehearsal; its lists may as well still be growing.
     g.r = {
       rig, ticks: 0, x: g.x as unknown as Float32Array, y: g.y as unknown as Float32Array, tilt: g.tilt as unknown as Int16Array,
@@ -60,8 +62,14 @@ export class MotionTrack {
       if (performance.now() >= until) return false;
     }
     this.now.done = true;
+    this.now.last = this.joints();
     this.c = null;
     return true;
+  }
+
+  private joints(): Places {
+    const w = this.c!.world;
+    return new Map([...w.rigKeys[this.c!.rigOf[this.seat]!]!].map(([k, j]) => [k, { x: w.jx[j]!, y: w.jy[j]! }]));
   }
 
   private note(): void {
@@ -85,6 +93,9 @@ export class MotionTrack {
     const g = this.now;
     return g?.done ? { x: g.x.at(-1)!, y: g.y.at(-1)!, tilt: g.tilt.at(-1)!, ticks: g.r.ticks, lost: g.lost } : null;
   }
+
+  /** How far these joints have moved against the cradle in a finished run: how much the legs have given way. */
+  bent(feet: readonly JointKey[]): number { const g = this.now; return g?.last ? bentBy(feet, k => g.begin.get(k), k => g.last!.get(k)) : 0; }
 
   /** The film to show a tick from; `old`: of the plan before the last change, until the new run has come that far. */
   film(tick: number): { film: Film; old: boolean } | null {

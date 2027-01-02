@@ -207,7 +207,10 @@ describe('the build-screen load test', () => {
   });
 
   it('says so when a rig will not stand, and is the same every time', () => {
+    // (How much of it is the shape: nothing worth a word for the stiff one.)
+    expect(restLoads(towerRig(0, 0, 0, true)).bent).toBeLessThan(3);
     const bad = restLoads(towerRig(0, 0, 0, false));
+    expect(bad.bent).toBeGreaterThan(8);
     expect(bad.stable).toBe(false);
     expect(bad.moved).toBeGreaterThan(10);
     const a = restLoads(bigRig(0, 0, 0));
