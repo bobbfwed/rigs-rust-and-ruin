@@ -24,7 +24,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function loadGamePart(dir) {
   const file = join(dir, 'account.cjs');
   await build({
-    stdin: { contents: "export * from './src/account/firebase'; export * from './src/account/config'; export * from './src/account/types'; export { daysRequest } from './src/stats/days'; export * as auth from 'firebase/auth'; export * as lite from 'firebase/firestore/lite'; export * as app from 'firebase/app';", resolveDir: root, loader: 'ts' },
+    stdin: { contents: "export * from './src/account/firebase'; export * from './src/account/config'; export * from './src/account/types'; export { daysRequest } from './src/stats/days'; export { PLACES, placeRequest, putSomewhere } from './src/stats/slots'; export { parcelFields, parcelOf, readReport } from './src/stats/reports'; export * as auth from 'firebase/auth'; export * as lite from 'firebase/firestore/lite'; export * as app from 'firebase/app';", resolveDir: root, loader: 'ts' },
     bundle: true, format: 'cjs', platform: 'node', outfile: file, logLevel: 'warning', define: { 'import.meta.env.DEV': 'true' },
   });
   return (await import(pathToFileURL(file).href)).default;
@@ -276,6 +276,56 @@ async function check(part) {
     await asOwner(`admins/${wren.uid}`, { is: { booleanValue: true } });
     const read = await a.days(30);
     ok('the maker of the game reads it', read.length === 1 && read[0].day === today && read[0].sums.minutes === 14, read);
+
+    console.log('\nVisits and reports of problems');
+    const base = { project: DEMO_CONFIG.projectId, key: 'k', host: rest }, { placeRequest, putSomewhere, PLACES } = part;
+    const post = async (url, body) => (await fetch(url, { method: 'POST', body })).status;
+    const place = (shelf, id, fields, change = (b) => b) => { const q = placeRequest(base, shelf, id, fields); return post(q.url, JSON.stringify(change(JSON.parse(q.body)))); };
+    const at = (ms) => new Date(Date.now() + ms).toISOString().slice(0, 10), DAY = 86_400_000;
+    const visit = { v: 1, data: '{"app":"0.2.5","min":12}' }, text = 'x'.repeat(1800), pic = `data:image/webp;base64,${'A'.repeat(150_000)}`, report = { v: 1, data: '{"text":"It broke"}' };
+    ok('a visit without an account', await place('visits', `${today}-0000`, visit) === 200);
+    ok('up to the last place of the day, and as long as it may be', await place('visits', `${today}-2999`, { v: 1, data: text }) === 200);
+    ok('a day before, from a device that was offline', await place('visits', `${at(-DAY)}-0001`, visit) === 200);
+    const taken = await place('visits', `${today}-0000`, { v: 1, data: '{}' });
+    ok('a taken place stays as it is', (taken === 403 || taken === 409) && (await asOwner(`visits/${today}-0000`)).body.fields.data.stringValue === visit.data, taken);
+    await no('written over without asking first', place('visits', `${today}-0000`, { v: 1, data: '{}' }, (b) => { delete b.writes[0].currentDocument; return b; }));
+    await no('deleted by anybody', place('visits', `${today}-0000`, visit, (b) => { b.writes = [{ delete: b.writes[0].update.name }]; return b; }));
+    for (const [name, id] of [['place 3000', `${today}-3000`], ['a place with three digits', `${today}-001`], ['no place', today], ['a place of a report', `${today}-01`], ['something behind it', `${today}-0001x`], ['another name', 'hello'], ['long ago', '2026-01-01-0001'], ['in three days', `${at(3 * DAY)}-0001`], ['a day that is none', `${today.slice(0, 5)}13-45-0001`]]) await no(`a visit: ${name}`, place('visits', id, visit));
+    const spare = `${today}-0100`, bad = { 'one field more': { ...visit, name: 'Bob' }, 'no text': { v: 1 }, 'no version': { data: '{}' }, 'version 0': { v: 0, data: '{}' }, 'version 100': { v: 100, data: '{}' }, 'a version in words': { v: '1', data: '{}' }, 'a number for a text': { v: 1, data: 5 }, 'one character too many': { v: 1, data: `${text}x` }, 'other characters': { v: 1, data: '{"a":"\u00e9"}' }, 'a line break': { v: 1, data: '{}\n' }, 'nothing in it': { v: 1, data: '' } };
+    for (const [name, fields] of Object.entries(bad)) await no(`a visit: ${name}`, place('visits', spare, fields));
+    ok('a report, and one with a picture', await place('reports', `${today}-00`, report) === 200 && await place('reports', `${today}-99`, { ...report, pic }) === 200);
+    ok('a long one', await place('reports', `${today}-10`, { v: 1, data: 'x'.repeat(16_000), pic: pic + 'A'.repeat(160_000 - pic.length) }) === 200);
+    const free = `${today}-50`, badReports = { 'too long': { v: 1, data: 'x'.repeat(16_001) }, 'a picture too large': { ...report, pic: pic + 'A'.repeat(160_001 - pic.length) }, 'an address for a picture': { ...report, pic: 'https://example.com/a.webp' }, 'a drawing with a program in it': { ...report, pic: 'data:image/svg+xml;base64,AAAA' }, 'more behind the picture': { ...report, pic: 'data:image/webp;base64,AAAA" onerror="x' }, 'dealt with already': { ...report, done: 1 }, 'one field more': { ...report, mail: 'a' } };
+    for (const [name, fields] of Object.entries(badReports)) await no(`a report: ${name}`, place('reports', free, fields));
+    await no('a report: place 100', place('reports', `${today}-100`, report));
+    await no('a report over another one', place('reports', `${today}-00`, { v: 1, data: '{}' }, (b) => { delete b.writes[0].currentDocument; return b; }));
+    // All places but one of a small day taken: the game's own way in still finds it or gives up quietly.
+    let asked = 0; const way = [0, 0.995, 0.5];
+    ok('the game takes another place when one is taken', await putSomewhere(base, 'reports', today, report, (u, b) => { asked++; return post(u, b); }, () => way.shift()) === 'ok' && asked === 3, asked);
+    ok('and gives up after a few', await putSomewhere(base, 'visits', today, visit, post, () => 0) === 'refused' && PLACES.visits.many === 3000);
+    const whole = part.parcelOf({ kind: 'looks', text: 'Grüße, 日本語', app: '0.2.5', device: { kind: 'phone' }, errors: [] }, 'data:image/jpeg;base64,AAAA');
+    ok('a report as the game makes it', await place('reports', `${today}-20`, part.parcelFields(whole)) === 200);
+    for (const shelf of ['visits', 'reports']) {
+      await refused(`${shelf}: a list as a player`, L.getDocs(L.query(L.collection(theirs, shelf), L.limit(10))));
+      await refused(`${shelf}: one as a player`, L.getDoc(L.doc(theirs, shelf, `${today}-00`)));
+      await refused(`${shelf}: one by its number, also as the maker`, L.getDoc(L.doc(mine, shelf, `${today}-00`)));
+      await refused(`${shelf}: all at once`, L.getDocs(L.collection(mine, shelf)));
+    }
+    await refused('a player marks a report', L.updateDoc(L.doc(theirs, 'reports', `${today}-00`), { done: true }));
+    await refused('a player deletes a report', L.deleteDoc(L.doc(theirs, 'reports', `${today}-00`)));
+    await refused('the maker changes what a player wrote', L.updateDoc(L.doc(mine, 'reports', `${today}-00`), { data: '{"text":"Good"}' }));
+    await refused('the maker changes a visit', L.updateDoc(L.doc(mine, 'visits', `${today}-0000`), { data: '{"min":99}' }));
+    ok('the maker reads the visits', (await a.shelf('visits', at(-7 * DAY), at(DAY))).map((d) => d.id).join() === `${at(-DAY)}-0001,${today}-0000,${today}-2999`);
+    ok('from behind one of them, and only of some days', (await a.shelf('visits', today, at(DAY), `${today}-0000`)).map((d) => d.id).join() === `${today}-2999` && (await a.shelf('visits', at(-7 * DAY), today)).length === 1);
+    const list2 = await a.shelf('reports', at(-7 * DAY), at(DAY)), mineOne = list2.find((d) => d.id === `${today}-20`);
+    ok('and the reports, with words and picture', part.readReport(mineOne.data).report.text === 'Grüße, 日本語' && part.readReport(mineOne.data).pic.endsWith('AAAA'), mineOne);
+    await a.reportDone(`${today}-20`, true);
+    ok('marks one', part.readReport((await a.shelf('reports', today, at(DAY), `${today}-10`))[0].data).done === true);
+    ok('deletes', await a.clear('visits', [`${at(-DAY)}-0001`, `${today}-0000`]) === 2 && await a.clear('reports', [`${today}-20`]) === 1 && (await a.shelf('visits', at(-7 * DAY), at(DAY))).length === 1);
+    for (let i = 0; i < 310; i++) await asOwner(`visits/${at(-DAY)}-${String(i).padStart(4, '0')}`, { v: { integerValue: '1' }, data: { stringValue: '{}' } });
+    const page1 = await a.shelf('visits', at(-2 * DAY), today), page2 = await a.shelf('visits', at(-2 * DAY), today, page1.at(-1).id);
+    ok('more than a page, a page at a time', page1.length === 300 && page2.length === 10, [page1.length, page2.length]);
+    ok('a player is told that it is not for them', await outcome(other.shelf('visits', today, at(DAY))) === 'DENIED' && await outcome(other.clear('reports', [`${today}-00`])) === 'DENIED');
 
     console.log('\nTwo ways into one account');
     const c = device('c');

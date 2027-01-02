@@ -9,3 +9,5 @@ export { awards } from './awards';
 export type { Award } from './awards';
 export { STATS_KEY, get, isEmptyStats, mergeStats, readStats, totals } from './stats';
 export type { Counters, Field, StatsData } from './stats';
+export { VisitCounter } from './visit';
+export type { VisitDeps } from './visit';
