@@ -6,7 +6,13 @@ import type { Count, VisitRow, VisitSums } from '../stats/visitSums';
 import { byVersion, readVisit, sumsOf } from '../stats/visitSums';
 import type { Child } from '../ui/dom';
 import { h } from '../ui/dom';
+import { MISSIONS } from '../sim/missions/index';
 import { choice, dayAgo, sureButton } from './numbersParts';
+
+/** Where a mission stands in the campaign (an id says nothing of that), and what it is called. */
+const PLACE = new Map(['s1', 's2', 's3', 's4'].flatMap((s, n) => MISSIONS.filter(m => m.id.startsWith(s)).map((m, k) => [m.id, { at: n * 100 + k, name: `${n + 1}.${k + 1} ${m.title}` }] as const)));
+const nameOf = (id: string): string => PLACE.get(id)?.name ?? id;
+const inOrder = <T extends { id: string }>(rows: readonly T[]): T[] => [...rows].sort((a, b) => (PLACE.get(a.id)?.at ?? 999) - (PLACE.get(b.id)?.at ?? 999));
 
 /** So many records are read at most before the page asks: the free database allows 50,000 reads in a day. */
 const READ_MOST = 6000;
@@ -41,7 +47,7 @@ function view(s: VisitSums): HTMLElement[] {
       ['Like the game', rated ? share(s.likes[0], rated) : 'no answers', rated ? `${s.likes[0]} yes, ${s.likes[1]} so-so, ${s.likes[2]} no` : '']] as const).map(([name, value, note]) => h('div', { class: 'card tile' }, h('span', { class: 'note', text: name }), h('b', { text: value }), h('span', { class: 'note', text: note })))),
     box('Missions', 'Only players who had not won a mission in an earlier visit are counted under Tried and Won. Stopped: it was the last mission of a visit, and not won.', s.missions.length ? grid(
       [['Mission', ''], ['', ''], ['Tried', 'Visits in which it was tried'], ['Won', 'Visits in which it was won'], ['', 'Won, of those who tried'], ['Tries for a win', 'All their tries, for each of them that won'], ['Cogs', 'Cogs collected in it, each the first time a player got it'], ['All tries', 'Also by those who had won it before'], ['Stopped', 'It was the last mission of a visit, and not won'], ['', 'Stopped, of those who tried']],
-      s.missions.map(m => [m.id, h('td', { class: 'bar two' }, h('i', { class: 'pale', style: `width:${(m.tried / busiest) * 100}%` }), h('i', { style: `width:${(m.won / busiest) * 100}%` })), n(m.tried), n(m.won), h('td', { class: 'dim', text: share(m.won, m.tried) }), m.perWin ? one(m.perWin) : '', n(m.cogs), n(m.tries), n(m.stopped), h('td', { class: 'dim', text: share(m.stopped, m.tried) })])) : none()),
+      inOrder(s.missions).map(m => [nameOf(m.id), h('td', { class: 'bar two' }, h('i', { class: 'pale', style: `width:${(m.tried / busiest) * 100}%` }), h('i', { style: `width:${(m.won / busiest) * 100}%` })), n(m.tried), n(m.won), h('td', { class: 'dim', text: share(m.won, m.tried) }), m.perWin ? one(m.perWin) : '', n(m.cogs), n(m.tries), n(m.stopped), h('td', { class: 'dim', text: share(m.stopped, m.tried) })])) : none()),
     box('How well it runs', 'The time between two pictures in battles, in thousandths of a second: 17 is 60 pictures in a second, 33 is 30. Slow: one picture in twenty took longer than this. Stalls: half a second or more without a picture, for each visit. The slowest first; a device with very few visits says little.', s.speeds.length ? grid(
       [['Device', ''], ['Visits', ''], ['Usual', 'The middle of all visits'], ['Slow', 'The middle of all visits'], ['Pictures per second', ''], ['Stalls', '']], s.speeds.slice(0, 40).map(d => [d.name, n(d.n), `${n(d.ms)} ms`, `${n(d.slow)} ms`, n(1000 / Math.max(1, d.ms)), one(d.stalls)])) : none()),
     h('div', { class: 'cards' },
