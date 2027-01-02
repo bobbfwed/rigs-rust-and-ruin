@@ -23,7 +23,7 @@ export const mission: MissionDef = {
       girder(1040, 430, 1180, 440, 0, 12),
       shape(GIRDER, [2780, 706, 2796, 700, 2960, 672, 2964, 684, 2800, 724, 2780, 724], 0, 0, 4),
       // It stops leaps that began too late, and leaves room below those that did not.
-      ...crumb(1275, 460, 34),
+      ...crumb(1312, 455, 40),
       boulder(2960, 716, 40),
       slab(ANCHOR, 0, 3400, 1430, 20),
       slab(ANCHOR, 200, 500, 260, 20),
@@ -44,10 +44,10 @@ export const mission: MissionDef = {
     { t: 'cog', id: 'high', x: 1400, y: 380 },
     { t: 'cog', id: 'deep', x: 1215, y: 1119 },
   ],
-  goal: { t: 'reach', zone: { x: 2420, y: 540, w: 260, h: 220 } },
+  goal: { t: 'reach', zone: { x: 2460, y: 540, w: 260, h: 220 } },
   cogs: [
     { t: 'money', most: 0 },
-    { t: 'time', secs: 14 },
+    { t: 'time', secs: 11 },
     // One hangs over the chasm, the other lies at the bottom of it: whoever wants both has to climb.
     { t: 'fetch', ids: ['high', 'deep'] },
   ],

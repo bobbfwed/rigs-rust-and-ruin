@@ -65,6 +65,6 @@ export const mission: MissionDef = {
   cogs: [
     { t: 'shoot', ids: ['lamp'] },
     { t: 'fetch', ids: ['cog'] },
-    { t: 'time', secs: 30 },
+    { t: 'time', secs: 23 },
   ],
 };
