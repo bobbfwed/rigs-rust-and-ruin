@@ -128,7 +128,9 @@ export type Challenge =
   /** All these things (cogs) were picked up. */
   | { t: 'fetch'; ids: readonly string[] }
   /** All these lamps were shot. */
-  | { t: 'shoot'; ids: readonly string[] };
+  | { t: 'shoot'; ids: readonly string[] }
+  /** None of these lamps was shot. (Only the player's own shells can do that.) They are drawn as glass. */
+  | { t: 'spare'; ids: readonly string[] };
 
 export interface MissionDef {
   /** Saved with the player's progress: never change it, never use it again. 's1m01' and so on. */

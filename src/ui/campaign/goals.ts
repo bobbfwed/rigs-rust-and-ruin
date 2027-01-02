@@ -8,7 +8,7 @@ import type { MissionRun } from '../../sim/mission';
 import type { Challenge, MissionDef } from '../../sim/missions/types';
 import { PART_NAME } from '../game/timelineMath';
 
-export type Sign = 'flag' | 'target' | 'shield' | 'heart' | 'mate' | 'clock' | 'coin' | 'cog' | 'lamp' | 'cog2' | 'lamp2' | PartId;
+export type Sign = 'flag' | 'target' | 'shield' | 'heart' | 'mate' | 'clock' | 'coin' | 'cog' | 'lamp' | 'cog2' | 'lamp2' | 'glass' | PartId;
 export interface Item { sign: Sign; text: string }
 export interface Pill {
   id: 'goal' | 'c1' | 'c2' | 'c3';
@@ -70,6 +70,7 @@ export function challengeWords(def: Pick<MissionDef, 'cogs'>, n: 0 | 1 | 2): str
     case 'money': return `Win with a rig for ${c.most} or less.`;
     case 'fetch': return `Pick up ${some(c.ids.length, `${metal}cog`)} and win.`;
     case 'shoot': return `Shoot ${some(c.ids.length, `${shape}lamp`)} and win.`;
+    case 'spare': return `Win without breaking ${c.ids.length === 1 ? 'the glass lamp' : `any of the ${c.ids.length} glass lamps`}.`;
   }
 }
 
@@ -81,6 +82,7 @@ export function challengeItem(def: Pick<MissionDef, 'cogs'>, n: 0 | 1 | 2): Item
     case 'money': return { sign: 'coin', text: String(c.most) };
     case 'fetch': return { sign: second ? 'cog2' : 'cog', text: String(c.ids.length) };
     case 'shoot': return { sign: second ? 'lamp2' : 'lamp', text: String(c.ids.length) };
+    case 'spare': return { sign: 'glass', text: String(c.ids.length) };
   }
 }
 
@@ -110,6 +112,10 @@ export function challengePill(def: MissionDef, n: 0 | 1 | 2, s: Standing, earned
       return pill(clock(limit - at), at > limit ? 'missed' : r?.won ? 'met' : 'open');
     }
     case 'money': return pill(c.most === 0 ? String(s.spent) : `${s.spent}/${c.most}`, s.spent > c.most ? 'missed' : 'open');
+    case 'spare': {
+      const whole = r ? c.ids.filter(id => !r.things.some(t => t.def.id === id && t.goneAt >= 0)).length : c.ids.length;
+      return pill(`${whole}/${c.ids.length}`, whole < c.ids.length ? 'missed' : r?.won ? 'met' : 'open');
+    }
     default: {
       const got = r ? c.ids.filter(id => r.things.some(t => t.def.id === id && t.goneAt >= 0)).length : 0;
       return pill(`${got}/${c.ids.length}`, got === c.ids.length ? 'met' : 'open');

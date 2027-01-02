@@ -171,7 +171,7 @@ export class MissionSide {
     let n = 0;
     for (let i = 0; i < def.things.length; i++) {
       const d = def.things[i]!, t = run?.things[i];
-      if (!t || t.goneAt < 0) this.mark(n++, metals[i] !== 1 ? d.t : d.t === 'cog' ? 'cog2' : 'lamp2', t?.x ?? d.x, t?.y ?? d.y);
+      if (!t || t.goneAt < 0) this.mark(n++, metals[i] === 2 ? 'glass' : metals[i] !== 1 ? d.t : d.t === 'cog' ? 'cog2' : 'lamp2', t?.x ?? d.x, t?.y ?? d.y);
     }
     if (g.t === 'reach' || g.t === 'escort') this.mark(n++, 'goal', g.zone.x + g.zone.w / 2, g.zone.y + g.zone.h);
     this.list.length = n;

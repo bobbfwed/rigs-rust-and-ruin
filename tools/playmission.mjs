@@ -135,7 +135,9 @@ async function tryIt(team) {
 // --- for the authors ------------------------------------------------------------------------------------
 
 /** The rules of quality: so many solutions, one that wins so often, every challenge earned so often by one, and what wins without thinking only this rarely. */
-const TWO = 2, WINS = 0.6, EARNED = 0.2, BY_LUCK = 0.1;
+const TWO = 2, WINS = 0.6, BY_LUCK = 0.1;
+/** So often at least a cog has to be had with the best solution for it: the hard ones are harder in the later sections. */
+const EARNED = { s1: 0.2, s2: 0.2, s3: 0.15, s4: 0.1 }[String(id).slice(0, 2)] ?? 0.2;
 /** ... unless the mission says otherwise in `rules.json` beside its solutions: { "wins": [0.4, 0.6] } is the least and the most that its best solution is to win. */
 const winsOf = (rules) => (Array.isArray(rules.wins) ? rules.wins : [WINS, 1]);
 const solutionsOf = (mission) => { const dir = join(SOLUTIONS, mission); return existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.mjs')).sort().map((f) => ({ name: f.slice(0, -4), text: readFileSync(join(dir, f), 'utf8') })) : []; };

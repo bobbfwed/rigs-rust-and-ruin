@@ -71,7 +71,8 @@ export function missionFaults(def: MissionDef): string[] {
     if (k.t === 'time' && goal.t === 'survive' && k.secs < goal.secs) say(`${what}: nobody can survive ${goal.secs} seconds in ${k.secs}.`);
     if (k.t === 'money' && !(k.most >= 0 && k.most < def.money)) say(`${what}: ${k.most} is no challenge with ${def.money} to spend.`);
     if (k.t === 'fetch') named(what, k.ids, 'cog');
-    if (k.t === 'shoot') named(what, k.ids, 'lamp');
+    if (k.t === 'shoot' || k.t === 'spare') named(what, k.ids, 'lamp');
+    if (k.t === 'spare') for (const id of k.ids) if ((goal.t === 'destroy' && goal.lamps?.includes(id)) || def.cogs.some((o) => o.t === 'shoot' && o.ids.includes(id))) say(`${what}: ${id} has to be shot for something else.`);
     if (def.cogs.slice(0, i).some((o) => JSON.stringify(o) === JSON.stringify(k))) say(`${what} is there twice.`);
   });
 

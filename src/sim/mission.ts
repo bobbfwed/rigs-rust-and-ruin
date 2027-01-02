@@ -385,6 +385,7 @@ export function missionResult(c: Combat): MissionResult {
     switch (k.t) {
       case 'time': return ticks <= k.secs * TICK_RATE;
       case 'money': return spent <= k.most;
+      case 'spare': return k.ids.every((id) => !got.includes(id));
       default: return k.ids.every((id) => got.includes(id));
     }
   });

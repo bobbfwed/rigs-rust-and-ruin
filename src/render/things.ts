@@ -256,7 +256,7 @@ export class Things {
         // A glint that runs over it now and then.
         const u = (this.clock * 0.35 + i * 0.23) % 1;
         if (u < 0.12) { const b = Math.sin((u / 0.12) * Math.PI); this.glow(g, G_WHITE, x + r * 0.45, y + bob - r * 0.5, r * 0.9 * b, 0.95 * b); }
-      } else if (d.t === 'lamp') this.lamp(g, x, y, (d.r ?? LAMP_R) * Math.max(1, 0.5 / k), on, run?.things[i]?.left ?? d.hits ?? 1, i, this.metal[i] === 1);
+      } else if (d.t === 'lamp') this.lamp(g, x, y, (d.r ?? LAMP_R) * Math.max(1, 0.5 / k), on, run?.things[i]?.left ?? d.hits ?? 1, i, this.metal[i] === 1, this.metal[i] === 2);
       else if (d.t === 'mine') this.mine(g, x, y, Math.max(1, 0.5 / k), this.blink(i), d.power ?? 1);
       else this.can(g, x, y + Math.sin(this.clock * 1.5 + i) * 2, Math.max(1, 0.5 / k));
     }
@@ -271,9 +271,10 @@ export class Things {
   }
 
   /** A glass bulb in a cage, with the marks of a target. Dark and broken once it is out. */
-  private lamp(g: Ctx, x: number, y: number, r: number, on: number, hits: number, i: number, square: boolean): void {
+  private lamp(g: Ctx, x: number, y: number, r: number, on: number, hits: number, i: number, square: boolean, glass: boolean): void {
     const flick = 0.88 + 0.12 * Math.sin(this.clock * 9 + i * 1.7) * Math.sin(this.clock * 5.3 + i);
-    // (The second sort: a square lantern with a white light.)
+    // (The second sort: a square lantern with a white light. Glass that has to stay whole: a clear bulb with a small pale light, and no marks of a target.)
+    if (glass) { this.glass(g, x, y, r, on); return; }
     if (on > 0) this.glow(g, square ? G_COOL : G_FIRE, x, y, r * 4.4, 0.72 * on * flick);
     const b = r * 0.74;
     g.beginPath(); if (square) g.rect(x - b, y - b, 2 * b, 2 * b); else g.arc(x, y, b, 0, TAU);
@@ -296,6 +297,21 @@ export class Things {
     g.globalAlpha = 1;
     // How many hits it still takes, if more than one.
     if (hits > 1) for (let n = 0; n < hits; n++) { g.fillStyle = '#ffe2bd'; g.beginPath(); g.arc(x + (n - (hits - 1) / 2) * r * 0.5, y + r * 1.95, r * 0.17, 0, TAU); g.fill(); }
+  }
+
+  private glass(g: Ctx, x: number, y: number, r: number, on: number): void {
+    const b = r * 0.86;
+    if (on > 0) this.glow(g, G_COOL, x, y, r * 3, 0.5 * on);
+    g.beginPath(); g.arc(x, y, b, 0, TAU);
+    g.lineWidth = r * 0.3; g.strokeStyle = OUTLINE; g.stroke();
+    g.fillStyle = on > 0 ? 'rgba(206,236,255,.34)' : 'rgba(30,38,58,.8)'; g.fill();
+    g.lineWidth = r * 0.14; g.strokeStyle = on > 0 ? '#eaf7ff' : 'rgba(170,190,215,.55)'; g.stroke();
+    if (on <= 0) { g.beginPath(); g.moveTo(x - b * 0.7, y - b * 0.5); g.lineTo(x, y); g.lineTo(x + b * 0.4, y - b * 0.8); g.moveTo(x, y); g.lineTo(x - b * 0.1, y + b * 0.9); g.stroke(); return; }
+    // A heart, as on the sign, and the light on the glass.
+    const h = b * 0.5;
+    g.beginPath(); g.moveTo(x, y + h); g.bezierCurveTo(x - h * 2, y - h * 0.2, x - h * 0.9, y - h * 1.5, x, y - h * 0.45); g.bezierCurveTo(x + h * 0.9, y - h * 1.5, x + h * 2, y - h * 0.2, x, y + h);
+    g.fillStyle = '#ff8fa3'; g.globalAlpha = 0.9 * on; g.fill(); g.globalAlpha = 1;
+    g.beginPath(); g.arc(x, y, b * 0.72, -2.7, -1.9); g.lineWidth = r * 0.12; g.strokeStyle = '#ffffff'; g.stroke();
   }
 
   /** Half in the dirt, with spikes, and a red eye that blinks. */
