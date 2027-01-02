@@ -29,6 +29,8 @@ export const mission: MissionDef = {
       shape(ROCK, [-40, 610, 40, 640, 60, 730, 90, 830, -40, 830], 8, 0, 20),
       shape(ROCK, [3640, 620, 3560, 636, 3540, 720, 3510, 830, 3640, 830], 8, 0, 20),
       slab(ANCHOR, 0, 3600, 1180, 20),
+      // (Under the crest where the foes come over: in the craters of the first shells one of them got stuck, and the storm beat it instead of the two friends.)
+      slab(ANCHOR, 2110, 2490, 714, 24),
     ],
     ruin: { kind: 'storm', from: { left: -400, right: 4000, floor: 1200 }, to: { left: 1500, right: 2100, floor: 1200 }, wait: 12, secs: 48 },
   },
@@ -52,7 +54,7 @@ export const mission: MissionDef = {
   things: [
     { t: 'lamp', id: 'lamp', x: 1800, y: 560, r: 26 },
     { t: 'cog', id: 'west', x: 220, y: 760 },
-    { t: 'cog', id: 'middle', x: 1830, y: 748 },
+    { t: 'cog', id: 'middle', x: 1740, y: 735 },
   ],
   goal: { t: 'destroy' },
   cogs: [{ t: 'shoot', ids: ['lamp'] }, { t: 'money', most: 160 }, { t: 'fetch', ids: ['west', 'middle'] }],
