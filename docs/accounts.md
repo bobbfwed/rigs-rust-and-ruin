@@ -20,6 +20,19 @@ downloads Firebase, too. The free plan is shared by both. Deleting the account a
 | `profile`: settings | `settings`: for each part that was ever changed (`sound`: the volumes, `keys`, `pad`: the controller, `touch`: the buttons on the glass) `{ at, v }` | of each part the newer one, as a whole |
 | `profile`: statistics | `stats`: `{ devices }`, for each device its counters under a random id | of every counter of every device the greater number |
 
+## Several players in one account
+A device may have up to six profiles (`src/profiles`), for a family: each with a name, progress, rigs, statistics, settings, hints, and a waiting match of their own. There is no password between them.
+- **On the device** the first profile has the plain keys (`rrr.campaign`), the others have the number of their place in them (`rrr.2.campaign`). `keys.ts` lists what belongs to a player; everything else belongs to the device
+  (its token, what is counted for the maker of the game, sound off, full screen). Who uses a store never notices: the names are changed on the way. `rrr.profiles` says who is in which place, and who plays.
+  Changing over syncs what there is, and loads the page anew. So nothing of one player can stay in the page of another.
+- **In the account** every profile has the same four documents: `progress` for the first, `progress-2` for the one in place 2. Each syncs by itself, by all the rules below, while it plays; its ledger is its own.
+  A fifth document, `people`, says who is in which place. It is read and written in the same request (`people.ts`), so a sync reads five documents.
+- **Two devices may put somebody into the same place** while they have no network. Every profile has a mark made by chance (`born`), and a place belongs to the mark that the account knows. Whoever comes second moves to a free place,
+  before anything is mixed, and counts as new there. In the first place there is always the same person, as before.
+- **Deleting a profile** deletes its documents and remembers its mark (`gone`), so that other devices take it off as well. It needs the account to answer. The first one and the one that plays cannot be deleted.
+- **Signing out** syncs every profile of the account on this device and takes all of them off; if one of them cannot be synced, it asks first. Deleting the account leaves all of them here, without an account.
+- Older versions of the game know only the first profile and leave the others alone.
+
 Never synced: `rrr.token` (it says which *device* a player in a room is; two devices with the same one would take each other's place), `rrr.solo`
 (goes on only with the same build of the game), whether the sound is muted, full screen, the hints that were seen, `rrr.balance` (whether the rig balances itself), and `rrr.stats.here`
 (the id under which this device counts, and what it has counted already).

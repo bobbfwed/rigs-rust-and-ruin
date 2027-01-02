@@ -33,7 +33,7 @@ export function profilesPanel(ctrl: AppController): { el: HTMLElement; update():
   const field = (): HTMLInputElement | null => box?.querySelector<HTMLInputElement>('[data-who="name"]') ?? null;
   const add = (): void => { const wrong = ctrl.addProfile(field()?.value ?? ''); said = wrong ?? ''; update(); if (wrong) field()?.focus(); };
   const drop = (p: Profile): void => askConfirm({
-    question: `Delete ${calledIn(p)}? The cogs, rigs, statistics and settings of this profile are gone for good${ctrl.profiles?.uid ? ', on all your devices' : ''}.`, confirmLabel: 'Delete',
+    question: `Delete ${calledIn(p)}? The cogs, rigs, statistics, and settings of this profile are gone for good${ctrl.profiles?.uid ? ', on all your devices' : ''}.`, confirmLabel: 'Delete',
     stillValid: () => ctrl.state.profilesOpen,
     onConfirm: () => { void ctrl.dropProfile(p.slot).then((r: Done) => { said = r.ok ? `${calledIn(p)} is deleted.` : r.code === 'EXPIRED' ? 'This profile is in your account. Sign in first, then it can be deleted.' : errorText(r.code as Parameters<typeof errorText>[0], 'sync') ?? 'That did not work.'; update(); }); },
   });
@@ -47,11 +47,11 @@ export function profilesPanel(ctrl: AppController): { el: HTMLElement; update():
   const content = (): Child[] => {
     const shelf = ctrl.profiles!, busy = ctrl.state.busy !== null, { all } = shelf;
     return [
-      h('p', { class: 'hint', text: 'Each player has their own name, progress, rigs, statistics and settings.' }),
+      h('p', { class: 'hint', text: 'Each player has their own name, progress, rigs, statistics, and settings.' }),
       h('ul', { class: 'who-list' }, all.map((p) => {
         const me = p.slot === shelf.slot, name = me ? ctrl.state.name.trim() || calledIn({ ...p, name: '' }) : calledIn(p);
         return h('li', { class: me ? 'me' : '', attrs: { 'data-slot': p.slot || '1' } },
-          h('button', { class: 'who', disabled: busy, attrs: { 'data-who': 'play', ...(me ? { 'aria-current': 'true' } : {}) }, onclick: () => { if (me) close(); else void ctrl.switchProfile(p.slot); } },
+          h('button', { class: 'player', disabled: busy, attrs: { 'data-who': 'play', ...(me ? { 'aria-current': 'true' } : {}) }, onclick: () => { if (me) close(); else void ctrl.switchProfile(p.slot); } },
             face({ ...p, name }), h('span', { class: 'who-words' }, h('b', { text: name }), h('small', { text: count(p) })), h('span', { class: 'who-now', text: me ? 'Playing now' : 'Play' })),
           me || p.slot === '' ? null : h('button', { class: 'x', disabled: busy, attrs: { 'data-who': 'delete', 'aria-label': `Delete ${name}` }, onclick: () => drop(p) }, art('bin')));
       })),
