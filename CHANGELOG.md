@@ -10,7 +10,7 @@ What changed in each release, for players. Newest first.
 - A fourth section with fifteen missions about building: what counts is the right rig for the task, and it may look like nothing you have built before.
 - Two or three cogs of a mission are as easy to get as before, but one or two take several tries and another rig. Where a challenge has become harder, its cog has to be earned again.
 - The campaign opens with its sections, and shows the cogs and the completed missions of each. A section opens with 38 of the 60 cogs of the one before.
-- Two new maps for matches.
+- Two new maps for matches: Hanging Yard, towers and bridges over nothing, and Hollow Flats, a thin crust of land over flooding caverns.
 - Several players on one device: "Who is playing?", in the corner of the start menu. Everybody has their own name, progress, rigs, statistics, and settings, and with an account they are there on all your devices.
 - Opening the menu, the help, or the settings pauses a mission and a match against bots. In a battle the menu button is a pause button.
 - On a phone the game is played sideways only: the installed app turns by itself, and in a browser you are asked to turn the phone.

@@ -219,7 +219,11 @@ Each map says how it shrinks:
 - **Flood:** the water rises and drives everyone to the upper levels in the middle.
 - **Slow storm:** a large open map (Long Gorge) where the storm closes slowly, from the ends of the gorge to the open canyon beside the pillar.
 
-The four maps: Terraces (storm), The Shelf (crumble), Drowned Quarry (flood), Long Gorge (slow storm).
+The six maps: Terraces (storm), The Shelf (crumble), Drowned Quarry (flood), Long Gorge (slow storm), and since 0.2.05:
+- **Hanging Yard** (crumble, 11300 x 2760): six towers of open storeys hang over nothing, joined by bridges that climb one storey inward. The outer towers fall first; the last fight is on an arch in the well between the middle two. The map for wheels and hops.
+- **Hollow Flats** (flood, 10600 x 2900): nearly level land on a thin crust over three caverns, and one hill. The water fills the caverns first; at the end only the hilltop and one island are dry.
+
+Bot matches on the two (medium bots, 2 / 4 / 8 players): median 5 to 8 rounds live and 6 to 11 planned, nobody out in rounds 1 and 2. Weak points: on Hollow Flats the westernmost start wins 32% with 8 players (the most of any start on any map; Long Gorge has 30%).
 The edge never moves faster than a wheeled rig can drive.
 
 The next safe area is drawn during planning, so being caught is a mistake and not bad luck. A

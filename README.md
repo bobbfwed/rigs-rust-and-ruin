@@ -66,7 +66,7 @@ A campaign for one player, and progress that can follow you from one device to a
 - **0.2.05** (2 January 2027): Sixty missions with cogs that are worth a fight, two new maps, and a profile for everybody in the family.
   - Thirty new missions: five more in each of the three sections, some of them large and with ways up and down, and a fourth section in which the right rig is the answer.
   - One or two cogs in most missions take several tries and another rig. The campaign opens with its sections, and shows how far you are in each.
-  - Two new maps for matches.
+  - Two new maps for matches: Hanging Yard, towers and bridges over nothing, and Hollow Flats, a thin crust of land over flooding caverns.
   - Several players on one device and in one login, each with their own name, progress, rigs, statistics, and settings.
   - Menus pause a mission and a match against bots, phones are held sideways, and buttons you never use can be removed.
   - "Report a problem" tells the maker of the game what went wrong, with a picture if you want.
