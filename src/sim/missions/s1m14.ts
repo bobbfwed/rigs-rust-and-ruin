@@ -2,7 +2,7 @@
 // wins here: a rig too light only creeps, one a little heavier runs it over the edge. Its sides are upright on purpose: against a slanting leg every
 // push would press it down, and no weight would be enough. The brink slopes, so that it does not hang on its belly there.
 
-import { ANCHOR, DIRT, GIRDER, ROCK } from '../constants';
+import { ANCHOR, DIRT, ROCK } from '../constants';
 import { boulder, girder, piece, shape, slab } from '../pieces';
 import type { MissionDef } from './types';
 
