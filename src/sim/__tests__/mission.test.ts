@@ -319,6 +319,11 @@ describe('what counts', () => {
     expect(attempt(def, (c) => (c.tick === 0 ? [{ t: 'drive', dir: 1 }] : c.tick === 300 ? [{ t: 'drive', dir: -1 }] : []), [...wheels]).last).toMatchObject({ won: false, cogs: [false, false, false, false], got: ['a'] });
     const shoot = draft({ things: def.things, goal: { t: 'survive', secs: 5 }, cogs: [{ t: 'shoot', ids: ['l'] }, { t: 'time', secs: 4 }, { t: 'money', most: 0 }] });
     expect(attempt(shoot, (c) => { if (c.tick === 9) explodeAt(c.world, 700, 300, CANNON, 0); return []; }).last.cogs).toEqual([true, true, false, true]);
+    // The other way round: a lamp that has to stay whole. Only a try that wins counts here, too.
+    const spare = draft({ things: def.things, goal: { t: 'survive', secs: 5 }, cogs: [{ t: 'spare', ids: ['l'] }, { t: 'time', secs: 4 }, { t: 'money', most: 0 }] });
+    expect(attempt(spare, () => []).last.cogs).toEqual([true, true, false, true]);
+    expect(attempt(spare, (c) => { if (c.tick === 9) explodeAt(c.world, 700, 300, CANNON, 0); return []; }).last.cogs).toEqual([true, false, false, true]);
+    expect(attempt({ ...spare, goal: { t: 'destroy', lamps: ['l'] }, cogs: [{ t: 'spare', ids: ['m'] }, spare.cogs[1], spare.cogs[2]], things: [...def.things, { t: 'lamp', id: 'm', x: 1200, y: 300 }] }, () => []).last.cogs).toEqual([false, false, false, false]);
   });
 
   it('a Core falls to about as many direct cannon shells as the mission says', () => {
