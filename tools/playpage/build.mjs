@@ -39,7 +39,8 @@ export function makeBuilding(t) {
   /** Where the finger has to be so that what hangs over it is at `to`. */
   function under(from, to) {
     if (!touch) return to;
-    let y = to[1];
+    // (From below: a beam of one step straight up needs the finger to move further than a tap does.)
+    let y = to[1] + OVER;
     for (let i = 0; i < 40; i++) y += (to[1] + OVER * Math.min(1, Math.hypot(to[0] - from[0], y - from[1]) / OVER_AT) - y) * 0.5;
     return [to[0], y];
   }
@@ -72,7 +73,7 @@ export function makeBuilding(t) {
   async function twoTaps(a) {
     const from = await find('joint', a.slice(0, 2));
     if (from.full || from.middle) return false;
-    await t.tap(...from.at);
+    if (await t.ev('__game.ed.armed') === null) await t.tap(...from.at);
     const to = await spot('end', a.slice(2));
     if (to.at) await t.tap(...to.at);
     if (await t.ev('__game.ed.armed') !== null) { const q = await spot('end', to.at ? a.slice(2) : a.slice(0, 2)); if (q.at) await t.tap(...q.at); }
