@@ -29,8 +29,8 @@ export interface Scene {
   seed: number;
   /** The build steps, or the plan, as text; '' if there is none or it is too long. */
   rig: string;
-  /** The line about the connection that was shown, and the last error that the page spoke of. */
-  link: string; said: string;
+  /** How the connection was, if not well, and why a room could not be reached the last time. ('' for nothing.) */
+  link: string; fail: string;
 }
 export interface Report extends Scene {
   kind: ReportKind; text: string;
@@ -54,7 +54,7 @@ export function parcelOf(r: Report, pic: string | null): Parcel {
   let data = plainJson(r);
   // (Six characters for one: a long text in another script, with a large rig, could be too much.)
   if (data.length > REPORT_MOST) data = plainJson({ ...r, rig: '' });
-  if (data.length > REPORT_MOST) data = plainJson({ ...r, rig: '', errors: [], said: '', link: '' });
+  if (data.length > REPORT_MOST) data = plainJson({ ...r, rig: '', errors: [] });
   return { data, pic: isPicture(pic) ? pic : '' };
 }
 export const parcelFields = (p: Parcel): Record<string, string | number> => ({ v: 1, data: p.data, ...(p.pic ? { pic: p.pic } : {}) });
@@ -82,7 +82,7 @@ export function facts(r: Report): [string, string][] {
     ] as [string, string | number][]),
     ['Device', [{ phone: 'Phone', tablet: 'Tablet', computer: 'Computer' }[d.kind], d.model].filter(Boolean).join(', ')], ['System', d.sys], ['Browser', d.web], ['Installed as an app', yes(d.installed)], ['Size of the page', d.view.replace('x', ' x ')],
     ['Pixel density', d.ratio || ''], ['Memory', d.mem ? `${d.mem} GB` : ''], ['Processor cores', d.cores || ''], ['Language', d.lang],
-    ['Pictures per second', r.ms ? `${Math.round(1000 / r.ms)}, in slow moments ${Math.round(1000 / Math.max(1, r.slow))}` : ''], ['Connection', r.link], ['Last message of the page', r.said], ['Errors of the program', r.errors.join('\n')], ['Your rig', r.rig],
+    ['Pictures per second', r.ms ? `${Math.round(1000 / r.ms)}, in slow moments ${Math.round(1000 / Math.max(1, r.slow))}` : ''], ['Connection', r.link], ['A room could not be reached', r.fail], ['Errors of the program', r.errors.join('\n')], ['Your rig', r.rig],
   ];
   return all.flatMap(([k, v]) => (v === '' ? [] : [[k, String(v)] as [string, string]]));
 }
@@ -102,7 +102,7 @@ export function readReport(x: Record<string, unknown>): { report: Report; pic: s
     report: {
       kind: Object.hasOwn(REPORT_KINDS, kind) ? kind as ReportKind : 'other', text: s(from.text, WORDS_MOST), app: s(from.app, 24), at: s(from.at, 24), screen: s(from.screen, 20), game: Object.hasOwn(GAMES, game) ? game as Scene['game'] : '',
       phase: s(from.phase, 20), round: n(from.round), players: n(from.players), bots: n(from.bots), host: from.host === true, live: from.live === true, teams: from.teams === true, mission: s(from.mission, 20), map: s(from.map, 40), gravity: s(from.gravity, 20), seed: n(from.seed),
-      rig: s(from.rig, RIG_MOST), link: s(from.link), said: s(from.said), ms: n(from.ms), slow: n(from.slow), errors: Array.isArray(from.errors) ? from.errors.slice(0, 5).map(e => s(e)) : [],
+      rig: s(from.rig, RIG_MOST), link: s(from.link), fail: s(from.fail), ms: n(from.ms), slow: n(from.slow), errors: Array.isArray(from.errors) ? from.errors.slice(0, 5).map(e => s(e)) : [],
       device: { kind: dk === 'phone' || dk === 'tablet' ? dk : 'computer', model: s(dev.model, 40), sys: s(dev.sys, 24), web: s(dev.web, 24), installed: dev.installed === true, view: s(dev.view, 11), ratio: n(dev.ratio), mem: n(dev.mem), cores: n(dev.cores), lang: s(dev.lang, 3) },
     },
   };

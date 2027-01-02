@@ -24,11 +24,12 @@ import { realScheduler } from '../session/scheduler';
 import { chooseSuccessor } from '../session/seating';
 import { onTheWay } from '../session/shownRoom';
 import type { KeyStore } from '../session/store';
-import { sameRelease, versionDisplay, versionMismatchText } from '../session/versionText';
+import { releaseOf, sameRelease, versionDisplay, versionMismatchText } from '../session/versionText';
 import type { BuildOp, LiveAct, Plan } from '../sim/types';
 import { Campaign } from '../campaign';
-import { SettingsBook } from '../settings';
-import { DaysCounter, StatsBook, StatsDesk } from '../stats';
+import { PARTS, SettingsBook } from '../settings';
+import { DaysCounter, StatsBook, StatsDesk, VisitCounter } from '../stats';
+import type { VisitDeps } from '../stats';
 import type { DaysDeps } from '../stats/days';
 import { MISSIONS } from '../sim/missions/index';
 import type { AccountDeps } from './account';
@@ -36,6 +37,9 @@ import { Accounts } from './account';
 import type { FullScreen } from './fullScreen';
 import type { Tried } from './missionDesk';
 import { MissionDesk } from './missionDesk';
+import type { ReportDeps } from './reportDesk';
+import { ReportDesk } from './reportDesk';
+import { VisitWatch } from './visitWatch';
 import type { Found } from './publicList';
 import { Listing, RoomFinder, entryOf, stirOf } from './publicList';
 import type { SoloSummary } from './soloSave';
@@ -83,6 +87,9 @@ export interface AppDeps {
   fullScreen?: FullScreen;
   /** How the sums of a day get to the maker of the game (src/stats/days.ts). Left out: nothing is counted for that. */
   days?: Pick<DaysDeps, 'send' | 'phone'>;
+  /** The same for the record of a visit (src/stats/visit.ts), and for reports of problems (reportDesk.ts). Left out: there are none. */
+  visit?: Pick<VisitDeps, 'send' | 'device' | 'from' | 'turn'>;
+  report?: ReportDeps;
   /** The player's account (account.ts). Left out: there are none, and nothing of them is to be seen. */
   account?: AccountDeps;
   /** The time a server has, for the list of public rooms: the clock of a device may be wrong. Left out: that of the scheduler. */
@@ -127,6 +134,8 @@ export interface AppState {
   menu: MenuPage;
   /** The settings are open, over whatever screen there is. */
   settingsOpen: boolean;
+  /** The form for reporting a problem is open, over whatever screen there is. */
+  reportOpen: boolean;
 }
 
 export interface Banner {
@@ -319,6 +328,11 @@ export class AppController {
   readonly stats: StatsDesk;
   /** What this device adds to the sums of the day, or null where nobody counts. */
   readonly days: DaysCounter | null;
+  /** The record of this visit, or null where nobody counts; and the reports of problems, or null where they lead nowhere. */
+  readonly visit: VisitCounter | null;
+  readonly reports: ReportDesk | null;
+  /** Why a room could not be reached the last time. */
+  lastFailure: JoinErrorKind | null = null;
   /** The player's account, or null where there are none. */
   readonly accounts: Accounts | null;
   /** The name the room was last told, and the wait for the end of typing. */
@@ -348,6 +362,13 @@ export class AppController {
     this.days = deps.days ? new DaysCounter({ ...deps.days, store, sched: this.sched }) : null;
     this.stats.book.counted = (more): void => this.days?.add(more);
     this.days?.plan();
+    this.visit = deps.visit ? new VisitCounter({
+      ...deps.visit, store, sched: this.sched, app: releaseOf(deps.appVersion), signedIn: (): boolean => this.signedIn,
+      settings: (): string[] => [...PARTS.filter(p => this.settings.changed(p)), ...(this.settings.now.touch.rim ? [] : ['rim'])],
+      since: (): string | null => { const day = this.stats.book.totals.since; return day ? new Date(day * 86_400_000).toISOString().slice(0, 10) : null; },
+    }) : null;
+    if (this.visit) { const watch = new VisitWatch(this.visit, this); this.subscribe(() => watch.look()); this.desk.onTried = (t, kept): void => watch.tried(t, kept); }
+    this.reports = deps.report ? new ReportDesk(deps.report, store, this.sched, deps.appVersion) : null;
     const savedName = cleanName(deps.identity.get(NAME_KEY) ?? '').slice(0, NAME_MAX);
     let token = deps.identity.get(TOKEN_KEY) ?? '';
     if (!/^[0-9a-f]{32}$/.test(token)) {
@@ -364,7 +385,7 @@ export class AppController {
       transportKind: new URLSearchParams(deps.location.search).get('t') === 'local' ? 'local' : 'internet',
       busy: null, error: null, errorReload: false, notice: null, linkBox: null,
       online: null, connection: null, solo: false, list: false, publicOpen: invite !== null, invite, relayDown: false, installAvailable: false, installNote: null, accountOpen: false,
-      menu: joinCode ? 'multi' : 'main', settingsOpen: false,
+      menu: joinCode ? 'multi' : 'main', settingsOpen: false, reportOpen: false,
     };
     this.accounts = deps.account ? new Accounts(deps.account, {
       campaign: this.campaign, settings: this.settings, stats: this.stats.book, store, names: deps.identity, scheduler: this.sched,
@@ -528,6 +549,18 @@ export class AppController {
     this.heldBySettings = false;
   }
   private heldBySettings = false;
+  /** From any screen, also in place of the settings. A solo battle waits meanwhile, as it does for those. */
+  openReport(): void {
+    if (!this.reports || this.state.reportOpen) return;
+    if (this.state.solo && this.state.online?.hostSession?.setPaused(true)) this.heldBySettings = true;
+    this.set({ reportOpen: true, settingsOpen: false });
+  }
+  closeReport(): void {
+    if (!this.state.reportOpen) return;
+    this.set({ reportOpen: false });
+    if (this.heldBySettings && !this.hidden) this.state.online?.hostSession?.setPaused(false);
+    this.heldBySettings = false;
+  }
 
   // ── Rooms ───────────────────────────────────────────────────────────────────────
 
@@ -600,6 +633,9 @@ export class AppController {
       this.attach(online, solo);
       return online;
     } catch (e) {
+      this.lastFailure = e instanceof JoinError ? e.kind : 'other';
+      // (A wrong code, or another version, is no fault of the connection.)
+      if (this.lastFailure !== 'no-room' && this.lastFailure !== 'version') this.visit?.failed(this.lastFailure);
       this.set({ busy: null, error: connectErrorMessage(e, code), errorReload: e instanceof JoinError && e.kind === 'version', relayDown: e instanceof JoinError && e.kind === 'no-relay' });
       return null;
     }
@@ -771,6 +807,7 @@ export class AppController {
 
   /** One level up, for the Back of a phone: from a battle to building, from there to the list, from the list to the menu. False: nothing to do. */
   goBack(): boolean {
+    if (this.state.reportOpen) { this.closeReport(); return true; }
     if (this.state.settingsOpen) { this.closeSettings(); return true; }
     if (this.state.accountOpen) { this.closeAccount(); return true; }
     if (this.mission !== null) { if (this.room?.phase === 'battle') this.retryMission(); else this.leave(); return true; }
@@ -885,6 +922,8 @@ export class AppController {
   // ── Lobby and match ─────────────────────────────────────────────────────────────
 
   private get client(): OnlineRoom['client'] | null { return this.state.online?.client ?? null; }
+  /** The plan as this page has it, sent or not. */
+  get draft(): Plan | null { return this.client?.draft ?? null; }
 
   private async command(p: Promise<ActResult> | null | undefined): Promise<boolean> {
     if (!p) return false;
@@ -1007,6 +1046,7 @@ export class AppController {
     if (hidden) this.keepWin();
     if (!this.state.solo) this.state.online?.setPageHidden(hidden);
     else if (hidden) { this.pauseSolo(); this.keepSolo(); }
+    if (hidden) this.visit?.hide(); else this.visit?.show();
     if (hidden) { this.accounts?.hidden(); this.days?.hidden(); } else { this.accounts?.shown(); this.finder?.look(); }
   }
 
@@ -1020,7 +1060,7 @@ export class AppController {
     this.keepPublic();
     if (!this.state.solo) this.state.online?.setPageLeaving(leaving);
     else if (leaving) { this.pauseSolo(); this.keepSolo(); }
-    if (leaving) this.accounts?.hidden();
+    if (leaving) { this.accounts?.hidden(); this.visit?.leave(); }
   }
 
   // ── Pausing a solo match ─────────────────────────────────────────────────────────
@@ -1045,7 +1085,7 @@ export class AppController {
   resume(): void { this.fullScreen?.goOn(); this.state.online?.hostSession?.setPaused(false); }
 
   /** The browser came back online or its network changed (main.ts): a host checks its room code. */
-  networkChanged(): void { this.state.online?.networkChanged(); this.accounts?.networkBack(); }
+  networkChanged(): void { this.state.online?.networkChanged(); this.accounts?.networkBack(); this.reports?.networkBack(); }
 
   /** A request of this player has waited a second or more for the host's answer. */
   get sending(): boolean {

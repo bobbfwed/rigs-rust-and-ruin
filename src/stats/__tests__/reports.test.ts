@@ -8,7 +8,7 @@ import { clock } from './clock';
 const device = deviceFacts({ ua: 'Mozilla/5.0 (Linux; Android 10; K) Chrome/140.0 Mobile', model: 'Pixel 8', platformVersion: '16', touches: 5, coarse: true, installed: true, width: 844, height: 390, ratio: 2 });
 const report = (more: Partial<Report> = {}): Report => ({
   kind: 'broken', text: 'The crane does not let go.', app: '0.2.5', at: '2027-01-05T12:00Z', device, ms: 17, slow: 34, errors: ['Error: a at main.js:1:2'],
-  screen: 'game', game: 'mission', phase: 'battle', round: 2, players: 1, bots: 2, host: true, live: true, teams: false, mission: 's2m04', map: 's2m04', gravity: 'normal', seed: 5, rig: '[1]', link: '', said: '', ...more,
+  screen: 'game', game: 'mission', phase: 'battle', round: 2, players: 1, bots: 2, host: true, live: true, teams: false, mission: 's2m04', map: 's2m04', gravity: 'normal', seed: 5, rig: '[1]', link: '', fail: '', ...more,
 });
 const PIC = 'data:image/webp;base64,AAAA';
 
@@ -21,7 +21,7 @@ describe('a report of a problem', () => {
     expect(parcelOf(report(), PIC + 'A'.repeat(PICTURE_MOST)).pic).toBe('');
   });
   it('fits the limit in every script: the rig goes first', () => {
-    const p = parcelOf(report({ text: '\u65e5'.repeat(1000), rig: 'x'.repeat(4000), errors: Array.from({ length: 5 }, () => '\u65e5'.repeat(200)), said: '\u65e5'.repeat(200) }), null);
+    const p = parcelOf(report({ text: '\u65e5'.repeat(1000), rig: 'x'.repeat(4000), errors: Array.from({ length: 5 }, () => '\u65e5'.repeat(200)) }), null);
     expect(p.data.length).toBeLessThanOrEqual(REPORT_MOST); expect(readReport({ data: p.data })!.report.text).toHaveLength(1000);
   });
   it('everything that is sent is said before', () => {
