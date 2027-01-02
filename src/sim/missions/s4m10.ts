@@ -1,5 +1,7 @@
 // A gallery with six mines at three heights, and a tank on a mast that has to come through. Every mine has to be met by something else first, far
-// enough in front, and what it takes with it must not be what the next one is for. Whoever cuts a beam of the mast folds it down, and has only four to meet.
+// enough in front, and what it takes with it must not be what the next one is for. Whoever cuts the mast folds it down or drags the tank, and has
+// only four to meet: a way of its own, which the hint names and the coin asks for (the plain low rig costs 213). A step in the road that holds a
+// dragging tank holds the rest of everybody's feelers too.
 
 import { AIR, ANCHOR, DIRT, ROCK } from '../constants';
 import { boulder, piece, slab } from '../pieces';
@@ -16,7 +18,7 @@ export const mission: MissionDef = {
   id: 's4m10',
   title: 'Spare Parts',
   brief: 'Bring the tank to the flag.',
-  hint: 'Each mine takes what touches it, and what is near. Bring six things to lose, and keep them apart.',
+  hint: 'Each mine takes what is near it. Bring six things to lose, well apart, or make the rig lower.',
   map: {
     w: 3300,
     h: 1000,
@@ -53,5 +55,5 @@ export const mission: MissionDef = {
     { t: 'cog', id: 'slot', x: 3015, y: ROAD - 42, r: 20 },
   ],
   goal: { t: 'reach', zone: { x: 2770, y: 600, w: 80, h: 100 }, bring: { part: 'tank', n: 1 } },
-  cogs: [{ t: 'fetch', ids: ['nook'] }, { t: 'money', most: 200 }, { t: 'fetch', ids: ['slot'] }],
+  cogs: [{ t: 'fetch', ids: ['nook'] }, { t: 'money', most: 230 }, { t: 'fetch', ids: ['slot'] }],
 };
