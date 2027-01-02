@@ -1,4 +1,4 @@
-// Back behind the hill with two mortars, which shoot over it; the friend draws the fire, and both hit the same foe.
+// Two mortars, which shoot over the friend and the hill; the friend draws the fire, and both hit the same foe.
 const foe = (v) => v.rigs.filter((r) => ["Hook", "Cross"].includes(r.name)).sort((p, q) => Math.abs(p.x - v.me.x) - Math.abs(q.x - v.me.x))[0];
 function* fight(me) { for (let n = 0; n < 80 && me.see().me.guns; n++) { const e = foe(me.see()); if (!e) return; yield* me.shootAt(e.name, { shots: 1, secs: 5 }); yield* me.wait(0.05); } }
 function* go(me, x, secs) {

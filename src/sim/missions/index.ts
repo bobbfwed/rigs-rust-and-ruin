@@ -56,6 +56,7 @@ import { mission as s4m07 } from './s4m07';
 import { mission as s4m08 } from './s4m08';
 import { mission as s4m09 } from './s4m09';
 import { mission as s4m10 } from './s4m10';
+import { mission as s4m11 } from './s4m11';
 import { mission as s4m12 } from './s4m12';
 import { mission as s4m13 } from './s4m13';
 import { mission as s4m14 } from './s4m14';
@@ -68,7 +69,7 @@ export const MISSIONS: readonly MissionDef[] = [
   s1m01, s1m02, s1m03, s1m11, s1m04, s1m05, s1m12, s1m06, s1m13, s1m07, s1m08, s1m14, s1m09, s1m15, s1m10,
   s2m01, s2m02, s2m11, s2m03, s2m04, s2m05, s2m12, s2m09, s2m13, s2m08, s2m14, s2m06, s2m07, s2m15, s2m10,
   s3m03, s3m07, s3m11, s3m06, s3m01, s3m13, s3m05, s3m12, s3m04, s3m02, s3m14, s3m08, s3m09, s3m15, s3m10,
-  s4m01, s4m02, s4m03, s4m04, s4m05, s4m06, s4m07, s4m08, s4m09, s4m10, s4m12, s4m13, s4m14, s4m15,
+  s4m01, s4m02, s4m03, s4m04, s4m05, s4m06, s4m07, s4m08, s4m09, s4m10, s4m11, s4m12, s4m13, s4m14, s4m15,
 ];
 
 const byId = new Map<string, MissionDef>(MISSIONS.map((m) => [m.id, m]));

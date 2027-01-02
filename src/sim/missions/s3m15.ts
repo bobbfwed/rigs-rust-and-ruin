@@ -23,18 +23,19 @@ const TENANT: RigSpec = { mirror: true, ballast: 80, beams: [[2, 2, 4, 3, 'steel
 
 /** The inside of the tower, from wall to wall. */
 const W = 1360, E = 1960;
-/** A floor from x0 to x1: thick in the middle, and thin where it hangs on a wall. */
+/** A floor from x0 to x1: thick in the middle, and thin where it lies on a wall. (The walls end below it: no stump is left in the way of shots at its ends.) */
 const floor = (y: number, x0: number, x1: number): MapPiece[] => [
   slab(DIRT, x0 === W ? W + 150 : x0, x1 === E ? E - 150 : x1, y, 40),
-  ...(x0 === W ? [slab(DIRT, W - 4, W + 154, y, 14)] : []), ...(x1 === E ? [slab(DIRT, E - 154, E + 4, y, 14)] : []),
+  ...(x0 === W ? [slab(DIRT, W - 60, W + 154, y, 14)] : []), ...(x1 === E ? [slab(DIRT, E - 154, E + 60, y, 14)] : []),
 ];
 /** The openings in both walls, above the floor at y. */
-const windows = (y: number): MapPiece[] => [slab(AIR, W - 64, W, y - 260, 250), slab(AIR, E, E + 64, y - 260, 250)];
+const windows = (y: number): MapPiece[] => [slab(AIR, W - 64, W, y - 260, 268), slab(AIR, E, E + 64, y - 260, 268)];
 const balcony = (y: number): MapPiece[] => [shape(ROCK, [1120, y, 1310, y, 1310, y + 100, 1230, y + 46, 1118, y + 16], 3, 0, 10), slab(ANCHOR, 1210, 1300, y + 16, 12)];
 
 export const mission: MissionDef = {
   id: 's3m15',
   title: 'Room at the Top',
+  brief: 'Only the Landlord has to go. The Tenant just lives there.',
   hint: 'Every floor hangs between two walls. There is water in the cellar.',
   map: {
     w: 3000,
@@ -43,14 +44,16 @@ export const mission: MissionDef = {
       // The hill, and the ground on both sides of the tower.
       piece(ROCK, [0, 950, 900, 950, 914, 1290, 940, 1310, 958, 1650, 1310, 1650], [0, 2050, 1310, 2050], 0),
       piece(ROCK, [2010, 1650, 3000, 1650], [2010, 2050, 3000, 2050], 0),
-      slab(DIRT, 0, 880, 950, 40), slab(DIRT, 2020, 3000, 1650, 40),
+      
+      // (Hardly any shell digs into the hill: a rig that is shot at there for a minute has to get away from it again.)
+      slab(ANCHOR, 40, 860, 960, 30), slab(DIRT, 2020, 3000, 1650, 40),
       slab(ROCK, 1290, 2040, 1930, 120),
       // The two walls of the tower, and the doors.
-      slab(ROCK, W - 60, W, 440, 1500), slab(ROCK, E, E + 60, 440, 1500),
+      slab(ROCK, W - 60, W, 458, 1482), slab(ROCK, E, E + 60, 458, 1482),
       ...windows(850), ...windows(1250), slab(AIR, W - 64, W, 1470, 180), slab(AIR, E, E + 64, 1470, 180),
       // (Each piece of wall between two openings holds by itself.)
-      ...[450, 850].flatMap((y) => [slab(ANCHOR, W - 42, W - 18, y + 10, 120), slab(ANCHOR, E + 18, E + 42, y + 10, 120)]),
-      slab(ANCHOR, W - 42, W - 18, 1260, 190), slab(ANCHOR, E + 18, E + 42, 1260, 190), slab(ANCHOR, W - 42, W - 18, 1670, 250), slab(ANCHOR, E + 18, E + 42, 1670, 250),
+      ...[450, 850].flatMap((y) => [slab(ANCHOR, W - 42, W - 18, y + 34, 96), slab(ANCHOR, E + 18, E + 42, y + 34, 96)]),
+      slab(ANCHOR, W - 42, W - 18, 1284, 166), slab(ANCHOR, E + 18, E + 42, 1284, 166), slab(ANCHOR, W - 42, W - 18, 1670, 250), slab(ANCHOR, E + 18, E + 42, 1670, 250),
       ...floor(450, W, E), ...floor(850, W, 1820), ...floor(1250, 1500, E), ...floor(1650, W, E),
       ...balcony(850), ...balcony(1250),
       boulder(120, 954, 30),
@@ -70,7 +73,7 @@ export const mission: MissionDef = {
   parts: ['wheel', 'bigwheel', 'track', 'cannon', 'scatter', 'mortar', 'cluster', 'drill', 'emp', 'flak', 'thruster'],
   gears: ['gyro', 'jets'],
   tunes: true,
-  hits: 8,
+  hits: 10,
   refuel: 3,
   secs: 115,
   foes: [
