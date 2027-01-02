@@ -154,12 +154,12 @@ function tower(x0: number, x1: number, floors: number[], tip: number, root: numb
   return out;
 }
 
-/** A long riveted bridge with two bits of anchor inside: whatever is shot out of it, no gap is wider than a hop. */
+/** A riveted bridge with three bits of anchor inside: whatever is shot out of it, no gap is wider than an easy hop. */
 function ramp(x0: number, y0: number, x1: number, y1: number): MapPiece[] {
   const [ax, ay, bx, by] = x0 < x1 ? [x0, y0, x1, y1] : [x1, y1, x0, y0];
   const at = (f: number, d: number): [number, number] => [ax + (bx - ax) * f, ay + (by - ay) * f + d];
   const core = (f: number, g: number): MapPiece => piece(ANCHOR, [...at(f, 6), ...at(g, 6)], [...at(f, 14), ...at(g, 14)]);
-  return [girder(ax, ay, bx, by, 0, 18), core(0.22, 0.38), core(0.62, 0.78)];
+  return [girder(ax, ay, bx, by, 0, 18), core(0.14, 0.28), core(0.42, 0.58), core(0.72, 0.86)];
 }
 
 /** An opening in the floor of a storey, with a plate of iron over it. */
@@ -174,7 +174,7 @@ function crane(x: number, y: number, up: number, x0: number, x1: number, load: n
   for (let a = up + 46, side = 1; a < y - 60; a += 64, side = -side) out.push(bar(x - 16 * side, a, x + 16 * side, a + 64));
   for (let a = x0 + 40, side = 0; a + 50 <= x1 - 40; a += 50, side = 1 - side) out.push(bar(a, up + 6 + 38 * side, a + 50, up + 44 - 38 * side));
   out.push(slab(GIRDER, load - 3, load + 3, up + 44, down), slab(ROCK, load - 70, load + 70, up + 40 + down, 46, 4));
-  out.push(slab(ANCHOR, x - 20, x + 20, y - 12, 24), slab(ANCHOR, x - 20, x + 20, up + 14, 24), slab(ANCHOR, load - 30, load + 30, up + 56 + down, 12));
+  out.push(slab(ANCHOR, x - 20, x + 20, y - 12, 24), slab(ANCHOR, x - 20, x + 20, up + 14, 24));
   return out;
 }
 
@@ -522,43 +522,41 @@ const longgorge: MapDef = {
 const yard: MapDef = {
   id: 'yard',
   name: 'Hanging Yard',
-  w: 11000,
-  h: 2960,
+  w: 11300,
+  h: 2760,
   ruin: 'crumble',
   pieces: [
     // Every bridge leads inward and one storey up, all at the same slope: so each has the height of a storey free above it, grown rigs
-    // need no turn anywhere, and down one simply drops. 900 wide and 360 up is as steep as it may be.
-    ...tower(330, 1330, [2560, 2200, 1840], 620, 300),
-    ...tower(2230, 3330, [2560, 2200, 1840, 1480], 2950, 330),
-    ...tower(4230, 4930, [2200, 1840, 1480, 1120], 4480, 380),
-    ...tower(5930, 6830, [1840, 1480, 1120, 760], 6300, 620),
-    ...tower(7730, 8830, [2200, 1840, 1480, 1120], 8200, 420),
-    ...tower(9730, 10670, [2560, 2200, 1840], 10350, 290),
-    ...[2560, 2200, 1840].flatMap((y) => ramp(1330, y, 2230, y - 360)),
-    ...[2560, 2200, 1840, 1480].flatMap((y) => ramp(3330, y, 4230, y - 360)),
-    ...[2200, 1840, 1480, 1120].flatMap((y) => ramp(7730, y, 6830, y - 360)),
-    ...[2560, 2200, 1840].flatMap((y) => ramp(9730, y, 8830, y - 360)),
-    // Across the well: two bridges with a pod of rock in the middle, and two platforms above them.
-    ...[2200, 1840].flatMap((y) => [
-      ...isle(ROCK, [5210, y - 101, 5650, y - 259], 85, 0.5, 6),
-      girder(4930, y, 5215, y - 103), girder(5645, y - 257, 5930, y - 360),
-    ]),
-    ...isle(ROCK, [5200, 1120, 5660, 1120], 90, 0.5, 6),
-    girder(4930, 1120, 5205, 1120), girder(5655, 1120, 5930, 1120),
-    ...isle(ROCK, [5130, 760, 5520, 760], 80, 0.45, 6),
-    girder(5515, 760, 5930, 760),
+    // need no turn anywhere, and the way down is a drop. 900 wide and 360 up is as steep as it may be.
+    ...tower(330, 1330, [2400, 2040, 1680], 620, 300),
+    ...tower(2230, 3530, [2040, 1680, 1320], 3100, 420),
+    ...tower(4430, 5130, [1680, 1320, 960], 4680, 640),
+    ...tower(6030, 6930, [1680, 1320, 960, 600], 6400, 760),
+    ...tower(7830, 9130, [2040, 1680, 1320], 8330, 480),
+    ...tower(10030, 10970, [2400, 2040, 1680, 1320], 10650, 290),
+    ...[2400, 2040, 1680].flatMap((y) => ramp(1330, y, 2230, y - 360)),
+    ...[2040, 1680, 1320].flatMap((y) => ramp(3530, y, 4430, y - 360)),
+    ...[2040, 1680, 1320].flatMap((y) => ramp(7830, y, 6930, y - 360)),
+    ...[2400, 2040, 1680].flatMap((y) => ramp(10030, y, 9130, y - 360)),
+    // In the well hangs an arch between the two lowest storeys, and a balcony reaches out over it from either side: from the roofs down onto the
+    // balconies, and from there onto the arch. The last rounds are fought here, when the towers are gone. (With a platform between the
+    // roofs as well, the last two sat on different levels: one match of four players in three lasted 14 rounds and more.)
+    ...isle(ROCK, [5470, 1492, 5530, 1480, 5640, 1480, 5700, 1492], 120, 0.5, 5),
+    ...ramp(5130, 1680, 5480, 1490), ...ramp(6030, 1680, 5690, 1490),
+    ...ramp(5130, 1320, 5385, 1200), ...ramp(6030, 1320, 5785, 1204),
+    girder(5125, 960, 5215, 996), girder(5945, 996, 6035, 960),
     // Hatches: a plate of iron over an opening in a floor. One shell, and there is a way down to the next storey.
-    ...[[2590, 1480], [2590, 2200], [2955, 1840], [4680, 1480], [6230, 1120], [6530, 1480], [8090, 1480], [8460, 1840], [9870, 2200]].flatMap(([x, y]) => hatch(x!, y!)),
+    ...[[2660, 1320], [3100, 1680], [4900, 1320], [6330, 960], [6630, 1320], [8260, 1680], [8700, 1320], [1000, 2040], [10340, 2040]].flatMap(([x, y]) => hatch(x!, y!)),
     // Soil on the roofs.
-    ...[[400, 1260, 1840], [2400, 3000, 1480], [4300, 4800, 1120], [6150, 6700, 760], [7860, 8500, 1120], [9850, 10560, 1840]].map(([a, b, y]) => piece(DIRT, [a!, y!, b!, y!], [a!, y! + 12, a! + 60, y! + 20, b! - 60, y! + 20, b!, y! + 12])),
-    // Cranes on the roofs, at the ends where nobody has to get past their masts. They hang on very little.
-    ...crane(372, 1840, 1270, 250, 1560, 1130, 130), ...crane(8790, 1120, 560, 7600, 8930, 7860, 150), ...crane(10628, 1840, 1250, 9560, 10750, 9900, 150),
+    ...[[400, 1260, 1680], [2760, 3460, 1320], [4500, 5000, 960], [6150, 6800, 600], [7900, 8600, 1320], [10120, 10860, 1320]].map(([a, b, y]) => piece(DIRT, [a!, y!, b!, y!], [a!, y! + 12, a! + 60, y! + 20, b! - 60, y! + 20, b!, y! + 12])),
+    // Cranes on the roofs, where nobody has to get past their masts. Loads and jibs hang on very little.
+    ...crane(372, 1680, 1100, 250, 1560, 1130, 130), ...crane(6880, 600, 290, 5290, 7150, 5560, 170),
   ],
-  starts: [830, 1740, 2400, 2460, 3120, 1380, 4560, 1740, 6400, 1020, 7930, 1020, 8560, 2100, 10300, 1740],
-  extra: { 8: [300, 300, 0, 0, 0, 0, 300, 300] },
+  starts: [830, 1580, 2400, 1940, 3370, 1220, 4960, 1580, 6480, 1220, 7990, 1220, 8960, 1940, 10550, 1580],
+  extra: { 8: [200, 300, 300, 300, 200, 200, 0, 0] },
   picks: { 2: [2, 5], 3: [1, 3, 5], 4: [1, 2, 5, 6], 5: [1, 2, 4, 5, 6], 6: [0, 1, 2, 5, 6, 7], 7: [0, 1, 2, 3, 5, 6, 7] },
   teams: { extra: { few: [0, 0], many: [0, 0] }, live: { few: [0, 0], many: [0, 0] } },
-  ruinPlan: plan([0, 0, 0, 550, 1400, 2250, 3050, 3750, 4350, 4700, 4850], [11000, 11000, 11000, 10950, 9700, 8750, 7950, 7200, 6600, 6200, 6010], [2960]),
+  ruinPlan: plan([0, 0, 0, 550, 1500, 2450, 3500, 4450, 4950, 5120], [11300, 11300, 11300, 10800, 9850, 8850, 7750, 6750, 6210, 6040], [2760]),
 };
 
 /** Hollow Flats: wide, nearly level land, a thin crust over caverns. The water fills them first, and then comes up through the holes. */
@@ -579,13 +577,13 @@ const hollow: MapDef = {
     // rises toward the butte and comes out in a sinkhole 700 wide, with the crust before it ending 330 above: grown rigs need no turn.
     // A low road runs under it all, from cavern to cavern, with a hop of 220 at each of its ends.
     shape(ROCK, [
-      -300, 2120, 690, 2120, 1500, 2500, 2480, 2500, 3540, 1990, 3870, 1990, 5100, 2560, 5750, 2590, 6050, 2690, 7250, 2690, 7600, 2590, 8650, 2560, 9720, 2060, 11100, 2060, 11100, 3200, -300, 3200,
+      -300, 2020, 690, 2020, 1500, 2400, 2620, 2400, 3540, 1990, 3870, 1990, 5100, 2560, 5750, 2590, 6050, 2690, 7250, 2690, 7600, 2590, 8500, 2560, 9720, 1980, 11100, 1980, 11100, 3200, -300, 3200,
     ], 12, 0, 60),
     shape(ROCK, [
-      920, 2122, 1660, 2120, 3420, 1262, 3560, 1160, 3660, 1135, 3800, 1160, 3960, 1232, 3960, 1310, 3600, 1330, 3470, 1420, 3420, 1560, 3400, 1740, 3150, 1880, 2520, 2230, 1700, 2290, 1420, 2250, 1000, 2150,
+      920, 2022, 1660, 2020, 3420, 1262, 3560, 1160, 3660, 1135, 3800, 1160, 3960, 1232, 3960, 1310, 3600, 1330, 3470, 1420, 3420, 1560, 3400, 1740, 3150, 1880, 2620, 2150, 1700, 2190, 1420, 2150, 1000, 2050,
     ], 12, 0, 40),
     shape(ROCK, [
-      4090, 1992, 4480, 1990, 6160, 1175, 6360, 1082, 6490, 1010, 6780, 1000, 6920, 1045, 7160, 1175, 8960, 2060, 9500, 2062, 9400, 2110, 8500, 2330, 7700, 2270, 7420, 2050, 7300, 1760, 6950, 1620, 6400, 1600, 6150, 1740,
+      4090, 1992, 4480, 1990, 6160, 1175, 6360, 1082, 6490, 1010, 6780, 1000, 6920, 1045, 7160, 1175, 8960, 1980, 9500, 1982, 9400, 2030, 8500, 2290, 7700, 2270, 7420, 2050, 7300, 1760, 6950, 1620, 6400, 1600, 6150, 1740,
       5980, 2020, 5800, 2260, 5300, 2330, 4900, 2250, 4240, 2040,
     ], 12, 0, 40),
     // In the heart of the butte two slabs hang over each other.
@@ -601,31 +599,31 @@ const hollow: MapDef = {
     ], 12, 0, 40),
     ...[[500, 1525], [1150, 1446], [1800, 1418], [2420, 1302], [4080, 1262], [4700, 1230], [5280, 1206], [8040, 1228], [8680, 1236], [9280, 1380], [9920, 1488]].map(([x, y]) => slab(ANCHOR, x! - 40, x! + 40, y!, 12)),
     // Shelves in the caverns: who falls through the crust lands on them, or beside them.
-    ...isle(ROCK, [370, 1795, 600, 1788, 1010, 1800], 55, 0.5, 6),
+    ...isle(ROCK, [370, 1745, 600, 1738, 1010, 1750], 55, 0.5, 6),
     ...isle(ROCK, [3590, 1640, 3800, 1625, 4080, 1630], 60, 0.5, 6),
-    ...isle(ROCK, [9560, 1805, 9800, 1795, 10130, 1800], 55, 0.5, 6),
+    ...isle(ROCK, [9560, 1745, 9800, 1735, 10130, 1740], 55, 0.5, 6),
     // What is left of an older crust, above the one of today.
     ...isle(DIRT, [610, 1074, 800, 1058, 1330, 1060], 44, 0.4, 6),
     ...isle(DIRT, [4160, 868, 4400, 850, 4690, 862], 44, 0.6, 6),
     ...isle(DIRT, [9300, 1072, 9500, 1060, 9680, 1066], 42, 0.5, 6), ...isle(DIRT, [9830, 1062, 9980, 1056, 10130, 1070], 40, 0.5, 6),
-    // Planks of iron over two of the gaps to the low road, until they are shot away.
-    girder(3850, 1990, 4105, 1992), girder(9485, 2062, 9735, 2062),
+    // Plates of iron over the gaps to the low road, until they are shot away.
+    girder(3850, 1990, 4105, 1992), girder(9485, 1982, 9735, 1982), girder(675, 2020, 935, 2022),
     curtain(1250, 1450, 1640), curtain(4480, 1280, 1420), curtain(9750, 1510, 1650), curtain(5560, 2240, 2420), curtain(8050, 2240, 2430), curtain(6550, 1560, 1740),
-    boulder(2050, 2500, 28), boulder(5400, 2572, 26), boulder(6900, 2690, 30), boulder(1100, 1406, 22), boulder(4560, 1212, 22), boulder(8600, 1213, 22), boulder(10030, 1450, 24), boulder(8250, 2570, 24),
+    boulder(2050, 2400, 28), boulder(5400, 2572, 26), boulder(6900, 2690, 30), boulder(1100, 1406, 22), boulder(4560, 1212, 22), boulder(8600, 1213, 22), boulder(10030, 1450, 24), boulder(8250, 2570, 24),
     slab(ANCHOR, 6460, 6890, 1040, 26),
     slab(ANCHOR, 6150, 6230, 1330, 14),
     slab(ANCHOR, 7030, 7110, 1330, 14),
     slab(ANCHOR, 3580, 3660, 1230, 14),
-    slab(ANCHOR, 1300, 1380, 2170, 14),
+    slab(ANCHOR, 1300, 1380, 2070, 14),
     slab(ANCHOR, 4380, 4460, 2040, 14),
-    slab(ANCHOR, 9100, 9180, 2110, 14),
+    slab(ANCHOR, 9100, 9180, 2030, 14),
     slab(ANCHOR, 0, 10600, 2880, 20),
   ],
-  starts: [450, 1380, 1480, 2020, 2455, 1170, 4345, 1890, 5260, 1080, 8050, 1100, 9240, 1960, 10300, 1350],
-  extra: { 8: [300, 300, 0, 300, 0, 0, 300, 300] },
+  starts: [370, 1380, 1480, 1920, 2455, 1170, 4345, 1890, 5260, 1080, 8050, 1100, 9240, 1880, 10370, 1350],
+  extra: { 4: [0, 200, 200, 0], 8: [0, 250, 500, 400, 500, 400, 200, 0] },
   picks: { 2: [4, 5], 3: [2, 3, 5], 4: [2, 4, 5, 6], 5: [2, 3, 4, 5, 6], 6: [1, 2, 4, 5, 6, 7], 7: [1, 2, 3, 4, 5, 6, 7] },
   teams: { extra: { few: [0, 0], many: [0, 0] }, live: { few: [0, 0], many: [0, 0] } },
-  ruinPlan: plan(Array.from({ length: 12 }, () => 0), Array.from({ length: 12 }, () => 10600), [2900, 2900, 2900, 2500, 2110, 1750, 1450, 1215, 1160, 1120, 1080, 1050]),
+  ruinPlan: plan(Array.from({ length: 12 }, () => 0), Array.from({ length: 12 }, () => 10600), [2900, 2900, 2900, 2700, 2440, 2080, 1670, 1230, 1160, 1120, 1080, 1050]),
 };
 
 /** The maps players can choose. */
