@@ -4,11 +4,12 @@ What changed in each release, for players. Newest first.
 
 ## 0.2.05 - 1 January 2027
 
-**Forty-five missions with cogs that are worth a fight, two new maps, and a profile for everybody in the family.**
+**Sixty missions with cogs that are worth a fight, two new maps, and a profile for everybody in the family.**
 
-- Fifteen new missions, five in each section. Some of them are large, and lead up and down.
+- Fifteen new missions in the three sections there were, five in each. Some of them are large, and lead up and down.
+- A fourth section with fifteen missions about building: what counts is the right rig for the task, and it may look like nothing you have built before.
 - Two or three cogs of a mission are as easy to get as before, but one or two take several tries and another rig. Where a challenge has become harder, its cog has to be earned again.
-- The campaign opens with its three sections, and shows the cogs and the completed missions of each. A section opens with 38 of the 60 cogs of the one before.
+- The campaign opens with its sections, and shows the cogs and the completed missions of each. A section opens with 38 of the 60 cogs of the one before.
 - Two new maps for matches.
 - Several players on one device: "Who is playing?", in the corner of the start menu. Everybody has their own name, progress, rigs, statistics, and settings, and with an account they are there on all your devices.
 - Opening the menu, the help, or the settings pauses a mission and a match against bots. In a battle the menu button is a pause button.

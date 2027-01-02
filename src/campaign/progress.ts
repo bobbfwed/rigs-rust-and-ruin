@@ -103,7 +103,7 @@ export function withBuild(progress: Progress, id: string, build: readonly BuildO
 }
 
 /**
- * Whether a section (0, 1 or 2) is open: the one before it is, and has brought the cogs. That holds for everybody, also for who was in it before more cogs were
+ * Whether a section (by its place, from 0) is open: the one before it is, and has brought the cogs. That holds for everybody, also for who was in it before more cogs were
  * asked for (decision of the owner); what was won there is kept, and counts again once it is open.
  */
 export function sectionOpen(ids: readonly string[], progress: Progress, index: number): boolean {

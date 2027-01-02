@@ -120,7 +120,7 @@ export interface AppState {
   solo: boolean;
   /** The list of missions is open; without a room it is the screen. */
   list: boolean;
-  /** ... and of it the missions of this section (0, 1 or 2); null: the sections themselves. */
+  /** ... and of it the missions of this section (its place, from 0); null: the sections themselves. */
   section: number | null;
   /** The public rooms are open; without a room they are the screen. With `invite` it is one room, from a link: nothing is asked of the list then. */
   publicOpen: boolean;
@@ -767,7 +767,7 @@ export class AppController {
 
   openCampaign(): void { if (this.state.busy || this.room) return; this.campaign.refresh(); this.set({ list: true, section: null, error: null, focus: null }); }
   closeCampaign(): void { this.set({ list: false, section: null, error: null }); }
-  /** Its missions, or with null back to the three sections. */
+  /** Its missions, or with null back to the sections. */
   openSection(section: number | null): void { if (this.state.list && !this.room) this.set({ section, error: null, focus: null }); }
 
   /** Play a mission: from the list, or straight from another one. `anyway`: also one that is not open yet. */
