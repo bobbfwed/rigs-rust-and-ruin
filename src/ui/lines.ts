@@ -80,5 +80,5 @@ export const HINTS = {
   line: { title: 'Say when', text: 'The battle lasts 20 seconds, and this is all of them. Tap where the cannon should fire. The Route line shows where the rig is by then.' },
   ready: { title: 'Ready', text: 'Everyone plans in secret, then it all happens at once. Press Ready when it looks like a plan.' },
   part: { title: 'Bolt something on', text: 'Tap a part, then a joint of the rig. Or pull it there.' },
-  readyLive: { title: 'Ready', text: 'Everyone builds in secret. Press Ready, and the battle begins: you drive, aim and fire yourself.' },
+  readyLive: { title: 'Ready', text: 'Everyone builds in secret. Press Ready, and the battle begins: you drive, aim, and fire yourself.' },
 } as const;

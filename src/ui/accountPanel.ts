@@ -162,7 +162,7 @@ export function accountPanel(ctrl: AppController): AccountPanel {
     if (step === 'delete' && s.person) {
       return {
         title: 'Delete your account?', body: [
-          h('p', { text: `Deleted for good: your account, with the cogs, times, rigs and player name kept in it${(ctrl.profiles?.all.length ?? 1) > 1 ? ', of all its players' : ''}. Your other devices no longer sync.` }),
+          h('p', { text: `Deleted for good: your account, with the cogs, times, rigs, and player name kept in it${(ctrl.profiles?.all.length ?? 1) > 1 ? ', of all its players' : ''}. Your other devices no longer sync.` }),
           h('p', { text: 'What stays: everything on this device. You go on playing here without an account.' }),
           h('div', { class: 'account-btns' }, eraseButtons(), button('back', 'Cancel', () => go('main'))),
         ],
@@ -214,7 +214,7 @@ export function accountPanel(ctrl: AppController): AccountPanel {
     switch (s.status) {
       case 'out': return {
         title: through ? 'One more step' : 'The same progress on every device', body: [
-          through ? note() : h('p', { text: 'Sign in, and your cogs, rigs and player name are on every device where you do the same. What you have here comes along. You can play everything without it.' }),
+          through ? note() : h('p', { text: 'Sign in, and your cogs, rigs, and player name are on every device where you do the same. What you have here comes along. You can play everything without it.' }),
           h('div', { class: 'account-btns doors' }, doors()), service(),
           h('div', { class: 'account-row' }, h('p', { class: 'hint', attrs: { 'data-either': '' }, text: through ? '' : 'Either one is enough. Use the same one on your other devices.' }), privacy()),
         ],

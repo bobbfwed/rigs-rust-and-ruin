@@ -43,7 +43,7 @@ describe('settings in words', () => {
     const val = (p: Partial<typeof st>, i: number): string => lobbySettingLines({ ...st, ...p })[i]!.value;
     const planned = lobbySettingLines({ ...st, live: false });
     expect([planned[0]!.name, planned[6]!.name]).toEqual(['Planned battle', 'Planning time']);
-    expect([val({}, 0), val({ live: false }, 0)]).toEqual(['Drive, aim and fire yourself', 'Plan 20 seconds, then watch']);
+    expect([val({}, 0), val({ live: false }, 0)]).toEqual(['Drive, aim, and fire yourself', 'Plan 20 seconds, then watch']);
     expect([val({}, 2), val({ teams: true }, 2)]).toEqual(['Everyone for themselves', 'Two teams']);
     expect(val({ planMs: 90_000 }, 6)).toBe('90 s (round 1 longer)');
     expect(val({ planMs: 0 }, 6)).toBe('No limit');
@@ -61,7 +61,9 @@ describe('settings in words', () => {
     expect(stepValue(GRACE_STEPS, 70_000, 1)).toBe(90_000);
     expect(stepValue(GRACE_STEPS, 0, -1)).toBe(0);
     expect([65_000, 8_100, 0, -5].map(clockText)).toEqual(['1:05', '0:09', '0:00', '0:00']);
-    expect(listNames(['A', 'B', 'C'])).toBe('A, B and C');
+    expect(listNames(['A', 'B', 'C'])).toBe('A, B, and C');
+    expect([['A'], ['A', 'B']].map((names) => listNames(names))).toEqual(['A', 'A and B']);
+    expect([['A', 'B'], ['A', 'B', 'C']].map((names) => listNames(names, 'or'))).toEqual(['A or B', 'A, B, or C']);
   });
 });
 

@@ -41,7 +41,7 @@ export function resultTable(room: Room, count: MatchCount | null, mine: number |
           [...numbers(count?.seats[s.index]), String(lives ? fought : Math.max(0, (rig?.outRound ?? 1) - 1))].map(t => h('td', { text: t })));
       }))),
     won.length ? h('ul', { class: 'awards', attrs: { 'data-awards': String(won.length) } }, won.map(a => h('li', null, h('span', { text: `${a.title}: ` }), h('b', { text: room.seats[a.seat]?.name ?? '' }), h('small', { text: a.note })))) : null,
-    count && !all ? h('p', { class: 'hint', text: from > 1 ? `Shots, hits and Cores are counted from round ${from} on: this page did not see the battles before.` : 'This page did not see every battle, so some shots, hits and Cores are missing.' }) : null,
+    count && !all ? h('p', { class: 'hint', text: from > 1 ? `Shots, hits, and Cores are counted from round ${from} on: this page did not see the battles before.` : 'This page did not see every battle, so some shots, hits, and Cores are missing.' }) : null,
   ];
 }
 
@@ -50,7 +50,7 @@ export function statsView(stats: StatsDesk, cogs: { have: number; most: number }
   const { book } = stats, since = get(book.totals, 'since');
   return h('section', { class: 'stats-view', attrs: { 'aria-label': 'Your statistics', 'data-stats': '' } },
     h('h2', { text: 'Your statistics' }),
-    isEmptyStats(book.data) ? h('p', { class: 'hint', text: 'Nothing yet. Play a round, and your shots, hits and wins are counted here.' }) : [
+    isEmptyStats(book.data) ? h('p', { class: 'hint', text: 'Nothing yet. Play a round, and your shots, hits, and wins are counted here.' }) : [
       h('div', { class: 'stat-groups' }, statGroups(book.totals, cogs).map(g => h('div', { class: 'stat-group' }, h('h3', { text: g.title }), h('dl', null, g.rows.map(([k, v]) => h('div', null, h('dt', { text: k }), h('dd', { text: v }))))))),
       since ? h('p', { class: 'hint', text: `Counted since ${dayText(since)}.` }) : null,
     ]);

@@ -5,6 +5,7 @@
 import { PARTS, SHELLS, allied, combatTicks, partIndex, seesNow } from '../../sim/index';
 import type { Combat, JointKey, Order } from '../../sim/index';
 import { CRADLE_BEAMS, EV, EV_STRIDE } from '../../sim/physics';
+import { listNames } from '../../app/lobby';
 import { distanceText, missOf, throwOf } from './aimInfo';
 import type { Target } from './aimInfo';
 import { lanesOf, seconds } from './timelineMath';
@@ -129,7 +130,7 @@ export class ShotLog {
     // (What did next to nothing is not worth a word.)
     const by = STRAINS.filter(q => sum[q] >= total * 0.1).sort((p, q) => sum[q] - sum[p]).map(q => name[q]);
     if (by.length === 1) return `${by[0]!.charAt(0).toUpperCase()}${by[0]!.slice(1)} strained ${what}.`;
-    return `${what} strained: by ${by.slice(0, -1).join(', ')} and ${by.at(-1)!}.`;
+    return `${what} strained: by ${listNames(by)}.`;
   }
 
   /** New shells of the own rig, and the shots they belong to. */

@@ -34,6 +34,9 @@ describe('what a mission asks for, in a few words', () => {
     expect(say({ t: 'destroy', lamps: ['l'] })).toBe('Shoot 1 lamp.');
     expect(say({ t: 'survive', secs: 40 })).toBe('Hold out for 0:40.');
     expect(say({ t: 'escort', zone }, [foe('Moppet', { friend: true, ward: true })])).toBe('See Moppet safely to the flag.');
+    const three = ['A', 'B', 'C'].map(name => foe(name, { friend: true, ward: true }));
+    expect(say({ t: 'escort', zone }, three)).toBe('See A, B, and C safely to the flag.');
+    expect(say({ t: 'survive', secs: 40 }, three)).toBe('Hold out for 0:40. Do not lose A, B, or C.');
     const cogs = [{ t: 'shoot', ids: ['a', 'b'] }, { t: 'fetch', ids: ['c', 'd'] }, { t: 'fetch', ids: ['e'] }] as const;
     expect(([0, 1, 2] as const).map(n => challengeWords({ cogs }, n))).toEqual(['Shoot 2 lamps and win.', 'Pick up 2 brass cogs and win.', 'Pick up 1 copper cog and win.']);
     expect(([0, 1, 2] as const).map(n => challengeItem({ cogs }, n).sign)).toEqual(['lamp', 'cog', 'cog2']);
