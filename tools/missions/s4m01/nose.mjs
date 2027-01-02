@@ -1,10 +1,11 @@
-// A nose of timber and cable, 200 long, in front of the Core: it is light, and it is held from a mast behind. (Made for the cog at the tip. A cliff: no other rig gets there.)
+// A nose of timber and cable, 200 long, in front of the Core; the limb behind it of steel, and all the stone that fits into the tail. (Made for the cog at the tip. A cliff: no other rig gets there.)
 export const build = (b) => {
-  b.beam(-2, 2, -9, 3, 'timber'); b.beam(-9, 3, -19, 2, 'timber'); b.beam(-2, -2, -9, 3, 'timber'); b.beam(-19, 2, -14, -9, 'timber');
-  b.beam(-2, -2, -14, -9, 'cable'); b.beam(-19, 2, -25, 3, 'cable'); b.beam(-14, -9, -25, 3, 'steel'); b.beam(-14, -9, -26, 2, 'cable');
-  b.beam(-26, 2, -28, -2, 'stone'); b.beam(2, 2, 8, -6, 'timber'); b.beam(8, -6, 20, -5, 'cable'); b.beam(0, -2, -14, -9, 'steel');
-  b.beam(0, -2, 2, 0, 'cable');
-  b.part(-19, 2, 'bigwheel');
+  b.beam(-2, 2, -10, 3, 'steel'); b.beam(-10, 3, -18, 3, 'steel'); b.beam(-2, -2, -10, 3, 'steel');
+  b.beam(-18, 3, -18, -7, 'steel'); b.beam(-10, 3, -18, -7, 'steel'); b.beam(-2, -2, -18, -7, 'cable');
+  b.beam(-18, 3, -24, 3); b.beam(-24, 3, -30, 3); b.beam(-18, -7, -24, 3); b.beam(-18, -7, -30, 3, 'cable'); b.beam(-18, -7, -30, -2, 'cable');
+  for (const [x, y, u, v] of [[-30, 3, -30, -2], [-30, -2, -27, -2], [-27, -2, -30, 3], [-27, -2, -24, 3], [-30, -2, -28, -6], [-28, -6, -27, -2], [-28, -6, -30, -9], [-30, -9, -30, -6], [-30, -6, -28, -6], [-30, -6, -30, -2], [-27, -2, -24, -6], [-24, -6, -28, -6], [-24, -6, -26, -10], [-26, -10, -28, -6], [-26, -10, -30, -9]]) b.beam(x, y, u, v, 'stone');
+  b.beam(2, 2, 10, -1); b.beam(2, -2, 10, -1); b.beam(10, -1, 20, -7); b.beam(2, -2, 0, -9); b.beam(-2, -2, 0, -9); b.beam(0, -9, 10, -1); b.beam(0, -9, 20, -7, 'cable'); b.beam(0, -9, -18, -7, 'cable');
+  b.part(-18, 3, 'bigwheel'); b.part(-30, 3, 'wheel'); 
 };
 export function* play(me) {
   me.hold('right');
