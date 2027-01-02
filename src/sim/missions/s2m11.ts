@@ -40,8 +40,8 @@ export const mission: MissionDef = {
       boulder(30, 790, 26),
       slab(ANCHOR, 0, 5600, 1280, 20),
     ],
-    // Both edges go at 100 a second. Small wheels make 140 on the flat.
-    ruin: { kind: 'storm', from: { left: -100, right: 600, floor: 1300 }, to: { left: 4500, right: 5200, floor: 1300 }, wait: 2, secs: 46, round: 10 },
+    // Both edges go at about 100 a second, and soon: who stands at the start only waits. Small wheels make 140 on the flat.
+    ruin: { kind: 'storm', from: { left: -100, right: 700, floor: 1300 }, to: { left: 4500, right: 5200, floor: 1300 }, wait: 1, secs: 46, round: 10 },
   },
   seed: 211,
   wind: 0,
@@ -64,6 +64,6 @@ export const mission: MissionDef = {
   cogs: [
     { t: 'shoot', ids: ['l1', 'l2'] },
     { t: 'fetch', ids: ['rear', 'pit'] },
-    { t: 'time', secs: 39 },
+    { t: 'time', secs: 40 },
   ],
 };

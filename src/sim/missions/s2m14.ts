@@ -15,7 +15,7 @@ const stand = (gun: 'cannon' | 'mortar', facing: number): RigSpec => ({
 /** A mast on feet, which stays where it is. */
 const BEACON: RigSpec = { mirror: true, ballast: 900, beams: [[2, 2, 4, 4, 'steel'], [2, 0, 4, 4, 'steel'], [2, 2, 1, 4, 'steel'], [0, 2, 1, 4, 'steel'], [2, -2, 0, -5, 'timber']], parts: [] };
 const foes: FoeDef[] = [
-  { name: 'Beacon', friend: true, ward: true, rig: BEACON, x: 1240, y: 740, mind: { t: 'idle' }, hits: 5 },
+  { name: 'Beacon', friend: true, ward: true, rig: BEACON, x: 1240, y: 740, mind: { t: 'idle' }, hits: 7 },
   { name: 'Flat', rig: stand('cannon', 0), x: 300, y: 640, mind: { t: 'turret', range: 1400, slack: 2, every: 4 }, aims: 'ward', hits: 40 },
   { name: 'Lob', rig: stand('mortar', 110), x: 2200, y: 720, mind: { t: 'turret', range: 1400, slack: 3, every: 5 }, aims: 'ward', hits: 40 },
 ];
@@ -35,6 +35,8 @@ export const mission: MissionDef = {
       piece(ROCK, [760, 802, 790, 772, 810, 760, 850, 760, 870, 772, 900, 802], [760, 900, 900, 900], 2),
       shape(ROCK, [1360, 1200, 1360, 470, 1390, 440, 1480, 440, 1520, 490, 1530, 800, 1560, 1200], 0, 0, 16),
       slab(ANCHOR, 1424, 1464, 480, 580),
+      // A peg between Beacon's feet: pushed up to the wall it would stand where the shells from behind cannot come down.
+      slab(ANCHOR, 1257, 1269, 788, 40),
       boulder(1560, 802, 30),
       slab(ANCHOR, 0, 2600, 1180, 20), slab(ANCHOR, 180, 460, 760, 20), slab(ANCHOR, 2080, 2320, 840, 20),
     ],
