@@ -84,6 +84,6 @@ export const mission: MissionDef = {
   cogs: [
     { t: 'money', most: 60 },
     { t: 'fetch', ids: ['near', 'far'] },
-    { t: 'time', secs: 28 },
+    { t: 'time', secs: 17 },
   ],
 };

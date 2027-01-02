@@ -74,7 +74,7 @@ export const mission: MissionDef = {
   ],
   goal: { t: 'escort', zone: { x: 3330, y: 564, w: 240, h: 130 } },
   cogs: [
-    { t: 'time', secs: 70 },
+    { t: 'time', secs: 62 },
     { t: 'fetch', ids: ['cog'] },
     { t: 'shoot', ids: ['swing', 'roof'] },
   ],

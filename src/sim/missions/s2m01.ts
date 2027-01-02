@@ -47,7 +47,7 @@ export const mission: MissionDef = {
   goal: { t: 'reach', zone: { x: 2420, y: 540, w: 260, h: 220 } },
   cogs: [
     { t: 'money', most: 0 },
-    { t: 'time', secs: 14 },
+    { t: 'time', secs: 11 },
     // One hangs over the chasm, the other lies at the bottom of it: whoever wants both has to climb.
     { t: 'fetch', ids: ['high', 'deep'] },
   ],
