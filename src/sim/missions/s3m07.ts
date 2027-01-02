@@ -55,7 +55,9 @@ export const mission: MissionDef = {
     // A trail through the ravine, for whoever takes the hole for the end: it is a way as well.
     { t: 'can', id: 'f1', x: 1470, y: 1072, fuel: 120 }, { t: 'can', id: 'f2', x: 1748, y: 846, fuel: 120 },
     { t: 'cog', id: 'c1', x: 1150, y: 820 },
+    // Beyond the end of the bridge, and so high above it that no hop alone gets there: it takes a mast, and a full hop at the very end.
+    { t: 'cog', id: 'c2', x: 1880, y: 440 },
   ],
   goal: { t: 'reach', zone: { x: 2330, y: 390, w: 260, h: 210 } },
-  cogs: [{ t: 'time', secs: 18 }, { t: 'money', most: 200 }, { t: 'fetch', ids: ['c1'] }],
+  cogs: [{ t: 'time', secs: 14 }, { t: 'money', most: 200 }, { t: 'fetch', ids: ['c1', 'c2'] }],
 };
