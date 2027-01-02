@@ -3929,6 +3929,8 @@ export interface RestResult {
   load: Float32Array;
   /** How far the worst joint moved while settling, in units. */
   moved: number;
+  /** How much of that is the rig's own shape: how far a joint is from where it would be if all of it had moved like the cradle. 0 for a stiff rig that only leans. Hanging cables do not count. */
+  bent: number;
   /** False if the rig did not come to rest: it folds, tips over, or is too limp to judge. */
   stable: boolean;
 }
@@ -3976,5 +3978,22 @@ export function restLoads(rig: Rig, gravity = GRAVITY): RestResult {
     quiet = tick >= 5 && speed < 0.0001 ? quiet + 1 : 0;
   }
   for (let i = 0; i < n; i++) load[i] = (last[i]! + w.bRaw[b0 + i]!) / 2;
-  return { load, moved, stable: quiet >= 3 };
+  // Where every joint would be if the whole rig had only turned and shifted as its cradle did, against where it is.
+  const ring = [[-2, -2], [2, -2], [-2, 2], [2, 2]].map(([x, y]) => jointOf(w, r, jointKey(x!, y!)));
+  let ax = 0, ay = 0, bx = 0, by = 0, cos = 0, sin = 0, bent = 0;
+  for (const k of ring) { ax += x0[k]! / 4; ay += y0[k]! / 4; bx += w.jx[k]! / 4; by += w.jy[k]! / 4; }
+  for (const k of ring) {
+    const px = x0[k]! - ax, py = y0[k]! - ay, qx = w.jx[k]! - bx, qy = w.jy[k]! - by;
+    cos += px * qx + py * qy; sin += px * qy - py * qx;
+  }
+  const len = Math.sqrt(cos * cos + sin * sin) || 1;
+  cos /= len; sin /= len;
+  for (let i = 0; i < n; i++) {
+    if (rig.beams[i]!.mat === 'cable') continue;
+    for (const j of [w.bA[b0 + i]!, w.bB[b0 + i]!]) {
+      const px = x0[j]! - ax, py = y0[j]! - ay, dx = bx + cos * px - sin * py - w.jx[j]!, dy = by + sin * px + cos * py - w.jy[j]!;
+      bent = Math.max(bent, Math.sqrt(dx * dx + dy * dy));
+    }
+  }
+  return { load, moved, bent, stable: quiet >= 3 };
 }

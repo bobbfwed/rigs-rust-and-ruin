@@ -19,7 +19,12 @@ export function makeStory(S, c, pilot, names, shots) {
   const moment = (worth, text, at = null) => { moments.push({ tick: c.tick, worth, text, at }); };
   /** By rig: what it has lost lately, told together once nothing more comes for a moment. */
   const losses = new Map();
-  const loss = (r) => { let q = losses.get(r); if (!q) losses.set(r, q = { from: c.tick, last: c.tick, beams: {}, parts: {}, core: 0, left: 0, why: new Set() }); q.last = c.tick; return q; };
+  const loss = (r) => { let q = losses.get(r); if (!q) losses.set(r, q = { from: c.tick, last: c.tick, beams: {}, parts: {}, core: 0, left: 0, why: new Set(), which: [] }); q.last = c.tick; return q; };
+  /** Every beam of the player by the points of the grid where it was built, as the colours of the page point at it. */
+  const where = new Map(), keys = new Map([...w.rigKeys[me]].map(([k, j]) => [j, `(${sim.jointX(k)},${sim.jointY(k)})`]));
+  for (let b = w.rigB0[me]; b < w.rigB1[me]; b++) where.set(b, `${sim.MATERIALS[w.bMat[b]].id} ${keys.get(w.bA[b])}-${keys.get(w.bB[b])}`);
+  /** What those beams carried one tick ago: a broken one carries nothing. */
+  const strain = new Float32Array(w.rigB1[me] - w.rigB0[me]);
   const WHY = ['too much load', 'a shell', 'a blast', 'a collision', ruinName(c.ruin.kind)];
 
   /** Shells in the air: by their number. */
@@ -107,7 +112,7 @@ export function makeStory(S, c, pilot, names, shots) {
 
   function tell(r, q) {
     const own = r === me, bits = [], beams = Object.values(q.beams).reduce((a, b) => a + b, 0);
-    if (beams) bits.push(`${many(beams, 'beam')} (${Object.entries(q.beams).map(([k, n]) => `${n} ${k}`).join(', ')}; ${[...q.why].join(', ')})`);
+    if (beams) bits.push(`${many(beams, 'beam')} (${Object.entries(q.beams).map(([k, n]) => `${n} ${k}`).join(', ')}; ${[...q.why].join(', ')}${q.which.length ? `; first ${q.which.slice(0, 3).join(', ')}` : ''})`);
     if (Object.keys(q.parts).length) bits.push(listed(q.parts));
     const core = q.core > 0.004 && w.rigAlive[r] !== 0 ? `${own ? 'your' : 'its'} Core is hit: ${Math.max(0, Math.round(q.left * 100))}% left when it ends` : '';
     const who = name(r);
@@ -169,7 +174,7 @@ export function makeStory(S, c, pilot, names, shots) {
     for (const e of events) {
       const [kind, x, y, a, b, d] = e;
       switch (kind) {
-        case EV.SNAP: { const q = loss(a); const mat = sim.MATERIALS[e[6]]?.id ?? 'beam'; q.beams[mat] = (q.beams[mat] ?? 0) + 1; q.why.add(WHY[e[5]] ?? 'something'); if (a === me) moment(50, 'beams break'); break; }
+        case EV.SNAP: { const q = loss(a); const mat = sim.MATERIALS[e[6]]?.id ?? 'beam'; q.beams[mat] = (q.beams[mat] ?? 0) + 1; q.why.add(WHY[e[5]] ?? 'something'); if (a === me && where.has(b) && !where.get(b).startsWith('cradle')) q.which.push(where.get(b) + (e[5] === 0 ? (strain[b - w.rigB0[me]] < 0 ? ' squeezed' : ' pulled') : '')); if (a === me) moment(50, 'beams break'); break; }
         case EV.PART_LOST: { const q = loss(a), k = sim.PARTS[e[5]]?.id ?? 'part'; q.parts[k] = (q.parts[k] ?? 0) + 1; moment(a === me ? 70 : 45, `${name(a)}: ${k} lost`, { x, y }); break; }
         case EV.CORE_HIT: { const q = loss(a); q.core += b; q.left = d; if (a !== me) moment(68, `Core of ${name(a)} hit`, { x, y }); else moment(60, 'your Core is hit'); break; }
         case EV.CORE_OUT: say(`the Core of ${name(a) === 'you' ? 'your rig' : name(a)} is out of its cradle`); moment(80, 'Core out'); break;
@@ -187,6 +192,8 @@ export function makeStory(S, c, pilot, names, shots) {
       }
     }
     for (const [r, q] of losses) if (c.tick - q.last > 18 || c.done) { losses.delete(r); tell(r, q); }
+
+    strain.set(w.bLoad.subarray(w.rigB0[me], w.rigB1[me]));
 
     // How the own rig gets on.
     const j = w.rigCore[me], x = w.jx[j], y = w.jy[j];

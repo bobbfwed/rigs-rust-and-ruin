@@ -68,8 +68,10 @@ export function placeOn(rig: Rig, cam: Projector, places: Places, beam: Beam, x:
 export const bodyAt = (rig: Rig, cam: Projector, x: number, y: number, touch: boolean, from: JointKey): Beam | null => beamAt(rig, cam, x, y, Math.max(touch ? 14 : 10, 0.34 * GRID * cam.k), 0, b => liesOn(b, from));
 
 /**
- * Whether what the rig stands on is braced: joint after joint that is held from two sides by what already holds. Without
- * that a leg may stand still for a while on level ground, and folds as soon as the rig moves.
+ * Whether what the rig stands on is braced, so that it can only move as a whole. Without that a leg may stand still for a while on
+ * level ground, and folds as soon as the rig moves. First joint after joint that is held from two sides by what already holds: that
+ * is how most rigs are built. What is left may still hold as one piece (an arm and a mast that cables stay, each held by the other),
+ * and only all of it together tells.
  */
 export function braced(rig: Rig, feet: readonly JointKey[]): boolean {
   const firm = new Set<JointKey>(cradleKeys());
@@ -79,7 +81,71 @@ export function braced(rig: Rig, feet: readonly JointKey[]): boolean {
     for (const b of rig.beams) for (const [k, o] of [[b.a, b.b], [b.b, b.a]] as const) if (!firm.has(k) && firm.has(o)) holds.set(k, [...(holds.get(k) ?? []), { x: jointX(o) - jointX(k), y: jointY(o) - jointY(k), hard: b.mat !== 'cable' }]);
     for (const [k, l] of holds) if (l.some(p => l.some(q => p.x * q.y !== p.y * q.x && (p.hard || q.hard)))) { firm.add(k); more = true; }
   }
-  return feet.every(k => firm.has(k));
+  const rest = feet.filter(k => !firm.has(k) && !between(rig, k));
+  // (What only cables hold hangs, and carries nothing.)
+  return !rest.length || (rest.every(k => rig.beams.some(b => b.mat !== 'cable' && (b.a === k || b.b === k))) && stiff(rig, firm, rest));
+}
+/** In the middle of a straight row of beams and with nothing on it: a joint that only makes two beams of one, and carries nothing. */
+function between(rig: Rig, k: JointKey): boolean {
+  const at = rig.beams.filter(b => b.a === k || b.b === k).map(b => (b.a === k ? b.b : b.a));
+  const [p, q] = at;
+  if (at.length !== 2 || p === undefined || q === undefined || rig.parts.some(o => o.at === k)) return false;
+  const px = jointX(p) - jointX(k), py = jointY(p) - jointY(k), qx = jointX(q) - jointX(k), qy = jointY(q) - jointY(k);
+  return px * qy === py * qx && px * qx + py * qy < 0;
+}
+/** The joints that the rig stands on, when those are well below its cradle: its legs. None: it stands on the cradle or the wheels there. */
+export function legsOf(rig: Rig): { feet: JointKey[]; cables: boolean } {
+  const rolls = new Map(rig.parts.filter(p => isWheel(p.kind)).map(p => [p.at, PARTS[partIndex(p.kind)]!.r]));
+  const deep = (k: JointKey): number => jointY(k) * GRID + (rolls.get(k) ?? 3), low = jointsOf(rig).reduce((m, k) => Math.max(m, deep(k)), 0);
+  // (Wheels under legs of their own stand on legs, too: whatever is well below the cradle.)
+  const down = (k: JointKey): boolean => jointY(k) * GRID > 2 * GRID + 12 && deep(k) > low - 6;
+  const under = rig.beams.filter(b => down(b.a) || down(b.b));
+  return { feet: [...new Set(under.flatMap(b => [b.a, b.b].filter(down)))], cables: under.length > 0 && under.every(b => b.mat === 'cable') };
+}
+/** Whether the rig sits on the floor of its cradle where it stands, at both corners: then whatever goes down beside it into a ditch or a drain is no leg. */
+export const sits = (solid: (x: number, y: number) => boolean, x: number, y: number): boolean => [-2, 2].every(i => solid(x + i * GRID, y + 2 * GRID + 8));
+/** From this on the legs have given way, and the rig has not only sat down or leant over: see `bentBy`. */
+export const FOLDED = 12;
+type Where = (k: JointKey) => { x: number; y: number } | undefined;
+/** How much nearer to the cradle the feet have come (or further away) between two moments, the worst of them: 0 when a stiff rig only leans. */
+export function bentBy(feet: readonly JointKey[], before: Where, after: Where): number {
+  let most = 0;
+  for (const k of feet) for (const o of [jointKey(-2, -2), jointKey(2, -2), jointKey(-2, 2), jointKey(2, 2)]) {
+    const a = before(k), b = before(o), c = after(k), d = after(o);
+    if (a && b && c && d) most = Math.max(most, Math.abs(Math.hypot(c.x - d.x, c.y - d.y) - Math.hypot(a.x - b.x, a.y - b.y)));
+  }
+  return most;
+}
+/**
+ * Whether these joints stay where they are when no beam may get longer or shorter: each beam is an equation for the movements of its two
+ * ends, and a joint holds if nothing but "not at all" solves them. A cable counts as a beam, as above.
+ */
+function stiff(rig: Rig, firm: ReadonlySet<JointKey>, joints: readonly JointKey[]): boolean {
+  const column = new Map<JointKey, number>();
+  for (const b of rig.beams) for (const k of [b.a, b.b]) if (!firm.has(k) && !column.has(k)) column.set(k, 2 * column.size);
+  const n = 2 * column.size, rows: Float64Array[] = [];
+  for (const b of rig.beams) {
+    const p = column.get(b.a), q = column.get(b.b);
+    if (p === undefined && q === undefined) continue;
+    const row = new Float64Array(n), l = beamLength(b.a, b.b), x = ((jointX(b.b) - jointX(b.a)) * GRID) / l, y = ((jointY(b.b) - jointY(b.a)) * GRID) / l;
+    if (p !== undefined) { row[p] = x; row[p + 1] = y; }
+    if (q !== undefined) { row[q] = -x; row[q + 1] = -y; }
+    rows.push(row);
+  }
+  // Solved for one column after the other; a column without an equation of its own can be chosen freely.
+  const own = new Map<number, Float64Array>(), free: number[] = [];
+  let from = 0;
+  for (let c = 0; c < n; c++) {
+    let best = -1, most = 1e-7;
+    for (let i = from; i < rows.length; i++) { const v = Math.abs(rows[i]![c]!); if (v > most) { most = v; best = i; } }
+    if (best < 0) { free.push(c); continue; }
+    const row = rows[best]!, by = row[c]!;
+    rows[best] = rows[from]!; rows[from++] = row;
+    for (let j = c; j < n; j++) row[j] = row[j]! / by;
+    for (const r of rows) { const v = r[c]!; if (r !== row && v !== 0) for (let j = c; j < n; j++) r[j] = r[j]! - v * row[j]!; }
+    own.set(c, row);
+  }
+  return joints.every(k => { const c = column.get(k); return c !== undefined && [c, c + 1].every(d => { const row = own.get(d); return row !== undefined && free.every(j => Math.abs(row[j]!) < 1e-6); }); });
 }
 
 /** A beam between two places, with the joints that it needs in other beams. */
