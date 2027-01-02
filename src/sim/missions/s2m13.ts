@@ -54,7 +54,7 @@ export const mission: MissionDef = {
   parts: ['wheel', 'bigwheel', 'cannon', 'scatter', 'mortar', 'tank'],
   tunes: true,
   hits: 6,
-  secs: 120,
+  secs: 115,
   foes: [hound(3430), hound(3680), hound(3930)],
   things: [
     mine('m1', 2500, 7), mine('m2', 2560, 7), mine('m3', 2620, 7),
