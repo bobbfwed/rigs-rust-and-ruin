@@ -23,7 +23,7 @@ describe('sections', () => {
   it('take their missions by the id, in the order of the list', () => {
     expect(ALL.map(sectionIndex)).toEqual([...Array<number>(15).fill(0), ...Array<number>(15).fill(1), ...Array<number>(15).fill(2), ...Array<number>(15).fill(3)]);
     expect(['s5m01', 's10m01', 's0m01', 'x1', '', '__proto__'].map(sectionIndex)).toEqual([-1, -1, -1, -1, -1, -1]);
-    expect(sectionsOf(['s2m01', 's1m02', 's1m01']).map(s => [s.title, s.ids, s.needs])).toEqual([['Scrapyard', ['s1m02', 's1m01'], 0], ['Open Country', ['s2m01'], 6], ['The Ruin', [], 3], ['The Workshop', [], 0]]);
+    expect(sectionsOf(['s2m01', 's1m02', 's1m01']).map(s => [s.title, s.ids, s.needs])).toEqual([['Scrapyard', ['s1m02', 's1m01'], 0], ['Open Country', ['s2m01'], 6], ['The Ruin', [], 3], ['The Works', [], 0]]);
   });
   it('need 38 of 60 cogs, and the same share of a smaller section', () => {
     expect([15, 10, 8, 4, 2, 1, 0].map(gateFor)).toEqual([38, 26, 21, 11, 6, 3, 0]);

@@ -9,7 +9,7 @@ import type { Challenge, MissionDef } from '../../sim/missions/types';
 import { PART_NAME } from '../game/timelineMath';
 import { listNames } from '../../app/lobby';
 
-export type Sign = 'flag' | 'target' | 'shield' | 'heart' | 'mate' | 'clock' | 'coin' | 'cog' | 'lamp' | 'cog2' | 'lamp2' | 'glass' | PartId;
+export type Sign = 'flag' | 'target' | 'shield' | 'heart' | 'mate' | 'clock' | 'coin' | 'cog' | 'lamp' | 'cog2' | 'lamp2' | 'glass' | 'wrench' | PartId;
 export interface Item { sign: Sign; text: string }
 export interface Pill {
   id: 'goal' | 'c1' | 'c2' | 'c3';
@@ -71,6 +71,7 @@ export function challengeWords(def: Pick<MissionDef, 'cogs'>, n: 0 | 1 | 2): str
     case 'money': return `Win with a rig for ${c.most} or less.`;
     case 'fetch': return `Pick up ${some(c.ids.length, `${metal}cog`)} and win.`;
     case 'shoot': return `Shoot ${some(c.ids.length, `${shape}lamp`)} and win.`;
+    case 'whole': return 'Win without losing a beam or a part.';
     case 'spare': return `Win without breaking ${c.ids.length === 1 ? 'the glass lamp' : `any of the ${c.ids.length} glass lamps`}.`;
   }
 }
@@ -83,6 +84,7 @@ export function challengeItem(def: Pick<MissionDef, 'cogs'>, n: 0 | 1 | 2): Item
     case 'money': return { sign: 'coin', text: String(c.most) };
     case 'fetch': return { sign: second ? 'cog2' : 'cog', text: String(c.ids.length) };
     case 'shoot': return { sign: second ? 'lamp2' : 'lamp', text: String(c.ids.length) };
+    case 'whole': return { sign: 'wrench', text: '' };
     case 'spare': return { sign: 'glass', text: String(c.ids.length) };
   }
 }
@@ -113,6 +115,7 @@ export function challengePill(def: MissionDef, n: 0 | 1 | 2, s: Standing, earned
       return pill(clock(limit - at), at > limit ? 'missed' : r?.won ? 'met' : 'open');
     }
     case 'money': return pill(c.most === 0 ? String(s.spent) : `${s.spent}/${c.most}`, s.spent > c.most ? 'missed' : 'open');
+    case 'whole': return pill(r && r.lost > 0 ? `-${r.lost}` : '', r && r.lost > 0 ? 'missed' : r?.won ? 'met' : 'open');
     case 'spare': {
       const whole = r ? c.ids.filter(id => !r.things.some(t => t.def.id === id && t.goneAt >= 0)).length : c.ids.length;
       return pill(`${whole}/${c.ids.length}`, whole < c.ids.length ? 'missed' : r?.won ? 'met' : 'open');

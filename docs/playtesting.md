@@ -24,6 +24,7 @@ The goal and the three challenges are only given as signs:
 
 | Sign | Meaning |
 |---|---|
+| `rig whole` | win before your rig has lost any beam or part |
 | `glass whole 2/2` | win, and none of these lamps is broken by your own shells. They look like clear glass with a heart |
 | `flag` | Bring your Core into the green box and stay half a second. It has to sit in its cradle. |
 | `flag with the sign of a friend` | The friend has to get there, not you. |

@@ -23,6 +23,7 @@ export function cogSign(k, got, def) {
     case 'time': return `clock ${clock(k.secs)}`;
     case 'money': return `coin ${k.most}`;
     case 'fetch': return `${colour}cog ${got}/${k.ids.length}`;
+    case 'whole': return 'rig whole';
     case 'spare': return `glass whole ${k.ids.length - got}/${k.ids.length}`;
     default: return `lamp ${got}/${k.ids.length}`;
   }

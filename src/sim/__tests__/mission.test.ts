@@ -323,6 +323,13 @@ describe('what counts', () => {
     const spare = draft({ things: def.things, goal: { t: 'survive', secs: 5 }, cogs: [{ t: 'spare', ids: ['l'] }, { t: 'time', secs: 4 }, { t: 'money', most: 0 }] });
     expect(attempt(spare, () => []).last.cogs).toEqual([true, true, false, true]);
     expect(attempt(spare, (c) => { if (c.tick === 9) explodeAt(c.world, 700, 300, CANNON, 0); return []; }).last.cogs).toEqual([true, false, false, true]);
+    // A rig that has to stay whole: a beam shot off while it is open counts, one that breaks after the win does not.
+    const whole = draft({ goal: { t: 'survive', secs: 5 }, cogs: [{ t: 'whole' }, { t: 'time', secs: 4 }, { t: 'money', most: 0 }] });
+    const snap = (tick: number) => (c: Combat): LiveAct[] => { if (c.tick === tick) { const w = c.world, r = c.rigOf[0]!; w.bBroken[w.rigB1[r]! - 1] = 1; w.topoDirty = true; } return []; };
+    const built = [{ t: 'beam', a: k(-2, -2), b: k(0, -4), mat: 'timber' }] as const;
+    expect(attempt(whole, () => [], [...built]).last.cogs).toEqual([true, true, false, false]);
+    expect(attempt(whole, snap(60), [...built]).last.cogs).toEqual([true, false, false, false]);
+    expect(attempt(whole, snap(5 * 60 + 20), [...built]).last.cogs).toEqual([true, true, false, false]);
     const lost = draft({ things: [...def.things, { t: 'lamp', id: 'm', x: 1200, y: 300 }], secs: 4, goal: { t: 'destroy', lamps: ['l'] }, cogs: [{ t: 'spare', ids: ['m'] }, { t: 'time', secs: 3 }, { t: 'money', most: 0 }] });
     expect(attempt(lost, () => []).last.cogs).toEqual([false, false, false, false]);
   });

@@ -130,7 +130,9 @@ export type Challenge =
   /** All these lamps were shot. */
   | { t: 'shoot'; ids: readonly string[] }
   /** None of these lamps was shot. (Only the player's own shells can do that.) They are drawn as glass. */
-  | { t: 'spare'; ids: readonly string[] };
+  | { t: 'spare'; ids: readonly string[] }
+  /** Won before the player's rig has lost any beam or part, whatever the cause. */
+  | { t: 'whole' };
 
 export interface MissionDef {
   /** Saved with the player's progress: never change it, never use it again. 's1m01' and so on. */

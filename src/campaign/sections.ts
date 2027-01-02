@@ -7,7 +7,7 @@ export const COGS_EACH = 4;
 const FULL_SECTION = 15;
 const GATE = 38;
 
-export const SECTION_TITLES = ['Scrapyard', 'Open Country', 'The Ruin', 'The Workshop'] as const;
+export const SECTION_TITLES = ['Scrapyard', 'Open Country', 'The Ruin', 'The Works'] as const;
 
 export interface Section {
   /** Its place, from 0. */

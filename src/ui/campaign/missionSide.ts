@@ -145,8 +145,8 @@ export class MissionSide {
     let gone = 0;
     if (m) for (let i = 0; i < m.things.length; i++) if (m.things[i]!.goneAt >= 0) gone++;
     const time = this.see(0, Math.ceil(c.tick / 60)), left = this.see(1, gone), foes = this.see(2, m?.foesLeft ?? 0), lamps = this.see(3, m?.lampsLeft ?? 0);
-    const cargo = this.see(4, m?.cargo ?? 0), end = this.see(5, m?.endAt ?? 0), lost = this.see(6, this.hopeless(def, c) || this.stuck ? 1 : 0);
-    return time || left || foes || lamps || cargo || end || lost;
+    const cargo = this.see(4, m?.cargo ?? 0), pieces = this.see(7, m?.lost ?? 0), end = this.see(5, m?.endAt ?? 0), lost = this.see(6, this.hopeless(def, c) || this.stuck ? 1 : 0);
+    return time || left || foes || lamps || cargo || pieces || end || lost;
   }
   private see(i: number, v: number): boolean { if (this.shown[i] === v) return false; this.shown[i] = v; return true; }
 

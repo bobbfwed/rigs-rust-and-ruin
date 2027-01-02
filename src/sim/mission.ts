@@ -180,6 +180,10 @@ export interface MissionRun {
   lampsLeft: number;
   /** Of what has to be brought: how many are still on the rig. */
   cargo: number;
+  /** Beams and parts that the player's rig has lost so far. Counted only where a challenge asks for it, and only until the decision. */
+  lost: number;
+  /** So many of them it had; -1: nobody asks. */
+  readonly had: number;
   /** The tick at which it was won or lost, or -1. */
   endAt: number;
   won: boolean;
@@ -215,10 +219,18 @@ export function startMission(before: MatchState, w: World, rigOf: readonly numbe
     const target = t.t === 'lamp' ? addTarget(w, i, t.x, t.y, r, left, me) : t.t === 'mine' ? addTarget(w, i, t.x, t.y, r, 1, -1) : -1;
     return { def: t, r, x: t.x, y: t.y, px: t.x, py: t.y, left, goneAt: -1, target };
   });
-  const run: MissionRun = { def, things, inZone: 0, outAt: -1, foesLeft: 0, lampsLeft: 0, cargo: 0, endAt: -1, won: false, why: null, me, lostRig: -1, told: false };
+  const run: MissionRun = { def, things, inZone: 0, outAt: -1, foesLeft: 0, lampsLeft: 0, cargo: 0, lost: 0, had: def.cogs.some((k) => k.t === 'whole') ? pieces(w, me) : -1, endAt: -1, won: false, why: null, me, lostRig: -1, told: false };
   count(run, w, rigOf);
   run.inZone = 0;
   return run;
+}
+
+/** How many beams and parts a rig has that still belong to it. */
+function pieces(w: World, rig: number): number {
+  let n = 0;
+  for (let b = w.rigB0[rig]!; b < w.rigB1[rig]!; b++) if (w.bBroken[b] === 0 && (w.jFlags[w.bA[b]!]! & (F_DEAD | F_DEBRIS)) === 0) n++;
+  for (let j = w.rigJ0[rig]!; j < w.rigJ1[rig]!; j++) if (w.jPart[j]! >= 0 && (w.jFlags[j]! & (F_DEAD | F_DEBRIS)) === 0) n++;
+  return n;
 }
 
 /** Whether something of a rig that still belongs to it touches a circle: a joint with what is on it, a beam, or the Core, also a loose one. */
@@ -343,6 +355,7 @@ export function afterStep(c: Combat, m: MissionRun): void {
     if (t.left === 0) t.goneAt = c.tick;
   }
   if (m.endAt >= 0) return;
+  if (m.had >= 0) m.lost = Math.max(m.lost, m.had - pieces(w, m.me));
   count(m, w, c.rigOf);
   const { def } = m;
   const { goal } = def;
@@ -385,6 +398,7 @@ export function missionResult(c: Combat): MissionResult {
     switch (k.t) {
       case 'time': return ticks <= k.secs * TICK_RATE;
       case 'money': return spent <= k.most;
+      case 'whole': return m.lost === 0;
       case 'spare': return k.ids.every((id) => !got.includes(id));
       default: return k.ids.every((id) => got.includes(id));
     }
