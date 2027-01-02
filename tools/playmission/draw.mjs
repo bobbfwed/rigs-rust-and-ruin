@@ -82,19 +82,19 @@ function drawScene(p, S, cam, snap, def, names, { words = 2, trail = null, track
   if (trail) { let px = null, py = null; for (let i = 0; i < trail.length; i += 3) { if (trail[i] > snap.tick) break; const x = sx(trail[i + 1]), y = sy(trail[i + 2]); if (px !== null) p.line(px, py, x, y, 1.5, YOU, 0.45); px = x; py = y; } }
   if (tracks) for (const t of tracks) if (t.from <= snap.tick && t.to > snap.tick - 150) for (let i = 0; i + 3 < t.path.length && t.from + i <= snap.tick; i += 4) if (inside(t.path[i], t.path[i + 1], 0)) p.disc(sx(t.path[i]), sy(t.path[i + 1]), 1.3, t.own ? YOU : FOE, 0.75);
 
-  const tail = [], colours = coloursOf(def);
+  const tail = [], colours = coloursOf(def), glass = new Set(def.cogs.flatMap((c) => (c.t === 'spare' ? c.ids : [])));
   def.things.forEach((t, i) => {
     const q = snap.things[i];
     if (!q || q.gone || !inside(q.x, q.y)) return;
     const x = sx(q.x), y = sy(q.y), r = Math.max(5, q.r * k);
     if (t.t === 'cog') { for (let a = 0; a < 360; a += 45) p.line(x, y, x + Math.cos(a * RAD) * r, y + Math.sin(a * RAD) * r, Math.max(2.5, r * 0.35), colours[i] === 'copper' ? '#6e2410' : '#8a6100'); p.disc(x, y, r * 0.74, colours[i] === 'copper' ? '#d9622b' : '#ffc62b'); p.disc(x, y, r * 0.3, SKY); }
-    if (t.t === 'lamp') {
+    if (t.t === 'lamp' && glass.has(t.id)) { p.disc(x, y, r * 1.1, '#eaf7ff', 0.9); p.ring(x, y, r * 1.1, 2.2, '#3a5f86'); p.disc(x, y, r * 0.5, '#ff6f8a'); } else if (t.t === 'lamp') {
       if (t.path) p.dashes(sx(t.x), sy(t.y), sx(t.path.x), sy(t.path.y), 1.5, '#b08a00', 0.8);
       p.disc(x, y, r * 1.5, '#ffe45a', 0.4); p.disc(x, y, r, '#ffdf20'); p.ring(x, y, r, 1.6, '#7a5b00'); p.box(x - 1, y - r - 5, 3, 5, INK);
     }
     if (t.t === 'mine') { for (let a = 0; a < 360; a += 45) p.line(x, y, x + Math.cos(a * RAD) * r * 1.5, y + Math.sin(a * RAD) * r * 1.5, 2, INK); p.disc(x, y, r, '#1b1b1f'); p.disc(x, y, Math.max(2, r * 0.4), '#ff2a2a'); }
     if (t.t === 'can') { p.box(x - r * 0.7, y - r * 0.8, r * 1.4, r * 1.7, '#e0442a'); p.frame(x - r * 0.7, y - r * 0.8, r * 1.4, r * 1.7, INK, 1); p.box(x - r * 0.4, y - r * 0.2, r * 0.8, 3, '#ffffff'); }
-    tail.push(() => put(q.x, q.y + (r + 5) / k, `${names.things[i]}${colours[i] ? ` ${colours[i]}` : ''}`, INK));
+    tail.push(() => put(q.x, q.y + (r + 5) / k, `${names.things[i]}${colours[i] ? ` ${colours[i]}` : ''}${glass.has(t.id) ? ' (glass)' : ''}`, INK));
   });
 
   const seats = new Map(snap.rigs.map((q) => [q.r, q]));
