@@ -65,9 +65,9 @@ export const mission: MissionDef = {
     { name: 'Right Eye', rig: eye, x: 2600, y: 470, mind: { t: 'turret', range: 540, slack: 1, every: 1.3 }, hits: 3, aims: 'ward' },
   ],
   things: [
-    { t: 'mine', id: 'm1', x: 1000, y: 688, power: 3 },
-    { t: 'mine', id: 'm2', x: 1420, y: 688, power: 3 },
-    { t: 'mine', id: 'm3', x: 2030, y: 688, power: 3 },
+    { t: 'mine', id: 'm1', x: 1000, y: 688, power: 4 },
+    { t: 'mine', id: 'm2', x: 1420, y: 688, power: 4 },
+    { t: 'mine', id: 'm3', x: 2030, y: 688, power: 4 },
     { t: 'cog', id: 'cog', x: 2240, y: 558 },
     { t: 'lamp', id: 'swing', x: 2000, y: 450, path: { x: 2300, y: 450, secs: 3 } },
     { t: 'lamp', id: 'roof', x: 3400, y: 500 },
