@@ -146,6 +146,10 @@ async function attach(address, { url, touch, width, height, dpr, phone = false }
     async at(selector) {
       return t.ev(`(()=>{for(const e of document.querySelectorAll(${JSON.stringify(selector)})){e.scrollIntoView?.({block:'nearest',inline:'nearest'});const r=e.getBoundingClientRect();const x=r.x+r.width/2,y=r.y+r.height/2;if(!r.width||!r.height)continue;const o=document.elementFromPoint(x,y);if(o&&(e.contains(o)||o.contains(e)&&e.classList.contains('bar')))return [x,y]}return null})()`);
     },
+    /** Waits until an element stays where it is: the menu moves a little while the page is still loading. */
+    async still(selector) {
+      for (let i = 0, was = ''; i < 30; i++) { const now = JSON.stringify(await t.at(selector)); if (now === was && now !== 'null') return; was = now; await sleep(120); }
+    },
     /** Tap an element; throws if it is not there or covered. */
     async press(selector, button) { const q = await t.at(selector); if (!q) throw new Error(`cannot reach ${selector}`); await t.tap(q[0], q[1], button); return q; },
     /** Press a button of the start menu, by its `data-menu`, after going to the page of the menu it is on. */
@@ -153,7 +157,7 @@ async function attach(address, { url, touch, width, height, dpr, phone = false }
       const on = { campaign: 'single', solo: 'single', continue: 'single', 'drop-solo': 'single', public: 'multi', host: 'multi', join: 'multi' }[name] ?? 'main';
       if (await t.ev('__app.state.menu') !== on) {
         if (await t.ev('__app.state.menu') !== 'main') await t.press('.menu-page:not(.off) [data-menu="back"]');
-        if (on !== 'main') await t.press(`[data-menu="${on}"]`);
+        if (on !== 'main') { await t.still(`[data-menu="${on}"]`); await t.press(`[data-menu="${on}"]`); }
         await t.until(`__app.state.menu===${JSON.stringify(on)}&&!document.querySelector('[data-page="${on}"]').classList.contains('off')`, 3000);
       }
       // (On a busy computer the page of the menu is a few frames late.)
