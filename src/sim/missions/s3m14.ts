@@ -1,5 +1,6 @@
 // The nearest a mission comes to a match: two against two, all four with a mind of a player of the match, and a storm that closes from both sides until they
-// all stand in one valley. Alone the friend loses. What decides is where the player stands, whom both of them shoot at, and when.
+// all stand in one valley. Alone the friend loses. The friend begins in front, on the side of the foes: behind the player it got stuck against the rig, and the
+// storm took it. What decides is where the player stands, whom both of them shoot at, and when.
 
 import { ANCHOR, DIRT, ROCK } from '../constants';
 import { piece, shape, slab } from '../pieces';
@@ -34,7 +35,7 @@ export const mission: MissionDef = {
   seed: 314,
   wind: 15,
   light: 6,
-  start: { x: 1250, y: 640 },
+  start: { x: 1080, y: 650 },
   rig: 'starter',
   money: 600,
   mats: ['timber', 'steel', 'stone', 'plate', 'reactive'],
@@ -44,7 +45,7 @@ export const mission: MissionDef = {
   hits: 12,
   secs: 90,
   foes: [
-    { name: 'Ally', friend: true, rig: foe('cannon'), x: 1000, y: 690, mind: { t: 'bot', level: 'hard' }, hits: 12 },
+    { name: 'Ally', friend: true, rig: foe('cannon'), x: 1300, y: 640, mind: { t: 'bot', level: 'hard' }, hits: 12 },
     { name: 'Hook', rig: foe('cannon'), x: 2300, y: 640, mind: { t: 'bot', level: 'easy' }, hits: 3 },
     { name: 'Cross', rig: foe('mortar'), x: 3200, y: 740, mind: { t: 'bot', level: 'easy' }, hits: 3 },
   ],
@@ -54,5 +55,5 @@ export const mission: MissionDef = {
     { t: 'cog', id: 'middle', x: 1830, y: 748 },
   ],
   goal: { t: 'destroy' },
-  cogs: [{ t: 'shoot', ids: ['lamp'] }, { t: 'money', most: 100 }, { t: 'fetch', ids: ['west', 'middle'] }],
+  cogs: [{ t: 'shoot', ids: ['lamp'] }, { t: 'money', most: 160 }, { t: 'fetch', ids: ['west', 'middle'] }],
 };
