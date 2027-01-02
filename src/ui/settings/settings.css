@@ -67,3 +67,10 @@
 .arrange-btns { display: flex; justify-content: center; gap: 8px; }
 .arrange-btns .btn { flex: 1 1 auto; padding: 0 12px; }
 .arrange-btns .btn[data-settings-do="smaller"], .arrange-btns .btn[data-settings-do="larger"] { flex: 0 0 52px; font-size: 22px; }
+
+/* A very low one (a phone's browser with its bars): all five pages have to be within reach. */
+@media (max-height: 339px) and (min-width: 640px) {
+  .settings-where { display: none; }
+  .settings-tabs { gap: 0; }
+  .settings-tabs button { flex-basis: 44px; min-height: 40px; }
+}

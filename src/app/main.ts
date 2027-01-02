@@ -10,15 +10,22 @@ import { createMemoryHub } from '../net/memory';
 import { peerTransport } from '../net/peer';
 import { keepRelayChecked } from '../net/relayCheck';
 import { accountsPossible, loadAccounts } from '../account/load';
-import { ACCOUNT_CONFIG } from '../account/config';
+import { ACCOUNT_CONFIG, accountPlace } from '../account/config';
 import { CAMPAIGN_KEY, DESIGNS_KEY } from '../campaign';
 import { gameRules } from '../session/gameRules';
 import type { KeyStore } from '../session/store';
 import { letGo, plainOf, playAs } from '../profiles/keys';
 import { PROFILES_KEY, Profiles } from '../profiles/profiles';
 import { localStorageStore, sessionStorageStore, slotStore } from '../session/store';
+import { artSeen } from '../ui/backdrop';
 import { mountApp } from '../ui/mount';
 import { daysRequest } from '../stats';
+import { plainError } from '../stats/device';
+import { parcelFields } from '../stats/reports';
+import type { Base } from '../stats/slots';
+import { putSomewhere } from '../stats/slots';
+import { ErrorLog, askDevice, cameFrom } from './deviceFacts';
+import { myTurn, startVisit } from './visitPage';
 import type { AppDeps } from './controller';
 import type { AccountDeps } from './account';
 import type { TransportKind } from './controller';
@@ -124,30 +131,50 @@ function account(): { account?: AccountDeps } {
   };
 }
 
+// The last mistakes of the program: for the record of a visit and for reports of problems.
+const errors = new ErrorLog(plainError);
+window.addEventListener('error', (e) => errors.add(e.error ?? e.message, `@${e.filename}:${e.lineno}`));
+window.addEventListener('unhandledrejection', (e) => errors.add(e.reason));
+
 /**
- * The sums of the day, for the maker of the game (docs/statistics.md). Only the published page counts: not one under development, in a check, or in a copy
- * that somebody runs elsewhere. Whoever tells every page to keep to itself is not counted either.
+ * What is sent to the maker of the game (docs/statistics.md). Only from the published page: not from one under development, in a check, or in a copy
+ * that somebody runs elsewhere.
  */
-function days(): Pick<AppDeps, 'days'> {
-  const config = ACCOUNT_CONFIG, nav = navigator as Navigator & { globalPrivacyControl?: boolean };
-  if (!config || !import.meta.env.PROD || window.location.hostname !== 'bobbfwed.github.io' || params.has('debug') || params.get('t') === 'local' || nav.webdriver || nav.globalPrivacyControl === true) return {};
+const published = !!ACCOUNT_CONFIG && import.meta.env.PROD && window.location.hostname === 'bobbfwed.github.io' && !params.has('debug') && params.get('t') !== 'local' && !navigator.webdriver;
+/** Whoever tells every page to keep to itself is not counted. */
+const keepsToItself = (navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl === true;
+
+/** The sums of a day, visits, and reports of problems. While developing they go to the stand-in on this computer, if the address asks for it (?account=emulator), and else nowhere. */
+function toMaker(): Pick<AppDeps, 'days' | 'visit' | 'report'> {
+  const place = accountPlace(), stand = place?.emulators;
+  if (!place || (!stand && !published)) return {};
+  const base: Base = { project: place.config.projectId, key: place.config.apiKey, ...(stand ? { host: `http://${stand.host}:${stand.firestore}` } : {}) };
+  // (`last`: goes out even if the page is closed right now. Browsers allow that only for little.)
+  const post = (last: boolean) => async (url: string, body: string): Promise<number> =>
+    (await fetch(url, { method: 'POST', body, keepalive: last, credentials: 'omit', referrerPolicy: 'strict-origin' })).status;
+  const device = askDevice(standalone, () => artSeen.now);
   return {
-    days: {
+    ...(keepsToItself ? {} : { days: {
       phone: window.matchMedia('(pointer: coarse)').matches,
-      send: async (add) => {
-        const { url, body } = daysRequest(config.projectId, config.apiKey, add);
-        // (Goes out even if the page is closed right now.)
-        const r = await fetch(url, { method: 'POST', body, keepalive: true, credentials: 'omit', referrerPolicy: 'strict-origin' });
-        if (r.status >= 500) throw new Error(`days: ${r.status}`);
-        return r.ok ? 'ok' : 'refused';
+      send: async (add): Promise<'ok' | 'refused'> => {
+        const { url, body } = daysRequest(base.project, base.key, add, base.host), status = await post(true)(url, body);
+        if (status >= 500) throw new Error(`days: ${status}`);
+        return status < 300 ? 'ok' : 'refused';
       },
+    }, visit: {
+      device, turn: myTurn, from: cameFrom(window.location.search, document.referrer, window.location.href),
+      send: ({ day, data }) => putSomewhere(base, 'visits', day, { v: 1, data }, post(true)),
+    } }),
+    report: {
+      device, errors: () => errors.last,
+      send: p => putSomewhere(base, 'reports', new Date().toISOString().slice(0, 10), parcelFields(p), post(false)),
     },
   };
 }
 
 const ctrl = new AppController({
   ...account(),
-  ...days(),
+  ...toMaker(),
   transport,
   serverNow,
   identity: identityStore(),
@@ -168,6 +195,8 @@ if (import.meta.env.DEV || params.has('debug')) (window as unknown as { __app: A
 
 const root = document.getElementById('app');
 if (root) mountApp(root, ctrl, __APP_VERSION__);
+errors.heard = (text): void => ctrl.visit?.error(text);
+startVisit(ctrl);
 void ctrl.playFromAddress();
 // Another tab has written down something of the campaign.
 window.addEventListener('storage', (e) => {
@@ -187,7 +216,7 @@ keepRelayChecked(); // quietly, so that hosting or joining later need not wait f
 // The Back of a phone does not throw anybody out of a match.
 const backKey = new BackKey({
   push: (): void => { window.history.pushState(null, ''); },
-  holds: (): boolean => ctrl.room !== null || ctrl.screen === 'campaign' || ctrl.screen === 'public' || ctrl.state.menu !== 'main' || ctrl.state.accountOpen || ctrl.state.profilesOpen || ctrl.state.settingsOpen,
+  holds: (): boolean => ctrl.room !== null || ctrl.screen === 'campaign' || ctrl.screen === 'public' || ctrl.state.menu !== 'main' || ctrl.state.accountOpen || ctrl.state.profilesOpen || ctrl.state.settingsOpen || ctrl.state.reportOpen,
   up: (): boolean => ctrl.goBack(),
   tell: (): void => ctrl.notify('Still here. To leave, use Leave in the menu.'),
 });

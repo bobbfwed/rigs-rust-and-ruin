@@ -11,9 +11,10 @@ import {
 } from 'firebase/auth';
 import type { DocumentReference } from 'firebase/firestore/lite';
 import {
-  Timestamp, collection, connectFirestoreEmulator, deleteDoc, doc, getDoc, documentId, getDocs, getFirestore, limit, orderBy, query, runTransaction, serverTimestamp,
-  setDoc, where, writeBatch,
+  Timestamp, collection, connectFirestoreEmulator, deleteDoc, doc, documentId, getDoc, getDocs, getFirestore, limit, orderBy, query, runTransaction, serverTimestamp,
+  setDoc, startAfter, updateDoc, where, writeBatch,
 } from 'firebase/firestore/lite';
+import type { Shelf } from '../stats/slots';
 import type { Slot } from '../profiles/keys';
 import { SLOTS } from '../profiles/keys';
 import type { AccountConfig, Emulators } from './config';
@@ -46,7 +47,14 @@ export type FirebaseAccounts = AccountService & {
   close(): Promise<void>;
   /** How much was played on the last days, newest first, as it is stored: only for the maker of the game (numbers.html, docs/statistics.md). */
   days(most: number): Promise<{ day: string; sums: Record<string, unknown> }[]>;
+  /** What devices have put into numbered places of days (src/stats/slots.ts), a page at a time in the order of their ids: from the day `from`, before the day `to`, behind the document `after`. */
+  shelf(name: Shelf, from: string, to: string, after?: string): Promise<{ id: string; data: Record<string, unknown> }[]>;
+  reportDone(id: string, done: boolean): Promise<void>;
+  /** Deletes these, and says how many of them are gone. */
+  clear(name: Shelf, ids: readonly string[]): Promise<number>;
 };
+/** So many come in one page (the most that firestore.rules allow). */
+export const SHELF_PAGE: Readonly<Record<Shelf, number>> = { visits: 300, reports: 50 };
 
 // ---------------------------------------------------------------- errors
 
@@ -332,6 +340,22 @@ function roomsOf(auth: Auth, db: ReturnType<typeof getFirestore>, limitMs: numbe
   };
 }
 
+// ---------------------------------------------------------------- visits and reports, for the maker of the game
+
+function shelvesOf(db: ReturnType<typeof getFirestore>, limitMs: number): Pick<FirebaseAccounts, 'shelf' | 'reportDone' | 'clear'> {
+  return {
+    shelf: (name, from, to, after) => within(limitMs, async () => (await getDocs(query(collection(db, name), where(documentId(), '>=', from), where(documentId(), '<', to), orderBy(documentId()), ...(after ? [startAfter(after)] : []), limit(SHELF_PAGE[name]))))
+      .docs.map((d) => ({ id: d.id, data: d.data() as Record<string, unknown> }))),
+    reportDone: (id, done) => within(limitMs, () => updateDoc(doc(db, 'reports', id), { done })),
+    clear: async (name, ids): Promise<number> => {
+      // (One by one, some at the same time: in one batch the rules would have to ask too often who this is.)
+      let gone = 0;
+      for (let i = 0; i < ids.length; i += 20) gone += (await within(limitMs, () => Promise.all(ids.slice(i, i + 20).map((id) => deleteDoc(doc(db, name, id)))))).length;
+      return gone;
+    },
+  };
+}
+
 // ---------------------------------------------------------------- start
 
 export function createAccounts(config: AccountConfig, { emulators = null, windows = WINDOWS, limitMs = LIMIT_MS, name = 'rrr' }: AccountOptions = {}): FirebaseAccounts {
@@ -354,6 +378,6 @@ export function createAccounts(config: AccountConfig, { emulators = null, window
       // (Newest first would need an index that somebody has to make by hand.)
       const since = new Date(Date.now() - most * 86_400_000).toISOString().slice(0, 10);
       return (await getDocs(query(collection(db, 'days'), where(documentId(), '>=', since), limit(100)))).docs.map((d) => ({ day: d.id, sums: d.data() as Record<string, unknown> })).reverse();
-    }), close: () => deleteApp(app) };
+    }), ...shelvesOf(db, limitMs), close: () => deleteApp(app) };
   } catch (e) { throw toAccountError(e); }
 }

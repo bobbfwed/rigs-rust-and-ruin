@@ -23,6 +23,9 @@ const loaded = (img: HTMLImageElement): Promise<void> => img.decode().catch(() =
 
 export interface Backdrop { el: HTMLElement; /** Whether it is to be seen: the start menu is on the screen. */ show(on: boolean): void }
 
+/** Whether the menu has shown any of them since the page was opened; null: it was not there yet. (For the record of a visit: some phones have shown none.) */
+export const artSeen: { now: boolean | null } = { now: null };
+
 export function backdrop(all: readonly ArtPicture[], ratio = 1400 / 900): Backdrop {
   const el = h('div', { class: 'backdrop', attrs: { 'aria-hidden': 'true' }, hidden: true }), calm = matchMedia('(prefers-reduced-motion: reduce)');
   // (A phone that saves data, which many do together with their battery, gets four of them and not all: 400 kB once, which are kept. With none the menu looked broken.)
@@ -73,7 +76,7 @@ export function backdrop(all: readonly ArtPicture[], ratio = 1400 / 900): Backdr
     const a = art[i]!, f = fit(ratio, a.x, a.y, s.box.w, s.box.h, s.box.eyeX, s.box.eyeY, SPARE), before = s.now;
     const pic = h('div', { class: 'art', style: `left:${f.left}px;top:${f.top}px;width:${f.width}px;height:${f.height}px;background-image:url("${img.src}")` });
     s.el.append(pic);
-    if (el.hidden) { el.hidden = false; document.body.classList.add('with-art'); }
+    if (el.hidden) { artSeen.now = true; el.hidden = false; document.body.classList.add('with-art'); }
     s.now = pic;
     s.since = performance.now();
     if (!calm.matches) {
@@ -105,6 +108,7 @@ export function backdrop(all: readonly ArtPicture[], ratio = 1400 / 900): Backdr
       want &&= art.length > 0;
       if (want === on) return;
       on = want;
+      if (on) artSeen.now ??= false;
       run++;
       // (Until the first picture is there, the sky.)
       el.hidden = true;

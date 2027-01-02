@@ -15,6 +15,7 @@ import type { Mark } from '../game/miniMap';
 import { art } from '../game/pictures';
 import type { Art } from '../game/pictures';
 import { soundRow } from '../soundRow';
+import { reportButton } from '../reportButton';
 import { settingsButton } from '../settings/settingsButton';
 import { DesignPanel } from './designs';
 import { metalsOf } from '../../render/metals';
@@ -190,7 +191,7 @@ export class MissionSide {
       h('div', { class: 'sheet-head' }, h('h2', null, o.ctrl.held ? h('small', { class: 'is-paused', text: 'Paused' }) : null, def.title), o.ctrl.held ? o.button('play', 'Resume', () => o.closePanel(), { id: 'resume', cls: 'btn-warm' }) : null, o.button('help', 'How to play', () => o.help(), { id: 'help', text: o.small() ? 'Help' : 'How to play' }),
         h('button', { class: 'btn btn-quiet', attrs: { 'data-do': 'leave' }, onclick: () => this.leave() }, 'Missions'), x),
       h('div', { class: 'scrolls sheet-body' },
-        h('div', { class: 'menu-tools' }, soundRow(), settingsButton(o.ctrl), fullScreenButton(o.ctrl)),
+        h('div', { class: 'menu-tools' }, soundRow(), settingsButton(o.ctrl), fullScreenButton(o.ctrl), reportButton(o.ctrl)),
         ed ? this.designs.render({
           campaign: o.ctrl.campaign, state, rig: ed.model.rig, editing: live, say: t => o.say(t), changed: () => o.changed(),
           load: (ops, name): void => { this.replace(ed, ops); o.say(`${name} is built. Undo brings back what you had.`); },

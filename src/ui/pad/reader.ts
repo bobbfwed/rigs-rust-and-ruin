@@ -22,10 +22,10 @@ export function startPads(ctrl: AppController, root: HTMLElement): void {
   const state = new PadState();
   const key = (k: string): void => { const on = document.activeElement ?? document.body; on.dispatchEvent(new KeyboardEvent('keydown', { key: k, code: k, bubbles: true, cancelable: true })); };
   const click = (selector: string): boolean => { const b = document.querySelector<HTMLButtonElement>(selector); if (!b || b.disabled) return false; b.click(); return true; };
-  const inDialog = (): boolean => confirmOpen() || ctrl.state.settingsOpen || ctrl.state.accountOpen || ctrl.state.linkBox !== null;
+  const inDialog = (): boolean => confirmOpen() || ctrl.state.settingsOpen || ctrl.state.reportOpen || ctrl.state.accountOpen || ctrl.state.linkBox !== null;
   const pointer = new PadPointer({
     back: (): void => {
-      if (confirmOpen() || ctrl.state.accountOpen) key('Escape'); else if (ctrl.state.linkBox) ctrl.dismissLinkBox(); else if (ctrl.state.settingsOpen) { if (!click('[data-settings-do="leave-arranging"]')) ctrl.closeSettings(); } else if (ctrl.screen === 'game') key('Escape'); else if (ctrl.screen !== 'lobby') ctrl.goBack();
+      if (confirmOpen() || ctrl.state.accountOpen) key('Escape'); else if (ctrl.state.linkBox) ctrl.dismissLinkBox(); else if (ctrl.state.reportOpen) ctrl.closeReport(); else if (ctrl.state.settingsOpen) { if (!click('[data-settings-do="leave-arranging"]')) ctrl.closeSettings(); } else if (ctrl.screen === 'game') key('Escape'); else if (ctrl.screen !== 'lobby') ctrl.goBack();
     },
     remove: (): void => { if (ctrl.screen === 'game' && !inDialog()) key('Delete'); },
     go: (): void => { if (!inDialog()) void (click('[data-sheet="try"] .btn-warm') || click('[data-do="ready"]')); },
@@ -64,7 +64,7 @@ export function startPads(ctrl: AppController, root: HTMLElement): void {
     if (!padUse.on) return;
     if (wanted) { const n = state.news; if (n !== null) { const fn = wanted; wanted = null; state.renew(); fn(n); } return; }
     if (state.pressed(PAD_MENU)) {
-      if (ctrl.state.settingsOpen) ctrl.closeSettings(); else if (!inDialog()) { if (ctrl.screen === 'game') runningGame()?.padMenu(); else ctrl.openSettings(); }
+      if (ctrl.state.reportOpen) ctrl.closeReport(); else if (ctrl.state.settingsOpen) ctrl.closeSettings(); else if (!inDialog()) { if (ctrl.screen === 'game') runningGame()?.padMenu(); else ctrl.openSettings(); }
       state.renew();
       return;
     }

@@ -42,6 +42,8 @@ export class MissionDesk {
   private early: { recorded: Recorded; before: string[] } | null = null;
   /** The kept build as it can still be built, if the mission has changed. As long as the player leaves it so, the kept one is not touched. */
   private patched: string | null = null;
+  /** Told of every try that is over. `kept`: it was written down in the campaign. */
+  onTried: ((t: Tried, kept: boolean) => void) | null = null;
 
   constructor(private readonly campaign: Campaign, private readonly store: KeyStore) { this.book = campaign; }
 
@@ -107,6 +109,7 @@ export class MissionDesk {
     const now = this.book.record(id, result, this.toKeep(this.build), early !== null), was = early?.recorded;
     const recorded: Recorded = was ? { progress: now.progress, fresh: now.fresh.map((on, i) => on || was.fresh[i]!) as Recorded['fresh'], first: was.first, faster: was.faster, cheaper: was.cheaper } : now;
     this.last = { id, round, result, recorded, cogs: this.book.mission(id).cogs, opened: openTitles(this.book.sections()).filter(t => !before.includes(t)) };
+    this.onTried?.(this.last, this.book === this.campaign);
   }
 }
 
