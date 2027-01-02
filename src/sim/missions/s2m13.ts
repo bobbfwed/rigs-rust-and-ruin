@@ -1,4 +1,4 @@
-// Three foes that are too tough to shoot down, and that go wherever the player goes. So the player is the bait: the map holds three traps, and each takes what is in it at the
+// Three foes that go wherever the player goes, and that a gun alone is slow to bring down. So the player is the bait: the map holds three traps, and each takes what is in it at the
 // moment of the shot. Mines hang over the road and once more in the tunnel, and the bridge hangs by one thin neck. They come too far apart for one trap to take them all, and a
 // trap sprung for one of them is gone for the others. Two are enough if each is sprung late; nobody who is still whole when the last mines have gone off is left in the tunnel to block it.
 
@@ -14,14 +14,15 @@ const HOUND: RigSpec = {
   beams: [[2, 2, 4, 3, 'steel'], [2, 0, 4, 3, 'steel'], [2, 0, 4, -1, 'steel'], [2, -2, 4, -1, 'plate'], [4, -1, 4, 3, 'plate'], [2, -2, 0, -4, 'plate']],
   parts: [[4, 3, 'wheel'], [0, -4, 'scatter', 180]],
 };
-const hound = (x: number): FoeDef => ({ name: 'Hound', rig: HOUND, x, y: 740, mind: { t: 'chaser', range: 4000, shoots: 300, near: 120, slack: 4, every: 1.6 }, hits: 3 });
+// (One hit, under all that plate: whoever a trap has crippled, or has left behind, falls to a few shells and not to a hundred seconds of them.)
+const hound = (x: number): FoeDef => ({ name: 'Hound', rig: HOUND, x, y: 740, mind: { t: 'chaser', range: 4000, shoots: 300, near: 120, slack: 4, every: 1.6 }, hits: 1 });
 const mine = (id: string, x: number, power: number) => ({ t: 'mine', id, x, y: 680, power }) as const;
 
 export const mission: MissionDef = {
   id: 's2m13',
   title: 'Come and Get Me',
   brief: 'They come for you. You choose where they catch up.',
-  hint: 'They follow you anywhere: under a mine, into a tunnel, onto a bridge.',
+  hint: 'They follow you anywhere: under the mines, into the tunnel, onto the bridge. Mines hit hardest.',
   map: {
     w: 4100,
     h: 1300,
@@ -55,7 +56,7 @@ export const mission: MissionDef = {
   tunes: true,
   hits: 6,
   secs: 115,
-  foes: [hound(3430), hound(3680), hound(3930)],
+  foes: [hound(3460), hound(3710), hound(3960)],
   things: [
     mine('m1', 2500, 7), mine('m2', 2560, 7), mine('m3', 2620, 7),
     mine('n1', 1950, 10), mine('n2', 2000, 10), mine('n3', 2050, 10),
@@ -65,6 +66,6 @@ export const mission: MissionDef = {
   cogs: [
     { t: 'fetch', ids: ['bait'] },
     { t: 'money', most: 0 },
-    { t: 'time', secs: 13 },
+    { t: 'time', secs: 12 },
   ],
 };

@@ -1,4 +1,4 @@
-// The mast is folded down by cutting one beam, and each of the two feelers is made of a near piece and a far one: the plain way to the coin. (Made for the 230.)
+// The mast is folded down by cutting one beam, and each of the two feelers is made of a near piece and a far one: the plain low rig, 33 credits too dear for the coin of 180.
 export const build = (b) => {
   b.cut(1, -6, 0, -10);
   b.beam(5, 3, 13, 3, 'steel'); b.beam(13, 3, 20, 3);

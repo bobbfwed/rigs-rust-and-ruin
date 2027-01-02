@@ -6,24 +6,26 @@ import { boulder, piece, shape, slab } from '../pieces';
 import type { FoeDef, MissionDef, RigSpec } from './types';
 
 /** A gun on a heavy stand, which nobody gets rid of. */
-const stand = (gun: 'cannon' | 'mortar', facing: number): RigSpec => ({
+const stand = (facing: number): RigSpec => ({
   mirror: true,
   ballast: 600,
   beams: [[2, 2, 5, 4, 'steel'], [2, 0, 5, 4, 'steel'], [2, 2, 1, 4, 'steel'], [0, 2, 1, 4, 'steel'], [2, -2, 0, -4, 'steel'], [2, -2, 5, 0, 'plate'], [2, 0, 5, 0, 'steel']],
-  parts: [[0, -4, gun, facing]],
+  parts: [[0, -4, 'cannon', facing]],
 });
 /** A mast on feet, which stays where it is. */
 const BEACON: RigSpec = { mirror: true, ballast: 900, beams: [[2, 2, 4, 4, 'steel'], [2, 0, 4, 4, 'steel'], [2, 2, 1, 4, 'steel'], [0, 2, 1, 4, 'steel'], [2, -2, 0, -5, 'timber']], parts: [] };
+// Both guns hardly ever miss, so that what is built decides: with a high wall alone, or a roof alone, Beacon is lost, and with both it keeps about half of its Core.
+// Lob throws the small shells of a cannon: those of a mortar would break any roof at the first strike.
 const foes: FoeDef[] = [
-  { name: 'Beacon', friend: true, ward: true, rig: BEACON, x: 1240, y: 740, mind: { t: 'idle' }, hits: 7 },
-  { name: 'Flat', rig: stand('cannon', 0), x: 300, y: 640, mind: { t: 'turret', range: 1400, slack: 2, every: 4 }, aims: 'ward', hits: 40 },
-  { name: 'Lob', rig: stand('mortar', 110), x: 2200, y: 720, mind: { t: 'turret', range: 1400, slack: 3, every: 5 }, aims: 'ward', hits: 40 },
+  { name: 'Beacon', friend: true, ward: true, rig: BEACON, x: 1240, y: 740, mind: { t: 'idle' }, hits: 3 },
+  { name: 'Flat', rig: stand(0), x: 300, y: 640, mind: { t: 'turret', range: 1400, slack: 1, every: 4 }, aims: 'ward', hits: 40 },
+  { name: 'Lob', rig: stand(110), x: 2200, y: 720, mind: { t: 'turret', range: 1400, slack: 0.4, every: 5 }, aims: 'ward', hits: 40 },
 ];
 
 export const mission: MissionDef = {
   id: 's2m14',
   title: 'Cover Me',
-  brief: 'Keep Beacon alive for 40 seconds.',
+  brief: 'Keep Beacon alive for 35 seconds.',
   hint: 'A shell that bursts on you, bursts far from Beacon. One gun shoots flat, the other one from above.',
   map: {
     w: 2600,
@@ -46,17 +48,17 @@ export const mission: MissionDef = {
   light: 4,
   start: { x: 1060, y: 740 },
   rig: 'bare',
-  money: 900,
+  money: 1100,
   mats: ['timber', 'steel', 'stone', 'plate', 'reactive'],
   parts: ['wheel', 'bigwheel', 'dome'],
   hits: 6,
-  secs: 45,
+  secs: 40,
   foes,
   things: [
     { t: 'cog', id: 'above', x: 1240, y: 600 },
-    { t: 'cog', id: 'far', x: 550, y: 725 },
+    { t: 'cog', id: 'far', x: 420, y: 680 },
   ],
-  goal: { t: 'survive', secs: 40 },
+  goal: { t: 'survive', secs: 35 },
   cogs: [
     { t: 'fetch', ids: ['above'] },
     { t: 'money', most: 350 },
