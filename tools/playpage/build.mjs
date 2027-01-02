@@ -44,7 +44,12 @@ export function makeBuilding(t) {
     return [to[0], y];
   }
   /** Both ends of a beam in the free part of the picture: for a long one it has to be looked at from further away. */
-  async function frame(a) { for (let i = 0; i < 6 && ((await spot('end', a.slice(0, 2))).off || (await spot('end', a.slice(2, 4))).off); i++) await zoom(false); }
+  async function frame(a) {
+    // (What hangs down far needs room for the finger below it: with two fingers the picture goes up.)
+    const low = touch ? await t.ev(`(()=>{const c=${camera};return c.toScreenY(__game.ed.rig.y+${Math.max(a[1], a[3])}*10)})()`) + OVER - (H - 60) : 0, high = Math.min(low, H - 190);
+    if (high > 0) { await t.slide([W / 2, H / 2 + high / 2], [W / 2, H / 2 - high / 2]); await rest(t); }
+    for (let i = 0; i < 6 && ((await spot('end', a.slice(0, 2))).off || (await spot('end', a.slice(2, 4))).off); i++) await zoom(false);
+  }
   /** Pulls a beam from one place to another. False if it would not have gone there: then nothing is built. */
   async function pull(a) {
     await frame(a);

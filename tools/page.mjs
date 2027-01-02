@@ -128,6 +128,13 @@ async function attach(address, { url, touch, width, height, dpr, phone = false }
       for (let i = 1; i <= 10; i++) { await touchTo('touchMove', at(from + ((to - from) * i) / 10)); await sleep(16); }
       await touchTo('touchEnd', []); await sleep(200);
     },
+    /** Two fingers side by side from one place to another. */
+    async slide([x, y], [x1, y1]) {
+      const at = (u) => [-40, 40].map((d) => [x + (x1 - x) * u + d, y + (y1 - y) * u]);
+      await touchTo('touchStart', at(0));
+      for (let i = 1; i <= 12; i++) { await touchTo('touchMove', at(i / 12)); await sleep(16); }
+      await touchTo('touchEnd', []); await sleep(200);
+    },
     async wheel(x, y, dy) { await mouse('mouseWheel', x, y, { deltaX: 0, deltaY: dy }); await sleep(200); },
     async key(key, { ctrl = false, shift = false } = {}) {
       const code = key === ' ' ? 'Space' : /^[a-z]$/i.test(key) ? `Key${key.toUpperCase()}` : /^\d$/.test(key) ? `Digit${key}` : key;
