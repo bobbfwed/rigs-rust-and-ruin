@@ -141,8 +141,6 @@ body[data-screen="game"] .toast { bottom: auto; top: calc(58px + env(safe-area-i
 .note-line { padding: 7px 14px !important; display: flex; align-items: center; gap: 12px; font-size: 15px; font-weight: 600; pointer-events: none; }
 .note-line:has(.btn) { pointer-events: auto; }
 .game-live .banner, .game-live .error, .game-live .busy { background: var(--panel-solid); max-width: 100%; }
-.turn { display: none; position: absolute; inset: 0; z-index: 40; place-items: center; background: var(--veil); font-size: 20px; font-weight: 700; text-align: center; padding: 24px; }
-@media (orientation: portrait) and (pointer: coarse) { .turn { display: grid; } }
 
 /* The overview: a wide thin strip. */
 .mini { position: absolute; z-index: 4; top: calc(56px + var(--st)); right: calc(114px + var(--sr)); padding: 3px !important; pointer-events: auto; line-height: 0; }
@@ -705,3 +703,7 @@ body:has(.toast:not([hidden])) .game-live { --under-toast: 42px; }
 .pilot [data-place="brace"] { transform: translate(var(--brace-x, 0), var(--brace-y, 0)) scale(var(--brace-s, 1)); }
 .pilot [data-place="tools"] { transform: translate(var(--tools-x, 0), var(--tools-y, 0)) scale(var(--tools-s, 1)); }
 .pilot [data-place="bars"] { transform: translate(var(--bars-x, 0), var(--bars-y, 0)) scale(var(--bars-s, 1)); }
+/* Buttons that the player has removed. They keep their place, so the others stay where they are. (Arranging shows them as shadows.) */
+.pilot[data-gone~="stick"] [data-place="stick"], .pilot[data-gone~="ring"] [data-place="ring"], .pilot[data-gone~="rim"] [data-place="rim"], .pilot[data-gone~="fire"] [data-place="fire"], .pilot[data-gone~="jump"] [data-place="jump"], .pilot[data-gone~="brace"] [data-place="brace"], .pilot[data-gone~="eject"] [data-place="eject"], .pilot[data-gone~="surge"] [data-place="surge"], .pilot[data-gone~="tools"] [data-place="tools"], .pilot[data-gone~="bars"] [data-place="bars"] { visibility: hidden; pointer-events: none; }
+.pilot[data-ghost~="stick"] [data-place="stick"], .pilot[data-ghost~="ring"] [data-place="ring"], .pilot[data-ghost~="rim"] [data-place="rim"], .pilot[data-ghost~="fire"] [data-place="fire"], .pilot[data-ghost~="jump"] [data-place="jump"], .pilot[data-ghost~="brace"] [data-place="brace"], .pilot[data-ghost~="eject"] [data-place="eject"], .pilot[data-ghost~="surge"] [data-place="surge"], .pilot[data-ghost~="tools"] [data-place="tools"], .pilot[data-ghost~="bars"] [data-place="bars"] { opacity: 0.22; }
+.sheet-head .is-paused { display: block; font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--warm); }

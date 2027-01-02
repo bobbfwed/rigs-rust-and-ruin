@@ -267,7 +267,7 @@ describe('what is open', () => {
 });
 
 describe('the Back of a phone', () => {
-  it('goes from a battle to building, to the list, to the menu', async () => {
+  it('goes from a battle to building, to the missions of the section, to the sections, to the menu', async () => {
     const { w, a } = make();
     expect(a.ctrl.goBack()).toBe(false);
     await open(w, a, 's1m91');
@@ -275,10 +275,60 @@ describe('the Back of a phone', () => {
     expect(a.ctrl.goBack()).toBe(true);
     await over(w, a);
     expect(a.ctrl.goBack()).toBe(true);
-    expect(a.ctrl.screen).toBe('campaign');
+    expect([a.ctrl.screen, a.ctrl.state.section]).toEqual(['campaign', 0]);
+    expect(a.ctrl.goBack()).toBe(true);
+    expect([a.ctrl.screen, a.ctrl.state.section]).toEqual(['campaign', null]);
     expect(a.ctrl.goBack()).toBe(true);
     expect(a.ctrl.screen).toBe('menu');
     expect(a.ctrl.goBack()).toBe(false);
+  });
+});
+
+describe('a menu over the game', () => {
+  it('holds the try for as long as anything is open, and it goes on by itself', async () => {
+    const { w, a } = make();
+    await open(w, a, 's1m91');
+    // While building nothing runs that could be held.
+    a.ctrl.hold('menu', true);
+    expect([a.ctrl.paused, a.ctrl.canPause]).toEqual([false, false]);
+    a.ctrl.hold('menu', false);
+    await go(w, a);
+    expect(a.ctrl.canPause).toBe(true);
+    a.ctrl.hold('menu', true);
+    a.ctrl.openSettings();
+    await until(w, () => a.ctrl.paused);
+    expect([a.ctrl.paused, a.ctrl.held]).toEqual([true, true]);
+    const at = a.ctrl.state.online!.runner.ticks;
+    const from = w.clock.now();
+    await until(w, () => w.clock.now() > from + 3000);
+    expect(a.ctrl.state.online!.runner.ticks).toBe(at);
+    a.ctrl.closeSettings();
+    expect(a.ctrl.paused).toBe(true);
+    a.ctrl.hold('menu', false);
+    await until(w, () => !a.ctrl.paused && a.ctrl.state.online!.runner.ticks > at + 30);
+  });
+  it('a mission that waits for its first move goes on waiting when the menu is closed', async () => {
+    const { w, a } = make();
+    await open(w, a, 's1m91');
+    await run(w, a.ctrl.setReady(true, { build: WHEELS, orders: [] }));
+    await until(w, () => a.ctrl.room!.phase === 'battle');
+    a.ctrl.hold('menu', true);
+    expect([a.ctrl.waits, a.ctrl.held]).toEqual([true, false]);
+    a.ctrl.hold('menu', false);
+    expect(a.ctrl.waits).toBe(true);
+  });
+  it('hidden behind an open menu, it asks for Resume as always', async () => {
+    const { w, a } = make();
+    await open(w, a, 's1m91');
+    await go(w, a);
+    a.ctrl.hold('menu', true);
+    a.ctrl.pageVisibility(true);
+    a.ctrl.hold('menu', false);
+    a.ctrl.pageVisibility(false);
+    await until(w, () => a.ctrl.paused);
+    expect([a.ctrl.paused, a.ctrl.held]).toEqual([true, false]);
+    a.ctrl.resume();
+    await until(w, () => !a.ctrl.paused);
   });
 });
 

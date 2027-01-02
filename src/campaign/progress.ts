@@ -3,12 +3,15 @@
 
 import type { MissionResult } from '../sim/missions/types';
 import type { BuildOp } from '../sim/types';
+import { HARDER, inForce } from './harder';
 import { isCount, isObj, readBuild } from './read';
 import { COGS_EACH, sectionsOf } from './sections';
 
 export interface MissionProgress {
-  /** A bit for each cog: 1 for winning, 2, 4 and 8 for the challenges. The first is there whenever another is. */
+  /** A bit for each cog: 1 for winning, 2, 4 and 8 for the challenges. The first is there whenever another is. What counts of them says `cogMask`. */
   cogs: number;
+  /** The same for challenges that are harder than they were (harder.ts): won since then. */
+  cogs2?: number;
   /** Ticks of the fastest win. */
   best?: number;
   /** The least money spent in a win. */
@@ -58,12 +61,14 @@ export function cogList(mask: number): Cogs {
 export function cogCount(mask: number): number {
   return cogList(mask).filter(Boolean).length;
 }
+/** The cogs of a mission that the player has, as bits. */
+export const cogMask = (progress: Progress, id: string): number => { const p = progressOf(progress, id); return inForce(id, p.cogs, p.cogs2); };
 export const isWon = (progress: Progress, id: string): boolean => (progressOf(progress, id).cogs & 1) !== 0;
 /** The cogs that a try has brought, as bits. (Winning is the first one, whatever the result says of it.) */
 export const cogsIn = (result: MissionResult): number => (result.won ? result.cogs.reduce((mask, on, i) => (on ? mask | (1 << i) : mask), 1) : 0);
 /** Cogs of these missions together. */
 export function cogsOf(progress: Progress, ids: readonly string[]): number {
-  return ids.reduce((sum, id) => sum + cogCount(progressOf(progress, id).cogs), 0);
+  return ids.reduce((sum, id) => sum + cogCount(cogMask(progress, id)), 0);
 }
 
 function put(progress: Progress, id: string, mission: MissionProgress): Progress {
@@ -81,11 +86,13 @@ export function record(progress: Progress, id: string, result: MissionResult, bu
   const next: MissionProgress = { ...old, tries: old.tries + (again ? 0 : 1), fails: old.fails + (result.won || again ? 0 : 1), ...(build ? { build: [...build] } : {}) };
   if (!result.won) return { ...none, progress: put(progress, id, next) };
   const got = cogsIn(result);
+  const had = cogMask(progress, id), harder = got & (Object.hasOwn(HARDER, id) ? HARDER[id]! : 0);
   next.cogs = old.cogs | got;
+  if (harder !== 0) next.cogs2 = (old.cogs2 ?? 0) | harder;
   next.best = Math.min(old.best ?? Infinity, result.ticks);
   next.least = Math.min(old.least ?? Infinity, result.spent);
   return {
-    progress: put(progress, id, next), fresh: cogList(got & ~old.cogs), first: (old.cogs & 1) === 0,
+    progress: put(progress, id, next), fresh: cogList(got & ~had), first: (old.cogs & 1) === 0,
     faster: next.best !== old.best, cheaper: next.least !== old.least,
   };
 }
@@ -96,22 +103,23 @@ export function withBuild(progress: Progress, id: string, build: readonly BuildO
 }
 
 /**
- * Whether a section (0, 1 or 2) is open: the one before it is, and has brought the cogs. One in which something was won stays open,
- * whatever a later version asks for.
+ * Whether a section (0, 1 or 2) is open: the one before it is, and has brought the cogs. That holds for everybody, also for who was in it before more cogs were
+ * asked for (decision of the owner); what was won there is kept, and counts again once it is open.
  */
 export function sectionOpen(ids: readonly string[], progress: Progress, index: number): boolean {
   const all = sectionsOf(ids), section = all[index];
   if (!section) return false;
-  if (index === 0 || section.ids.some(id => isWon(progress, id))) return true;
+  if (index === 0) return true;
   return cogsOf(progress, all[index - 1]!.ids) >= section.needs && sectionOpen(ids, progress, index - 1);
 }
 
-/** All missions that can be played: what was won once, and in every open section the next two that were not. */
+/** All missions that can be played, in the open sections: what was won once, and the next two that were not. */
 export function openMissions(ids: readonly string[], progress: Progress): Set<string> {
-  const open = new Set(ids.filter(id => isWon(progress, id)));
+  const open = new Set<string>();
   for (const section of sectionsOf(ids)) {
     if (!sectionOpen(ids, progress, section.index)) continue;
-    for (const id of section.ids.filter(q => !isWon(progress, q)).slice(0, OPEN_AHEAD)) open.add(id);
+    let ahead = 0;
+    for (const id of section.ids) if (isWon(progress, id) || ahead++ < OPEN_AHEAD) open.add(id);
   }
   return open;
 }
@@ -145,8 +153,9 @@ export function mergeProgress(a: Progress, b: Progress): Progress {
     const best = least(x.best, y.best);
     const money = least(x.least, y.least);
     const build = x.build ?? y.build;
+    const again = (x.cogs2 ?? 0) | (y.cogs2 ?? 0);
     missions[id] = {
-      cogs: x.cogs | y.cogs, tries: Math.max(x.tries, y.tries), fails: Math.max(x.fails, y.fails),
+      cogs: x.cogs | y.cogs, ...(again === 0 ? {} : { cogs2: again }), tries: Math.max(x.tries, y.tries), fails: Math.max(x.fails, y.fails),
       ...(best === undefined ? {} : { best }), ...(money === undefined ? {} : { least: money }), ...(build === undefined ? {} : { build }),
     };
   }
@@ -159,8 +168,9 @@ function readMission(x: unknown): MissionProgress | null {
   const tries = isCount(x.tries, COUNT_MAX) ? x.tries : 0;
   const build = readBuild(x.build);
   const won = cogs !== 0;
+  const again = won && isCount(x.cogs2, (1 << COGS_EACH) - 1) ? x.cogs2 : 0;
   return {
-    cogs, tries: Math.max(tries, won ? 1 : 0), fails: isCount(x.fails, COUNT_MAX) ? Math.min(tries, x.fails) : 0,
+    cogs, ...(again === 0 ? {} : { cogs2: again }), tries: Math.max(tries, won ? 1 : 0), fails: isCount(x.fails, COUNT_MAX) ? Math.min(tries, x.fails) : 0,
     ...(won && isCount(x.best) ? { best: x.best } : {}), ...(won && isCount(x.least) ? { least: x.least } : {}), ...(build ? { build } : {}),
   };
 }

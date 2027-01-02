@@ -89,6 +89,7 @@ const mayFill = document.fullscreenEnabled === true && typeof page.requestFullsc
   && window.matchMedia('(pointer: coarse)').matches && !standalone() && !window.matchMedia('(display-mode: fullscreen)').matches;
 const fullScreen = new FullScreen({
   ...(mayFill ? { request: (): Promise<void> => page.requestFullscreen({ navigationUI: 'hide' }) } : {}),
+  ...(document.fullscreenEnabled === true && typeof page.requestFullscreen === 'function' ? { turn: (): Promise<void> => page.requestFullscreen({ navigationUI: 'hide' }) } : {}),
   exit: (): Promise<void> => document.exitFullscreen(),
   ...(typeof orientation?.lock === 'function' ? { lock: (): Promise<void> => orientation.lock!('landscape') } : {}),
   active: (): boolean => !!document.fullscreenElement,
@@ -97,6 +98,10 @@ const fullScreen = new FullScreen({
   store: localStorageStore(),
 });
 document.addEventListener('fullscreenchange', () => fullScreen.changed());
+if (standalone()) {
+  fullScreen.keepTurned();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') fullScreen.keepTurned(); });
+}
 
 /** The player's account. Not with a player in every tab: they would all be the same person there. */
 function account(): { account?: AccountDeps } {
@@ -225,7 +230,7 @@ document.addEventListener('visibilitychange', () => keeper.onVisibility());
 
 if (import.meta.env.PROD) {
   window.addEventListener('load', () => {
-    registerServiceWorker().catch((err: unknown) => {
+    registerServiceWorker(() => ctrl.idle).catch((err: unknown) => {
       // eslint-disable-next-line no-console
       console.warn('Service worker registration failed', err);
     });

@@ -332,8 +332,9 @@ export function mergeSaves(copy: Copy, versions: Versions, found: CloudDocs, ids
       const raw = isObj(old[id]) ? old[id] : {}, m = both[id]!;
       // (From what is there and not from what was read: a later version may know more cogs, and this one then takes the mission for not won.)
       const most = (k: 'tries' | 'fails'): number => Math.max(m[k], isCount(raw[k]) ? raw[k] : 0);
+      const again = (m.cogs2 ?? 0) | (isCount(raw.cogs2, 2 ** 30) ? raw.cogs2 : 0);
       const less = (k: 'best' | 'least'): object => (isCount(raw[k]) ? { [k]: Math.min(raw[k], m[k] ?? Infinity) } : {});
-      missions[id] = { ...raw, ...m, ...less('best'), ...less('least'), tries: most('tries'), fails: most('fails'), cogs: m.cogs | (isCount(raw.cogs, 2 ** 30) ? raw.cogs : 0) };
+      missions[id] = { ...raw, ...m, ...less('best'), ...less('least'), tries: most('tries'), fails: most('fails'), cogs: m.cogs | (isCount(raw.cogs, 2 ** 30) ? raw.cogs : 0), ...(again === 0 ? {} : { cogs2: again }) };
     }
     out.resultsThere = JSON.stringify(missions) === JSON.stringify(old);
     put('progress', docOf(found.progress, results, { ...results, missions }));

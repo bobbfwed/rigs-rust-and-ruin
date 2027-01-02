@@ -119,6 +119,8 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(networkFirstPage(request));
   } else if (LISTED.has(url.origin + url.pathname)) {
     event.respondWith(fromThisVersion(request, url.origin + url.pathname));
+  } else if (/\/assets\/[^/]+-[\w-]{8,}\.webp$/.test(url.pathname)) {
+    event.respondWith(keptFirst(request));
   } else {
     event.respondWith(networkFirst(request));
   }
@@ -151,6 +153,17 @@ async function fromThisVersion(request, href) {
   // Not stored yet (install still running): from the network, stored on the way.
   const response = await fetch(request);
   if (response.ok && response.type === 'basic') await cache.put(href, response.clone());
+  return response;
+}
+
+/** The pictures behind the menu: their name changes with what is in them, so one that was fetched once is good for ever. */
+async function keptFirst(request) {
+  const cache = await caches.open(RUNTIME_CACHE);
+  const kept = await cache.match(request);
+  if (kept) return kept;
+  const response = await fetch(request);
+  // (A full store must not cost the picture.)
+  if (response.ok && response.type === 'basic') await cache.put(request, response.clone()).catch(() => undefined);
   return response;
 }
 

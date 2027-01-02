@@ -1,6 +1,6 @@
 # The campaign: how it works
 
-Thirty missions for one player, in three sections of ten. `src/sim/missions/types.ts` holds the data of a mission,
+Forty-five missions for one player, in three sections of fifteen. `src/sim/missions/types.ts` holds the data of a mission,
 `docs/architecture.md` the rest of the game. Decisions of the owner are in `PLAN.md`.
 
 ## Rules of the campaign
@@ -10,9 +10,12 @@ Thirty missions for one player, in three sections of ten. `src/sim/missions/type
   Money left over is worth nothing. A **design** can be saved and loaded in any mission whose money and shop allow it.
 - **Four cogs** for each mission: one for winning, three for challenges (time, money, things to fetch, things to shoot). Challenges only count
   in a try that wins, and they add up over tries, so different rigs can earn different cogs.
-- **Order:** within a section the next two missions that have not been won are open, and all that have been won. Section 2 opens with 25 cogs
-  from section 1, section 3 with 25 from section 2 (while a section has fewer than ten missions: the same share of its cogs). A section in which something was won
-  stays open.
+- **One or two cogs of a mission are hard** (from section 2 on in every mission): they take several tries and another rig, or an idea. Winning and the other cogs are not.
+- **A challenge that becomes harder has to be earned again** (`src/campaign/harder.ts`): `cogs` keeps what was won under the first challenges, as older versions, files and devices send it, `cogs2` what was won since.
+  Everything that counts cogs asks `cogMask`. Whoever makes a challenge harder writes its bit into `HARDER`. (A second time would need a third field.)
+- **Order:** within a section the next two missions that have not been won are open, and all that have been won. Section 2 opens with 38 of the 60 cogs
+  of section 1, section 3 with 38 of section 2 (while a section has fewer than fifteen missions: the same share of its cogs). That holds for everybody, also for who was there when less was asked for;
+  what was won in a section that is closed again is kept.
 - **The title is the direction.** The screen shows the title, the goal and the three challenges as small pictures with numbers (a flag, a clock with
   0:25, a coin with 300, a cog 0/2, a lamp 0/3), and the world itself. Where that is not enough (a new kind of goal), one line of at most 60 characters says what to do, never how (`brief`). After three tries that failed
   a button offers the hint of the mission.
@@ -78,6 +81,7 @@ The session stops every battle after two minutes, so `secs` is 115 at most. The 
   the page's address (`?mission=s1m05`) that is not open yet is played on a copy of the campaign that is thrown away.
 
 ### The page
+- The campaign shows its three sections first, each with its cogs and how many missions are completed; one of them opens its missions (`state.section`, `openSection`).
 - `AppController`: `openCampaign`, `playMission(id)`, `retryMission`, `goBack` (the Back of a phone: battle, building, list, menu), `tried` (the last try, for the card),
   `book` (the campaign as this mission counts in it). `screen` is `campaign` while the list is shown.
 - The game screen asks `missionSide.ts` for everything that is different in a mission: top bar, menu, card, the first look at the whole map (`Camera.overview`: it stands still until the ground for the way to the rig is drawn, then moves). What a mission asks for as signs and numbers is
@@ -88,7 +92,9 @@ The session stops every battle after two minutes, so `secs` is 115 at most. The 
 - If a mission has changed since its build was kept, only the steps that fail are left out (`stillBuilds`), and the page says how many. The kept build stays as it was until the player changes something.
 - **The battle waits for its player** (`Room.waits`, always together with `paused`): the host session stops it at tick 0 when it begins, and `AppController.firstMove()` lets it go. `Pilot` calls that before anything
   that is done by a key or a button takes effect, so the first act still counts from the start. Aiming, zooming and the mouse do not count. The time before it is none: not for the clock, the foes, or the result.
-- `brief` stands under the title while building, with the words that everything waits, and for three seconds after the first move; the first hints about the controls wait for it.
+- `brief` stands under the title while building, over the battle until the first move, and for three seconds after it; the first hints about the controls wait for it. Nothing says that time stands still: one sees it (the owner, 2027-01-01).
+- **Whatever lies over the game holds it** in a mission and in a match against bots: the menu, the help, the settings, a report, the cover of an upright phone (`AppController.hold(what, on)`). It goes on by itself when the last of it is closed. A page that was
+  hidden still asks for Resume. In a battle the menu button is a pause button (`canPause`).
 - A try that is won is written down at once when the page is hidden or left (`MissionDesk.mayGo`); its end adds what is new and does not count it twice.
 - `src/render/things.ts` draws cogs, lamps, mines, cans and the flag, while building from the mission and in a battle from `Combat.mission`. Sides have fixed colours: the player blue, friends
   green, foes red; a ward has a shield on its sign. `light` stands in for the round in the sky, `dark` for sight.

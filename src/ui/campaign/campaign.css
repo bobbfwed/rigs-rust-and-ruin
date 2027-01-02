@@ -16,18 +16,37 @@
 .cogs { display: inline-flex; gap: 3px; }
 .cog.ic { width: 20px; height: 20px; color: rgba(140, 170, 205, 0.3); }
 .cog.ic.on { color: var(--brass); filter: drop-shadow(0 0 5px rgba(255, 170, 60, 0.55)); }
-.chapters { display: flex; flex-direction: column; gap: 14px; }
-.chapter { padding: 12px 14px 14px; border-radius: 12px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line), inset 0 1px 0 1px var(--line-hi); }
-.chapter-head { display: flex; align-items: center; gap: 10px; min-height: 30px; margin-bottom: 10px; }
-.chapter-head small { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; background: var(--panel-3); font-weight: 700; font-size: 14px; }
-.chapter-head h2 { flex: 1; margin: 0; font-size: 18px; letter-spacing: 0.04em; text-transform: none; color: var(--text); }
-.chapter.empty { padding-bottom: 12px; }
-.chapter.empty .chapter-head { margin-bottom: 0; }
-.chapter.closed { background: rgba(7, 11, 26, 0.72); box-shadow: inset 0 0 0 1px var(--line); }
-.chapter.closed h2, .chapter.closed small { color: var(--text-2); }
+.tally .ic { width: 18px; height: 18px; }
+/* The sections, side by side: each a tile like a mission, only larger. */
+.chapters { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.chapters li { display: flex; }
+.chapter {
+  position: relative; flex: 1; min-width: 0; min-height: 292px; padding: 0 16px 16px; border-radius: 12px; overflow: hidden; text-align: left; isolation: isolate; display: flex; flex-direction: column; justify-content: flex-end; gap: 8px;
+  background: linear-gradient(180deg, #0c1838 0%, #1f5570 20%, #6c5590 33%, #c4627e 42%, #f08a4c 50%, #0a0f1f 58%); transition: transform 0.12s;
+}
+.chapter .land { position: absolute; z-index: -2; left: 0; right: 0; top: 0; height: 172px; overflow: hidden; }
+.chapter .land .map-sketch { width: 100%; height: 100%; object-fit: cover; object-position: 50% 62%; background: none; border-radius: 0; filter: brightness(0.5) saturate(1.1); }
+.chapter::before { content: ""; position: absolute; z-index: -1; inset: auto 0 0; height: 190px; background: linear-gradient(180deg, transparent, rgba(6, 10, 24, 0.9) 34%, rgba(6, 10, 24, 0.98)); }
+.chapter::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--line), inset 0 1px 0 1px var(--line-hi); pointer-events: none; }
+.chapter.next { box-shadow: 0 0 22px var(--warm-glow); }
+.chapter.next::after { box-shadow: inset 0 0 0 2px var(--warm), inset 0 0 26px rgba(255, 157, 63, 0.25); }
+.chapter .num, .mission .num { position: absolute; left: 9px; top: 7px; min-width: 30px; height: 30px; padding: 0 7px; display: grid; place-items: center; border-radius: 8px; background: rgba(6, 10, 24, 0.7); font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.chapter-name { font-size: 23px; font-weight: 700; line-height: 1.1; }
+.chapter-counts { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.chapter-count { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 1px 7px; color: var(--text-2); font-size: 15px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.chapter-count b { font-size: 21px; color: var(--text); }
+.chapter-count .ic { width: 20px; height: 20px; }
+.chapter-count .ic:not(.cog) { color: var(--goal); }
+.chapter-count small { grid-column: 1 / -1; font-size: 13px; }
+.chapter-count .share { grid-column: 1 / -1; height: 6px; margin-top: 4px; border-radius: 3px; background: linear-gradient(90deg, var(--brass) var(--part), rgba(140, 170, 205, 0.22) 0); }
+.chapter-count + .chapter-count .share { background: linear-gradient(90deg, var(--goal) var(--part), rgba(140, 170, 205, 0.22) 0); }
+.chapter.closed { cursor: default; background: linear-gradient(180deg, #0a1024, #131d38 57%, #0a0f1f 58%); }
+.chapter.closed .land .map-sketch { filter: brightness(0.3) saturate(0.4); }
+.chapter.closed .chapter-name, .chapter.closed .num { color: var(--text-2); }
 .gate { display: inline-flex; align-items: center; gap: 7px; font-size: 15px; font-weight: 600; color: var(--warm); }
-.gate .ic { width: 17px; height: 17px; }
-.chapter:not(.closed) .gate { color: var(--text-2); font-weight: 500; }
+.gate .ic { width: 17px; height: 17px; flex: none; }
+@media (hover: hover) { .chapter:not(.closed):hover { transform: translateY(-2px); } }
+@media (max-width: 620px) { .chapters { grid-template-columns: 1fr; } }
 .missions { display: grid; grid-template-columns: repeat(auto-fill, minmax(208px, 1fr)); gap: 10px; }
 .missions li { display: flex; }
 /* A tile: its land in the dusk, the number on it, title and cogs below. */
@@ -65,8 +84,16 @@
 @media (max-height: 500px) {
   .campaign-body { gap: 9px; }
   .chapters { gap: 9px; }
-  .chapter { padding: 8px 10px 10px; }
-  .chapter-head { margin-bottom: 6px; }
+  .chapter { min-height: 196px; padding: 0 11px 11px; gap: 5px; }
+  .chapter .land { height: 116px; }
+  .chapter::before { height: 138px; }
+  .chapter-name { font-size: 18px; }
+  .chapter-counts { gap: 9px; }
+  .chapter-count b { font-size: 18px; }
+  .chapter-count .ic { width: 17px; height: 17px; }
+  .chapter-count { gap: 0 5px; font-size: 14px; }
+  .gate { font-size: 14px; }
+  .tally .word { display: none; }
   .missions { grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 8px; }
   .mission { height: 108px; padding: 0 9px 7px; }
   .mission .land { height: 80px; }
@@ -77,7 +104,7 @@
 }
 @media (max-width: 480px) { .missions { grid-template-columns: 1fr 1fr; } .campaign h1 { font-size: 19px; } }
 /* Portrait: the top bar of the list stays in one row. */
-@media (max-width: 520px) { .campaign .topbar { flex-wrap: nowrap; } .campaign .topbar-title { flex-basis: auto; } .chapter-head { flex-wrap: wrap; } }
+@media (max-width: 520px) { .campaign .topbar { flex-wrap: nowrap; } .campaign .topbar-title { flex-basis: auto; } }
 
 /* ---- what is asked for, over the picture ---- */
 .goals { display: flex; gap: 5px; min-width: 0; pointer-events: auto; }

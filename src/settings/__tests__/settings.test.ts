@@ -9,7 +9,7 @@ describe('settings', () => {
     const { store, book } = make();
     expect(book.now.keys.left).toEqual(['KeyA', 'ArrowLeft']);
     expect(book.now.sound).toEqual({ all: 0.7, battle: 1, engines: 1, ui: 1, wind: 1 });
-    expect(book.now.touch).toEqual({ rim: true, places: {} });
+    expect(book.now.touch).toEqual({ rim: true, places: {}, gone: [] });
     expect(store.get(SETTINGS_KEY)).toBe(null);
     expect(book.partText('keys')).toBe(null);
   });
@@ -80,6 +80,13 @@ describe('settings', () => {
     expect([book.changed('touch'), book.changed('keys')]).toEqual([true, false]);
     book.reset('touch');
     expect([book.changed('touch'), book.now.touch.places, heard]).toEqual([false, {}, ['touch', 'touch']]);
+    // Buttons that were removed: in the order of the list, nothing that is no button, and putting all back brings them back.
+    book.setPlaces({}, ['surge', 'fire', 'horn' as never]);
+    expect([book.now.touch.gone, book.changed('touch'), book.partText('touch')]).toEqual([['fire', 'surge'], true, '{"rim":true,"gone":["fire","surge"]}']);
+    book.setRim(false);
+    expect(book.now.touch.gone).toHaveLength(2);
+    book.setRim(true); book.reset('touch');
+    expect(book.now.touch.gone).toEqual([]);
     // (Not the same as never changed: the other devices have to hear of it.)
     expect(book.partText('touch')).toBe('{"rim":true}');
   });
@@ -90,7 +97,7 @@ describe('settings', () => {
     const { now } = new SettingsBook(store);
     expect(now.sound).toMatchObject({ all: 1, ui: 1 });
     expect([now.keys.fire, now.keys.left, now.pad.fire]).toEqual([['KeyP', 'KeyO'], ['KeyA', 'ArrowLeft'], [2]]);
-    expect(now.touch).toEqual({ rim: true, places: {} });
+    expect(now.touch).toEqual({ rim: true, places: {}, gone: [] });
     store.set(SETTINGS_KEY, '{broken');
     expect(new SettingsBook(store).now.keys.fire).toEqual(['Space']);
   });

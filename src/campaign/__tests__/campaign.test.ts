@@ -27,14 +27,14 @@ describe('the campaign of this device', () => {
     expect(again.progress).toEqual(c.progress);
     expect(again.designs).toEqual([designOf(rigB, 'Stick')]);
     expect(again.mission('s1m02')).toEqual({ cogs: 0, tries: 0, fails: 0, build: [beam(2, 2, 5, 5)] });
-    expect(again.cogs).toEqual({ have: 2, most: 120 });
+    expect(again.cogs).toEqual({ have: 2, most: 180 });
     expect(again.next('s1m01')).toBe('s1m02');
     expect(again.isOpen('s1m03')).toBe(true);
     expect(again.isOpen('s1m04')).toBe(false);
     const [one, two] = again.sections();
-    expect(one).toMatchObject({ title: 'Scrapyard', open: true, cogs: 2, most: 40, missing: 0 });
+    expect(one).toMatchObject({ title: 'Scrapyard', open: true, cogs: 2, most: 60, missing: 0 });
     expect(one!.missions[0]).toMatchObject({ id: 's1m01', open: true, won: true, cogs: [true, true, false, false] });
-    expect(two).toMatchObject({ title: 'Open Country', open: false, cogs: 0, missing: 23, needs: 25 });
+    expect(two).toMatchObject({ title: 'Open Country', open: false, cogs: 0, missing: 36, needs: 38 });
     again.removeDesign('stick');
     expect(new Campaign(store, ALL).designs).toEqual([]);
   });
@@ -286,7 +286,7 @@ describe('the file to keep', () => {
 
   it('is never written too large to be read again', () => {
     const big: BuildOp[] = Array.from({ length: 600 }, () => beam(2, 2, 5, 5));
-    const progress: Progress = { missions: Object.fromEntries(ALL.concat(ALL.map(id => `${id}x`)).map(id => [id, { cogs: 1, tries: 1, fails: 0, build: big }])) };
+    const progress: Progress = { missions: Object.fromEntries(ALL.concat(ALL.slice(0, 15).map(id => `${id}x`)).map(id => [id, { cogs: 1, tries: 1, fails: 0, build: big }])) };
     const got = readCampaignFile(campaignFileText(progress, [], NOON), ALL);
     expect(got).toMatchObject({ ok: true, dropped: 0 });
     expect(got.ok && Object.keys(got.value.progress.missions)).toHaveLength(60);

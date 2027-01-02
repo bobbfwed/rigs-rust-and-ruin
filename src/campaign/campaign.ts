@@ -9,7 +9,7 @@ import type { Design } from './designs';
 import { addDesign, designOf, withoutDesign } from './designs';
 import { campaignFileName, campaignFileText, merge, readCampaignFile } from './file';
 import type { Cogs, MissionProgress, Progress, Recorded } from './progress';
-import { NO_PROGRESS, cogCount, cogList, cogsOf, hintDue, mergeProgress, nextMission, openMissions, progressOf, record, sectionOpen, withBuild } from './progress';
+import { NO_PROGRESS, cogCount, cogList, cogMask, cogsOf, hintDue, mergeProgress, nextMission, openMissions, progressOf, record, sectionOpen, withBuild } from './progress';
 import type { Section } from './sections';
 import { COGS_EACH, sectionsOf } from './sections';
 import { CAMPAIGN_KEY, DESIGNS_KEY, RESULTS, loadDesigns, loadProgress, loadUnread, saveDesigns, saveProgress } from './store';
@@ -74,7 +74,8 @@ export class Campaign {
   /** What this device does not keep at the moment (storage is blocked or full, or a newer version of the game wrote there); null: everything is kept. */
   get unkept(): 'progress' | 'designs' | 'builds' | null { return this.resultsDue ? 'progress' : this.designsDue ? 'designs' : this.buildsDue.size > 0 ? 'builds' : null; }
 
-  mission(id: string): MissionProgress { return progressOf(this.held, id); }
+  /** (Its `cogs` are those that count now.) */
+  mission(id: string): MissionProgress { const p = progressOf(this.held, id), cogs = cogMask(this.held, id); return cogs === p.cogs ? p : { ...p, cogs }; }
   isOpen(id: string): boolean { return openMissions(this.ids, this.held).has(id); }
   next(id: string): string | null { return nextMission(this.ids, this.held, id); }
   hintDue(id: string): boolean { return hintDue(this.held, id); }
@@ -90,7 +91,7 @@ export class Campaign {
         ...s, open: isOpen, cogs: cogsOf(this.held, s.ids), most: s.ids.length * COGS_EACH,
         missing: isOpen ? 0 : Math.max(0, s.needs - cogsOf(this.held, all[s.index - 1]?.ids ?? [])),
         missions: s.ids.map(id => {
-          const progress = progressOf(this.held, id);
+          const progress = this.mission(id);
           return { id, open: open.has(id), won: (progress.cogs & 1) !== 0, cogs: cogList(progress.cogs), progress };
         }),
       };
@@ -140,9 +141,9 @@ export class Campaign {
     const better = this.ids.filter(id => {
       const x = progressOf(before, id);
       const y = progressOf(both.progress, id);
-      return x.cogs !== y.cogs || x.best !== y.best || x.least !== y.least;
+      return cogMask(before, id) !== cogMask(both.progress, id) || x.best !== y.best || x.least !== y.least;
     });
-    const cogs = better.reduce((sum, id) => sum + cogCount(progressOf(both.progress, id).cogs & ~progressOf(before, id).cogs), 0);
+    const cogs = better.reduce((sum, id) => sum + cogCount(cogMask(both.progress, id) & ~cogMask(before, id)), 0);
     this.setProgress(both.progress, Object.keys(both.progress.missions).filter(id => both.progress.missions[id]!.build !== before.missions[id]?.build));
     if (both.added > 0) this.setDesigns(both.designs);
     const parts = [...(better.length > 0 ? [count(better.length, 'mission'), count(cogs, 'cog')] : []), ...(both.added > 0 ? [count(both.added, 'design')] : [])];
